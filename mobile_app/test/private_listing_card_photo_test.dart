@@ -21,7 +21,7 @@ PropertyDetails _listing({int images = 1, String origin = _origin, String status
       'purpose': 'rent', 'status': status,
       'review_status': reviewStatus ?? (status == 'published' ? 'approved' : 'submitted'),
       'last_review_reason': reviewReason, 'can_submit': canSubmit, 'can_edit': canEdit,
-      'price': 50000, 'currency': 'YER', 'address': 'عنوان اختبار',
+      'price': 50000, 'monthly_rent': 50000, 'currency': 'YER', 'address': 'عنوان اختبار',
       'bedrooms': 3, 'bathrooms': 2,
       'images': [for (var index = 0; index < images; index++) {
         'id': 801 + index, 'url': '$origin/api/property-media/${801 + index}',

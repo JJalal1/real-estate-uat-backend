@@ -49,7 +49,7 @@ void main() {
     expect(dhamar.provinceSearchContext, {'governorate': 'ذمار', 'governorate_code': 'DHAMAR'});
     expect(dhamar.searchContext['radius_km'], 30);
     const oldLabel = HomeLocation(governorate: 'صنعاء', governorateCode: 'AMANAT_AL_ASIMAH');
-    expect(oldLabel.provinceSearchContext['governorate'], 'أمانة العاصمة');
+    expect(oldLabel.provinceSearchContext, {'governorate': 'صنعاء', 'governorate_code': 'SANAA'});
     expect(const HomeLocation().provinceSearchContext, isEmpty);
     expect(const HomeLocation(device: true, needsConfirmation: true, governorate: 'ذمار').provinceSearchContext, isEmpty);
   });

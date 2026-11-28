@@ -97,6 +97,17 @@ class FcmPushSender
             return '/notifications';
         }
         $id=(int)($notification->entity_id ?? 0);
+        if ($id > 0) {
+            $route = match ($notification->entity_type) {
+                'support_case' => '/support?case='.$id,
+                'support_task' => '/support/workspace/tasks/'.$id,
+                'support_staff_thread' => '/support/internal/'.$id,
+                'executive_support_task' => '/admin/general-manager/decisions/'.$id,
+                'broker_deal_outcome' => '/broker/deals/'.$id,
+                default => null,
+            };
+            if ($route !== null) return $route;
+        }
         if ($id>0 && in_array($notification->entity_type,['property','listing'],true)) {
             return '/properties/'.$id;
         }

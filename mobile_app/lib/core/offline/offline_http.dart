@@ -31,12 +31,12 @@ class OfflineHttpInterceptor extends Interceptor {
       return false;
     }
     final path = r.uri.path.replaceFirst(Uri.parse(r.baseUrl).path, '');
+    // Public inventory is time-sensitive. The private account, draft and conversation
+    // caches still use the existing account-scoped persistence rules.
+    if (const {'/marketplace','/properties','/properties/nearby','/properties/visible'}.contains(path) ||
+        (!private(r) && RegExp(r'^/properties/[1-9][0-9]*$').hasMatch(path))) return false;
     return const [
-          '/marketplace',
           '/marketplace/locations',
-          '/properties',
-          '/properties/nearby',
-          '/properties/visible',
           '/properties/mine/list',
           '/auth/me',
           '/messages/threads',

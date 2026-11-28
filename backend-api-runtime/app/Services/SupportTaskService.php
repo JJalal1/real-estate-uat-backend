@@ -181,7 +181,9 @@ class SupportTaskService
     public function messagesFor(User $actor, bool $actingAsAgent): Builder
     {
         return $this->visibleTaskQuery($actor, $actingAsAgent)
-            ->whereIn('source_type', ['support_ticket', 'report'])
+            ->where(fn (Builder $chat) => $chat->whereIn('source_type',['support_ticket','report'])
+                ->orWhere(fn ($review) => $review->where('source_type','listing_review')->whereExists(fn ($c) =>
+                    $c->selectRaw('1')->from('support_cases')->whereColumn('support_cases.review_task_id','support_tasks.id'))))
             ->whereIn('status', self::ACTIVE_STATUSES)
             ->where(function (Builder $cases) use ($actor, $actingAsAgent): void {
                 $cases->where(fn (Builder $mine) => $mine->where('assigned_to_user_id', $actor->id)
@@ -189,8 +191,12 @@ class SupportTaskService
                 if ($this->isManager($actor) && !$actingAsAgent) $cases->orWhere('status', 'escalated');
             })
             ->addSelect(['last_message_preview' => DB::table('support_case_messages')->select('body')
-                ->whereColumn('support_case_id', 'support_tasks.source_id')
-                ->where('is_internal', false)->latest('id')->limit(1)])
+                ->join('support_cases as sc','sc.id','=','support_case_messages.support_case_id')
+                ->where(function ($link): void {
+                    $link->where(fn ($normal) => $normal->whereIn('support_tasks.source_type',['report','support_ticket'])->whereColumn('sc.id','support_tasks.source_id'))
+                        ->orWhere(fn ($listing) => $listing->where('support_tasks.source_type','listing_review')->whereColumn('sc.review_task_id','support_tasks.id'));
+                })
+                ->where('is_internal', false)->latest('support_case_messages.id')->limit(1)])
             ->orderByDesc('last_activity_at')->orderByDesc('id');
     }
 
@@ -216,7 +222,7 @@ class SupportTaskService
         $this->ensureSupportStaffMembership($actor);
         app(SupportTeamRoutingService::class)->refreshQueuedRouting();
         $query = SupportTask::query()->with(['team:id,name_ar', 'governorate:id,name_ar'])
-            ->select('support_tasks.*')->where('source_type', '!=', 'contact_followup')
+            ->select('support_tasks.*')->whereNotIn('source_type', ['contact_followup','archived_correction'])
             ->addSelect(['legacy_assignment_event' => $this->assignmentHistory()]);
         $this->applyActorTeamScope($query, $actor, $actingAsAgent);
         if ($this->isSupportAgent($actor) || ($actingAsAgent && $actor->hasRole('support_agent'))) {
@@ -286,6 +292,7 @@ class SupportTaskService
         return DB::transaction(function()use($actor,$task,$assignee,$request):SupportTask{
             $locked=SupportTask::query()->lockForUpdate()->findOrFail($task->id);
             $this->assertTaskInActorScope($actor,$locked);
+            $this->assertAssigneeCanReceive($actor,$locked,$assignee);
             if (!$locked->isActive()) throw new ConflictHttpException('المهمة مغلقة.');
             if ($locked->status === 'escalated' && isset($locked->metadata['executive_escalation'])) {
                 throw new ConflictHttpException('الحالة بانتظار قرار المدير العام.');
@@ -496,8 +503,8 @@ class SupportTaskService
     {
         abort_if($case->channel === 'assistant', 404);
         $type = $case->kind === 'report' ? 'report' : 'support_ticket';
-        $task = SupportTask::query()->where('source_type', $type)->where('source_id', $case->id)->first()
-            ?? $this->projectSupportCase($case);
+        $task = $case->review_task_id ? SupportTask::query()->where('source_type','listing_review')->find($case->review_task_id)
+            : (SupportTask::query()->where('source_type', $type)->where('source_id', $case->id)->first() ?? $this->projectSupportCase($case));
         abort_if(!$task, 404);
         $actingAsAgent = (int) $task->assigned_to_user_id === (int) $actor->id
             && !empty($task->metadata['manager_agent_mode']);
@@ -540,7 +547,7 @@ class SupportTaskService
             ->select('m.user_id','u.name','m.member_role','m.is_available','m.capacity','m.support_team_id','t.name_ar as team_name')
             ->orderBy('u.name')->get();
         $ids=$members->pluck('user_id')->map(fn($id)=>(int)$id)->unique()->values();
-        $tasks=SupportTask::query()->whereIn('support_team_id',$teamIds)->where('source_type', '!=', 'contact_followup')->whereIn('assigned_to_user_id',$ids)
+        $tasks=SupportTask::query()->whereIn('support_team_id',$teamIds)->whereNotIn('source_type', ['contact_followup','archived_correction'])->whereIn('assigned_to_user_id',$ids)
             ->get(['support_team_id','assigned_to_user_id','source_type','status','priority','sla_due_at','claimed_at','completed_at','created_at','last_activity_at'])
             ->groupBy(fn ($task) => "$task->support_team_id:$task->assigned_to_user_id");
         $responses=SupportCase::query()->whereIn('assigned_to_user_id',$ids)
@@ -704,7 +711,7 @@ class SupportTaskService
 
     private function platformDashboard(): array
     {
-        $active=SupportTask::query()->where('source_type', '!=', 'contact_followup')->whereIn('status',self::ACTIVE_STATUSES);
+        $active=SupportTask::query()->whereNotIn('source_type', ['contact_followup','archived_correction'])->whereIn('status',self::ACTIVE_STATUSES);
         $claimed=SupportTask::query()->whereNotNull('claimed_at')->latest('id')->limit(300)->get(['claimed_at','created_at']);
         $avg=$claimed->isEmpty()?null:(int)round($claimed->avg(fn(SupportTask $t)=>$t->created_at->diffInMinutes($t->claimed_at)));
         $today=now()->startOfDay();
@@ -777,50 +784,13 @@ class SupportTaskService
 
     private function syncListings(): void
     {
-        $properties=Property::query()->with('user')->whereNotNull('review_status')->latest('id')->limit(500)->get();
-        if($properties->isEmpty())return;
-        $ids=$properties->pluck('id')->map(fn($id)=>(int)$id)->values();
-        $existingTasks=SupportTask::query()->where('source_type','listing_review')
-            ->whereIn('source_id',$ids)->get()->keyBy(fn(SupportTask $t)=>(int)$t->source_id);
-        $assigneeIds=$properties->pluck('review_assigned_to_user_id')->filter()->map(fn($id)=>(int)$id)->unique()->values();
-        $assigneeNames=User::query()->whereIn('id',$assigneeIds)->pluck('name','id');
-        foreach($properties as $property){
-            $existing=$existingTasks->get((int)$property->id);
-            $existingMeta=$existing?->metadata??[];
-            $returnedCycle=$existing?->status==='completed'&&($existingMeta['resolution']??null)==='returned_for_correction';
-            $status=match($property->review_status){
-                'approved'=>'completed','rejected_blocked','rejected_duplicate'=>'rejected','returned_for_correction'=>'completed',
-                'under_review'=>'in_progress',
-                'submitted'=>$returnedCycle?'needs_followup':($property->review_assigned_to_user_id?'in_progress':'new'),
-                default=>'completed',
-            };
-            $release=$property->review_status==='submitted'&&$returnedCycle;
-            $closed=in_array($status,self::CLOSED_STATUSES,true);
-            $submitted=$property->submitted_at?:$property->updated_at?:now();
-            $assigneeId=$release?null:($property->review_assigned_to_user_id?:($closed?$existing?->assigned_to_user_id:null));
-            $assigneeName=$assigneeId
-                ?($existing?->assigned_to_user_id===$assigneeId?$existing?->assigned_to_name_snapshot:($assigneeNames[(int)$assigneeId]??null))
-                :null;
-            $resolution=match($property->review_status){
-                'approved'=>'approved','rejected_blocked'=>'rejected','rejected_duplicate'=>'rejected_duplicate','returned_for_correction'=>'returned_for_correction',default=>null,
-            };
-            $task=$this->upsertTask(
-                'listing_review',$property->id,'LIST-'.$property->id,'تحقق نشر إعلان: '.$property->title,
-                $property->user,$status,'normal',null,$assigneeId,$assigneeName,
-                $closed?null:$submitted->copy()->addHours(24),
-                $property->updated_at,[
-                    'review_status'=>$property->review_status,'resolution'=>$resolution,
-                    'review_reason'=>$property->last_review_reason,'price'=>$property->price,
-                    'purpose'=>$property->purpose,'property_type'=>$property->type,
-                ],$release||$closed
-            );
-            $existingTasks->put((int)$property->id,$task);
-        }
+        Property::query()->latest('id')->limit(500)->pluck('id')
+            ->each(fn ($id) => $this->projectListing((int) $id));
     }
 
     private function syncSupportCases(): void
     {
-        $cases=SupportCase::query()->latest('id')->limit(500)->get();
+        $cases=SupportCase::query()->whereNull('review_task_id')->where(fn ($q) => $q->whereNull('channel')->orWhere('channel','<>','assistant'))->latest('id')->limit(500)->get();
         if($cases->isEmpty())return;
         $caseIds=$cases->pluck('id')->map(fn($id)=>(int)$id)->values();
         $tasks=SupportTask::query()->whereIn('source_type',['support_ticket','report'])
@@ -1011,11 +981,13 @@ class SupportTaskService
 
     private function applyAgentTypePermissions(Builder $query, User $actor): void
     {
-        $types=[];
-        if($actor->hasPermission('support.handle_reports'))$types=array_merge($types,['support_ticket','report','account_verification']);
-        if($actor->hasPermission('listings.moderate'))$types[]='listing_review';
-        if($actor->hasPermission('payments.review'))$types[]='payment_review';
-        $query->whereIn('source_type',array_values(array_unique($types?:['__none__'])));
+        $routing = app(SupportTeamRoutingService::class);
+        $query->where(function (Builder $visible) use ($actor, $routing): void {
+            foreach ([['listing_review'], ['payment_review'], ['report','support_ticket','account_verification']] as $types) {
+                $eligible = $routing->eligibleAgents($types[0])->where('member.user_id',$actor->id)->select('team.id');
+                $visible->orWhere(fn (Builder $group) => $group->whereIn('source_type',$types)->whereIn('support_team_id',$eligible));
+            }
+        });
     }
 
     private function assertCanHandleType(User $actor, string $type, bool $actingAsAgent=false): void
@@ -1091,19 +1063,18 @@ class SupportTaskService
         if(!$property)return null;
         $existing=SupportTask::query()->where('source_type','listing_review')->where('source_id',$property->id)->first();
         $existingMeta=$existing?->metadata??[];
-        $returnedCycle=$existing?->status==='completed'&&($existingMeta['resolution']??null)==='returned_for_correction';
+        $returnedCycle=in_array($existing?->status, ['waiting_user','completed','needs_followup'], true) && (($existingMeta['resolution']??null)==='returned_for_correction' || $existing?->status==='needs_followup');
         $status=match($property->review_status){
             'approved'=>'completed',
             'rejected_blocked','rejected_duplicate'=>'rejected',
-            'returned_for_correction'=>'completed',
+            'returned_for_correction'=>'waiting_user',
             'under_review'=>'in_progress',
             'submitted'=>$returnedCycle?'needs_followup':($property->review_assigned_to_user_id?'in_progress':'new'),
             default=>'completed'
         };
-        $release=$property->review_status==='submitted'&&$returnedCycle;
         $closed=in_array($status,self::CLOSED_STATUSES,true);
         $submitted=$property->submitted_at?:$property->updated_at?:now();
-        $assigneeId=$release?null:($property->review_assigned_to_user_id?:($closed?$existing?->assigned_to_user_id:null));
+        $assigneeId=$property->review_assigned_to_user_id ?: $existing?->assigned_to_user_id;
         $assigneeName=$assigneeId?($existing?->assigned_to_user_id===$assigneeId?$existing?->assigned_to_name_snapshot:User::query()->whereKey($assigneeId)->value('name')):null;
         $govId=$this->listingGovernorateId($property);
         $resolution=match($property->review_status){'approved'=>'approved','rejected_blocked'=>'rejected','rejected_duplicate'=>'rejected_duplicate','returned_for_correction'=>'returned_for_correction',default=>null};
@@ -1117,13 +1088,19 @@ class SupportTaskService
         $task=$this->upsertTask('listing_review',$property->id,'LIST-'.$property->id,'تحقق نشر إعلان: '.$property->title,$property->user,$status,'normal',null,$assigneeId,$assigneeName,$closed?null:$submitted->copy()->addHours(24),$property->updated_at,[
             'review_status'=>$property->review_status,'resolution'=>$resolution,'review_reason'=>$property->last_review_reason,
             'price'=>$property->price,'purpose'=>$property->purpose,'property_type'=>$property->type,'governorate_id'=>$govId,
-        ] + $duplicateEvidence,$release||$closed);
+        ] + $duplicateEvidence,false);
         return $this->routeTask($task,$govId);
     }
 
     public function projectSupportCase(SupportCase|int $supportCase): ?SupportTask
     {
         $case=$supportCase instanceof SupportCase?$supportCase->fresh():SupportCase::query()->find($supportCase);if(!$case || $case->channel === 'assistant')return null;
+        if ($case->review_task_id) {
+            $review = SupportTask::query()->where('source_type','listing_review')->find($case->review_task_id);
+            if ($review) $review->forceFill(['metadata'=>array_merge($review->metadata ?? [], ['conversation_case_id'=>$case->id]),
+                'last_activity_at'=>max($review->last_activity_at ?? $case->last_activity_at,$case->last_activity_at)])->save();
+            return $review;
+        }
         $type=$case->kind==='report'?'report':'support_ticket';$existing=SupportTask::query()->where('source_type',$type)->where('source_id',$case->id)->first();
         $status=match($case->status){'resolved'=>'completed','dismissed'=>'rejected','waiting_requester'=>'waiting_user','in_progress'=>$existing?->status==='waiting_user'?'needs_followup':($existing?->status==='waiting_internal'?'waiting_internal':'in_progress'),default=>$case->assigned_to_user_id?'in_progress':'new'};
         if($case->escalated_at&&!in_array($status,['completed','rejected','waiting_user'],true))$status='escalated';
@@ -1244,7 +1221,7 @@ class SupportTaskService
             ? DB::table('support_teams')->where('is_active', true)->pluck('id')->all()
             : $this->managedTeamIds($actor);
         $memberCounts=DB::table('support_team_members')->whereIn('support_team_id',$ids)->where('member_role','agent')->selectRaw('support_team_id, count(*) as agents, sum(case when is_available then 1 else 0 end) as available_agents')->groupBy('support_team_id')->get()->keyBy('support_team_id');
-        $taskCounts=SupportTask::query()->whereIn('support_team_id',$ids)->where('source_type', '!=', 'contact_followup')->whereIn('status',self::ACTIVE_STATUSES)->selectRaw("support_team_id, count(*) as open_tasks, sum(case when assigned_to_user_id is null and status in ('new','needs_followup') then 1 else 0 end) as unassigned")->groupBy('support_team_id')->get()->keyBy('support_team_id');
+        $taskCounts=SupportTask::query()->whereIn('support_team_id',$ids)->whereNotIn('source_type', ['contact_followup','archived_correction'])->whereIn('status',self::ACTIVE_STATUSES)->selectRaw("support_team_id, count(*) as open_tasks, sum(case when assigned_to_user_id is null and status in ('new','needs_followup') then 1 else 0 end) as unassigned")->groupBy('support_team_id')->get()->keyBy('support_team_id');
         return DB::table('support_teams as t')->leftJoin('governorates as g', 'g.id', '=', 't.governorate_id')
             ->leftJoin('users as manager', 'manager.id', '=', 't.manager_user_id')
             ->whereIn('t.id', $ids)->where('t.is_active', true)->orderByDesc('t.is_fallback')->orderBy('g.name_ar')
@@ -1278,19 +1255,9 @@ class SupportTaskService
         abort_unless(in_array($teamId, $managed, true), 403);
         $this->ensureSupportStaffMembership($member);
         $capacity = max(1, min(50, $capacity));
-        DB::transaction(function()use($actor,$member,$teamId,$available,$capacity,$request,$managed):void{
+        DB::transaction(function()use($actor,$member,$teamId,$available,$capacity,$request):void{
             User::query()->whereKey($member->id)->lockForUpdate()->firstOrFail();
-            $memberships = DB::table('support_team_members')->where('user_id', $member->id)->where('member_role', 'agent');
-            $current = (clone $memberships)->lockForUpdate()->pluck('support_team_id')->map(fn ($id) => (int) $id)->all();
-            abort_unless($current !== [] && array_diff($current, $managed) === [], 403);
-            $otherTeams = array_diff($current, [$teamId]);
-            if (SupportTask::query()->whereIn('support_team_id', $otherTeams)->where('assigned_to_user_id', $member->id)
-                ->whereIn('status', self::ACTIVE_STATUSES)->exists()) {
-                throw new ConflictHttpException('أعد توزيع المهام المفتوحة قبل تغيير فريق الموظف.');
-            }
-            $managerTeams = DB::table('support_teams')->whereIn('id', $otherTeams)->where('manager_user_id', $member->id)->pluck('id')->all();
-            (clone $memberships)->whereIn('support_team_id', $managerTeams)->update(['member_role' => 'manager', 'updated_at' => now()]);
-            (clone $memberships)->whereIn('support_team_id', array_diff($otherTeams, $managerTeams))->delete();
+            abort_unless($member->isActive(), 422);
             DB::table('support_team_members')->updateOrInsert(
                 ['support_team_id' => $teamId, 'user_id' => $member->id],
                 fn (bool $exists) => ['member_role' => 'agent', 'is_available' => $available, 'capacity' => $capacity, 'updated_at' => now()]
@@ -1342,10 +1309,14 @@ class SupportTaskService
 
     protected function assertTaskInActorScope(User $actor, SupportTask $task, bool $actingAsAgent = false): void
     {
-        abort_if($task->source_type === 'contact_followup', 404);
+        abort_if(in_array($task->source_type, ['contact_followup','archived_correction'], true), 404);
         if (!Schema::hasColumn('support_tasks', 'support_team_id') || $actor->is_platform_owner || $actor->hasRole('super_admin')) return;
 
         abort_unless(in_array((int) $task->support_team_id, $this->actorTeamIds($actor, $actingAsAgent), true), 403);
+        if ($this->isSupportAgent($actor) || ($actingAsAgent && $actor->hasRole('support_agent'))) {
+            abort_unless(app(SupportTeamRoutingService::class)->eligibleAgents($task->source_type)
+                ->where('team.id',$task->support_team_id)->where('member.user_id',$actor->id)->exists(), 403);
+        }
     }
 
     public function governorateIds(User $actor, bool $actingAsAgent = false): array
@@ -1373,7 +1344,7 @@ class SupportTaskService
             }
             $capacity = max(1, (int) $member->capacity);
         }
-        $open = SupportTask::query()->where('assigned_to_user_id', $actor->id)->where('source_type', '!=', 'contact_followup')->whereIn('status', self::ACTIVE_STATUSES)->count();
+        $open = SupportTask::query()->where('assigned_to_user_id', $actor->id)->whereNotIn('source_type', ['contact_followup','archived_correction'])->whereIn('status', self::ACTIVE_STATUSES)->count();
         if ($open >= $capacity) {
             throw new ConflictHttpException('وصلت للحد الحالي من المهام المفتوحة. أكمل بعض مهامك أو اطلب من المدير إعادة التوزيع.');
         }
@@ -1381,10 +1352,14 @@ class SupportTaskService
 
     private function assertAssigneeCanReceive(User $actor, SupportTask $task, User $assignee): void
     {
-        if($actor->is_platform_owner||$actor->hasRole('super_admin'))return;
+        if (!$assignee->hasRole('support_agent') && $assignee->hasRole('support_manager')) {
+            abort_unless(in_array((int)$task->support_team_id, $this->managedTeamIds($assignee), true), 422);
+            return;
+        }
         $this->ensureSupportStaffMembership($assignee);
-        $member=DB::table('support_team_members')->where('support_team_id',$task->support_team_id)->where('user_id',$assignee->id)->where('member_role','agent')->first();
-        if(!$member)throw ValidationException::withMessages(['user_id'=>['الموظف ليس ضمن الفريق المسؤول عن هذه المهمة.']]);
+        $eligible = app(SupportTeamRoutingService::class)->eligibleAgents($task->source_type, true)
+            ->where('team.id',$task->support_team_id)->where('member.user_id',$assignee->id)->exists();
+        if (!$eligible) throw ValidationException::withMessages(['user_id'=>['الموظف غير متاح أو غير مخوّل بهذا النوع في الفريق المسؤول.']]);
     }
 
     private function fallbackTeamId(): ?int

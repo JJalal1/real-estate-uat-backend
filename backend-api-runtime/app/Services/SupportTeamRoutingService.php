@@ -12,6 +12,46 @@ use Illuminate\Support\Facades\Schema;
 
 class SupportTeamRoutingService
 {
+    public static function reviewField(string $type): string
+    {
+        return match ($type) {
+            'listing_review' => 'review_listings',
+            'payment_review' => 'review_payments',
+            default => 'review_reports',
+        };
+    }
+
+    public function eligibleAgents(string $type, bool $available = false): Builder
+    {
+        $field = self::reviewField($type);
+        $permission = match ($field) {
+            'review_listings' => 'listings.moderate',
+            'review_payments' => 'payments.review',
+            default => 'support.handle_reports',
+        };
+        return DB::table('support_team_members as member')
+            ->join('support_teams as team', 'team.id', '=', 'member.support_team_id')
+            ->join('users as staff_user', 'staff_user.id', '=', 'member.user_id')
+            ->where('team.is_active', true)->where('member.member_role', 'agent')
+            ->where('staff_user.account_status', 'active')->whereNotNull('staff_user.phone_verified_at')
+            ->when($available, fn ($staff) => $staff->where('member.is_available', true))
+            ->where(fn ($staff) => $staff->whereNull('member.'.$field)->orWhere('member.'.$field, true))
+            ->whereExists(fn ($roles) => $roles->selectRaw('1')->from('user_role as ur')->join('roles as r', 'r.id', '=', 'ur.role_id')
+                ->whereColumn('ur.user_id', 'member.user_id')->where('r.key', 'support_agent'))
+            ->whereNotExists(fn ($denied) => $denied->selectRaw('1')->from('user_permission_overrides as o')
+                ->join('permissions as p', 'p.id', '=', 'o.permission_id')->whereColumn('o.user_id', 'member.user_id')
+                ->where('p.key', $permission)->where('o.effect', 'deny'))
+            ->where(function ($allowed) use ($permission): void {
+                $allowed->whereExists(fn ($roles) => $roles->selectRaw('1')->from('user_role as ur')
+                    ->join('role_permission as rp', 'rp.role_id', '=', 'ur.role_id')
+                    ->join('permissions as p', 'p.id', '=', 'rp.permission_id')
+                    ->whereColumn('ur.user_id', 'member.user_id')->where('p.key', $permission))
+                    ->orWhereExists(fn ($override) => $override->selectRaw('1')->from('user_permission_overrides as o')
+                        ->join('permissions as p', 'p.id', '=', 'o.permission_id')
+                        ->whereColumn('o.user_id', 'member.user_id')->where('p.key', $permission)->where('o.effect', 'allow'));
+            });
+    }
+
     public function fallbackTeamId(): ?int
     {
         if (!Schema::hasTable('support_teams')) return null;
@@ -22,11 +62,11 @@ class SupportTeamRoutingService
         return $id === null ? null : (int) $id;
     }
 
-    public function teamId(?int $governorateId): ?int
+    public function teamId(?int $governorateId, string $type = 'support_ticket'): ?int
     {
         if (!Schema::hasTable('support_teams')) return null;
 
-        $id = $governorateId === null ? null : $this->staffedProvincialTeams()
+        $id = $governorateId === null ? null : $this->eligibleAgents($type, true)->where('team.is_fallback', false)->orderBy('team.id')
             ->where('team.governorate_id', $governorateId)->value('team.id');
 
         return $id === null ? $this->fallbackTeamId() : (int) $id;
@@ -37,7 +77,7 @@ class SupportTeamRoutingService
         if (!Schema::hasColumn('support_tasks', 'support_team_id')) return $task;
         if ($task->support_team_id && ($task->assigned_to_user_id || !$task->isActive())) return $task;
 
-        $teamId = $this->teamId($governorateId);
+        $teamId = $this->teamId($governorateId, $task->source_type);
         if ($teamId !== null) {
             $task->forceFill(['support_team_id' => $teamId, 'governorate_id' => $governorateId]);
             if ($task->isDirty(['support_team_id', 'governorate_id'])) {
@@ -61,38 +101,31 @@ class SupportTeamRoutingService
     {
         if (request()->attributes->get(self::class) || !Schema::hasColumn('support_tasks', 'support_team_id')) return;
 
-        $regionalTeam = $this->staffedProvincialTeams()->select('team.id')
-            ->whereColumn('team.governorate_id', 'support_tasks.governorate_id')
-            ->limit(1);
-        $queued = DB::table('support_tasks')->whereNull('assigned_to_user_id')->whereNotNull('governorate_id')
-            ->whereIn('status', SupportTaskService::INBOX_STATUSES);
-        (clone $queued)
-            ->where(function ($queue) use ($regionalTeam): void {
-                $queue->whereNull('support_team_id')->orWhere('support_team_id', '<>', $regionalTeam);
-            })
-            ->whereExists($regionalTeam)
-            ->update(['support_team_id' => DB::raw('('.$regionalTeam->toSql().')')]);
-        if (($fallback = $this->fallbackTeamId()) !== null) {
-            $queued->whereNotExists($regionalTeam)
-                ->where(fn ($queue) => $queue->whereNull('support_team_id')->orWhere('support_team_id', '!=', $fallback))
-                ->update(['support_team_id' => $fallback]);
-        }
-
         request()->attributes->set(self::class, true);
-    }
-
-    private function staffedProvincialTeams(): Builder
-    {
-        return DB::table('support_teams as team')->whereRaw('team.is_active AND NOT team.is_fallback')
-            ->whereExists(function (Builder $staff): void {
-                $staff->selectRaw('1')->from('support_team_members as member')
-                    ->join('users as staff_user', 'staff_user.id', '=', 'member.user_id')
-                    ->join('user_role as role_binding', 'role_binding.user_id', '=', 'member.user_id')
-                    ->join('roles as staff_role', 'staff_role.id', '=', 'role_binding.role_id')
-                    ->whereColumn('member.support_team_id', 'team.id')
-                    // Shared by the correlated bulk UPDATE. These fixed values keep that subquery binding-free.
-                    ->whereRaw("member.member_role = 'agent' AND staff_user.account_status = 'active' AND staff_role.key = 'support_agent'");
-            })->orderBy('team.id');
+        $fallback = $this->fallbackTeamId();
+        if ($fallback === null) return;
+        $maps = [];
+        foreach (['listing_review','payment_review','support_ticket'] as $type) {
+            $maps[self::reviewField($type)] = $this->eligibleAgents($type, true)
+                ->where('team.is_fallback', false)->groupBy('team.governorate_id')
+                ->selectRaw('team.governorate_id, min(team.id) as team_id')->pluck('team_id','governorate_id');
+        }
+        DB::table('support_tasks')->whereNull('assigned_to_user_id')->whereIn('status', SupportTaskService::INBOX_STATUSES)
+            ->whereIn('source_type', ['listing_review','payment_review','support_ticket','report','account_verification'])
+            ->orderBy('id')->chunkById(250, function ($rows) use ($maps, $fallback): void {
+                foreach ($rows as $row) {
+                    $next = $maps[self::reviewField($row->source_type)]->get($row->governorate_id) ?? $fallback;
+                    if ((int)$next === (int)$row->support_team_id) continue;
+                    DB::transaction(function () use ($row, $next): void {
+                        $moved = DB::table('support_tasks')->where('id',$row->id)->whereNull('assigned_to_user_id')
+                            ->where('support_team_id',$row->support_team_id)->where('governorate_id',$row->governorate_id)
+                            ->whereIn('status',SupportTaskService::INBOX_STATUSES)->update(['support_team_id'=>$next]);
+                        if ($moved) DB::table('support_task_events')->insert(['support_task_id'=>$row->id,'event'=>'routed',
+                            'metadata'=>json_encode(['previous_team_id'=>$row->support_team_id,'team_id'=>$next,'governorate_id'=>$row->governorate_id]),
+                            'created_at'=>now()]);
+                    });
+                }
+            });
     }
 
     public function memberTeamIds(User $user, bool $agentsOnly = false): array
@@ -127,6 +160,13 @@ class SupportTeamRoutingService
 
     public function listingGovernorateId(?Property $property): ?int
     {
+        if ($property?->latitude !== null && $property->longitude !== null) {
+            $place = app(YemenGovernorateCatalog::class)->locate((float) $property->latitude, (float) $property->longitude, null);
+            if ($place['code']) {
+                $matched = Governorate::query()->where('is_active', true)->where('code', $place['code'])->value('id');
+                if ($matched) return (int) $matched;
+            }
+        }
         if ($property?->geo_cell_id && Schema::hasTable('geo_cells')) {
             $id = DB::table('geo_cells')->where('id', $property->geo_cell_id)->value('governorate_id');
             if ($id) return (int) $id;
@@ -139,7 +179,7 @@ class SupportTeamRoutingService
     {
         if (!is_string($name) || !Schema::hasTable('governorates')) return null;
 
-        $needle = $this->normalize($name);
+        $needle = $this->normalize(SanaaRegion::text($name));
         if ($needle === '') return null;
 
         // Structured listing addresses put the selected governorate first.

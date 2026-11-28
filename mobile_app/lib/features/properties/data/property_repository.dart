@@ -21,7 +21,6 @@ final propertyRepositoryProvider = Provider<PropertyRepository>((ref) {
     ref.watch(dioProvider),
     ref.watch(authRepositoryProvider),
   );
-  ref.listen(propertyDataRevisionProvider, (_, __) => repository._invalidatePublicDiscoveryCache());
   return repository;
 });
 
@@ -59,53 +58,11 @@ class PropertyRepository {
   String? alternateContactPhone(int propertyId) => _alternateContactPhones[propertyId];
   final Dio _dio;
   final AuthRepository _auth;
-  static const Duration _publicDiscoveryCacheTtl = Duration(seconds: 20);
-  static const int _publicDiscoveryCacheLimit = 32;
-  final Map<String, ({DateTime storedAt, Object value})> _publicDiscoveryCache = {};
-  int _publicCacheEpoch = 0;
-
-  String _publicCacheKey(String path, Map<String, dynamic> params) {
-    final entries = params.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
-    return Uri(path: path, queryParameters: {
-      for (final entry in entries) entry.key: entry.value.toString(),
-    }).toString();
-  }
-
-  Future<T> _cachedPublic<T>(
-    String path,
-    Map<String, dynamic> params,
-    Future<T> Function() loader,
-    {bool refresh = false, CancelToken? cancelToken}
-  ) async {
+  Future<T> _publicRequest<T>(Future<T> Function() loader, {CancelToken? cancelToken}) async {
     if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
-    final key = _publicCacheKey(path, params);
-    if (refresh) { _publicCacheEpoch++; _publicDiscoveryCache.remove(key); }
-    final now = DateTime.now();
-    final cached = _publicDiscoveryCache[key];
-    if (cached != null && now.difference(cached.storedAt) <= _publicDiscoveryCacheTtl) {
-      return cached.value as T;
-    }
-    if (cached != null) _publicDiscoveryCache.remove(key);
-
-    final epoch = _publicCacheEpoch;
-    final value = await loader();
-    // Even an already-completed HTTP response can be superseded while being
-    // decoded. Never hand it to a canceled viewport or seed a reusable cache.
+    final result = await loader();
     if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
-    // A pre-mutation request may finish late but must never repopulate the cache.
-    if (epoch != _publicCacheEpoch) return value;
-    _publicDiscoveryCache[key] = (storedAt: DateTime.now(), value: value as Object);
-    if (_publicDiscoveryCache.length > _publicDiscoveryCacheLimit) {
-      final oldest = _publicDiscoveryCache.entries.reduce(
-        (a, b) => a.value.storedAt.isBefore(b.value.storedAt) ? a : b,
-      );
-      _publicDiscoveryCache.remove(oldest.key);
-    }
-    return value;
-  }
-
-  void _invalidatePublicDiscoveryCache() {
-    _publicCacheEpoch++; _publicDiscoveryCache.clear(); clearPublicDiscoveryHttpCache(_dio);
+    return result;
   }
 
   Future<(List<PropertySummary>, bool)> advertiserListings(int id, {int page = 1, String? purpose}) async {
@@ -158,7 +115,7 @@ class PropertyRepository {
         'east': east,
       },
     };
-    return _cachedPublic<List<PropertyMarker>>('/properties/nearby', params, () async {
+    return _publicRequest<List<PropertyMarker>>(() async {
       final response = await _dio.get<Map<String, dynamic>>(
         '/properties/nearby',
         queryParameters: params,
@@ -174,7 +131,7 @@ class PropertyRepository {
 
   Future<List<PropertyMarker>> nearbyFiltered(Map<String, dynamic> filters, {CancelToken? cancelToken}) async {
     final params = Map<String, dynamic>.from(filters);
-    return _cachedPublic<List<PropertyMarker>>('/properties/nearby', params, () async {
+    return _publicRequest<List<PropertyMarker>>(() async {
       final response = await _dio.get<Map<String, dynamic>>('/properties/nearby', queryParameters: params, cancelToken: cancelToken,
         options: Options(listFormat: ListFormat.multiCompatible));
       ensurePropertyFilterContract(response, params);
@@ -255,7 +212,7 @@ class PropertyRepository {
     final hasCategoryFilters = filters.keys.any(_categorySpecificFilters.contains);
     final params = <String, dynamic>{...filters, 'page': page, 'per_page': 20, 'sort': 'latest',
       if (ranked) ...{'ranked_search': 1, 'ranking_version': 2}};
-    return _cachedPublic<(List<PropertySummary>, bool)>('/properties', params, () async {
+    return _publicRequest<(List<PropertySummary>, bool)>(() async {
       final response = await _dio.get<Map<String, dynamic>>('/properties', queryParameters: params, cancelToken: cancelToken,
         options: Options(listFormat: ListFormat.multiCompatible));
       ensurePropertyFilterContract(response, params, requireAcknowledgement: filters.containsKey('area_polygon'));
@@ -283,7 +240,7 @@ class PropertyRepository {
       final List<PropertySummary> pageRows = total is int && total >= rows.length
         ? PropertySearchPageRows(rows, total) : rows;
       return (pageRows, (meta['current_page'] as num? ?? 1) < (meta['last_page'] as num? ?? 1));
-    }, refresh: refresh, cancelToken: cancelToken);
+    }, cancelToken: cancelToken);
   }
 
   Future<Set<int>> publiclyVisibleIds(Iterable<int> propertyIds) async {
@@ -434,7 +391,6 @@ class PropertyRepository {
       data: form,
       options: await _listingUploadOptions(),
     );
-    _invalidatePublicDiscoveryCache();
     return _detailsFromResponse(response);
   }
 
@@ -468,7 +424,6 @@ class PropertyRepository {
       data: form,
       options: await _listingUploadOptions(),
     );
-    _invalidatePublicDiscoveryCache();
     return _detailsFromResponse(response);
   }
 
@@ -477,7 +432,6 @@ class PropertyRepository {
       '/properties/$propertyId',
       options: await _auth.requiredAuthOptions(),
     );
-    _invalidatePublicDiscoveryCache();
   }
 
   Future<PropertyIdentityResult> checkPropertyIdentity(int propertyId) async {
@@ -534,7 +488,6 @@ class PropertyRepository {
       data: {'publish_now': true, if (upgradeToBroker) 'upgrade_to_broker': true},
       options: await _auth.requiredAuthOptions(),
     );
-    _invalidatePublicDiscoveryCache();
     return response;
   }
 

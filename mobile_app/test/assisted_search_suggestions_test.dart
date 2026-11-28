@@ -4,7 +4,6 @@ import 'package:real_estate_mobile/features/discovery/data/marketplace_repositor
 
 // Public identities, independent of the presence of listings in each region.
 const _governorates = {
-  'AMANAT_AL_ASIMAH': 'أمانة العاصمة',
   'SANAA': 'صنعاء',
   'ADEN': 'عدن',
   'TAIZ': 'تعز',
@@ -62,8 +61,8 @@ void main() {
     expect(location.manual, isFalse);
   });
 
-  test('all 22 public registry identities produce examples, including Socotra', () {
-    expect(_regions, hasLength(22));
+  test('all 21 public registry identities produce examples, including Socotra', () {
+    expect(_regions, hasLength(21));
     for (final region in _regions) {
       final suggestions = AssistedSearchSuggestions.forLocation(
         HomeLocation(governorateCode: region.governorateCode, device: true),
@@ -103,7 +102,7 @@ void main() {
         HomeLocation(governorate: 'صنعاء', governorateCode: code, manual: true),
         regions: _regions,
       );
-      expect(suggestions.governorate, _governorates[code]);
+      expect(suggestions.governorate, _governorates[code == 'AMANAT_AL_ASIMAH' ? 'SANAA' : code]);
     }
   });
 

@@ -66,11 +66,12 @@ class SupportTeamController extends Controller
             'manager' => ['required', 'boolean'],
             'review_payments' => ['sometimes', 'boolean'],
             'review_listings' => ['sometimes', 'boolean'],
+            'review_reports' => ['sometimes', 'boolean'],
             'is_available' => ['sometimes', 'boolean'],
             'capacity' => ['sometimes', 'integer', 'min:1', 'max:50'],
         ]);
         $data = ['agent' => $request->boolean('agent'), 'manager' => $request->boolean('manager')];
-        foreach (['review_payments', 'review_listings', 'is_available'] as $field) {
+        foreach (['review_payments', 'review_listings', 'review_reports', 'is_available'] as $field) {
             if (array_key_exists($field, $validated)) $data[$field] = $request->boolean($field);
         }
         if (array_key_exists('capacity', $validated)) $data['capacity'] = $request->integer('capacity');

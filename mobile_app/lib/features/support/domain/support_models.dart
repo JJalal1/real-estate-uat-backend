@@ -30,6 +30,8 @@ class SupportCaseSummary {
     this.escalatedAt,
     this.createdAt,
     this.lastActivityAt,
+    this.lastMessagePreview,
+    this.unreadCount = 0,
   });
 
   final int id;
@@ -51,6 +53,8 @@ class SupportCaseSummary {
   final int escalationLevel;
   final DateTime? createdAt;
   final DateTime? lastActivityAt;
+  final String? lastMessagePreview;
+  final int unreadCount;
 
   bool get isEscalated => escalatedAt != null || escalationLevel > 0;
   bool get isClosed => status == 'resolved' || status == 'dismissed';
@@ -58,6 +62,8 @@ class SupportCaseSummary {
   factory SupportCaseSummary.fromJson(Map<String, dynamic> json) {
     return SupportCaseSummary(
       id: _int(json['id']),
+      lastMessagePreview: _nullable(json['last_message_preview']),
+      unreadCount: _int(json['unread_count']),
       reference: json['reference']?.toString() ?? '',
       kind: json['kind']?.toString() ?? 'support_ticket',
       subject: json['subject']?.toString() ?? '',

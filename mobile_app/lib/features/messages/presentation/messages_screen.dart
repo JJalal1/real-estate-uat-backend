@@ -15,6 +15,7 @@ import '../data/message_repository.dart';
 import '../data/unread_inbox_repository.dart';
 import '../domain/message_models.dart';
 import 'conversation_screen.dart';
+import '../../support/presentation/support_center_screen.dart';
 
 class MessagesScreen extends ConsumerWidget {
   const MessagesScreen({this.embedded = false, this.compact = false, super.key});
@@ -25,12 +26,15 @@ class MessagesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider).asData?.value;
     final actor = user?.id;
-    if (user?.hasMarketplaceProfessionalProfile == true) {
-      return const BrokerConnectionsScreen();
-    }
-    return actor == null ? const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')))
-      : _MessagesBody(key: ValueKey((actor, Stage6SecureSessionStore.instance.sessionEpoch)),
-          embedded: embedded, compact: compact);
+    if (actor == null) return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
+    final market = user!.hasMarketplaceProfessionalProfile
+        ? const BrokerConnectionsScreen()
+        : _MessagesBody(key: ValueKey((actor, Stage6SecureSessionStore.instance.sessionEpoch)), embedded: true, compact: compact);
+    return DefaultTabController(length: 2, key: ValueKey((actor, Stage6SecureSessionStore.instance.sessionEpoch)),
+      child: Scaffold(appBar: AppBar(title: embedded ? null : const Text('الرسائل'),
+        toolbarHeight: embedded ? 0 : null,
+        bottom: const TabBar(tabs: [Tab(text: 'محادثات العقارات'), Tab(text: 'الدعم')])),
+        body: TabBarView(children: [market, const SupportCenterScreen(embedded: true)])));
   }
 }
 

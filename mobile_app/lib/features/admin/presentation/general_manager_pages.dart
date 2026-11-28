@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:go_router/go_router.dart';
 
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
@@ -107,13 +108,13 @@ class GeneralManagerHomeScreen extends ConsumerWidget {
                   'العقارات المنشورة',
                   data.marketCount('published_properties'),
                   Icons.apartment_outlined,
-                  onTap: () => _openMarket(context, data)),
+                  onTap: () => context.push('/marketplace-section?section=latest')),
               _Metric('للبيع', data.marketCount('published_sale'),
                   Icons.sell_outlined,
-                  onTap: () => _openMarket(context, data)),
+                  onTap: () => context.push('/marketplace-section?section=sale')),
               _Metric('للإيجار', data.marketCount('published_rent'),
                   Icons.key_outlined,
-                  onTap: () => _openMarket(context, data)),
+                  onTap: () => context.push('/marketplace-section?section=rent')),
               _Metric('الدلالون الموثقون', data.marketCount('approved_brokers'),
                   Icons.real_estate_agent_outlined,
                   onTap: () => _openProfessionals(context, data)),
@@ -180,13 +181,13 @@ class GeneralManagerMarketScreen extends ConsumerWidget {
                   onTap: () => _openMarket(context, data)),
               _Metric('منشورة', data.marketCount('published_properties'),
                   Icons.verified_outlined,
-                  onTap: () => _openMarket(context, data)),
+                  onTap: () => context.push('/marketplace-section?section=latest')),
               _Metric('بيع', data.marketCount('published_sale'),
                   Icons.sell_outlined,
-                  onTap: () => _openMarket(context, data)),
+                  onTap: () => context.push('/marketplace-section?section=sale')),
               _Metric('إيجار', data.marketCount('published_rent'),
                   Icons.key_outlined,
-                  onTap: () => _openMarket(context, data)),
+                  onTap: () => context.push('/marketplace-section?section=rent')),
             ]),
             const SizedBox(height: 22),
             _SectionTitle('الدلالون والمكاتب',
@@ -1294,18 +1295,7 @@ void _openPeople(BuildContext context, GeneralManagerInsights data) =>
                       'إجمالي المستخدمين', data.overviewCount('users_total')),
                   _DataRow('جدد اليوم', data.todayCount('new_users'))
                 ])));
-void _openProfessionals(BuildContext context, GeneralManagerInsights data) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => _ExecutiveDetailScreen(
-                title: 'الدلالون والمكاتب',
-                icon: Icons.real_estate_agent_outlined,
-                rows: [
-                  _DataRow(
-                      'دلالون موثقون', data.marketCount('approved_brokers')),
-                  _DataRow('مكاتب موثقة', data.marketCount('approved_offices')),
-                  _DataRow('تحقق مهني معلق',
-                      data.marketCount('pending_professional_verifications'))
-                ])));
+void _openProfessionals(BuildContext context, GeneralManagerInsights data) => context.push('/brokers');
 void _openOperations(BuildContext context, GeneralManagerInsights data) =>
     Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => _ExecutiveDetailScreen(

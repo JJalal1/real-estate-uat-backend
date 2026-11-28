@@ -1,3 +1,9 @@
+# UAT 1857 candidate
+
+The Alazzi candidate starts from UAT 1856. Reporting a completed sale or rental closes public inventory immediately. A lower in-app amount requires confirmation before settlement. Historical confirmed terms remain authoritative. The Sana'a market uses one boundary for the city and surrounding governorate. Existing city codes continue to resolve for older clients. Team review delegation is scoped to individual memberships. The customer inbox and staff workspace reference the same support conversation.
+
+The spatial migration keeps historical IDs, listings, messages and ledger entries. The support migration adds membership flags and message retry keys. Source changes on the review branch precede UAT deployment, two-device acceptance and release approval.
+
 # UAT 1852 — Unified Sections and Support
 
 UAT 1852 combines the category release at `9b2e102` and the support wave at `101449b`, both based on Alazzi UAT 1850. The existing Android package and signing identity allow both installers in use to upgrade to the same build. The combined API needs the additive category facts and support interactions migrations before rollout.

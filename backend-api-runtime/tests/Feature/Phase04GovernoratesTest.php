@@ -14,11 +14,11 @@ class Phase04GovernoratesTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_all_22_governorates_are_selectable_without_any_listings_or_coverage_cells(): void
+    public function test_all_21_governorates_are_selectable_without_any_listings_or_coverage_cells(): void
     {
-        $rows = $this->getJson('/api/marketplace/locations')->assertOk()->assertJsonCount(22, 'data')->json('data');
-        $this->assertCount(22, array_unique(array_column($rows, 'governorate_code')));
-        $this->assertContains('أمانة العاصمة', array_column($rows, 'label'));
+        $rows = $this->getJson('/api/marketplace/locations')->assertOk()->assertJsonCount(21, 'data')->json('data');
+        $this->assertCount(21, array_unique(array_column($rows, 'governorate_code')));
+        $this->assertNotContains('أمانة العاصمة', array_column($rows, 'label'));
         $this->assertContains('صنعاء', array_column($rows, 'label'));
         $catalog = app(YemenGovernorateCatalog::class);
         foreach ($rows as $row) {
@@ -29,13 +29,13 @@ class Phase04GovernoratesTest extends TestCase
         $this->assertDatabaseCount('properties', 0);
         $this->assertDatabaseCount('geo_cells', 0);
         Governorate::where('code', 'ADEN')->update(['is_active' => false]);
-        $this->getJson('/api/marketplace/locations')->assertOk()->assertJsonCount(21, 'data');
+        $this->getJson('/api/marketplace/locations')->assertOk()->assertJsonCount(20, 'data');
         $this->getJson('/api/properties?governorate_code=ADEN')->assertUnprocessable();
     }
 
     public function test_gps_uses_reference_boundaries_not_nearest_ads_and_never_defaults_foreign_points_to_sanaa(): void
     {
-        foreach ([['AMANAT_AL_ASIMAH', 15.3694, 44.191], ['SANAA', 15.46, 44.36], ['DHAMAR', 14.55, 44.4], ['IBB', 13.9667, 44.1833], ['SOCOTRA', 12.65, 54.02]] as [$code, $lat, $lon]) {
+        foreach ([['SANAA', 15.3694, 44.191], ['SANAA', 15.46, 44.36], ['DHAMAR', 14.55, 44.4], ['IBB', 13.9667, 44.1833], ['SOCOTRA', 12.65, 54.02]] as [$code, $lat, $lon]) {
             $this->getJson('/api/marketplace/location-context?'.http_build_query(['latitude' => $lat, 'longitude' => $lon, 'accuracy_m' => 5]))
                 ->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertJsonPath('data.governorate_code', $code)
                 ->assertJsonPath('data.source', 'device')->assertJsonPath('data.needs_confirmation', false);
@@ -82,11 +82,14 @@ class Phase04GovernoratesTest extends TestCase
         }
         foreach (['AMANAT_AL_ASIMAH', 'SANAA', 'IBB'] as $i => $code) {
             $query = http_build_query(['ranked_search' => 1, 'governorate_code' => $code]);
-            $list = $this->getJson('/api/properties?'.$query)->assertOk()->assertJsonPath('meta.exact_total', 1)->assertJsonPath('data.0.id', $ids[$i])->json();
-            $this->assertSame(1, app(\App\Services\SavedPropertySearchService::class)->matchingCount(['governorate_code' => $code]));
-            $this->assertSame($code, app(\App\Services\SmartSearchService::class)->validate(['governorate_code' => $code])['governorate_code']);
-            $this->assertSame($list, $this->getJson('/api/properties/nearby?'.$query)->assertOk()->json());
-            $this->getJson('/api/marketplace?governorate_code='.$code)->assertOk()->assertJsonPath('data.sections.latest.0.id', $ids[$i]);
+            $expected = $code === 'IBB' ? [$ids[2]] : [$ids[0],$ids[1]];
+            $list = $this->getJson('/api/properties?'.$query)->assertOk()->assertJsonPath('meta.exact_total',count($expected))->json();
+            $this->assertEqualsCanonicalizing($expected,array_column($list['data'],'id'));
+            $this->assertSame(count($expected), app(\App\Services\SavedPropertySearchService::class)->matchingCount(['governorate_code'=>$code]));
+            $this->assertSame($code === 'IBB' ? 'IBB' : 'SANAA',app(\App\Services\SmartSearchService::class)->validate(['governorate_code'=>$code])['governorate_code']);
+            $this->assertSame($list,$this->getJson('/api/properties/nearby?'.$query)->assertOk()->json());
+            $rows = $this->getJson('/api/marketplace?governorate_code='.$code)->assertOk()->json('data.sections.latest');
+            $this->assertEqualsCanonicalizing($expected,array_column($rows,'id'));
         }
         $before = Property::findOrFail($ids[2]);
         $before->update(['address' => 'محافظة أخرى، شارع افتراضي']);

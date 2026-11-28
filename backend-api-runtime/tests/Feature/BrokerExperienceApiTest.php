@@ -222,12 +222,12 @@ class BrokerExperienceApiTest extends TestCase
         $thread = $this->conversation($buyerHeaders, $property);
         $id = $this->withHeaders($brokerHeaders)->postJson('/api/broker/customers/'.$thread.'/completed-deal', [
             'basis_amount' => 82000,
-        ])->assertCreated()->assertJsonPath('data.price_confirmation_required', false)
-            ->assertJsonPath('data.status', 'confirmed')->json('data.id');
+        ])->assertCreated()->assertJsonPath('data.price_confirmation_required', true)
+            ->assertJsonPath('data.status', 'pending_customer')->json('data.id');
         $url = '/api/broker/deals/'.$id;
         $this->flushHeaders()->getJson('/api/properties/'.$property->id)->assertNotFound();
-        $this->assertDatabaseCount('property_platform_receivables', 1);
-        $this->assertDatabaseCount('support_cases', 0);
+        $this->assertDatabaseCount('property_platform_receivables', 0);
+        $this->assertDatabaseCount('support_cases', 1);
 
         // A later price edit must not change the original listing amount for this deal.
         $property->forceFill(['price' => 125000])->saveQuietly();
@@ -345,7 +345,10 @@ class BrokerExperienceApiTest extends TestCase
         $id=(int)$result->json('data.id');
         $this->withHeaders($outsiderHeaders)->getJson('/api/broker/deals/'.$id)->assertNotFound();
         $this->withHeaders($brokerHeaders)->postJson('/api/broker/deals/'.$id.'/decision',['confirmed'=>true])->assertForbidden();
-        $this->assertDatabaseCount('property_platform_receivables',1);
+        $this->assertDatabaseCount('property_platform_receivables',0);
+        $this->assertDatabaseCount('support_cases',1);
+        $this->assertDatabaseHas('properties',['id'=>$property->id,'availability_status'=>'sold']);
+        $this->assertHiddenFromMarket($property);
         $this->withHeaders($customerHeaders)->postJson('/api/broker/deals/'.$id.'/decision',['confirmed'=>true])->assertOk()->assertJsonPath('data.status','confirmed');
         $this->withHeaders($customerHeaders)->postJson('/api/broker/deals/'.$id.'/decision',['confirmed'=>true])->assertOk();
         $this->assertDatabaseCount('broker_deal_outcomes',1);
@@ -400,6 +403,20 @@ class BrokerExperienceApiTest extends TestCase
         $this->assertDatabaseCount('broker_deal_outcomes',1);
     }
 
+    private function assertHiddenFromMarket(Property $property): void
+    {
+        $this->flushHeaders();
+        foreach (['/api/properties?search='.rawurlencode($property->title), '/api/properties?ranked_search=1',
+            '/api/properties?advertiser_id='.$property->user_id, '/api/properties/nearby?latitude=15.35&longitude=44.2'] as $url) {
+            $rows = $this->getJson($url)->assertOk()->json('data');
+            $this->assertNotContains($property->id,array_column($rows, 'id'),$url);
+        }
+        $sections = $this->getJson('/api/marketplace')->assertOk()->json('data.sections');
+        foreach ($sections as $rows) $this->assertNotContains($property->id,array_column($rows,'id'));
+        $this->getJson('/api/properties/visible?ids[]='.$property->id)->assertOk()->assertJsonCount(0,'data.property_ids');
+        $this->getJson('/api/properties/'.$property->id)->assertNotFound();
+    }
+
     public function test_external_closure_creates_only_a_linked_customer_contact_for_support(): void
     {
         [$broker, $brokerHeaders] = $this->actor('external-close-broker', true);
@@ -415,6 +432,8 @@ class BrokerExperienceApiTest extends TestCase
             'property_ids' => [$unlinked->id], 'state' => 'rented',
         ])->assertOk();
 
+        $this->assertHiddenFromMarket($linked);
+        $this->assertHiddenFromMarket($unlinked);
         $case = SupportCase::query()->where('reason_code', 'external_listing_closure')->sole();
         $this->assertSame((int) $customer->id, (int) $case->requester_user_id);
         $this->assertSame((int) $linked->id, (int) $case->target_id);

@@ -2,7 +2,7 @@ name: Alazzi broker preview
 
 on:
   push:
-    branches: ['العزي', 'work/alazzi-marketplace-1847', 'work/alazzi-account-smart-search-1848', 'work/alazzi-ui-parity-1849', 'work/alazzi-category-filters-1851', 'work/alazzi-polish-1853']
+    branches: ['العزي', 'work/alazzi-marketplace-1847', 'work/alazzi-account-smart-search-1848', 'work/alazzi-ui-parity-1849', 'work/alazzi-category-filters-1851', 'work/alazzi-polish-1853', 'work/alazzi-support-sanaa-1857']
     paths:
       - 'mobile_app/**'
       - 'backend-api-runtime/**'
@@ -70,6 +70,8 @@ jobs:
           tests/Feature/EmailLoginAndNameTest.php
           tests/Feature/SpokenSearchCityTest.php
           tests/Feature/Phase04GovernoratesTest.php
+          tests/Feature/UatSupportTeamAdministrationApiTest.php
+          tests/Feature/UatListingSupportClaimApiTest.php
           tests/Feature/UatAccountTypesBrokerKycApiTest.php
           --display-warnings --fail-on-warning --fail-on-risky
       - name: Exercise the broker API on PostgreSQL and PostGIS
@@ -95,6 +97,8 @@ jobs:
           tests/Feature/EmailLoginAndNameTest.php
           tests/Feature/SpokenSearchCityTest.php
           tests/Feature/Phase04GovernoratesTest.php
+          tests/Feature/UatSupportTeamAdministrationApiTest.php
+          tests/Feature/UatListingSupportClaimApiTest.php
           tests/Feature/UatAccountTypesBrokerKycApiTest.php
           --display-warnings --fail-on-warning --fail-on-risky
 

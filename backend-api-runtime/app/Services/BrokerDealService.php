@@ -46,6 +46,8 @@ class BrokerDealService
             abort_if(BrokerDealOutcome::query()->where('property_id', $property->id)
                 ->whereIn('status', ['pending_customer', 'disputed'])->exists(),
                 409, 'هناك طلب صفقة لهذا الإعلان قيد المراجعة.');
+            abort_if(in_array($property->availability_status, ['sold', 'rented'], true),
+                409, 'سبق إغلاق هذا الإعلان.');
             $frozenTerm = $thread->sai_term_id ? PropertySaiTerm::query()->find($thread->sai_term_id) : null;
             if ($frozenTerm?->sai_amount_type === 'fixed' && $frozenTerm->fixed_sai_currency !== $property->currency) {
                 throw new ConflictHttpException('عملة الصفقة لا تطابق عملة مبلغ السعي المحفوظ لهذه المحادثة.');
@@ -63,6 +65,7 @@ class BrokerDealService
             $basis = round($amount ?? $listingPrice, 2);
             abort_unless($listingPrice > 0, 422, 'أضف سعر الإعلان قبل تسجيل نتيجة الصفقة.');
             abort_unless($basis > 0, 422, 'أدخل مبلغ صفقة صحيحًا.');
+            $needsConfirmation = $basis < $listingPrice;
             $customer = User::query()->findOrFail($customerId);
             $outcome = BrokerDealOutcome::query()->create([
                 'reference'=>'DEAL-'.strtoupper(Str::random(12)), 'property_id'=>$property->id,
@@ -74,17 +77,26 @@ class BrokerDealService
                     'listing_price'=>$listingPrice > 0 ? $listingPrice : null,
                     'listing_currency'=>$listingPrice > 0 ? $property->currency : null,
                     'record_kind'=>'app_customer_transaction_result','basis'=>$property->purpose === 'rent' ? 'monthly_rent' : 'sale_price',
-                    'price_confirmation_required'=>false],
+                    'price_confirmation_required'=>$needsConfirmation, 'closed_at_report'=>true],
                 'advertiser_confirmed_at'=>now(),
                 'advertiser_attention_revision'=>1,
             ]);
             $this->closeListing($actor, $property, $outcome, $request);
-            $this->confirmOutcome($outcome, $request);
-            $this->notifications->create(
-                $customerId, 'broker_deal_result', 'تم تسجيل صفقة العقار',
-                'سُجلت صفقة العقار المرتبطة بمحادثتك ويمكنك مراجعة تفاصيلها.',
-                'broker_deal_outcome', $outcome->id, $this->notificationData($outcome),
-            );
+            if ($needsConfirmation) {
+                $case = $this->support->create($customer, 'support_ticket', 'تأكيد مبلغ صفقة عقارية',
+                    'سجّل المعلن إتمام الصفقة بمبلغ أقل من سعر الإعلان. يرجى مراجعة المبلغ وتأكيده.',
+                    'broker_deal_outcome', $outcome->id, self::PRICE_CONFIRMATION_REASON, 'normal', $request,
+                    initiator: $actor);
+                $outcome->forceFill(['support_case_id' => $case->id])->save();
+                $this->notifications->create($customerId, 'broker_deal_confirmation', 'أكّد مبلغ الصفقة',
+                    'راجع المبلغ الذي سجله المعلن في محادثة العقار.', 'broker_deal_outcome', $outcome->id,
+                    $this->notificationData($outcome));
+            } else {
+                $this->confirmOutcome($outcome, $request);
+                $this->notifications->create($customerId, 'broker_deal_result', 'تم تسجيل صفقة العقار',
+                    'سُجلت صفقة العقار المرتبطة بمحادثتك ويمكنك مراجعة تفاصيلها.', 'broker_deal_outcome',
+                    $outcome->id, $this->notificationData($outcome));
+            }
             $this->audit->record($actor,'broker.deal_reported',$outcome,
                 ['thread_id'=>$thread->id,'status'=>$outcome->status],$request,$customerId);
             return $outcome;
@@ -157,7 +169,7 @@ class BrokerDealService
             $this->tasks->assertTaskExecution($actor,$claimed,$actingAsAgent);
             $priceReview = $locked->requiresPriceConfirmation() && $case->reason_code === self::PRICE_CONFIRMATION_REASON;
             $acceptableStatuses = match ($decision) {
-                'approve' => $priceReview ? ['pending_customer'] : [],
+                'approve' => $priceReview ? ['pending_customer', 'disputed'] : [],
                 'cancel' => $priceReview ? ['pending_customer', 'disputed'] : ['disputed'],
                 default => ['disputed'],
             };
@@ -179,7 +191,7 @@ class BrokerDealService
             } else {
                 $locked->forceFill(['status'=>$decision === 'retry' ? 'pending_customer' : 'cancelled'])->save();
             }
-            if ($decision === 'cancel' && !$locked->requiresPriceConfirmation()) {
+            if ($decision === 'cancel' && (!$priceReview || ($locked->snapshot['closed_at_report'] ?? false))) {
                 // A rejected completion claim can be made available again only by normal advertiser confirmation.
                 $property->forceFill(['availability_status'=>'paused','availability_due_at'=>null,'availability_notified_at'=>null])->saveQuietly();
                 PropertyDiscoveryFilterService::refreshNearbyVisibilityAfterCommit();
@@ -235,6 +247,9 @@ class BrokerDealService
         abort_unless($property->purpose === $outcome->transaction_type && $property->currency === $outcome->currency,
             409, 'تغيّر نوع الإعلان أو عملته منذ تسجيل الصفقة.');
         $state = $property->purpose === 'rent' ? 'rented' : 'sold';
+        if ($property->availability_status === $state && ($outcome->snapshot['closed_at_report'] ?? false)) {
+            return;
+        }
         $this->availability->change($advertiser, [(int) $property->id], $state, $request, auditActor: $request->user());
     }
 

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/platform/client_request_key.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../../core/theme/app_theme.dart';
@@ -499,6 +500,9 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
   }
 
   Future<void> _supportCaseDialog(SupportTaskItem task) async {
+    final caseId = task.sourceType == 'listing_review' ? (task.metadata['conversation_case_id'] as num?)?.toInt() : task.sourceId;
+    if (caseId == null) return;
+    final keys = <String,String>{};
     final actor = ref.read(authControllerProvider).asData?.value?.id;
     if (actor == null) return;
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
@@ -516,7 +520,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
 
     SupportCaseDetails details;
     try {
-      details = await support.adminDetails(task.sourceId);
+      details = await support.adminDetails(caseId);
     } catch (error) {
       if (current()) _message(friendlyApiError(error));
       return;
@@ -533,19 +537,20 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
         },
         onSuggest: () {
           verify();
-          return support.suggestReply(task.sourceId);
+          return support.suggestReply(caseId);
         },
         onReply: (text) {
           verify();
-          return support.adminReply(task.sourceId, text);
+          return support.adminReply(caseId, text, clientKey: keys.putIfAbsent(text, newClientRequestKey))
+              .then((sent) { keys.remove(text); return sent; });
         },
         onInternalNote: (text) {
           verify();
-          return support.internalNote(task.sourceId, text);
+          return support.internalNote(caseId, text);
         },
         onStatus: (status) async {
           verify();
-          await support.setStatus(task.sourceId, status);
+          await support.setStatus(caseId, status);
         },
         onDealResolution: details.summary.targetType == 'broker_deal_outcome'
             ? (decision, note) {
@@ -590,6 +595,9 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
                   onTap: () => Navigator.pop(sheetContext,
                       task.awaitingExecutiveDecision ? 'executive' : 'forward_executive'),
                 ),
+              if (task.sourceType == 'listing_review' && task.metadata['conversation_case_id'] != null && task.isMine && !task.canClaim)
+                ListTile(leading: const Icon(Icons.chat_outlined), title: const Text('محادثة المعلن'),
+                  onTap: () => Navigator.pop(sheetContext,'correction_chat')),
               if (manager)
                 ListTile(
                   leading: const EbrokerIcon(Icons.flag_outlined),
@@ -691,6 +699,9 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
           break;
         case 'assign':
           await _assign(task);
+          break;
+        case 'correction_chat':
+          await _supportCaseDialog(task);
           break;
         case 'classify':
           await _classify(task);
@@ -996,7 +1007,7 @@ class _TaskCard extends StatelessWidget {
     final canAssign = manager && task.assignedToUserId == null && !task.isClosed && task.status != 'escalated';
     final subtitle = [if (!task.subject.startsWith(type)) type,
         if ((manager ? task.assignedToName : task.requesterName) case final name?) name,
-        if (task.governorateName case final governorate?) governorate].join(' · ');
+        task.governorateName ?? 'يلزم تحديد المحافظة'].join(' · ');
     final label = task.isClosed ? 'التفاصيل' : canAssign ? 'إسناد' :
       manager && task.status == 'escalated' ? 'مراجعة' : task.canClaim && !manager ? 'استلم' : 'فتح';
     final action = canAssign ? onAssign : task.canClaim && !manager ? onClaim

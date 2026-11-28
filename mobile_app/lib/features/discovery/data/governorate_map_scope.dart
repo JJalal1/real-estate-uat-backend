@@ -1,3 +1,4 @@
+import '../../regions/domain/sanaa_region.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -55,7 +56,7 @@ class GovernorateMapScope {
   /// Work on a copy, so an enclosing Home, map or saved search retains its scope.
   static Future<SmartSearchFilters> reconcile(SmartSearchFilters filters, String provinceCode) async {
     final regions = await _boundaries();
-    final province = regions[provinceCode];
+    final province = regions[SanaaRegion.code(provinceCode)];
     if (province == null) throw StateError('Unknown governorate boundary: $provinceCode');
     var remaining = province;
     final values = Map<String, dynamic>.of(filters.values);

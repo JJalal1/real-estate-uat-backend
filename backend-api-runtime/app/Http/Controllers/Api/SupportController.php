@@ -44,7 +44,12 @@ class SupportController extends Controller
     public function mine(Request $request): JsonResponse
     {
         /** @var User $user */ $user=$request->user();
-        $page=SupportCase::query()->where('requester_user_id',$user->id)->latest('id')->paginate(max(1,min((int)$request->input('per_page',30),50)));
+        $public = SupportCaseMessage::query()->whereColumn('support_case_id','support_cases.id')->where('is_internal',false)->latest('id')->limit(1);
+        $page=SupportCase::query()->where('requester_user_id',$user->id)->select('support_cases.*')
+            ->addSelect(['last_message_preview'=>(clone $public)->select('body'), 'visible_activity_at'=>(clone $public)->select('created_at'),
+                'unread_count'=>DB::table('user_notifications')->selectRaw('count(*)')->whereColumn('entity_id','support_cases.id')
+                    ->where('user_id',$user->id)->where('entity_type','support_case')->where('type','support_reply')->whereNull('read_at')])
+            ->orderByDesc('visible_activity_at')->latest('id')->paginate(max(1,min((int)$request->input('per_page',30),50)));
         return response()->json([
             'data'=>collect($page->items())->map(fn(SupportCase $case)=>$this->summary($case))->values(),
             'meta'=>['current_page'=>$page->currentPage(),'last_page'=>$page->lastPage(),'total'=>$page->total()],
@@ -67,6 +72,11 @@ class SupportController extends Controller
         $user = $request->user();
         $case = $this->files->withUpload($request->file('attachment'), function () use ($user, $v, $request): array {
             User::query()->lockForUpdate()->findOrFail($user->id);
+            $review = null;
+            if ($targetType === 'listing') {
+                $property = Property::query()->where('user_id',$user->id)->lockForUpdate()->findOrFail($targetId);
+                if ($property->review_status === 'returned_for_correction') $review = $this->tasks->projectListing($property);
+            }
             $existing = SupportCase::query()->where('requester_user_id', $user->id)
                 ->where('intake_key', $v['client_key'])->first();
             if ($existing) return [$existing, null];
@@ -233,11 +243,13 @@ class SupportController extends Controller
         $case = DB::transaction(function () use ($request, $user, $targetType, $targetId, $title, $description): SupportCase {
             User::query()->lockForUpdate()->findOrFail($user->id);
             $existing = SupportCase::query()->where('requester_user_id', $user->id)
-                ->where('target_type', $targetType)->where('target_id', $targetId)->where('reason_code', 'decision_review')
+                ->where('target_type', $targetType)->where('target_id', $targetId)
+                ->when($review, fn ($query) => $query->where('review_task_id',$review->id), fn ($query) => $query->whereNull('review_task_id'))
+                ->whereIn('reason_code', ['decision_review','listing_correction'])
                 ->whereIn('status', SupportCaseService::ACTIVE_STATUSES)->first();
 
             return $existing ?? $this->support->create($user, 'support_ticket', $title, $description, $targetType,
-                $targetId, 'decision_review', 'normal', $request, channel: 'human');
+                $targetId, $review ? 'listing_correction' : 'decision_review', 'normal', $request, channel: 'human', reviewTaskId: $review?->id);
         });
 
         return response()->json(['data' => $this->detail($case, false)]);
@@ -247,16 +259,24 @@ class SupportController extends Controller
     {
         /** @var User $user */ $user=$request->user();
         abort_unless((int)$case->requester_user_id===(int)$user->id,404);
-        return response()->json(['data'=>$this->detail($case,false)]);
+        return DB::transaction(function () use ($case, $user): JsonResponse {
+            $current = SupportCase::query()->where('requester_user_id',$user->id)->lockForUpdate()->findOrFail($case->id);
+            DB::table('user_notifications')->where('user_id',$user->id)->where('type','support_reply')
+                ->where('entity_type','support_case')->where('entity_id',$case->id)->whereNull('read_at')->update(['read_at'=>now()]);
+            return response()->json(['data'=>$this->detail($current,false)]);
+        });
     }
 
     public function replyMine(Request $request, SupportCase $case): JsonResponse
     {
         /** @var User $user */ $user=$request->user();
         abort_unless((int) $case->requester_user_id === (int) $user->id, 404);
-        $v = $request->validate(['body' => ['required', 'string', 'min:2', 'max:5000'], 'attachment' => SupportCaseFiles::RULES]);
+        $v = $request->validate(['body' => ['required', 'string', 'min:2', 'max:5000'], 'client_key'=>['nullable','string','max:90'], 'attachment' => SupportCaseFiles::RULES]);
         $case = $this->files->withUpload($request->file('attachment'), function () use ($user, $case, $v, $request): array {
-            $updated = $this->support->requesterReply($user, $case, trim($v['body']), $request);
+            $case = SupportCase::query()->where('requester_user_id',$user->id)->lockForUpdate()->findOrFail($case->id);
+            $key = $v['client_key'] ?? null;
+            if ($this->support->sentMessage($case,$user,$key,trim($v['body']))) return [$case,null];
+            $updated = $this->support->requesterReply($user, $case, trim($v['body']), $request, $key);
 
             return [$updated, $this->files->lastMessage($updated)];
         });
@@ -313,7 +333,9 @@ class SupportController extends Controller
         /** @var User $actor */ $actor=$request->user();
         $this->assertLinkedCaseAccess($actor, $case);
         $validated=$request->validate(['body'=>['required','string','min:2','max:5000']]);
-        $case=$this->support->staffReply($actor,$case,trim($validated['body']),$request);
+        $key = $request->validate(['client_key'=>['nullable','string','max:90']])['client_key'] ?? null;
+        $this->tasks->assertCaseAccess($actor, $case);
+        $case=$this->support->staffReply($actor,$case,trim($validated['body']),$request,$key);
         return response()->json(['message'=>'Support reply sent.','data'=>$this->detail($case,true)]);
     }
 
@@ -499,12 +521,13 @@ class SupportController extends Controller
     {
         return [
             'id'=>$case->id,'reference'=>$case->reference,'kind'=>$case->kind,'channel'=>$case->channel,'subject'=>$case->subject === 'Conversation complaint' ? 'بلاغ عن محادثة' : $case->subject,
+            'last_message_preview'=>mb_substr((string)$case->last_message_preview,0,150),'unread_count'=>(int)$case->unread_count,
             'target_type'=>$case->target_type,'target_id'=>$case->target_id,'reason_code'=>$case->reason_code,
             'status'=>$case->status,'priority'=>$case->priority,'assigned_to_user_id'=>$case->assigned_to_user_id,
             'assigned_to_name'=>$case->assigned_to_name_snapshot,'sla_due_at'=>$case->sla_due_at?->toIso8601String(),
             'first_response_at'=>$case->first_response_at?->toIso8601String(),'resolved_at'=>$case->resolved_at?->toIso8601String(),
             'escalated_at'=>$case->escalated_at?->toIso8601String(),'escalation_level'=>(int)$case->escalation_level,
-            'created_at'=>$case->created_at?->toIso8601String(),'last_activity_at'=>$case->last_activity_at?->toIso8601String(),
+            'created_at'=>$case->created_at?->toIso8601String(),'last_activity_at'=>$case->visible_activity_at ?? $case->last_activity_at?->toIso8601String(),
         ];
     }
 

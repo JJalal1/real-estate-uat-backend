@@ -121,6 +121,14 @@ class PropertyController extends Controller
             ->header('Cache-Control', 'no-store');
     }
 
+    private function visibleCachedRows(array $rows): array
+    {
+        if (!$rows) return [];
+        // Local spatial caches on other API workers may predate a committed sale.
+        $visible = Property::query()->publiclyVisible()->whereIntegerInRaw('id',array_column($rows,'id'))->pluck('id')->flip();
+        return array_values(array_filter($rows, fn ($row) => $visible->has($row['id'])));
+    }
+
     public function nearby(Request $request): JsonResponse
     {
         // Ranked consumers use exactly the same ordered pages and summary
@@ -172,7 +180,7 @@ class PropertyController extends Controller
             $cache = Cache::store('file');
             $cached = $cache->get($cacheKey);
             if (is_array($cached)) {
-                return response()->json(['data' => $cached], 200, [
+                return response()->json(['data' => $this->visibleCachedRows($cached)], 200, [
                     'Cache-Control' => 'public, max-age=0, must-revalidate',
                     'X-Aqer-Nearby-Cache' => 'HIT',
                     'X-Aqer-Filter-Contract' => '2',
@@ -214,7 +222,7 @@ class PropertyController extends Controller
                     12,
                     function () use ($cache, $cacheKey, $load): array {
                         $cached = $cache->get($cacheKey);
-                        if (is_array($cached)) return $cached;
+                        if (is_array($cached)) return $this->visibleCachedRows($cached);
 
                         $properties = $load();
                         $cache->put($cacheKey, $properties, 10);

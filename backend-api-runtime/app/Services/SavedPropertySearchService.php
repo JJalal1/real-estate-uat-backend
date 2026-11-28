@@ -14,6 +14,7 @@ class SavedPropertySearchService
 
     public function normalizeFilters(array $filters): array
     {
+        $filters = SanaaRegion::fields($filters);
         $allowed = array_keys(app(PropertyDiscoveryFilterService::class)->rules());
         $normalized = [];
         foreach ($allowed as $key) {

@@ -67,9 +67,9 @@ class SupportRepository {
     return _details(response.data);
   }
 
-  Future<SupportCaseDetails> reply(int caseId, String body, {String? attachment}) =>
+  Future<SupportCaseDetails> reply(int caseId, String body, {String? attachment, String? clientKey}) =>
       _casePost('/support/cases/$caseId/messages',
-          data: {'body': body.trim()}, attachment: attachment);
+          data: {'body': body.trim(), if (clientKey != null) 'client_key': clientKey}, attachment: attachment);
 
   Future<SupportCaseDetails> openInteraction(String channel, String body, String clientKey,
       {String? attachment}) => _casePost('/support/interactions',
@@ -199,9 +199,9 @@ class SupportRepository {
   Future<SupportCaseDetails> start(int caseId) =>
       _casePost('/admin/support/cases/$caseId/start');
 
-  Future<SupportCaseDetails> adminReply(int caseId, String body) =>
+  Future<SupportCaseDetails> adminReply(int caseId, String body, {String? clientKey}) =>
       _casePost('/admin/support/cases/$caseId/reply',
-          data: {'body': body.trim()});
+          data: {'body': body.trim(), if (clientKey != null) 'client_key': clientKey});
 
   Future<SupportCaseDetails> internalNote(int caseId, String body) =>
       _casePost('/admin/support/cases/$caseId/note',

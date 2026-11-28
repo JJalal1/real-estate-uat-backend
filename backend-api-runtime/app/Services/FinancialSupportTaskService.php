@@ -58,7 +58,7 @@ class FinancialSupportTaskService
             $teamId = $task->support_team_id;
             if (! $teamId || (! $task->assigned_to_user_id && in_array($status, SupportTaskService::INBOX_STATUSES, true))) {
                 $governorateId = $this->routing->listingGovernorateId($property);
-                $teamId = $this->routing->teamId($governorateId);
+                $teamId = $this->routing->teamId($governorateId, 'payment_review');
             }
 
             $task->forceFill([
@@ -115,7 +115,7 @@ class FinancialSupportTaskService
             foreach ($tasks as $task) {
                 $property = $properties->get($propertyIds->get($task->source_id));
                 $governorateId = $this->routing->listingGovernorateId($property);
-                if ($governorateId !== null && ($teamId = $this->routing->teamId($governorateId)) !== null) {
+                if ($governorateId !== null && ($teamId = $this->routing->teamId($governorateId, 'payment_review')) !== null) {
                     $this->unroutedPaymentTasks()->whereKey($task->id)->update([
                         'support_team_id' => $teamId,
                         'governorate_id' => $governorateId,
@@ -192,6 +192,7 @@ class FinancialSupportTaskService
             }
             $member = DB::table('support_team_members')->where('support_team_id', $locked->support_team_id)
                 ->where('user_id', $assignee->id)->where('member_role', 'agent')->where('is_available', true)->exists();
+            $member = $member && $this->routing->eligibleAgents('payment_review', true)->where('team.id',$locked->support_team_id)->where('member.user_id',$assignee->id)->exists();
             abort_unless($member, 422, 'الموظف غير متاح في فريق هذه المهمة.');
 
             $from = $locked->status;
@@ -302,6 +303,8 @@ class FinancialSupportTaskService
             ? $this->routing->managedTeamIds($actor)
             : $this->routing->memberTeamIds($actor, agentsOnly: true);
         abort_unless(in_array((int) $task->support_team_id, $teamIds, true), 403);
+        if (!$managerScope) abort_unless($this->routing->eligibleAgents('payment_review')->where('team.id',$task->support_team_id)
+            ->where('member.user_id',$actor->id)->exists(), 403);
     }
     private function event(SupportTask $task,?User $actor,string $event,?string $from,?string $to,array $metadata=[]):void{SupportTaskEvent::query()->create(['support_task_id'=>$task->id,'actor_user_id'=>$actor?->id,'actor_name_snapshot'=>$actor?->name,'event'=>$event,'from_status'=>$from,'to_status'=>$to,'metadata'=>$metadata?:null,'created_at'=>now()]);}
 }

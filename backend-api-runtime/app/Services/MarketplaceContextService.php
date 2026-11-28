@@ -11,6 +11,7 @@ class MarketplaceContextService
 
     public function resolve(array $input): array
     {
+        $input = SanaaRegion::fields($input);
         if (isset($input['latitude'], $input['longitude'])) {
             $result = $this->catalog->locate((float) $input['latitude'], (float) $input['longitude'], isset($input['accuracy_m']) ? (float) $input['accuracy_m'] : null);
             $row = collect($this->locations())->firstWhere('governorate_code', $result['code']);
@@ -25,7 +26,7 @@ class MarketplaceContextService
             return array_merge($row, ['source' => 'manual', 'needs_confirmation' => false]);
         }
         // Disclosed initial browsing context, never a fabricated GPS result.
-        return ['governorate' => 'أمانة العاصمة', 'governorate_code' => 'AMANAT_AL_ASIMAH', 'label' => 'أمانة العاصمة', 'source' => 'default', 'needs_confirmation' => false];
+        return ['governorate' => 'صنعاء', 'governorate_code' => 'SANAA', 'label' => 'صنعاء', 'source' => 'default', 'needs_confirmation' => false];
     }
 
     public function locations(): array

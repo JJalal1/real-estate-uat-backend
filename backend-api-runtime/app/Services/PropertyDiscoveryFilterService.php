@@ -84,7 +84,7 @@ class PropertyDiscoveryFilterService
         $validated=app(DynamicPropertySchema::class)->filters($validated);
         if (isset($validated['advertiser_id'])) $query->where('user_id', $validated['advertiser_id']);
         if (! empty($validated['governorate_code'])) {
-            // Explicit picker/GPS identity is spatial and never aliases Sanaa province to the capital.
+            // Picker, GPS and historical city codes share the current market boundary.
             app(YemenGovernorateCatalog::class)->apply($query, $validated['governorate_code']);
         } elseif (! empty($validated['governorate'])) {
             $name = $validated['governorate'];
@@ -210,7 +210,7 @@ class PropertyDiscoveryFilterService
 
     public function normalizedArabicSql(string $column): string
     {
-        if (!in_array($column, ['title', 'description', 'address'], true)) {
+        if (!in_array($column, ['title', 'description', 'address', 'name'], true)) {
             throw new \InvalidArgumentException('Only fixed discovery text columns may be normalized.');
         }
         $expression = "LOWER(COALESCE({$column}, ''))";

@@ -268,12 +268,14 @@ class SupportWorkspaceRepository {
     required bool manager,
     required bool reviewPayments,
     required bool reviewListings,
+    bool reviewReports = true,
   }) async {
     await _workspaceData('PUT', '/admin/workspace/teams/$teamId/membership/$userId', body: {
       'agent': agent,
       'manager': manager,
       if (agent) 'review_payments': reviewPayments,
       if (agent) 'review_listings': reviewListings,
+      if (agent) 'review_reports': reviewReports,
     });
   }
 

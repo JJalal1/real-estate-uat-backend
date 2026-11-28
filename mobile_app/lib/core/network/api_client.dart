@@ -76,7 +76,6 @@ final dioProvider = Provider<Dio>((ref) {
     ),
   );
   dio.interceptors.add(OfflineHttpInterceptor(ref.watch(offlineStoreProvider), ref.read(offlineConnectionProvider.notifier)));
-  dio.interceptors.add(_NearbyRequestCacheInterceptor());
   dio.interceptors.add(_RequestTimingInterceptor());
   if (UatNetworkTrace.enabled) {
     dio.interceptors.add(PublicNetworkTraceInterceptor(Uri.parse(dio.options.baseUrl)));
@@ -84,84 +83,6 @@ final dioProvider = Provider<Dio>((ref) {
   ref.onDispose(() => dio.close(force: true));
   return dio;
 });
-
-/// A listing mutation invalidates both repository and HTTP nearby caches.
-void clearPublicDiscoveryHttpCache(Dio dio) {
-  for (final interceptor in dio.interceptors.whereType<_NearbyRequestCacheInterceptor>()) {
-    interceptor.clear();
-  }
-}
-
-class _NearbyRequestCacheInterceptor extends Interceptor {
-  static const _ttl = Duration(seconds: 8);
-  final Map<String, _CachedNearbyResponse> _cache = {};
-  int _epoch = 0;
-  void clear() { _epoch++; _cache.clear(); }
-
-  @override
-  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    if (!options.path.endsWith('/properties/nearby')) {
-      handler.next(options);
-      return;
-    }
-
-    final params = Map<String, dynamic>.from(options.queryParameters);
-    for (final key in const ['latitude', 'longitude']) {
-      final value = _asDouble(params[key]);
-      if (value != null) {
-        params[key] = (value * 1000).round() / 1000;
-      }
-    }
-    options.queryParameters = params;
-
-    final key = options.uri.toString();
-    final cached = _cache[key];
-    final now = DateTime.now();
-    if (cached != null && now.difference(cached.createdAt) <= _ttl) {
-      handler.resolve(
-        Response<dynamic>(
-          requestOptions: options,
-          data: cached.data,
-          statusCode: cached.statusCode,
-          statusMessage: 'OK (nearby cache)',
-          extra: {'http_memory_cache': true},
-        ),
-      );
-      return;
-    }
-    if (cached != null) _cache.remove(key);
-    options.extra['_nearby_cache_key'] = key;
-    options.extra['_nearby_cache_epoch'] = _epoch;
-    handler.next(options);
-  }
-
-  @override
-  void onResponse(Response response, ResponseInterceptorHandler handler) {
-    final key = response.requestOptions.extra['_nearby_cache_key'];
-    final status = response.statusCode ?? 0;
-    if (key is String && status >= 200 && status < 300 &&
-        response.requestOptions.extra['_nearby_cache_epoch'] == _epoch &&
-        response.requestOptions.cancelToken?.isCancelled != true) {
-      _cache[key] = _CachedNearbyResponse(
-        data: response.data,
-        statusCode: status,
-        createdAt: DateTime.now(),
-      );
-      if (_cache.length > 32) {
-        final oldest = _cache.entries.reduce(
-          (a, b) => a.value.createdAt.isBefore(b.value.createdAt) ? a : b,
-        );
-        _cache.remove(oldest.key);
-      }
-    }
-    handler.next(response);
-  }
-
-  double? _asDouble(dynamic value) {
-    if (value is num) return value.toDouble();
-    return double.tryParse(value?.toString() ?? '');
-  }
-}
 
 class _RequestTimingInterceptor extends Interceptor {
   static const _startedAtKey = '_request_started_at_us';

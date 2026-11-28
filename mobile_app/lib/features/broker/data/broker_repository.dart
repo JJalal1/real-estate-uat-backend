@@ -9,7 +9,7 @@ import '../../account/data/auth_controller.dart';
 import '../domain/broker_models.dart';
 
 final brokerRepositoryProvider = Provider<BrokerRepository>((ref) => BrokerRepository(ref.watch(dioProvider), ref.watch(authRepositoryProvider), requestScope: ref.watch(accountRequestScopeProvider)));
-final brokerGovernorateProvider = StateProvider<String?>((ref) => 'أمانة العاصمة');
+final brokerGovernorateProvider = StateProvider<String?>((ref) => 'صنعاء');
 final brokerDirectoryProvider = FutureProvider.autoDispose<List<BrokerProfile>>((ref) async =>
   (await ref.watch(brokerRepositoryProvider).directory(governorate: ref.watch(brokerGovernorateProvider), perPage: 5)).items);
 final brokerProfileProvider = FutureProvider.autoDispose.family<BrokerProfile, int>((ref, id) => ref.watch(brokerRepositoryProvider).profile(id));

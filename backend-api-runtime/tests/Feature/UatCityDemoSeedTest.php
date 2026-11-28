@@ -99,10 +99,10 @@ class UatCityDemoSeedTest extends TestCase
                 'currency' => 'YER', 'address' => $address, 'latitude' => 13.96, 'longitude' => 44.18, 'status' => $status, 'availability_status' => 'available']);
         }
         $before = app(MarketplaceContextService::class)->locations();
-        $this->assertCount(22, $before);
+        $this->assertCount(21, $before);
         Property::create(['user_id' => $user->id, 'title' => 'اختبار', 'purpose' => 'rent', 'type' => 'shop', 'price' => 100000,
             'currency' => 'YER', 'address' => 'إب، موقع تجريبي', 'latitude' => 13.96, 'longitude' => 44.18, 'status' => 'published', 'availability_status' => 'available']);
-        $this->getJson('/api/marketplace/locations')->assertOk()->assertJsonCount(22, 'data');
+        $this->getJson('/api/marketplace/locations')->assertOk()->assertJsonCount(21, 'data');
         $this->assertSame($before, app(MarketplaceContextService::class)->locations());
         $this->assertDatabaseCount('geo_cells', 0);
     }

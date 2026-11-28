@@ -51,7 +51,8 @@ class PropertyAddressContext
             if ($candidate!==null) $nearby[$candidate['source_url']]=$candidate;
             usort($nearby,fn($a,$b)=>$a['distance_m']<=>$b['distance_m']);
         }
-        return $values+['formatted_address'=>$this->clean($data['display_name'] ?? null), 'field_sources'=>$sources,
+        $values = SanaaRegion::fields($values);
+        return $values+['formatted_address'=>($formatted = $this->clean($data['display_name'] ?? null)) === null ? null : SanaaRegion::text($formatted), 'field_sources'=>$sources,
             'confidence'=>'needs_review','landmarks'=>array_slice(array_values($nearby),0,5),
             'provider_status'=>$providers===[]?'unavailable':implode('+',$providers),
             'provider_attempts'=>['nominatim'=>$n['status'],'photon'=>$p['status']],

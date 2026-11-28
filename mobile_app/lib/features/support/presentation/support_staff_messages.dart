@@ -38,6 +38,7 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
   bool _loading = true;
   bool _opening = false;
   String? _error;
+  String? _internalError;
 
   @override
   void initState() {
@@ -57,14 +58,22 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
     });
     try {
       final repo = ref.read(supportWorkspaceRepositoryProvider);
-      final internal = page == 1 ? await repo.staffThreads() : _internal;
+      if (page == 1) {
+        try {
+          final internal = await repo.staffThreads();
+          if (!mounted || !_scope.isCurrent || revision != _revision) return;
+          setState(() { _internal = internal; _internalError = null; });
+        } catch (error) {
+          if (!mounted || !_scope.isCurrent || revision != _revision) return;
+          setState(() => _internalError = friendlyApiError(error));
+        }
+      }
       final results = widget.executive
           ? null
           : await repo.messages(
               page: page, actingAsAgent: widget.actingAsAgent);
       if (!mounted || !_scope.isCurrent || revision != _revision) return;
       setState(() {
-        _internal = internal;
         _cases = <int, SupportTaskItem>{
           if (page > 1)
             for (final task in _cases) task.id: task,
@@ -132,6 +141,9 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
                             tooltip: 'إعادة المحاولة',
                             icon: const Icon(Icons.refresh),
                             onPressed: _refresh)),
+                  const Text('مراسلات الفريق'),
+                  if (_internalError case final problem?)
+                    ListTile(title: Text(problem), trailing: IconButton(tooltip: 'إعادة المحاولة', onPressed: _refresh, icon: const Icon(Icons.refresh))),
                   for (final thread in _internal)
                     Card(
                         child: ListTile(
@@ -153,6 +165,7 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
                         if (mounted) await _refresh();
                       },
                     )),
+                  if (!widget.executive) const Text('محادثات المستخدمين'),
                   for (final task in _cases)
                     Card(
                         child: ListTile(

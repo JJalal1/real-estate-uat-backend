@@ -21,6 +21,7 @@ class SmartSearchService
 
     public function validate(array $filters): array
     {
+        $filters = SanaaRegion::fields($filters);
         if (array_diff(array_keys($filters), array_merge(self::FIELDS, self::CONTEXT_FIELDS)) !== []) {
             throw ValidationException::withMessages(['filters' => ['يوجد فلتر غير مدعوم.']]);
         }

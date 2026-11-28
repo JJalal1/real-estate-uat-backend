@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -225,6 +226,7 @@ class _TeamMemberships extends ConsumerWidget {
     var manager = existing?.manager ?? false;
     var payments = existing?.reviewPayments ?? false;
     var listings = existing?.reviewListings ?? false;
+    var reports = existing?.reviewReports ?? true;
     final save = await showActorDialog<bool>(
       context: context,
       ref: ref,
@@ -239,6 +241,8 @@ class _TeamMemberships extends ConsumerWidget {
               SwitchListTile(title: const Text('مدير دعم'), value: manager,
                 onChanged: (value) => setLocal(() => manager = value)),
               if (agent) ...[
+                SwitchListTile(title: const Text('الرسائل والبلاغات'), value: reports,
+                  onChanged: (value) => setLocal(() => reports = value)),
                 SwitchListTile(title: const Text('تحقق الإعلانات'), value: listings,
                   onChanged: (value) => setLocal(() => listings = value)),
                 SwitchListTile(title: const Text('مراجعة السداد'), value: payments,
@@ -259,7 +263,7 @@ class _TeamMemberships extends ConsumerWidget {
     if (save != true || !context.mounted) return;
     try {
       await repo.setTeamMembership(teamId, id, agent: agent, manager: manager,
-        reviewPayments: payments, reviewListings: listings);
+        reviewPayments: payments, reviewListings: listings, reviewReports: reports);
       if (!context.mounted) return;
       ref.invalidate(_membersProvider(teamId));
       ref.invalidate(_teamsProvider);
@@ -280,9 +284,24 @@ class _CandidatePickerState extends ConsumerState<_CandidatePicker> {
   var _query = '';
   Future<List<SupportTeamCandidate>>? _results;
 
+  Timer? _debounce;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _changed(String value) {
+    _debounce?.cancel();
+    setState(() { _query = value; _results = null; });
+    if (value.trim().length >= 2) _debounce = Timer(const Duration(milliseconds: 250), _search);
+  }
+
   void _search() {
+    _debounce?.cancel();
     final query = _query.trim();
-    if (query.isEmpty) return;
+    if (query.length < 2) return;
     setState(() {
       _results = ref.read(supportWorkspaceRepositoryProvider).teamCandidates(query);
       _results!.ignore();
@@ -299,7 +318,7 @@ class _CandidatePickerState extends ConsumerState<_CandidatePicker> {
         children: [
           TextField(
             textInputAction: TextInputAction.search,
-            onChanged: (value) => _query = value,
+            onChanged: _changed,
             onSubmitted: (_) => _search(),
             decoration: InputDecoration(
               labelText: 'الاسم أو رقم الهاتف أو البريد',
@@ -321,7 +340,7 @@ class _CandidatePickerState extends ConsumerState<_CandidatePicker> {
                   itemBuilder: (_, index) {
                     final row = rows[index];
                     return ListTile(title: Text(row.name),
-                      subtitle: Text([if (row.phone != null) row.phone!, if (row.email != null) row.email!].join(' • ')),
+                      subtitle: Text([if (row.phone != null) row.phone!, if (row.email != null) row.email!, 'نشط وموثّق', ...row.teams].join(' • ')),
                       onTap: () => Navigator.pop(context, row));
                   },
                 );

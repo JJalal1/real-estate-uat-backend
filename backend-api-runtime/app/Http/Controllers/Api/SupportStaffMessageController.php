@@ -40,7 +40,7 @@ class SupportStaffMessageController extends Controller
     {
         $actor = $request->user();
         $executive = $actor->is_platform_owner || $actor->hasRole('super_admin');
-        abort_unless($actor->isActive() && ($executive || $actor->hasRole('support_manager')), 403);
+        abort_unless($actor->isActive() && ($executive || $actor->hasRole('support_manager') || $actor->hasRole('support_agent')), 403);
         $v = $request->validate([
             'channel' => ['required', Rule::in(['team', 'executive'])],
             'member_id' => ['required_if:channel,team', 'integer', 'min:1'],
@@ -58,6 +58,16 @@ class SupportStaffMessageController extends Controller
             return $this->openThread($actor, $teamId, (int) $manager->id, (int) $actor->id, 'executive');
         }
 
+        if ($v['channel'] === 'team' && isset($v['team_id']) && (int)$v['member_id'] !== (int)$actor->id) {
+            $teamId = (int)$v['team_id'];
+            $managerId = DB::table('support_teams')->where('id',$teamId)->where('is_active',true)->value('manager_user_id');
+            if ($managerId && (int)$v['member_id'] === (int)$managerId && in_array($teamId,$this->routing->memberTeamIds($actor,true),true)) {
+                $manager = User::find($managerId);
+                abort_unless($manager?->isActive() && $manager->hasRole('support_manager'),404);
+                return $this->openThread($actor,$teamId,(int)$managerId,(int)$actor->id,'team');
+            }
+        }
+        abort_unless($actor->hasRole('support_manager'),403);
         $teamIds = $this->routing->managedTeamIds($actor);
         $teams = DB::table('support_teams')->whereIn('id', $teamIds)->where('is_active', true);
         if (isset($v['team_id'])) $teams->where('id', $v['team_id']);
@@ -126,7 +136,12 @@ class SupportStaffMessageController extends Controller
         DB::transaction(function () use ($actor, $threadId, $v, $body): void {
             $thread = $this->thread($actor, $threadId, true);
             if (isset($v['task_id'])) {
-                abort_unless($thread->channel === 'executive', 422);
+                if ($thread->channel === 'team') {
+                    $task = SupportTask::query()->whereKey($v['task_id'])->where('support_team_id',$thread->support_team_id)
+                        ->where('assigned_to_user_id',$thread->recipient_user_id)->whereNotNull('claimed_at')->firstOrFail();
+                    abort_unless($this->routing->eligibleAgents($task->source_type)->where('team.id',$thread->support_team_id)
+                        ->where('member.user_id',$thread->recipient_user_id)->exists(),404);
+                }
                 abort_unless(SupportTask::query()->whereKey($v['task_id'])->where('support_team_id', $thread->support_team_id)
                     ->where('source_type', '!=', 'contact_followup')->exists(), 404);
             }

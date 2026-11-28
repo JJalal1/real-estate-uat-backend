@@ -32,7 +32,7 @@ class SupportTeamStatistics
         abort_unless($actor->is_platform_owner || $actor->hasRole('super_admin'), 403);
         $teams = SupportTeam::query()->select('support_teams.*')->where('is_active', true)
             ->when($governorate, fn ($query) => $query->where('governorate_id', $governorate))
-            ->with(['governorate:id,name_ar', 'manager:id,name,account_status'])
+            ->with(['governorate:id,name_ar', 'manager:id,name,account_status,phone_verified_at'])
             ->selectSub(DB::table('support_team_members')->selectRaw('count(distinct user_id)')
                 ->whereColumn('support_team_id', 'support_teams.id'), 'members_count')
             ->orderBy('is_fallback')->orderBy('name_ar')->get();
@@ -62,7 +62,11 @@ class SupportTeamStatistics
             ->selectRaw('COALESCE(cell.governorate_id, review.governorate_id) AS governorate_id, COUNT(*) AS total')
             ->groupBy($province)->pluck('total', 'governorate_id');
 
-        $rows = $teams->map(function (SupportTeam $team) use ($counts, $published): array {
+        $escalations = DB::table('support_task_events as e')->join('support_tasks as t','t.id','=','e.support_task_id')
+            ->whereIn('t.support_team_id',$teams->modelKeys())->whereIn('e.event',['escalated','escalated_to_executive'])
+            ->where('e.created_at','>=',$start)->where('e.created_at','<',$end)->groupBy('t.support_team_id')
+            ->selectRaw('t.support_team_id, count(distinct e.support_task_id) as total')->pluck('total','support_team_id');
+        $rows = $teams->map(function (SupportTeam $team) use ($counts, $published, $escalations): array {
             $work = $counts->get($team->id);
             return [
                 'id' => $team->id,
@@ -74,6 +78,7 @@ class SupportTeamStatistics
                 'manager_name' => $team->manager?->isActive() ? $team->manager->name : null,
                 'members' => $team->members_count,
                 'received' => (int) ($work?->received ?? 0),
+                'escalated' => (int)$escalations->get($team->id,0),
                 'completed' => (int) ($work?->completed ?? 0),
                 'overdue' => (int) ($work?->overdue ?? 0),
                 'published' => (int) $published->get($team->governorate_id, 0),
@@ -81,9 +86,10 @@ class SupportTeamStatistics
         });
 
         return [
-            'teams' => $rows->values()->all(),
+            'teams' => $rows->sortByDesc(fn ($row) => (int)($row['received'] || $row['completed'] || $row['published'] || $row['escalated']))->values()->all(),
             'totals' => [
                 'received' => $rows->sum('received'),
+                'escalated' => $rows->sum('escalated'),
                 'completed' => $rows->sum('completed'),
                 'overdue' => $rows->sum('overdue'),
                 'published' => $published->sum(),

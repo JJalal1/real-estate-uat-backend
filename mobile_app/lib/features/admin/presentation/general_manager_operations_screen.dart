@@ -244,7 +244,7 @@ class _GeneralManagerOperationsScreenState
       {bool summary = false}) {
     final values = summary
         ? '${team.count('overdue')} مهام متأخرة'
-        : "${team.count('received')} مرفوعة · ${team.count('completed')} منجزة · ${team.count('published')} منشورة";
+        : "${team.count('received')} واردة · ${team.count('escalated')} مصعّدة · ${team.count('completed')} منجزة · ${team.count('published')} منشورة";
     return Card(
         child: ListTile(
       leading: const Icon(Icons.groups_outlined),
@@ -691,7 +691,8 @@ class _Metrics extends StatelessWidget {
             : (constraints.maxWidth - 16) / 3;
         return Wrap(spacing: 8, runSpacing: 8, children: [
           for (final metric in const {
-            'received': 'طلبات مرفوعة',
+            'received': 'طلبات واردة',
+            'escalated': 'مهام مصعّدة',
             'completed': 'مهام منجزة',
             'published': 'إعلانات منشورة'
           }.entries)
