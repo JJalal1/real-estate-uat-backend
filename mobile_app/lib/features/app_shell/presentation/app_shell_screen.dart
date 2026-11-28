@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +10,7 @@ import '../../../core/theme/messaging_system_navigation.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../account/data/auth_controller.dart';
+import '../../properties/data/property_repository.dart';
 import '../../account/domain/auth_user.dart';
 import '../../account/presentation/account_screen.dart';
 import '../../account/presentation/auth_gate.dart';
@@ -36,7 +39,7 @@ class AppShellScreen extends ConsumerStatefulWidget {
   ConsumerState<AppShellScreen> createState() => _AppShellScreenState();
 }
 
-class _AppShellScreenState extends ConsumerState<AppShellScreen> {
+class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBindingObserver {
   int _index = 0;
   bool _exitDialogOpen = false, _createMenuOpen = false, _openingEditor = false;
   String? _lastMode;
@@ -44,6 +47,58 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> {
   bool _personalWorkspace = false;
   bool _actingAsAgent = false;
   final Set<int> _visitedIndices = <int>{0};
+
+  Timer? _marketTimer;
+  int? _marketVersion;
+  bool _checkingMarket = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _startMarketChecks();
+  }
+
+  void _startMarketChecks() {
+    _marketTimer?.cancel();
+    unawaited(_checkMarket());
+    _marketTimer = Timer.periodic(const Duration(seconds: 20), (_) => _checkMarket());
+  }
+
+  Future<void> _checkMarket() async {
+    if (_checkingMarket || !mounted) return;
+    final mode = _modeFor(ref.read(authControllerProvider).asData?.value);
+    if (!const {'anonymous', 'regular', 'advertiser', 'broker', 'platform'}.contains(mode)) return;
+    _checkingMarket = true;
+    try {
+      final version = await ref.read(propertyRepositoryProvider).inventoryVersion();
+      if (!mounted || version == null) return;
+      if (_marketVersion != null && _marketVersion != version) {
+        ref.read(propertyDataRevisionProvider.notifier).state++;
+      }
+      _marketVersion = version;
+    } catch (_) {
+      // Discovery reports its own connection state. Recheck after reconnecting.
+    } finally {
+      _checkingMarket = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _startMarketChecks();
+    } else {
+      _marketTimer?.cancel();
+    }
+  }
+
+  @override
+  void dispose() {
+    _marketTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   Future<void> _confirmExit() async {
     if (_exitDialogOpen || !mounted) return;

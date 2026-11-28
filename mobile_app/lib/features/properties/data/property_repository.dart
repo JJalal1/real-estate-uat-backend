@@ -65,6 +65,11 @@ class PropertyRepository {
     return result;
   }
 
+  Future<int?> inventoryVersion() async {
+    final response = await _dio.get<Map<String, dynamic>>('/marketplace/inventory-version');
+    return (response.data?['data']?['revision'] as num?)?.toInt();
+  }
+
   Future<(List<PropertySummary>, bool)> advertiserListings(int id, {int page = 1, String? purpose}) async {
     final response = await _dio.get<Map<String, dynamic>>('/properties', queryParameters: {'advertiser_id': id, 'page': page, 'per_page': 20, if (purpose != null) 'purpose': purpose});
     final rows = (response.data?['data'] as List? ?? const []).whereType<Map>().map((j) => PropertySummary.fromJson(Map<String, dynamic>.from(j))).toList();

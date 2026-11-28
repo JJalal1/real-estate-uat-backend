@@ -56,6 +56,7 @@ jobs:
         run: >-
           php artisan test tests/Feature/BrokerExperienceApiTest.php
           tests/Feature/Stage11MessagingNotificationsApiTest.php
+          tests/Feature/Stage10CommunitySupportApiTest.php
           tests/Feature/Branch2RecoveryTest.php
           tests/Feature/ActiveWaveDiscoveryTest.php
           tests/Feature/Phase3BuyerDiscoveryFavoritesApiTest.php

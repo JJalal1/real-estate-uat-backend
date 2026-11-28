@@ -424,6 +424,7 @@ class BrokerExperienceApiTest extends TestCase
         $linked = $this->listing($broker);
         $unlinked = $this->listing($broker, 'rent');
         $thread = $this->conversation($customerHeaders, $linked);
+        $version = $this->getJson('/api/marketplace/inventory-version')->assertOk()->json('data.revision');
 
         $this->withHeaders($brokerHeaders)->postJson('/api/broker/listings/availability', [
             'property_ids' => [$linked->id], 'state' => 'sold',
@@ -432,6 +433,7 @@ class BrokerExperienceApiTest extends TestCase
             'property_ids' => [$unlinked->id], 'state' => 'rented',
         ])->assertOk();
 
+        $this->assertGreaterThan($version, $this->getJson('/api/marketplace/inventory-version')->assertOk()->json('data.revision'));
         $this->assertHiddenFromMarket($linked);
         $this->assertHiddenFromMarket($unlinked);
         $case = SupportCase::query()->where('reason_code', 'external_listing_closure')->sole();

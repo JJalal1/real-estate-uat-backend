@@ -72,11 +72,6 @@ class SupportController extends Controller
         $user = $request->user();
         $case = $this->files->withUpload($request->file('attachment'), function () use ($user, $v, $request): array {
             User::query()->lockForUpdate()->findOrFail($user->id);
-            $review = null;
-            if ($targetType === 'listing') {
-                $property = Property::query()->where('user_id',$user->id)->lockForUpdate()->findOrFail($targetId);
-                if ($property->review_status === 'returned_for_correction') $review = $this->tasks->projectListing($property);
-            }
             $existing = SupportCase::query()->where('requester_user_id', $user->id)
                 ->where('intake_key', $v['client_key'])->first();
             if ($existing) return [$existing, null];
@@ -242,6 +237,11 @@ class SupportController extends Controller
         $user = $request->user();
         $case = DB::transaction(function () use ($request, $user, $targetType, $targetId, $title, $description): SupportCase {
             User::query()->lockForUpdate()->findOrFail($user->id);
+            $review = null;
+            if ($targetType === 'listing') {
+                $property = Property::query()->where('user_id',$user->id)->lockForUpdate()->findOrFail($targetId);
+                if ($property->review_status === 'returned_for_correction') $review = $this->tasks->projectListing($property);
+            }
             $existing = SupportCase::query()->where('requester_user_id', $user->id)
                 ->where('target_type', $targetType)->where('target_id', $targetId)
                 ->when($review, fn ($query) => $query->where('review_task_id',$review->id), fn ($query) => $query->whereNull('review_task_id'))

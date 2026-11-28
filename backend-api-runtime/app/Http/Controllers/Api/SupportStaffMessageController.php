@@ -113,13 +113,31 @@ class SupportStaffMessageController extends Controller
             $this->unread($actor, $threadId)->where('created_at', '<=', $messages->first()->created_at)
                 ->update(['read_at' => now()]);
         }
+        $ids = $messages->pluck('support_task_id')->filter()->unique()->values();
+        $linked = $ids->isEmpty() ? collect() : $this->shareableTasks($thread)->whereIntegerInRaw('id', $ids->all())->pluck('id')->flip();
         $rows = $messages->reverse()->values()->map(fn ($row) => [
                 'id' => (int) $row->id, 'mine' => (int) $row->sender_user_id === (int) $actor->id,
-                'body' => $row->body, 'task_id' => $row->support_task_id ? (int) $row->support_task_id : null,
+                'body' => $row->body, 'task_id' => $linked->has($row->support_task_id) ? (int) $row->support_task_id : null,
                 'created_at' => $row->created_at,
             ]);
 
         return response()->json(['data' => $this->summary($actor, $thread) + ['messages' => $rows]]);
+    }
+
+    private function shareableTasks(object $thread): \Illuminate\Database\Eloquent\Builder
+    {
+        $tasks = SupportTask::query()->where('support_team_id', $thread->support_team_id)
+            ->where('source_type', '!=', 'contact_followup');
+        if ($thread->channel !== 'team') return $tasks;
+        return $tasks->where('assigned_to_user_id', $thread->recipient_user_id)->whereNotNull('claimed_at')
+            ->where(function ($query) use ($thread): void {
+                foreach (['listing_review' => ['listing_review'], 'payment_review' => ['payment_review'],
+                    'support_ticket' => ['support_ticket', 'report', 'account_verification']] as $type => $sources) {
+                    $eligible = $this->routing->eligibleAgents($type)->where('member.user_id', $thread->recipient_user_id)
+                        ->where('team.id', $thread->support_team_id)->selectRaw('1');
+                    $query->orWhere(fn ($tasks) => $tasks->whereIn('source_type', $sources)->whereExists($eligible));
+                }
+            });
     }
 
     public function send(Request $request, int $threadId): JsonResponse
@@ -136,14 +154,7 @@ class SupportStaffMessageController extends Controller
         DB::transaction(function () use ($actor, $threadId, $v, $body): void {
             $thread = $this->thread($actor, $threadId, true);
             if (isset($v['task_id'])) {
-                if ($thread->channel === 'team') {
-                    $task = SupportTask::query()->whereKey($v['task_id'])->where('support_team_id',$thread->support_team_id)
-                        ->where('assigned_to_user_id',$thread->recipient_user_id)->whereNotNull('claimed_at')->firstOrFail();
-                    abort_unless($this->routing->eligibleAgents($task->source_type)->where('team.id',$thread->support_team_id)
-                        ->where('member.user_id',$thread->recipient_user_id)->exists(),404);
-                }
-                abort_unless(SupportTask::query()->whereKey($v['task_id'])->where('support_team_id', $thread->support_team_id)
-                    ->where('source_type', '!=', 'contact_followup')->exists(), 404);
+                abort_unless($this->shareableTasks($thread)->whereKey($v['task_id'])->exists(), 404);
             }
             $inserted = DB::table('support_staff_messages')->insertOrIgnore([
                 'support_staff_thread_id' => $thread->id,

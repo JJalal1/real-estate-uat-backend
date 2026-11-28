@@ -147,6 +147,7 @@ class _SupportHelpConversationScreenState
   late final OfflineStore _draftStore;
   late final String _draftId;
   bool _pending = false;
+  bool _savingDraft = false;
 
   Future<void> _restorePending() async {
     final row = await _draftStore.read('support_outbox', _draftId, private: true);
@@ -240,7 +241,8 @@ class _SupportHelpConversationScreenState
       _show('اكتب رسالتك أولًا.');
       return;
     }
-    if (_busy || !_scope.isCurrent || (_case == null && widget.caseId != null)) return;
+    if (_busy || _savingDraft || !_scope.isCurrent || (_case == null && widget.caseId != null)) return;
+    _savingDraft = true;
     final file = _attachment;
     _pending = true;
     try {
@@ -249,6 +251,7 @@ class _SupportHelpConversationScreenState
     } catch (_) {
       // A device without local storage can still send a live message.
     }
+    _savingDraft = false;
     if (!mounted || !_scope.isCurrent) return;
     await _change(
         (repo) => _case == null

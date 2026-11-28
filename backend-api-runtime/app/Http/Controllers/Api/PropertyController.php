@@ -107,6 +107,12 @@ class PropertyController extends Controller
         ])->header('X-Aqer-Filter-Contract', '2')->header('X-Aqer-Category-Filters', '1');
     }
 
+    public function inventoryVersion(): JsonResponse
+    {
+        $revision = (int) \App\Services\PropertyDiscoveryFilterService::nearbyVisibilityGeneration();
+        return response()->json(['data' => ['revision' => $revision]])->header('Cache-Control', 'no-store');
+    }
+
     public function visible(Request $request): JsonResponse
     {
         $input = $request->validate([

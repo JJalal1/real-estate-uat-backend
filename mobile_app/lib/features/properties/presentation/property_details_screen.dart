@@ -97,7 +97,7 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
     final user = ref.watch(authControllerProvider).asData?.value;
     final scope = '${user?.id}:${widget.propertyId}';
     if (details.asData != null) _loadedScope = scope;
-    final retain = _loadedScope == scope && details.hasValue && details.hasError && isTransientApiFailure(details.error!);
+    final retain = _loadedScope == scope && details.valueOrNull?.isOwner == true && details.hasError && isTransientApiFailure(details.error!);
     final pendingFavorite = ref.watch(pendingFavoriteAfterAuthProvider);
     final favoriteState = user == null ? null : ref.watch(favoritePropertyIdsProvider);
     final favoriteStatus = PropertyFavoriteStatus.fromAsync(favoriteState, widget.propertyId);

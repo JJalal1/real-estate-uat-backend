@@ -6,14 +6,12 @@ use App\Models\Property;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /** One public filtering contract for discovery, saved results and match alerts. */
 class PropertyDiscoveryFilterService
 {
-    private const NEARBY_VISIBILITY_GENERATION = 'public-nearby:visibility-generation';
     private const TYPES = ['apartment', 'floor', 'building', 'house', 'villa', 'land', 'shop', 'office', 'farm'];
     private const PURPOSES = ['sale', 'rent'];
     private const FACADES = ['north', 'south', 'east', 'west', 'northeast', 'northwest', 'southeast', 'southwest', 'multiple'];
@@ -28,18 +26,17 @@ class PropertyDiscoveryFilterService
 
     public static function nearbyVisibilityGeneration(): string
     {
-        return (string) Cache::store('file')->get(self::NEARBY_VISIBILITY_GENERATION, 'initial');
+        return (string) DB::table('market_inventory_state')->where('id', 1)->value('revision');
     }
 
     public static function refreshNearbyVisibilityAfterCommit(): void
     {
+        DB::table('market_inventory_state')->where('id', 1)->increment('revision');
         DB::afterCommit(static function (): void {
             try {
                 Cache::forget(\App\Http\Controllers\Api\GeneralManagerDashboardController::CACHE_KEY);
                 Cache::forget('general-manager:insights:v2');
-                Cache::store('file')->forever(self::NEARBY_VISIBILITY_GENERATION, (string) Str::uuid());
             } catch (\Throwable $error) {
-                // An expired nearby response is rebuilt even if local invalidation fails.
                 report($error);
             }
         });

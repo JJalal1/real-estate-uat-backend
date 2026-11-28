@@ -34,7 +34,9 @@ class OfflineHttpInterceptor extends Interceptor {
     // Public inventory is time-sensitive. The private account, draft and conversation
     // caches still use the existing account-scoped persistence rules.
     if (const {'/marketplace','/properties','/properties/nearby','/properties/visible'}.contains(path) ||
-        (!private(r) && RegExp(r'^/properties/[1-9][0-9]*$').hasMatch(path))) return false;
+        (!private(r) && RegExp(r'^/properties/[1-9][0-9]*$').hasMatch(path))) {
+      return false;
+    }
     return const [
           '/marketplace/locations',
           '/properties/mine/list',
@@ -79,8 +81,19 @@ class OfflineHttpInterceptor extends Interceptor {
     return {for (final key in keys) key: values[key]};
   }
 
+  bool _propertyDetail(RequestOptions r) =>
+      RegExp(r'^/properties/[1-9][0-9]*$').hasMatch(r.uri.path.replaceFirst(Uri.parse(r.baseUrl).path, ''));
+
+  bool _ownerBody(dynamic body) => body is Map && body['data'] is Map && body['data']['is_owner'] == true;
+
   Future<Map<String, dynamic>?> _cached(RequestOptions r) async {
     final exact = await store.read(space(r), identity(r), private: true);
+    if (_propertyDetail(r)) {
+      if (exact == null || !_ownerBody(exact['body'])) return null;
+      final body = Map<String, dynamic>.from(exact['body'] as Map);
+      body['data'] = {...Map<String, dynamic>.from(body['data'] as Map), 'similar': <dynamic>[]};
+      return {...exact, 'body': body};
+    }
     if (exact != null || !r.uri.path.endsWith('/marketplace')) return exact;
     final latest =
         await store.read(space(r), 'latest_marketplace', private: true);
@@ -179,6 +192,7 @@ class OfflineHttpInterceptor extends Interceptor {
         response.statusCode == 200 &&
         eligible(r) &&
         response.data is Map &&
+        (!_propertyDetail(r) || _ownerBody(response.data)) &&
         _current(r)) {
       final headers = <String, List<String>>{
         for (final e in response.headers.map.entries)
