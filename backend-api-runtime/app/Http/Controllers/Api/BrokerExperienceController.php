@@ -385,7 +385,7 @@ class BrokerExperienceController extends Controller
             if ($v['state'] !== 'available') {
                 $externalClosure = app(\App\Services\ExternalListingClosureService::class);
                 foreach ($rows as $property) {
-                    $externalClosure->record($actor, $property, $request);
+                    if ($property->wasChanged('availability_status')) $externalClosure->record($actor, $property, $request);
                 }
             }
             return $rows;

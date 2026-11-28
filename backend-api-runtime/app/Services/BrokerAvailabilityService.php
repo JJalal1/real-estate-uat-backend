@@ -41,6 +41,7 @@ class BrokerAvailabilityService
                     throw new ConflictHttpException('تحديث التوفر متاح للإعلانات المعتمدة فقط، ولا يتجاوز قرار المراجعة.');
                 }
                 if (in_array($property->availability_status, ['sold','rented'], true)) {
+                    if ($property->availability_status === $state) continue;
                     throw new ConflictHttpException('لا يمكن إعادة فتح إعلان أُغلق بالبيع أو التأجير عبر التحديث.');
                 }
                 if (($state === 'sold' && $property->purpose !== 'sale') || ($state === 'rented' && $property->purpose !== 'rent')) {

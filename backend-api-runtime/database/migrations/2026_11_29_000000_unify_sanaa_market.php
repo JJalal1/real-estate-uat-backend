@@ -15,7 +15,11 @@ return new class extends Migration
                 ->orderBy('id')->lockForUpdate()->pluck('id', 'code');
             $old = $regions->get(SanaaRegion::LEGACY_CODE);
             $new = $regions->get('SANAA');
-            if (!$new) return;
+            if (!$new && $old) {
+                DB::table('governorates')->where('id', $old)->update(['code'=>'SANAA','name_ar'=>'صنعاء','name_en'=>'Sanaa','is_active'=>true]);
+                $new = $old;
+                $old = null;
+            }
             if ($old) {
                 DB::table('governorates')->where('id', $old)->update(['is_active' => false, 'name_ar' => 'صنعاء', 'name_en' => 'Sanaa']);
                 foreach (['geo_cells', 'developments', 'support_tasks'] as $table) {

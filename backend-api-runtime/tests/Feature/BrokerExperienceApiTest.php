@@ -429,6 +429,10 @@ class BrokerExperienceApiTest extends TestCase
         $this->withHeaders($brokerHeaders)->postJson('/api/broker/listings/availability', [
             'property_ids' => [$linked->id], 'state' => 'sold',
         ])->assertOk();
+        // A timeout after the commit can cause the original caller to retry the same closure.
+        $this->withHeaders($brokerHeaders)->postJson('/api/broker/listings/availability', [
+            'property_ids' => [$linked->id], 'state' => 'sold',
+        ])->assertOk();
         $this->withHeaders($brokerHeaders)->postJson('/api/broker/listings/availability', [
             'property_ids' => [$unlinked->id], 'state' => 'rented',
         ])->assertOk();
