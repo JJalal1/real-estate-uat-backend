@@ -766,7 +766,7 @@ class _ExecutiveRecordsState extends ConsumerState<_ExecutiveRecords> {
           for (final row in rows) ListTile(
             title: Text(row['title']?.toString() ?? widget.title),
             subtitle: Text([ 'رقم السجل ${row['id']}', if (_states[row['state']] case final state?) state,
-              if (row['happened_at'] != null) row['happened_at'].toString().split(RegExp('[ T]')).first ].join(' · ')),
+              if (row['day_in_yemen'] != null) row['day_in_yemen'].toString() ].join(' · ')),
             onTap: widget.metric == 'market_properties' ? () => context.push('/properties/${row['id']}') : null,
           ),
           if ((meta['last_page'] as int) > 1) Row(mainAxisAlignment: MainAxisAlignment.center, children: [

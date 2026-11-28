@@ -65,7 +65,12 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
         unawaited(_checkMarket());
       }
     });
-    _startMarketChecks();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      if (mounted && (lifecycle == null || lifecycle == AppLifecycleState.resumed)) {
+        _startMarketChecks();
+      }
+    });
   }
 
   void _startMarketChecks() {

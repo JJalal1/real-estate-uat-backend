@@ -111,7 +111,11 @@ class GeneralManagerOperationsController extends Controller
             $query->select('id','subject as title','status as state','last_activity_at as happened_at');
         }
         $page = $query->orderByDesc('happened_at')->orderByDesc('id')->paginate(25);
-        return response()->json(['data'=>$page->items(), 'meta'=>['current_page'=>$page->currentPage(),
+        $rows = $page->getCollection()->map(function ($row): array {
+            return ['id'=>(int)$row->id,'title'=>$row->title ?? null,'state'=>$row->state ?? null,
+                'day_in_yemen'=>$row->happened_at ? CarbonImmutable::parse($row->happened_at,'UTC')->setTimezone('Asia/Aden')->toDateString() : null];
+        });
+        return response()->json(['data'=>$rows, 'meta'=>['current_page'=>$page->currentPage(),
             'last_page'=>$page->lastPage(),'total'=>$page->total()]])->header('Cache-Control', 'private, no-store');
     }
 
