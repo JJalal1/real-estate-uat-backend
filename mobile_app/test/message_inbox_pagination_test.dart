@@ -66,6 +66,11 @@ DioException _failure(RequestOptions request, int status) => DioException(
 class _Wire {
   _Wire(this.respond) {
     dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) async {
+      if (request.path == '/support/cases/mine') {
+        handler.resolve(Response<Map<String, dynamic>>(requestOptions: request, statusCode: 200,
+            data: _page(1, [], unreadCount: supportUnread)));
+        return;
+      }
       requests.add(request);
       try {
         handler.resolve(Response<Map<String, dynamic>>(
@@ -76,6 +81,7 @@ class _Wire {
   final Future<Map<String, dynamic>> Function(RequestOptions) respond;
   final dio = Dio(BaseOptions(baseUrl: 'https://synthetic.invalid/api'));
   final requests = <RequestOptions>[];
+  int supportUnread = 0;
   Iterable<int> get pages => requests.where((r) => r.queryParameters['page'] != null)
       .map((r) => r.queryParameters['page'] as int);
 }
@@ -139,15 +145,17 @@ void main() {
           ? [_row(11), {..._row(12), 'type': 'message_received'}]
           : [_row(13), _row(14)], last: 2, total: 4);
     });
+    wire.supportUnread = 2;
     final container = await _open(tester, wire, const Scaffold(body: Row(children: [
       MessageUnreadBadge(child: Icon(Icons.chat_outlined)),
       PlatformNotificationUnreadBadge(child: Icon(Icons.notifications_outlined)),
     ])));
     final messages = find.byKey(const ValueKey('message-unread-total'));
     final notices = find.byKey(const ValueKey('platform-notification-unread-total'));
-    expect(find.descendant(of: messages, matching: find.text('6')), findsOneWidget);
+    expect(find.descendant(of: messages, matching: find.text('8')), findsOneWidget);
     expect(find.descendant(of: notices, matching: find.text('3')), findsOneWidget);
     cleared = true;
+    wire.supportUnread = 0;
     container.read(unreadInboxRevisionProvider.notifier).state++;
     await tester.pump();
     await tester.pumpAndSettle();

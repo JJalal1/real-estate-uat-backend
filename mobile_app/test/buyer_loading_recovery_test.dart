@@ -171,7 +171,7 @@ void main() {
     expect(tester.takeException(), isNull);
   }, timeout: const Timeout(Duration(seconds: 45)));
 
-  testWidgets('home keeps listings on reconnect and loads a newly selected governorate separately', (tester) async {
+  testWidgets('home revalidates listings on reconnect and loads a newly selected governorate separately', (tester) async {
     tester.view.physicalSize = const Size(430, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);

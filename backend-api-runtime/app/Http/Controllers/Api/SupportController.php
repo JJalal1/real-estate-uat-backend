@@ -599,6 +599,7 @@ class SupportController extends Controller
             return $property ? [
                 'type' => 'property',
                 'id' => $property->id,
+                'source_thread_id' => $case->source_thread_id,
                 'title' => $property->title,
                 'transaction_type' => $property->purpose,
             ] : null;

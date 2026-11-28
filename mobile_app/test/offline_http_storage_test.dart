@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
+import 'package:real_estate_mobile/features/properties/data/property_repository.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -81,6 +82,26 @@ void main() {
     connection.dispose();
     await store.idle;
     await root.delete(recursive: true);
+  });
+
+  test('repeating the identical search and map viewport hides a property closed on another device', () async {
+    final properties = PropertyRepository(dio, AuthRepository(dio, offlineStore: store));
+    var available = true;
+    wire.response = (_) => ResponseBody.fromString(jsonEncode({
+      'data': [if (available) {'id': 101, 'title': 'عقار الاختبار', 'type': 'house', 'purpose': 'sale',
+        'status': 'published', 'currency': 'YER', 'price': 100000, 'latitude': 15.37, 'longitude': 44.19}],
+      'meta': {'current_page': 1, 'last_page': 1, 'total': available ? 1 : 0},
+    }), 200, headers: {'content-type':['application/json'], 'x-aqer-filter-contract':['2']});
+    Future<List<int>> listIds() async => (await properties.searchListings({'search':'عقار','ranked_search':0})).$1.map((p) => p.id).toList();
+    Future<List<int>> mapIds() async => (await properties.nearby(latitude:15.37, longitude:44.19)).map((p) => p.id).toList();
+    expect(await listIds(), [101]);
+    expect(await mapIds(), [101]);
+    available = false;
+    expect(await listIds(), isEmpty);
+    expect(await mapIds(), isEmpty);
+    connection.offline();
+    await expectLater(listIds(), throwsA(isA<DioException>()));
+    await expectLater(mapIds(), throwsA(isA<DioException>()));
   });
 
   test('Home displays only the latest response after restart or reconnection', () async {

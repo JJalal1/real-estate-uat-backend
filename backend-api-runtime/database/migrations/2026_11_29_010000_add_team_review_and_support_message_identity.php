@@ -30,6 +30,7 @@ return new class extends Migration
         Schema::table('support_cases', function (Blueprint $table): void {
             $table->foreignId('review_task_id')->nullable()->constrained('support_tasks')->restrictOnDelete();
             $table->index('review_task_id');
+            $table->foreignId('source_thread_id')->nullable()->constrained('message_threads')->nullOnDelete();
         });
         // Preserve the actual historic messages and their case IDs, including existing notification links.
         DB::table('support_cases as c')->join('properties as p','p.id','=','c.target_id')
@@ -86,7 +87,10 @@ return new class extends Migration
     public function down(): void
     {
         DB::table('support_tasks')->where('source_type','archived_correction')->update(['source_type'=>'support_ticket']);
-        Schema::table('support_cases', fn (Blueprint $table) => $table->dropConstrainedForeignId('review_task_id'));
+        Schema::table('support_cases', function (Blueprint $table): void {
+            $table->dropConstrainedForeignId('source_thread_id');
+            $table->dropConstrainedForeignId('review_task_id');
+        });
         Schema::table('support_case_messages', function (Blueprint $table): void {
             $table->dropUnique('case_actor_message_key');
             $table->dropColumn('client_key');

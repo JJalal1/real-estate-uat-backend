@@ -76,7 +76,9 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
 
   Future<void> _checkMarket() async {
     if (_checkingMarket || !mounted) return;
-    final mode = _modeFor(ref.read(authControllerProvider).asData?.value);
+    final user = ref.read(authControllerProvider).asData?.value;
+    if (user != null) ref.invalidate(supportUnreadPageProvider);
+    final mode = _modeFor(user);
     if (!const {'anonymous', 'regular', 'advertiser', 'broker', 'platform'}.contains(mode)) return;
     _checkingMarket = true;
     try {

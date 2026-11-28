@@ -32,11 +32,13 @@ class SupportCaseService
         ?string $intakeKey = null,
         ?int $contextPropertyId = null,
         ?int $reviewTaskId = null,
+        ?int $sourceThreadId = null,
     ): SupportCase {
-        return DB::transaction(function () use ($requester,$kind,$subject,$description,$targetType,$targetId,$reasonCode,$priority,$request,$initiator,$channel,$intakeKey,$contextPropertyId,$reviewTaskId): SupportCase {
+        return DB::transaction(function () use ($requester,$kind,$subject,$description,$targetType,$targetId,$reasonCode,$priority,$request,$initiator,$channel,$intakeKey,$contextPropertyId,$reviewTaskId,$sourceThreadId): SupportCase {
             $case=SupportCase::query()->create([
                 'reference'=>$this->reference(),
                 'review_task_id'=>$reviewTaskId,
+                'source_thread_id'=>$sourceThreadId,
                 'kind'=>$kind,
                 'channel'=>$channel,
                 'intake_key'=>$intakeKey,

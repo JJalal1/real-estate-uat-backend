@@ -121,9 +121,9 @@ class UatListingSupportClaimApiTest extends TestCase
         $this->withHeaders($agentAHeaders)->postJson("/api/admin/support/cases/$case/reply",['body'=>'وصل توضيحك','client_key'=>'staff-1'])->assertOk();
         $this->withHeaders($agentAHeaders)->postJson("/api/admin/support/cases/$case/note",['body'=>'ملاحظة موظف خاصة'])->assertOk();
         $this->withHeaders($ownerHeaders)->getJson('/api/support/cases/mine')->assertOk()
-            ->assertJsonPath('data.0.last_message_preview','وصل توضيحك')->assertJsonPath('data.0.unread_count',1);
+            ->assertJsonPath('data.0.last_message_preview','وصل توضيحك')->assertJsonPath('data.0.unread_count',1)->assertJsonPath('meta.unread_count',1);
         $this->withHeaders($ownerHeaders)->getJson("/api/support/cases/$case")->assertOk()->assertJsonMissing(['body'=>'ملاحظة موظف خاصة']);
-        $this->withHeaders($ownerHeaders)->getJson('/api/support/cases/mine')->assertJsonPath('data.0.unread_count',0);
+        $this->withHeaders($ownerHeaders)->getJson('/api/support/cases/mine')->assertJsonPath('data.0.unread_count',0)->assertJsonPath('meta.unread_count',0);
         $this->withHeaders($ownerHeaders)->postJson("/api/properties/$id", [
             'address' => 'Corrected claim test address',
         ])->assertOk();

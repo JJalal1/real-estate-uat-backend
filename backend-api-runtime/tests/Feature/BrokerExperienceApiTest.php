@@ -439,6 +439,7 @@ class BrokerExperienceApiTest extends TestCase
         $case = SupportCase::query()->where('reason_code', 'external_listing_closure')->sole();
         $this->assertSame((int) $customer->id, (int) $case->requester_user_id);
         $this->assertSame((int) $linked->id, (int) $case->target_id);
+        $this->assertSame((int) $thread, (int)$case->source_thread_id);
         $this->assertDatabaseHas('support_tasks', ['source_type' => 'support_ticket', 'source_id' => $case->id]);
         $this->assertDatabaseHas('message_threads', ['id' => $thread, 'property_id' => $linked->id]);
         $this->assertDatabaseCount('broker_deal_outcomes', 0);
