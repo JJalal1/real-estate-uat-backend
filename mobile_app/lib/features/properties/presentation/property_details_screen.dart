@@ -165,8 +165,7 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
         body: details.when(
           skipLoadingOnReload: false,
           skipError: retain,
-          loading: () => _PropertyDetailsSkeleton(scrollController: widget.scrollController,
-            summary: widget.initialSummary?.id == widget.propertyId && widget.initialSummary?.status == 'published' ? widget.initialSummary : null),
+          loading: () => _PropertyDetailsSkeleton(scrollController: widget.scrollController),
           error: (error, _) => error is DioException && error.response?.statusCode == 404
               ? const AppUnavailableState()
               : AppErrorState(
@@ -830,9 +829,8 @@ class _PropertyPrimaryActions extends StatelessWidget {
 }
 
 class _PropertyDetailsSkeleton extends StatelessWidget {
-  const _PropertyDetailsSkeleton({this.scrollController, this.summary});
+  const _PropertyDetailsSkeleton({this.scrollController});
   final ScrollController? scrollController;
-  final PropertySummary? summary;
 
   @override
   Widget build(BuildContext context) {
@@ -840,16 +838,9 @@ class _PropertyDetailsSkeleton extends StatelessWidget {
       controller: scrollController,
       padding: const EdgeInsetsDirectional.all(AppLayout.compactPageGutter),
       children: [
-        if (summary case final PropertySummary row) ...[
-          AppPropertyMedia(imageUrl: row.mainImage, height: 260, propertyType: row.type),
-          const SizedBox(height: 12), Text(row.title, style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8), AppPropertyPrice(price: _formatPrice(row.purpose == 'rent' ? row.monthlyRent ?? row.price : row.price), currency: row.currency),
-          const SizedBox(height: 8), const Text('جارٍ تحديث تفاصيل الإعلان…'),
-        ] else ...[
-          const AppSkeleton(height: 260, radius: AppRadii.card),
-          const SizedBox(height: AppSpacing.s40), const AppSkeleton(height: 32),
-          const SizedBox(height: AppSpacing.s12), const AppSkeleton(height: 24, width: 180),
-        ],
+        const AppSkeleton(height: 260, radius: AppRadii.card),
+        const SizedBox(height: AppSpacing.s40), const AppSkeleton(height: 32),
+        const SizedBox(height: AppSpacing.s12), const AppSkeleton(height: 24, width: 180),
         const SizedBox(height: AppSpacing.s24), const AppSkeleton(height: 120, radius: AppRadii.card),
         const SizedBox(height: AppSpacing.s16), const AppSkeleton(height: 160, radius: AppRadii.card),
       ],
