@@ -200,6 +200,11 @@ class SupportTaskService
             ->orderByDesc('last_activity_at')->orderByDesc('id');
     }
 
+    public function reviewListingsFor(User $actor): Builder
+    {
+        return $this->visibleTaskQuery($actor)->where('source_type','listing_review')->select('source_id');
+    }
+
     public function taskFor(User $actor, int $taskId, bool $actingAsAgent): SupportTask
     {
         $query = $this->visibleTaskQuery($actor, $actingAsAgent);
@@ -784,7 +789,7 @@ class SupportTaskService
 
     private function syncListings(): void
     {
-        Property::query()->latest('id')->limit(500)->pluck('id')
+        Property::query()->whereNotNull('review_status')->latest('id')->limit(500)->pluck('id')
             ->each(fn ($id) => $this->projectListing((int) $id));
     }
 
@@ -1405,7 +1410,7 @@ class SupportTaskService
                 User::query()->whereKey($case->target_id)->value('marketplace_governorate')
             );
         }
-        if ($governorate !== null || !$requester) return $governorate;
+        if ($propertyId || $governorate !== null || !$requester) return $governorate;
 
         $governorate = $this->resolveGovernorateIdFromName($requester->marketplace_governorate);
         if ($governorate !== null || !Schema::hasTable('account_verification_profiles')) return $governorate;

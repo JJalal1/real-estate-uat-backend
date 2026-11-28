@@ -62,31 +62,31 @@ class GeneralManagerInsightsController extends Controller
 
     private function buildPostgresInsights(): array
     {
-        $today = now()->startOfDay();
+        $today = now('Asia/Aden')->startOfDay()->utc();
         $week = now()->subDays(7);
         $month = now()->subDays(30);
         $row = DB::selectOne(<<<'SQL'
-WITH params AS (SELECT ?::timestamp AS today_start, ?::timestamp AS week_start, ?::timestamp AS month_start)
+WITH params AS (SELECT ?::timestamp AS today_start, ?::timestamp AS week_start, ?::timestamp AS month_start), market_inventory AS (SELECT p.* FROM properties p JOIN users owner ON owner.id=p.user_id WHERE p.status='published' AND p.availability_status='available' AND owner.support_publication_hold_case_id IS NULL)
 SELECT
  (SELECT COUNT(*) FROM users) users_total,
  (SELECT COUNT(*) FROM users WHERE created_at >= (SELECT today_start FROM params)) users_new_today,
  (SELECT COUNT(*) FROM users WHERE created_at >= (SELECT week_start FROM params)) users_new_7d,
  (SELECT COUNT(*) FROM users WHERE created_at >= (SELECT month_start FROM params)) users_new_30d,
- (SELECT COUNT(*) FROM support_tasks WHERE status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated')) open_support_tasks,
- (SELECT COUNT(*) FROM support_tasks WHERE status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated') AND sla_due_at IS NOT NULL AND sla_due_at <= CURRENT_TIMESTAMP) overdue_support_tasks,
- (SELECT COUNT(*) FROM support_tasks WHERE status='escalated') escalated_support_tasks,
- (SELECT COUNT(*) FROM support_tasks WHERE status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated') AND source_type='report' AND severity='critical') critical_reports,
- (SELECT COUNT(*) FROM support_tasks WHERE created_at >= (SELECT today_start FROM params)) support_tasks_today,
- (SELECT COUNT(*) FROM support_tasks WHERE created_at >= (SELECT week_start FROM params)) support_tasks_7d,
- (SELECT COUNT(*) FROM support_tasks WHERE created_at >= (SELECT month_start FROM params)) support_tasks_30d,
+ (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated')) open_support_tasks,
+ (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated') AND sla_due_at IS NOT NULL AND sla_due_at <= CURRENT_TIMESTAMP) overdue_support_tasks,
+ (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND status='escalated') escalated_support_tasks,
+ (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated') AND source_type='report' AND severity='critical') critical_reports,
+ (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND created_at >= (SELECT today_start FROM params)) support_tasks_today,
+ (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND created_at >= (SELECT week_start FROM params)) support_tasks_7d,
+ (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND created_at >= (SELECT month_start FROM params)) support_tasks_30d,
  (SELECT COUNT(*) FROM properties) properties_total,
- (SELECT COUNT(*) FROM properties WHERE status='published') published_properties,
- (SELECT COUNT(*) FROM properties WHERE status='published' AND purpose='sale') published_sale,
- (SELECT COUNT(*) FROM properties WHERE status='published' AND purpose='rent') published_rent,
- (SELECT COUNT(*) FROM properties WHERE status='published' AND published_at >= (SELECT today_start FROM params)) published_today,
- (SELECT COUNT(*) FROM properties WHERE status='published' AND published_at >= (SELECT week_start FROM params)) published_7d,
- (SELECT COUNT(*) FROM properties WHERE status='published' AND published_at >= (SELECT month_start FROM params)) published_30d,
- (SELECT COUNT(*) FROM properties WHERE status='published' AND geo_cell_id IS NULL) unmapped_published,
+ (SELECT COUNT(*) FROM market_inventory) published_properties,
+ (SELECT COUNT(*) FROM market_inventory WHERE purpose='sale') published_sale,
+ (SELECT COUNT(*) FROM market_inventory WHERE purpose='rent') published_rent,
+ (SELECT COUNT(*) FROM properties WHERE published_at >= (SELECT today_start FROM params)) published_today,
+ (SELECT COUNT(*) FROM properties WHERE published_at >= (SELECT week_start FROM params)) published_7d,
+ (SELECT COUNT(*) FROM properties WHERE published_at >= (SELECT month_start FROM params)) published_30d,
+ (SELECT COUNT(*) FROM market_inventory WHERE geo_cell_id IS NULL) unmapped_published,
  (SELECT COUNT(*) FROM properties WHERE review_status IN ('submitted','under_review')) pending_listing_reviews,
  (SELECT COUNT(*) FROM account_verification_profiles WHERE status IN ('pending','needs_more_info')) pending_verifications,
  (SELECT COUNT(*) FROM account_verification_profiles WHERE type='broker' AND status='approved') approved_brokers,
@@ -98,10 +98,10 @@ SELECT
  (SELECT COUNT(*) FROM viewing_bookings) viewings,
  (SELECT COUNT(*) FROM agreements) agreements,
  (SELECT COUNT(*) FROM rental_contracts) rental_contracts,
- (SELECT COUNT(*) FROM governorates) governorates_total,
- (SELECT COALESCE(jsonb_agg(jsonb_build_object('type',x.type,'total',x.total) ORDER BY x.total DESC),'[]'::jsonb) FROM (SELECT type,COUNT(*)::int total FROM properties WHERE status='published' GROUP BY type)x) property_types,
- (SELECT COALESCE(jsonb_agg(jsonb_build_object('id',x.id,'name',x.name_ar,'total',x.total,'sale',x.sale,'rent',x.rent) ORDER BY x.total DESC),'[]'::jsonb) FROM (SELECT g.id,g.name_ar,COUNT(*)::int total,COUNT(*) FILTER(WHERE p.purpose='sale')::int sale,COUNT(*) FILTER(WHERE p.purpose='rent')::int rent FROM properties p JOIN geo_cells c ON c.id=p.geo_cell_id JOIN governorates g ON g.id=c.governorate_id WHERE p.status='published' GROUP BY g.id,g.name_ar ORDER BY total DESC LIMIT 30)x) governorates,
- (SELECT COALESCE(jsonb_agg(jsonb_build_object('id',x.id,'title',x.title,'purpose',x.purpose,'type',x.type,'latitude',x.latitude,'longitude',x.longitude) ORDER BY x.id DESC),'[]'::jsonb) FROM (SELECT id,title,purpose,type,latitude,longitude FROM properties WHERE status='published' AND latitude IS NOT NULL AND longitude IS NOT NULL ORDER BY id DESC LIMIT 500)x) map_properties
+ (SELECT COUNT(*) FROM governorates WHERE is_active) governorates_total,
+ (SELECT COALESCE(jsonb_agg(jsonb_build_object('type',x.type,'total',x.total) ORDER BY x.total DESC),'[]'::jsonb) FROM (SELECT type,COUNT(*)::int total FROM market_inventory GROUP BY type)x) property_types,
+ (SELECT COALESCE(jsonb_agg(jsonb_build_object('id',x.id,'name',x.name_ar,'total',x.total,'sale',x.sale,'rent',x.rent) ORDER BY x.total DESC),'[]'::jsonb) FROM (SELECT g.id,g.name_ar,COUNT(*)::int total,COUNT(*) FILTER(WHERE p.purpose='sale')::int sale,COUNT(*) FILTER(WHERE p.purpose='rent')::int rent FROM market_inventory p JOIN geo_cells c ON c.id=p.geo_cell_id JOIN governorates g ON g.id=c.governorate_id WHERE p.status='published' GROUP BY g.id,g.name_ar ORDER BY total DESC LIMIT 30)x) governorates,
+ (SELECT COALESCE(jsonb_agg(jsonb_build_object('id',x.id,'title',x.title,'purpose',x.purpose,'type',x.type,'latitude',x.latitude,'longitude',x.longitude) ORDER BY x.id DESC),'[]'::jsonb) FROM (SELECT id,title,purpose,type,latitude,longitude FROM market_inventory WHERE latitude IS NOT NULL AND longitude IS NOT NULL ORDER BY id DESC LIMIT 500)x) map_properties
 SQL, [$today, $week, $month]);
 
         return $this->shapeInsights([
@@ -119,21 +119,21 @@ SQL, [$today, $week, $month]);
 
     private function buildPortableInsights(): array
     {
-        $today=now()->startOfDay();$week=now()->subDays(7);$month=now()->subDays(30);
-        $active=SupportTask::query()->whereIn('status',SupportTaskService::ACTIVE_STATUSES);$published=Property::query()->where('status','published');
+        $today=now('Asia/Aden')->startOfDay()->utc();$week=now()->subDays(7);$month=now()->subDays(30);
+        $active=SupportTask::query()->whereIn('status',SupportTaskService::ACTIVE_STATUSES);$published=Property::query()->publiclyVisible();
         $verify=Schema::hasTable('account_verification_profiles');
         $types=(clone $published)->selectRaw('type, COUNT(*) AS total')->groupBy('type')->orderByDesc('total')->get()->map(fn($r)=>['type'=>(string)$r->type,'total'=>(int)$r->total])->values()->all();
         $gov=[];
-        if(Schema::hasTable('geo_cells')&&Schema::hasTable('governorates')&&Schema::hasColumn('properties','geo_cell_id')) $gov=DB::table('properties as p')->join('geo_cells as c','c.id','=','p.geo_cell_id')->join('governorates as g','g.id','=','c.governorate_id')->where('p.status','published')->selectRaw("g.id,g.name_ar,COUNT(*) total,SUM(CASE WHEN p.purpose='sale' THEN 1 ELSE 0 END) sale,SUM(CASE WHEN p.purpose='rent' THEN 1 ELSE 0 END) rent")->groupBy('g.id','g.name_ar')->orderByDesc('total')->get()->map(fn($r)=>['id'=>(int)$r->id,'name'=>(string)$r->name_ar,'total'=>(int)$r->total,'sale'=>(int)$r->sale,'rent'=>(int)$r->rent])->values()->all();
-        $map=Property::query()->where('status','published')->whereNotNull('latitude')->whereNotNull('longitude')->latest('id')->limit(500)->get(['id','title','purpose','type','latitude','longitude'])->map(fn($p)=>['id'=>$p->id,'title'=>$p->title,'purpose'=>$p->purpose,'type'=>$p->type,'latitude'=>$p->latitude,'longitude'=>$p->longitude])->values()->all();
+        if(Schema::hasTable('geo_cells')&&Schema::hasTable('governorates')&&Schema::hasColumn('properties','geo_cell_id')) $gov=DB::table('properties as p')->join('geo_cells as c','c.id','=','p.geo_cell_id')->join('governorates as g','g.id','=','c.governorate_id')->whereIn('p.id', \App\Models\Property::query()->publiclyVisible()->select('id'))->selectRaw("g.id,g.name_ar,COUNT(*) total,SUM(CASE WHEN p.purpose='sale' THEN 1 ELSE 0 END) sale,SUM(CASE WHEN p.purpose='rent' THEN 1 ELSE 0 END) rent")->groupBy('g.id','g.name_ar')->orderByDesc('total')->get()->map(fn($r)=>['id'=>(int)$r->id,'name'=>(string)$r->name_ar,'total'=>(int)$r->total,'sale'=>(int)$r->sale,'rent'=>(int)$r->rent])->values()->all();
+        $map=Property::query()->publiclyVisible()->whereNotNull('latitude')->whereNotNull('longitude')->latest('id')->limit(500)->get(['id','title','purpose','type','latitude','longitude'])->map(fn($p)=>['id'=>$p->id,'title'=>$p->title,'purpose'=>$p->purpose,'type'=>$p->type,'latitude'=>$p->latitude,'longitude'=>$p->longitude])->values()->all();
         return $this->shapeInsights([
             'users_total'=>User::query()->count(),'users_new_today'=>User::query()->where('created_at','>=',$today)->count(),'users_new_7d'=>User::query()->where('created_at','>=',$week)->count(),'users_new_30d'=>User::query()->where('created_at','>=',$month)->count(),
             'open_support_tasks'=>(clone $active)->count(),'overdue_support_tasks'=>(clone $active)->whereNotNull('sla_due_at')->where('sla_due_at','<=',now())->count(),'escalated_support_tasks'=>(clone $active)->where('status','escalated')->count(),'critical_reports'=>(clone $active)->where('source_type','report')->where('severity','critical')->count(),
             'support_tasks_today'=>SupportTask::query()->where('created_at','>=',$today)->count(),'support_tasks_7d'=>SupportTask::query()->where('created_at','>=',$week)->count(),'support_tasks_30d'=>SupportTask::query()->where('created_at','>=',$month)->count(),
-            'properties_total'=>Property::query()->count(),'published_properties'=>(clone $published)->count(),'published_sale'=>(clone $published)->where('purpose','sale')->count(),'published_rent'=>(clone $published)->where('purpose','rent')->count(),'published_today'=>(clone $published)->where('published_at','>=',$today)->count(),'published_7d'=>(clone $published)->where('published_at','>=',$week)->count(),'published_30d'=>(clone $published)->where('published_at','>=',$month)->count(),'unmapped_published'=>Schema::hasColumn('properties','geo_cell_id')?(clone $published)->whereNull('geo_cell_id')->count():0,
+            'properties_total'=>Property::query()->count(),'published_properties'=>(clone $published)->count(),'published_sale'=>(clone $published)->where('purpose','sale')->count(),'published_rent'=>(clone $published)->where('purpose','rent')->count(),'published_today'=>\App\Models\Property::query()->where('published_at','>=',$today)->count(),'published_7d'=>\App\Models\Property::query()->where('published_at','>=',$week)->count(),'published_30d'=>\App\Models\Property::query()->where('published_at','>=',$month)->count(),'unmapped_published'=>Schema::hasColumn('properties','geo_cell_id')?(clone $published)->whereNull('geo_cell_id')->count():0,
             'pending_listing_reviews'=>Property::query()->whereIn('review_status',['submitted','under_review'])->count(),'pending_verifications'=>$verify?DB::table('account_verification_profiles')->whereIn('status',['pending','needs_more_info'])->count():0,'approved_brokers'=>$verify?DB::table('account_verification_profiles')->where('type','broker')->where('status','approved')->count():0,'approved_offices'=>$verify?DB::table('account_verification_profiles')->where('type','office')->where('status','approved')->count():0,'pending_professional_verifications'=>$verify?DB::table('account_verification_profiles')->whereIn('type',['broker','office'])->whereIn('status',['pending','needs_more_info'])->count():0,
             'support_agents'=>User::query()->whereHas('roles',fn($q)=>$q->where('roles.key','support_agent'))->where('account_status',User::STATUS_ACTIVE)->count(),'support_managers'=>User::query()->whereHas('roles',fn($q)=>$q->where('roles.key','support_manager'))->where('account_status',User::STATUS_ACTIVE)->count(),
-            'conversations'=>Schema::hasTable('conversations')?DB::table('conversations')->count():null,'viewings'=>Schema::hasTable('viewing_bookings')?DB::table('viewing_bookings')->count():null,'agreements'=>Schema::hasTable('agreements')?DB::table('agreements')->count():null,'rental_contracts'=>Schema::hasTable('rental_contracts')?DB::table('rental_contracts')->count():null,'governorates_total'=>Schema::hasTable('governorates')?DB::table('governorates')->count():0,'by_type'=>$types,'by_governorate'=>$gov,'map_properties'=>$map,
+            'conversations'=>Schema::hasTable('conversations')?DB::table('conversations')->count():null,'viewings'=>Schema::hasTable('viewing_bookings')?DB::table('viewing_bookings')->count():null,'agreements'=>Schema::hasTable('agreements')?DB::table('agreements')->count():null,'rental_contracts'=>Schema::hasTable('rental_contracts')?DB::table('rental_contracts')->count():null,'governorates_total'=>Schema::hasTable('governorates')?DB::table('governorates')->where('is_active',true)->count():0,'by_type'=>$types,'by_governorate'=>$gov,'map_properties'=>$map,
         ]);
     }
 

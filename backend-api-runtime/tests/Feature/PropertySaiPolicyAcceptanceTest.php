@@ -53,7 +53,9 @@ class PropertySaiPolicyAcceptanceTest extends TestCase
             ->postJson("/api/properties/{$property->id}/conversation")->assertCreated()->json('data.id');
         $dealId = $this->withHeaders($headers)->postJson("/api/broker/customers/$threadId/completed-deal", [
             'basis_amount' => 80_000_000,
-        ])->assertCreated()->assertJsonPath('data.status', 'confirmed')->json('data.id');
+        ])->assertCreated()->assertJsonPath('data.status', 'pending_customer')->json('data.id');
+        $this->assertDatabaseMissing('property_deal_financial_terms', ['broker_deal_outcome_id' => $dealId]);
+        $this->withHeaders($buyerHeaders)->postJson("/api/broker/deals/$dealId/decision", ['confirmed'=>true])->assertOk();
         $this->assertDatabaseHas('property_deal_financial_terms', [
             'broker_deal_outcome_id' => $dealId,
             'advertiser_user_id' => $owner->id,

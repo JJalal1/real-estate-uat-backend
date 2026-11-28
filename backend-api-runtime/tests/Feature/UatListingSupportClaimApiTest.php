@@ -90,10 +90,10 @@ class UatListingSupportClaimApiTest extends TestCase
             ->assertJsonPath('data.review_status', 'approved');
     }
 
-    public function test_return_for_correction_releases_claim_for_next_submission(): void
+    public function test_return_for_correction_retains_reviewer_and_conversation_on_resubmission(): void
     {
         [, $ownerHeaders] = $this->user('claim-return-owner@example.test', '+967711100011');
-        [, $agentAHeaders] = $this->user('claim-return-a@example.test', '+967711100012', ['support_agent']);
+        [$reviewer, $agentAHeaders] = $this->user('claim-return-a@example.test', '+967711100012', ['support_agent']);
         [, $agentBHeaders] = $this->user('claim-return-b@example.test', '+967711100013', ['support_agent']);
 
         $id = $this->createReady($ownerHeaders, 'Claim return property');
@@ -105,15 +105,32 @@ class UatListingSupportClaimApiTest extends TestCase
 
         $this->assertDatabaseHas('properties', [
             'id' => $id,
-            'review_assigned_to_user_id' => null,
+            'review_assigned_to_user_id' => $reviewer->id,
         ]);
 
+        $task = \App\Models\SupportTask::where('source_type','listing_review')->where('source_id',$id)->sole();
+        $this->assertSame('waiting_user',$task->status);
+        $case = $this->withHeaders($ownerHeaders)->postJson("/api/support/listing-decisions/$id/review")->assertOk()->json('data.id');
+        $this->assertDatabaseHas('support_cases',['id'=>$case, 'review_task_id'=>$task->id]);
+        $this->assertDatabaseMissing('support_tasks',['source_type'=>'support_ticket','source_id'=>$case]);
+        $message = ['body'=>'وضّحت بيانات الإعلان','client_key'=>'correction-1'];
+        $this->withHeaders($ownerHeaders)->postJson("/api/support/cases/$case/messages",$message)->assertOk();
+        $this->withHeaders($ownerHeaders)->postJson("/api/support/cases/$case/messages",$message)->assertOk();
+        $this->assertSame(1,\App\Models\SupportCaseMessage::where('support_case_id',$case)->where('client_key','correction-1')->count());
+        $this->withHeaders($agentAHeaders)->postJson("/api/admin/support/cases/$case/reply",['body'=>'وصل توضيحك','client_key'=>'staff-1'])->assertOk();
+        $this->withHeaders($agentAHeaders)->postJson("/api/admin/support/cases/$case/reply",['body'=>'وصل توضيحك','client_key'=>'staff-1'])->assertOk();
+        $this->withHeaders($agentAHeaders)->postJson("/api/admin/support/cases/$case/note",['body'=>'ملاحظة موظف خاصة'])->assertOk();
+        $this->withHeaders($ownerHeaders)->getJson('/api/support/cases/mine')->assertOk()
+            ->assertJsonPath('data.0.last_message_preview','وصل توضيحك')->assertJsonPath('data.0.unread_count',1);
+        $this->withHeaders($ownerHeaders)->getJson("/api/support/cases/$case")->assertOk()->assertJsonMissing(['body'=>'ملاحظة موظف خاصة']);
+        $this->withHeaders($ownerHeaders)->getJson('/api/support/cases/mine')->assertJsonPath('data.0.unread_count',0);
         $this->withHeaders($ownerHeaders)->postJson("/api/properties/$id", [
             'address' => 'Corrected claim test address',
         ])->assertOk();
         $this->withHeaders($ownerHeaders)->postJson("/api/properties/$id/submit")->assertOk();
 
-        $this->withHeaders($agentBHeaders)
+        $this->withHeaders($agentBHeaders)->getJson('/api/admin/listing-review/queue')->assertOk()->assertJsonPath('meta.total', 0);
+        $this->withHeaders($agentAHeaders)
             ->getJson('/api/admin/listing-review/queue')
             ->assertOk()
             ->assertJsonPath('meta.total', 1)

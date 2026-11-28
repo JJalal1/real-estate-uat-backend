@@ -1100,7 +1100,7 @@ class _SupportCaseDialogState extends State<_SupportCaseDialog> {
     final canResolve = widget.onDealResolution != null && !d.summary.isClosed;
     final canApprove = canResolve &&
         d.summary.reasonCode == 'deal_price_confirmation' &&
-        dealStatus == 'pending_customer';
+        (dealStatus == 'pending_customer' || (dealStatus == 'disputed' && d.targetPreview?['closed_at_report'] == true));
     final canRetry = canResolve &&
         (dealStatus == 'disputed' ||
             (dealStatus == null && d.summary.status != 'waiting_requester'));

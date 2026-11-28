@@ -49,8 +49,7 @@ class AccountScreen extends ConsumerWidget {
                     user.roles.contains('support_agent'));
             final hasBrokerTab = user != null &&
                 user.isBroker && user.hasMarketplaceProfessionalProfile;
-            final supportWorkspace = administrativeRole &&
-                !user.isPlatformOwner && !user.hasRole('super_admin');
+            final supportWorkspace = administrativeRole;
             final appearance = _AccountRow(
               'المظهر',
               Icons.contrast_outlined,

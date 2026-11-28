@@ -280,6 +280,12 @@ class ListingWorkflowService
                 }
             }
 
+            if ($isSupportWorker) {
+                $task = SupportTask::query()->where('source_type','listing_review')->where('source_id',$locked->id)->first()
+                    ?? $this->tasks->projectListing($locked);
+                abort_unless($task,404);
+                $this->tasks->taskFor($actor,(int)$task->id,!empty($task->metadata['manager_agent_mode']));
+            }
             if ($locked->review_status === 'under_review' && $assignedTo === (int) $actor->id) {
                 return $locked->fresh();
             }

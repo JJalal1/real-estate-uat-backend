@@ -1,3 +1,4 @@
+import '../../regions/domain/sanaa_region.dart';
 import 'property_schema.dart';
 import 'discovery_match.dart';
 class PropertyMarker {
@@ -74,7 +75,7 @@ class PropertyMarker {
       areaM2: _asInt(json['area_m2']),
       bedrooms: _asInt(json['bedrooms']),
       bathrooms: _asInt(json['bathrooms']),
-      address: _nullableString(json['address']),
+      address: SanaaRegion.text(_nullableString(json['address'])),
       mainImage: _nullableString(json['main_image']),
       imageUrls: (json['image_urls'] as List? ?? const []).whereType<String>().toList(growable: false),
       isSpotlight: json['is_spotlight'] == true,

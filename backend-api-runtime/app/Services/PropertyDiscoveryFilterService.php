@@ -35,6 +35,8 @@ class PropertyDiscoveryFilterService
     {
         DB::afterCommit(static function (): void {
             try {
+                Cache::forget(\App\Http\Controllers\Api\GeneralManagerDashboardController::CACHE_KEY);
+                Cache::forget('general-manager:insights:v2');
                 Cache::store('file')->forever(self::NEARBY_VISIBILITY_GENERATION, (string) Str::uuid());
             } catch (\Throwable $error) {
                 // An expired nearby response is rebuilt even if local invalidation fails.

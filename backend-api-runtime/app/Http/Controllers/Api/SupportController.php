@@ -581,6 +581,7 @@ class SupportController extends Controller
             return [
                 'type' => 'broker_deal_outcome',
                 'id' => $deal->id,
+                'closed_at_report' => $deal->snapshot['closed_at_report'] ?? false,
                 'title' => $deal->snapshot['property_title'] ?? null,
                 'status' => $deal->status,
                 'transaction_type' => $deal->transaction_type,

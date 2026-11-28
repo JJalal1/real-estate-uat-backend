@@ -134,7 +134,7 @@ class RegionCell {
     return RegionCell(
       id: _int(json['id']),
       governorateId: _int(gov['id']),
-      governorateName: gov['name_ar']?.toString() ?? '',
+      governorateName: SanaaRegion.text(gov['name_ar']?.toString()) ?? '',
       code: json['code']?.toString() ?? '',
       nameAr: json['name_ar']?.toString() ?? '',
       nameEn: _nullable(json['name_en']),

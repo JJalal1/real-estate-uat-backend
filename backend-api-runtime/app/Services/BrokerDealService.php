@@ -169,7 +169,7 @@ class BrokerDealService
             $this->tasks->assertTaskExecution($actor,$claimed,$actingAsAgent);
             $priceReview = $locked->requiresPriceConfirmation() && $case->reason_code === self::PRICE_CONFIRMATION_REASON;
             $acceptableStatuses = match ($decision) {
-                'approve' => $priceReview ? ['pending_customer', 'disputed'] : [],
+                'approve' => !$priceReview ? [] : (($locked->snapshot['closed_at_report'] ?? false) ? ['pending_customer','disputed'] : ['pending_customer']),
                 'cancel' => $priceReview ? ['pending_customer', 'disputed'] : ['disputed'],
                 default => ['disputed'],
             };

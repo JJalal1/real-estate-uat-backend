@@ -138,15 +138,3 @@ class _RequestTimingInterceptor extends Interceptor {
     );
   }
 }
-
-class _CachedNearbyResponse {
-  const _CachedNearbyResponse({
-    required this.data,
-    required this.statusCode,
-    required this.createdAt,
-  });
-
-  final dynamic data;
-  final int statusCode;
-  final DateTime createdAt;
-}
