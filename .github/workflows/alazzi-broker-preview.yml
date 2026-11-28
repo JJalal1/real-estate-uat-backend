@@ -144,6 +144,8 @@ jobs:
           test/broker_experience_ui_test.dart
           test/listing_card_parity_test.dart
           test/private_listing_card_photo_test.dart
+          test/offline_http_storage_test.dart
+          test/buyer_loading_recovery_test.dart
           test/broker_listing_assistant_test.dart
           test/branch2_voice_test.dart
           test/broker_convenience_test.dart

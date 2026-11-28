@@ -754,7 +754,7 @@ class ListingWorkflowService
             'created_at' => now(),
         ]);
         $task = $this->tasks->projectListing($listing);
-        if ($task && in_array($action, ['approved','rejected_duplicate','rejected_blocked'], true)) {
+        if ($actor && $task && in_array($action, ['approved','rejected_duplicate','rejected_blocked'], true)) {
             $cases = \App\Models\SupportCase::query()->where('review_task_id',$task->id)
                 ->whereIn('status',SupportCaseService::ACTIVE_STATUSES)->orderBy('id')->lockForUpdate()->get();
             foreach ($cases as $case) {

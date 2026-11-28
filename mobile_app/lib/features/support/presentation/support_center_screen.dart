@@ -70,7 +70,9 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
 
   void _refreshVisible() {
     if (!mounted || !_foreground || !TickerMode.of(context) || ModalRoute.of(context)?.isCurrent == false ||
-        _loading || _loadingMore || _page > 1 || _actor == null) return;
+        _loading || _loadingMore || _page > 1 || _actor == null) {
+      return;
+    }
     _fetchPage(1, quiet: true);
   }
 

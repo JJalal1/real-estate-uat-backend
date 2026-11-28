@@ -150,7 +150,7 @@ class _SupportHelpConversationScreenState
   bool _savingDraft = false;
 
   Future<void> _restorePending() async {
-    final row = await _draftStore.read('support_outbox', _draftId, private: true);
+    final row = await _draftStore.read('outbox', _draftId, private: true);
     if (!mounted || !_scope.isCurrent || row == null || _composer.text.isNotEmpty) return;
     if (row['body'] is! String || row['key'] is! String) return;
     setState(() {
@@ -166,7 +166,7 @@ class _SupportHelpConversationScreenState
     super.initState();
     _scope = ref.read(accountRequestScopeProvider);
     _draftStore = ref.read(offlineStoreProvider);
-    _draftId = '${ref.read(authControllerProvider).asData?.value?.id}:${widget.caseId ?? widget.channel}';
+    _draftId = 'support:${ref.read(authControllerProvider).asData?.value?.id}:${widget.caseId ?? widget.channel}';
     unawaited(_restorePending());
     if (widget.caseId != null) {
       _loading = true;
@@ -249,7 +249,7 @@ class _SupportHelpConversationScreenState
     final file = _attachment;
     _pending = true;
     try {
-      await _draftStore.write('support_outbox', _draftId, {'body': body,'key': _clientKey,'file': file},
+      await _draftStore.write('outbox', _draftId, {'body': body,'key': _clientKey,'file': file},
           private: true, current: () => _scope.isCurrent);
     } catch (_) {
       // A device without local storage can still send a live message.
@@ -263,7 +263,7 @@ class _SupportHelpConversationScreenState
             : repo.reply(_case!.summary.id, body, attachment: file, clientKey: _clientKey),
         onSuccess: () {
       _pending = false;
-      _draftStore.forget('support_outbox', _draftId).ignore();
+      _draftStore.forget('outbox', _draftId).ignore();
       ref.read(unreadInboxRevisionProvider.notifier).state++;
       _composer.clear();
       _clientKey = newClientRequestKey();

@@ -218,9 +218,8 @@ void main() {
 
     container.read(offlineResumeRevisionProvider.notifier).state++;
     await tester.pump();
-    expect(find.text('إعلان ذمار الأول'), findsOneWidget);
-    expect(find.byKey(skeleton), findsNothing);
-    expect(find.byType(AppRefreshStatus), findsOneWidget);
+    expect(find.text('إعلان ذمار الأول'), findsNothing);
+    expect(find.byKey(skeleton), findsOneWidget);
 
     regional.complete(const []);
     refreshed.complete(updated);
@@ -244,7 +243,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('home replaces a startup snapshot with live rows and hides it on a definitive error', (tester) async {
+  testWidgets('home waits for current availability after a restart and hides listings on denial', (tester) async {
     tester.view.physicalSize = const Size(390, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -258,19 +257,16 @@ void main() {
     });
     final live = Completer<MarketplaceFeed>();
     final denied = Completer<MarketplaceFeed>();
-    final snapshot = feedFor(21, 'إعلان محفوظ');
     await tester.pumpWidget(ProviderScope(overrides: [
       authControllerProvider.overrideWith(_Account.new),
       homeLocationProvider.overrideWith((ref) => const HomeLocation(
         label: 'ذمار', governorate: 'ذمار', governorateCode: 'DHAMAR', manual: true)),
       marketplaceRegionalPreviewProvider.overrideWith((ref, query) => throw _failure(503)),
-      marketplaceInitialSnapshotProvider.overrideWith((ref, query) => snapshot),
       marketplaceFeedProvider.overrideWith((ref, query) => query.governorateCode == 'IBB' ? denied.future : live.future),
     ], child: const MaterialApp(home: MarketplaceHomeScreen())));
     await tester.pump();
-    expect(find.text('إعلان محفوظ'), findsOneWidget);
-    expect(find.byKey(const ValueKey('home-feed-loading')), findsNothing);
-    expect(find.byType(AppRefreshStatus), findsOneWidget);
+    expect(find.text('إعلان محفوظ'), findsNothing);
+    expect(find.byKey(const ValueKey('home-feed-loading')), findsOneWidget);
 
     live.complete(feedFor(22, 'إعلان مباشر'));
     await tester.pump();
@@ -283,7 +279,7 @@ void main() {
       label: 'إب', governorate: 'إب', governorateCode: 'IBB', manual: true);
     await tester.pump();
     await tester.pump();
-    expect(find.text('إعلان محفوظ'), findsOneWidget);
+    expect(find.text('إعلان محفوظ'), findsNothing);
     denied.completeError(_failure(403));
     await tester.pump();
     await tester.pump();

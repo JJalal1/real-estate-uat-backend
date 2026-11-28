@@ -14,6 +14,14 @@ return new class extends Migration
             $table->unsignedBigInteger('revision');
         });
         DB::table('market_inventory_state')->insert(['id' => 1, 'revision' => 1]);
+        if (DB::getDriverName() !== 'pgsql') return;
+        DB::statement('ALTER TABLE public.market_inventory_state ENABLE ROW LEVEL SECURITY');
+        DB::statement('REVOKE ALL ON TABLE public.market_inventory_state FROM PUBLIC');
+        foreach (['anon', 'authenticated'] as $role) {
+            if (DB::table('pg_roles')->where('rolname', $role)->exists()) {
+                DB::statement("REVOKE ALL ON TABLE public.market_inventory_state FROM $role");
+            }
+        }
     }
 
     public function down(): void

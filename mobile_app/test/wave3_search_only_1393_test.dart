@@ -67,7 +67,7 @@ void main() {
     expect(scope.read(homeSearchResultsProvider).rows.single.purpose, 'rent');
   });
 
-  test('B03 B07 older-server compatibility uses real server-filtered public requests and scoped cache', () async {
+  test('B03 B07 older-server compatibility uses real server-filtered public requests and rechecks current availability', () async {
     final calls = <RequestOptions>[];
     final dio = Dio(BaseOptions(baseUrl: 'https://synthetic.example/api'));
     dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
@@ -87,10 +87,10 @@ void main() {
     expect(calls.skip(1).every((call) => call.path == '/properties' && call.queryParameters['purpose'] == 'rent'), isTrue);
     expect(feed.sections.values.expand((value) => value).every((row) => row.purpose == 'rent'), isTrue);
     expect(feed.sections.values.expand((value) => value).any((row) => row.id == 99), isFalse);
-    await repository.feed(query); expect(calls, hasLength(3));
+    await repository.feed(query); expect(calls, hasLength(6));
     final sale = HomeFeedQuery(latitude: query.latitude, longitude: query.longitude, governorate: query.governorate,
       type: query.type, purpose: 'sale', device: false);
-    await repository.feed(sale); expect(calls, hasLength(6));
+    await repository.feed(sale); expect(calls, hasLength(9));
   });
 
   test('B06 a late rent reply cannot replace a faster explicit sale selection', () async {

@@ -1,3 +1,5 @@
+import '../../regions/domain/sanaa_region.dart';
+
 int brokerInt(dynamic value) => value is num ? value.toInt() : int.tryParse('$value') ?? 0;
 double brokerNumber(dynamic value) => value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
 Map<String, dynamic> brokerMap(dynamic value) => value is Map ? Map<String, dynamic>.from(value) : const {};
@@ -25,7 +27,7 @@ class BrokerProfile {
     type: '${j['account_type'] ?? 'individual'}', verified: j['verified'] == true, rating: brokerNumber(j['rating_average']),
     soldListings:brokerInt(j['sold_listings']),rentedListings:brokerInt(j['rented_listings']),
     ratingCount: brokerInt(j['rating_count']), completedDeals: brokerInt(j['completed_deals']), activeListings: brokerInt(j['active_listings']),
-    governorate: j['governorate']?.toString(), bio: j['bio']?.toString(), photoUrl: j['photo_url']?.toString(), joinedAt: j['joined_at']?.toString(),
+    governorate: SanaaRegion.text(j['governorate']?.toString()), bio: j['bio']?.toString(), photoUrl: j['photo_url']?.toString(), joinedAt: j['joined_at']?.toString(),
     officeName: j['office_name']?.toString());
 }
 

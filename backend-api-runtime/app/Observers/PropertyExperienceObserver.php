@@ -6,6 +6,7 @@ use App\Jobs\NotifyFavoritePrice;
 use App\Models\Property;
 use App\Services\BackgroundQueue;
 use App\Services\PropertyPriceChangeAlertService;
+use App\Services\PropertyDiscoveryFilterService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -14,6 +15,10 @@ class PropertyExperienceObserver
     public function updated(Property $property): void
     {
         $id = (int) $property->id;
+        if (($property->status === 'published' || $property->getOriginal('status') === 'published')
+            && $property->wasChanged(['status','availability_status','purpose','type','price','monthly_rent','latitude','longitude','address','title'])) {
+            PropertyDiscoveryFilterService::refreshNearbyVisibilityAfterCommit();
+        }
         if ($property->status !== 'published') return;
         $queues = app(BackgroundQueue::class);
         if ($property->wasChanged('price')) {

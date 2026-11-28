@@ -139,13 +139,13 @@ void main() {
     expect(saved.values['area_polygon'], dhamarRing);
   });
 
-  test('governorate holes, crossing viewports and drawn areas use actual shared geometry', () async {
+  test('both capital codes, crossing viewports and drawn areas use the shared geometry', () async {
     final source = File('../backend-api-runtime/resources/regions/yemen-adm1.geojson');
     expect(await File(GovernorateMapScope.asset).readAsString(), await source.readAsString());
     const capital = {'west': 44.185, 'east': 44.195, 'south': 15.365, 'north': 15.375};
     final capitalScope = SmartSearchFilters.fromMap(capital);
     expect((await GovernorateMapScope.reconcile(capitalScope, 'AMANAT_AL_ASIMAH')).hasMapArea, isTrue);
-    expect((await GovernorateMapScope.reconcile(capitalScope, 'SANAA')).hasMapArea, isFalse);
+    expect((await GovernorateMapScope.reconcile(capitalScope, 'SANAA')).hasMapArea, isTrue);
     final mixed = SmartSearchFilters.fromMap({'area_polygon': dhamarRing, ...capital});
     final matchDraw = await GovernorateMapScope.reconcile(mixed, 'DHAMAR');
     expect(matchDraw.values, {'area_polygon': dhamarRing});
@@ -258,8 +258,8 @@ void main() {
     expect(properties.queries.single.filters, {...sanaa.provinceSearchContext, 'purpose': 'rent', 'type': 'apartment'});
   });
 
-  test('province and capital remain different and street names do not relocate the search', () {
-    expect(GovernorateSearch.inRequest('أرض للبيع في أمانة العاصمة')!.filters['governorate_code'], 'AMANAT_AL_ASIMAH');
+  test('old capital and province names resolve to one market and street names do not relocate a search', () {
+    expect(GovernorateSearch.inRequest('أرض للبيع في أمانة العاصمة')!.filters['governorate_code'], 'SANAA');
     expect(GovernorateSearch.inRequest('أرض للبيع في صنعاء')!.filters['governorate_code'], 'SANAA');
     expect(GovernorateSearch.inRequest('شقة في شارع تعز'), isNull);
     expect(GovernorateSearch.inRequest('لا أريد في تعز'), isNull);

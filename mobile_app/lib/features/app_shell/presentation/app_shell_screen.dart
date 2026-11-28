@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/messaging_system_navigation.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/widgets/app_components.dart';
+import '../../../core/offline/offline_connection.dart';
 import '../../account/data/auth_controller.dart';
 import '../../properties/data/property_repository.dart';
 import '../../account/domain/auth_user.dart';
@@ -56,6 +57,14 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    ref.listenManual(offlineConnectionProvider, (previous, current) {
+      if (previous != current && current == OfflineConnection.offline) {
+        ref.read(propertyDataRevisionProvider.notifier).state++;
+      }
+      if (previous == OfflineConnection.offline && current == OfflineConnection.online) {
+        unawaited(_checkMarket());
+      }
+    });
     _startMarketChecks();
   }
 
@@ -73,7 +82,7 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
     try {
       final version = await ref.read(propertyRepositoryProvider).inventoryVersion();
       if (!mounted || version == null) return;
-      if (_marketVersion != null && _marketVersion != version) {
+      if (_marketVersion != version) {
         ref.read(propertyDataRevisionProvider.notifier).state++;
       }
       _marketVersion = version;

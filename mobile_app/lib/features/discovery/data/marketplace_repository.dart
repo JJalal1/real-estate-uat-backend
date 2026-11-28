@@ -145,31 +145,6 @@ class MarketplaceRepository {
   bool _matchesPurpose(MarketplaceFeed feed, Object? purpose) =>
       purpose == null || feed.sections.values.expand((rows) => rows).every((row) => row.purpose == purpose);
 
-  Future<MarketplaceFeed?> initialSnapshot(HomeFeedQuery query) async {
-    final snapshots = _dio.interceptors.whereType<OfflineHttpInterceptor>().firstOrNull;
-    if (snapshots == null) return null;
-    try {
-      final filters = query.effectiveFilters.apiFilters;
-      final request = Options(method: 'GET', listFormat: ListFormat.multiCompatible).compose(
-        _dio.options, '/marketplace', queryParameters: _queryParameters(query, filters));
-      final response = await snapshots.readExactPublicMarketplace(request);
-      if (response == null) return null;
-      final body = _readFeedBody(response, filters);
-      final context = body['context'];
-      if (context is! Map || body['sections'] is! Map) return null;
-      if (!query.device) {
-        if (query.governorateCode != null && context['governorate_code'] != query.governorateCode) return null;
-        if (query.governorateCode == null && query.governorate != null && context['governorate'] != query.governorate) return null;
-      }
-      final purpose = filters['purpose'];
-      if (purpose != null && context['purpose'] != purpose) return null;
-      final feed = MarketplaceFeed.fromJson(body);
-      return _matchesPurpose(feed, purpose) ? feed : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
   Future<MarketplaceFeed> feed(HomeFeedQuery query, {CancelToken? cancelToken, int cacheRevision = 0}) async {
     if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
     final revision = _revisions[query];
@@ -265,8 +240,6 @@ final marketplaceRepositoryProvider = Provider<MarketplaceRepository>((ref) => M
 final homeLocationProvider = StateProvider<HomeLocation>((ref) => const HomeLocation());
 final homeLocationAttemptedProvider = StateProvider<bool>((ref) => false);
 final homeLocationsProvider = FutureProvider<List<HomeLocation>>((ref) => ref.watch(marketplaceRepositoryProvider).locations());
-final marketplaceInitialSnapshotProvider = FutureProvider.autoDispose.family<MarketplaceFeed?, HomeFeedQuery>(
-  (ref, query) => ref.watch(marketplaceRepositoryProvider).initialSnapshot(query));
 final marketplaceRegionalPreviewProvider = FutureProvider.autoDispose.family<List<PropertySummary>, HomeFeedQuery>((ref, query) {
   ref.watch(propertyDataRevisionProvider);
   ref.watch(offlineResumeRevisionProvider);

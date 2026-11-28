@@ -20,6 +20,19 @@ class SupportStaffMessageController extends Controller
         private readonly UserNotificationService $notifications,
     ) {}
 
+    public function contacts(Request $request): JsonResponse
+    {
+        $actor = $request->user();
+        abort_unless($actor->isActive() && $actor->hasRole('support_agent'), 403);
+        $contacts = DB::table('support_teams as t')->join('users as u','u.id','=','t.manager_user_id')
+            ->whereIn('t.id',$this->routing->memberTeamIds($actor,true))->where('t.is_active',true)
+            ->where('u.id','<>',$actor->id)->where('u.account_status','active')->whereNotNull('u.phone_verified_at')
+            ->whereExists(fn ($q) => $q->selectRaw('1')->from('user_role as ur')->join('roles as r','r.id','=','ur.role_id')
+                ->whereColumn('ur.user_id','u.id')->where('r.key','support_manager'))
+            ->orderBy('t.name_ar')->get(['t.id as team_id','t.name_ar as team_name','u.id as manager_id','u.name']);
+        return response()->json(['data'=>$contacts]);
+    }
+
     public function index(Request $request): JsonResponse
     {
         $actor = $request->user();

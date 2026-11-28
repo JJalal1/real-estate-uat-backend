@@ -13,6 +13,7 @@ import 'general_manager_operations_screen.dart' show openExecutiveRecords;
 import '../../financial/data/financial_repository.dart';
 import '../../financial/domain/financial_models.dart' show financialAmounts;
 import '../../regions/data/region_repository.dart';
+import '../../properties/data/property_repository.dart';
 import '../../regions/domain/region_models.dart';
 import '../data/general_manager_repository.dart';
 import '../domain/general_manager_insights.dart';
@@ -880,6 +881,7 @@ class _ExecutiveDataPageState extends ConsumerState<_ExecutiveDataPage> {
   void initState() {
     super.initState();
     _future = ref.read(generalManagerRepositoryProvider).insights(); _future.ignore();
+    ref.listenManual(propertyDataRevisionProvider, (_, __) { if (mounted) _refresh(); });
   }
 
   Future<void> _refresh() async {

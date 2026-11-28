@@ -209,7 +209,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('public-office-name')), 'مكتب الأمانة');
     await tester.tap(find.text('حفظ'));
     await tester.pumpAndSettle();
-    expect(repo.savedPublicProfile, {'governorate': 'أمانة العاصمة', 'is_office': true, 'office_name': 'مكتب الأمانة'});
+    expect(repo.savedPublicProfile, {'governorate': 'صنعاء', 'is_office': true, 'office_name': 'مكتب الأمانة'});
   });
 
   testWidgets('profile summaries show only professional role chips and keep marketplace stats', (tester) async {
@@ -510,7 +510,7 @@ void main() {
     Color? color(Finder dot) =>
         (tester.widget<Container>(dot).decoration as BoxDecoration).color;
 
-    expect(find.text('دلال · أمانة العاصمة'), findsOneWidget);
+    expect(find.text('دلال · صنعاء'), findsOneWidget);
     expect(find.byIcon(Icons.pause_circle_outline), findsNothing);
     expect(find.byIcon(Icons.play_circle_outline), findsNothing);
     expect(tester.getCenter(first).dx, greaterThan(tester.getCenter(second).dx));

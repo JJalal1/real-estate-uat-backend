@@ -234,6 +234,13 @@ class UatSupportTeamAdministrationApiTest extends TestCase
         $this->withHeaders($local)->getJson("$decisions/{$task->id}")->assertForbidden();
         $this->withHeaders($local)->postJson("$base/tasks/{$task->id}/resolve-escalation", ['note'=>'قرار غير مصرح'])->assertForbidden();
 
+        $this->withHeaders($support)->getJson("$base/staff-contacts")->assertOk()
+            ->assertJsonPath('data.0.manager_id',$manager->id)->assertJsonMissing(['manager_id'=>$otherManager->id]);
+        $agentThread = $this->withHeaders($support)->postJson("$base/staff-messages",[
+            'channel'=>'team','team_id'=>$team->id,'member_id'=>$manager->id,
+        ])->assertOk()->json('data.id');
+        $this->withHeaders($foreign)->getJson("$base/staff-messages/$agentThread")->assertNotFound();
+
         $messages = "$base/staff-messages";
         $thread = $this->withHeaders($executive)->postJson($messages, ['channel'=>'executive', 'team_id'=>$team->id])
             ->assertOk()->assertJsonPath('data.name', $manager->name)->json('data.id');

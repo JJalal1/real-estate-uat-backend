@@ -30,6 +30,11 @@ class SupportWorkspaceRepository {
   Future<Map<String, dynamic>> statistics(String from, String to) async =>
       (await _workspaceData('GET', '/admin/workspace/team-statistics', query: {'from': from, 'to': to})) as Map<String, dynamic>;
 
+  Future<List<Map<String, dynamic>>> staffContacts() async {
+    final rows = await _workspaceData('GET', '/admin/workspace/staff-contacts');
+    return (rows as List).whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
   Future<List<SupportStaffThread>> staffThreads() async {
     final rows = await _workspaceData('GET', '/admin/workspace/staff-messages');
     return (rows as List? ?? const []).whereType<Map<String, dynamic>>()
