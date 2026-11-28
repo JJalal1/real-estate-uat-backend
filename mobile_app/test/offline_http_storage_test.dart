@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
-import 'package:real_estate_mobile/features/properties/data/property_repository.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
 import 'dart:async';
 import 'dart:convert';
