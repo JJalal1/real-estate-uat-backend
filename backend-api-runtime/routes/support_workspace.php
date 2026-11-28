@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/dashboard', [SupportWorkspaceController::class, 'dashboard']);
 Route::get('/team-statistics', [SupportWorkspaceController::class, 'statistics']);
 Route::get('/general-manager/insights', GeneralManagerDashboardController::class);
+Route::get('/general-manager/records', [GeneralManagerOperationsController::class, 'records']);
 Route::get('/general-manager/operations', [GeneralManagerOperationsController::class, 'overview']);
 Route::get('/general-manager/decisions', [GeneralManagerOperationsController::class, 'decisions']);
 Route::get('/general-manager/decisions/{task}', [GeneralManagerOperationsController::class, 'decision'])->whereNumber('task');

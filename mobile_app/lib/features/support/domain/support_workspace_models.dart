@@ -27,6 +27,7 @@ class SupportTaskItem {
     required this.isOverdue,
     this.sourceReference,
     this.lastMessagePreview,
+    this.unreadReplies = 0,
     this.category,
     this.assignmentSource,
     this.isUnreceivedOverdue = false,
@@ -56,6 +57,7 @@ class SupportTaskItem {
   final int sourceId;
   final String? sourceReference;
   final String? lastMessagePreview;
+  final int unreadReplies;
   final String? category;
   final String? assignmentSource;
   final bool isUnreceivedOverdue;
@@ -96,6 +98,7 @@ class SupportTaskItem {
       sourceId: _int(json['source_id']),
       sourceReference: _text(json['source_reference']),
       lastMessagePreview: _text(json['last_message_preview']),
+      unreadReplies: _int(json['unread_replies']),
       category: _text(json['category']),
       assignmentSource: _text(json['assignment_source']),
       isUnreceivedOverdue: json['is_unreceived_overdue'] == true,

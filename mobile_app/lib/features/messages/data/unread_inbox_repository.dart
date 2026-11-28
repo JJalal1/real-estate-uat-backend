@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../support/data/support_repository.dart';
 
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/offline/offline_connection.dart';
@@ -9,7 +11,23 @@ import 'message_repository.dart';
 final unreadInboxRevisionProvider = StateProvider<int>((ref) => 0);
 
 final messageUnreadCountProvider =
-    Provider.autoDispose<int>((ref) => _watchCount(ref, _InboxKind.messages));
+    Provider.autoDispose<int>((ref) => _watchCount(ref, _InboxKind.messages) + ref.watch(supportUnreadCountProvider));
+
+final supportUnreadCountProvider = Provider.autoDispose<int>((ref) {
+  final actor = ref.watch(authControllerProvider).asData?.value?.id;
+  if (actor == null) return 0;
+  return ref.watch(_supportCount((actor, Stage6SecureSessionStore.instance.sessionEpoch))).valueOrNull ?? 0;
+});
+
+final _supportCount = FutureProvider.autoDispose.family<int, (int, int)>((ref, scope) async {
+  ref.watch(unreadInboxRevisionProvider);
+  ref.watch(offlineResumeRevisionProvider);
+  final connection = ref.watch(offlineConnectionProvider);
+  if (connection == OfflineConnection.offline || connection == OfflineConnection.unavailable) return 0;
+  final refresh = Timer(const Duration(seconds: 25), ref.invalidateSelf);
+  ref.onDispose(refresh.cancel);
+  return (await ref.watch(supportRepositoryProvider).mine(perPage: 1)).unreadCount;
+});
 
 final platformNotificationUnreadCountProvider = Provider.autoDispose<int>(
     (ref) => _watchCount(ref, _InboxKind.platformNotifications));

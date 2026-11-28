@@ -102,7 +102,14 @@ class _BrokerPublicProfileScreenState extends ConsumerState<BrokerPublicProfileS
   int _page = 0, _request = 0;
   String? _error, _purpose;
   @override
-  void initState() { super.initState(); Future.microtask(_loadProperties); }
+  void initState() {
+    super.initState();
+    ref.listenManual(propertyDataRevisionProvider, (_, __) {
+      _properties.clear();
+      _loadProperties();
+    });
+    Future.microtask(_loadProperties);
+  }
   @override
   void didUpdateWidget(covariant BrokerPublicProfileScreen old) {
     super.didUpdateWidget(old);

@@ -753,7 +753,14 @@ class ListingWorkflowService
             'metadata' => $metadata,
             'created_at' => now(),
         ]);
-        $this->tasks->projectListing($listing);
+        $task = $this->tasks->projectListing($listing);
+        if ($task && in_array($action, ['approved','rejected_duplicate','rejected_blocked'], true)) {
+            $cases = \App\Models\SupportCase::query()->where('review_task_id',$task->id)
+                ->whereIn('status',SupportCaseService::ACTIVE_STATUSES)->orderBy('id')->lockForUpdate()->get();
+            foreach ($cases as $case) {
+                app(SupportCaseService::class)->setStatus($actor, $case, 'resolved', request(), 'صدر قرار مراجعة الإعلان.');
+            }
+        }
         return $review;
     }
 

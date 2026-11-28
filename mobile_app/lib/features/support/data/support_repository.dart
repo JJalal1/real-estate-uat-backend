@@ -183,7 +183,7 @@ class SupportRepository {
         row.map((key, value) => MapEntry(key.toString(), value))))
           .toList(growable: false),
       currentPage: page, lastPage: meta['last_page'] as int,
-      total: meta['total'] as int);
+      total: meta['total'] as int, unreadCount: (meta['unread_count'] as num?)?.toInt() ?? 0);
   }
 
   Future<SupportCaseDetails> adminDetails(int caseId) async {

@@ -78,23 +78,24 @@ class SupportTeamRoutingService
         if ($task->support_team_id && ($task->assigned_to_user_id || !$task->isActive())) return $task;
 
         $teamId = $this->teamId($governorateId, $task->source_type);
-        if ($teamId !== null) {
-            $task->forceFill(['support_team_id' => $teamId, 'governorate_id' => $governorateId]);
-            if ($task->isDirty(['support_team_id', 'governorate_id'])) {
-                // A source refresh can race with the first claim.
-                $updated = SupportTask::query()->whereKey($task->id)
-                    ->whereNull('assigned_to_user_id')->whereIn('status', SupportTaskService::ACTIVE_STATUSES)
-                    ->update(['support_team_id' => $teamId, 'governorate_id' => $governorateId]);
-                if (!$updated && !$task->getOriginal('support_team_id')) {
-                    SupportTask::query()->whereKey($task->id)->whereNull('support_team_id')
-                        ->update(['support_team_id' => $teamId, 'governorate_id' => $governorateId]);
-                }
+        if ($teamId === null || ((int)$task->support_team_id === $teamId && $task->governorate_id == $governorateId)) return $task;
+        return DB::transaction(function () use ($task, $teamId, $governorateId): SupportTask {
+            $current = SupportTask::query()->lockForUpdate()->findOrFail($task->id);
+            if ($current->support_team_id && ($current->assigned_to_user_id || !$current->isActive())) return $current;
+            $before = ['previous_team_id' => $current->support_team_id, 'previous_governorate_id' => $current->governorate_id];
+            $current->forceFill(['support_team_id' => $teamId, 'governorate_id' => $governorateId]);
+            if (!$current->isDirty()) return $current;
+            $current->save();
+            $this->recordRoute($current->id, $before, $teamId, $governorateId, $this->fallbackTeamId());
+            return $current;
+        });
+    }
 
-                return $task->fresh(['team', 'governorate']);
-            }
-        }
-
-        return $task;
+    private function recordRoute(int $id, array $previous, int $next, ?int $province, ?int $fallback): void
+    {
+        $reason = $province === null ? 'unknown_governorate' : ($next === $fallback ? 'no_eligible_member' : 'governorate_team');
+        DB::table('support_task_events')->insert(['support_task_id' => $id, 'event' => 'routed', 'created_at' => now(),
+            'metadata' => json_encode($previous + ['team_id' => $next, 'governorate_id' => $province, 'reason' => $reason])]);
     }
 
     public function refreshQueuedRouting(): void
@@ -112,17 +113,33 @@ class SupportTeamRoutingService
         }
         DB::table('support_tasks')->whereNull('assigned_to_user_id')->whereIn('status', SupportTaskService::INBOX_STATUSES)
             ->whereIn('source_type', ['listing_review','payment_review','support_ticket','report','account_verification'])
+            ->where(function ($moved) use ($maps, $fallback): void {
+                foreach (['review_listings'=>['listing_review'], 'review_payments'=>['payment_review'],
+                    'review_reports'=>['support_ticket','report','account_verification']] as $field => $types) {
+                    $map = $maps[$field];
+                    $moved->orWhere(function ($group) use ($types, $map, $fallback): void {
+                        $group->whereIn('source_type',$types)->where(function ($target) use ($map,$fallback): void {
+                            foreach ($map as $province => $team) {
+                                $target->orWhere(fn ($q) => $q->where('governorate_id',$province)
+                                    ->where(fn ($q) => $q->whereNull('support_team_id')->orWhere('support_team_id','<>',$team)));
+                            }
+                            $target->orWhere(fn ($q) => $q->where(fn ($q) => $q->whereNull('governorate_id')->orWhereNotIn('governorate_id',$map->keys()))
+                                ->where(fn ($q) => $q->whereNull('support_team_id')->orWhere('support_team_id','<>',$fallback)));
+                        });
+                    });
+                }
+            })
             ->orderBy('id')->chunkById(250, function ($rows) use ($maps, $fallback): void {
                 foreach ($rows as $row) {
                     $next = $maps[self::reviewField($row->source_type)]->get($row->governorate_id) ?? $fallback;
                     if ((int)$next === (int)$row->support_team_id) continue;
-                    DB::transaction(function () use ($row, $next): void {
+                    DB::transaction(function () use ($row, $next, $fallback): void {
                         $moved = DB::table('support_tasks')->where('id',$row->id)->whereNull('assigned_to_user_id')
                             ->where('support_team_id',$row->support_team_id)->where('governorate_id',$row->governorate_id)
                             ->whereIn('status',SupportTaskService::INBOX_STATUSES)->update(['support_team_id'=>$next]);
-                        if ($moved) DB::table('support_task_events')->insert(['support_task_id'=>$row->id,'event'=>'routed',
-                            'metadata'=>json_encode(['previous_team_id'=>$row->support_team_id,'team_id'=>$next,'governorate_id'=>$row->governorate_id]),
-                            'created_at'=>now()]);
+                        if ($moved) $this->recordRoute($row->id,
+                            ['previous_team_id'=>$row->support_team_id,'previous_governorate_id'=>$row->governorate_id],
+                            (int)$next,$row->governorate_id,$fallback);
                     });
                 }
             });

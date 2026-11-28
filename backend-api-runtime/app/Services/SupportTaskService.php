@@ -190,6 +190,9 @@ class SupportTaskService
                     ->whereNotNull('claimed_at'));
                 if ($this->isManager($actor) && !$actingAsAgent) $cases->orWhere('status', 'escalated');
             })
+            ->addSelect(['unread_replies' => DB::table('user_notifications as n')->selectRaw('count(*)')
+                ->whereColumn('n.entity_id','support_tasks.id')->where('n.entity_type','support_task')
+                ->where('n.user_id',$actor->id)->where('n.type','support_requester_reply')->whereNull('n.read_at')])
             ->addSelect(['last_message_preview' => DB::table('support_case_messages')->select('body')
                 ->join('support_cases as sc','sc.id','=','support_case_messages.support_case_id')
                 ->where(function ($link): void {
@@ -226,7 +229,7 @@ class SupportTaskService
         $this->ensureWorkspaceSeeded();
         $this->ensureSupportStaffMembership($actor);
         app(SupportTeamRoutingService::class)->refreshQueuedRouting();
-        $query = SupportTask::query()->with(['team:id,name_ar', 'governorate:id,name_ar'])
+        $query = SupportTask::query()->with(['team:id,name_ar,is_fallback', 'governorate:id,name_ar'])
             ->select('support_tasks.*')->whereNotIn('source_type', ['contact_followup','archived_correction'])
             ->addSelect(['legacy_assignment_event' => $this->assignmentHistory()]);
         $this->applyActorTeamScope($query, $actor, $actingAsAgent);
@@ -635,7 +638,7 @@ class SupportTaskService
 
     public function taskData(SupportTask $task, User $actor): array
     {
-        $task->loadMissing(['team:id,name_ar','governorate:id,name_ar']);
+        $task->loadMissing(['team:id,name_ar,is_fallback','governorate:id,name_ar']);
         $remaining=$task->isActive() && $task->sla_due_at ? now()->diffInMinutes($task->sla_due_at,false) : null;
         $mine = (int)($task->assigned_to_user_id ?? 0) === (int)$actor->id;
         $pickupDue = !$task->claimed_at && in_array($task->status, [...self::INBOX_STATUSES, 'in_progress'], true)
@@ -659,12 +662,13 @@ class SupportTaskService
             'assigned_to_user_id'=>$task->assigned_to_user_id,'assigned_to_name'=>$task->assigned_to_name_snapshot,
             'created_at'=>$task->created_at?->toIso8601String(),'claimed_at'=>$task->claimed_at?->toIso8601String(),'completed_at'=>$task->completed_at?->toIso8601String(),
             'last_activity_at'=>$task->last_activity_at?->toIso8601String(),'sla_due_at'=>$task->sla_due_at?->toIso8601String(),
+            'unread_replies' => (int)$task->unread_replies,
             'last_message_preview' => $task->last_message_preview === null ? null : mb_substr($task->last_message_preview, 0, 150),
             'remaining_minutes'=>$remaining,'is_overdue'=>$remaining!==null&&$remaining<0,'is_mine'=>$mine,
             'pickup_due_at'=>$pickupDue?->toIso8601String(), 'is_unreceived_overdue'=>$pickupDue?->lte(now()) ?? false,
             'can_claim'=>$pickupDue !== null && (!$task->assigned_to_user_id || $mine),
             'escalated_at'=>$task->escalated_at?->toIso8601String(),'escalation_reason'=>$task->escalation_reason,
-            'metadata'=>$task->metadata??[],
+            'metadata'=>($task->metadata??[]) + ['routing_reason'=>!$task->governorate_id ? 'unknown_governorate' : ($task->team?->is_fallback ? 'no_eligible_member' : 'governorate_team')],
         ];
     }
 

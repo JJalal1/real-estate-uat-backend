@@ -50,20 +50,19 @@ class SupportTeamStatistics
             ->selectRaw("SUM(CASE WHEN status IN ($active) AND sla_due_at <= ? THEN 1 ELSE 0 END) AS overdue",
                 [...SupportTaskService::ACTIVE_STATUSES, now()])
             ->groupBy('support_team_id')->get()->keyBy('support_team_id');
-        $province = DB::raw('COALESCE(cell.governorate_id, review.governorate_id)');
+        $province = DB::raw('COALESCE(review.governorate_id, cell.governorate_id)');
         $published = DB::table('properties as property')
             ->leftJoin('geo_cells as cell', 'cell.id', '=', 'property.geo_cell_id')
             ->leftJoin('support_tasks as review', function ($join): void {
-                $join->on('review.source_id', '=', 'property.id')->where('review.source_type', 'listing_review')
-                    ->whereNull('property.geo_cell_id');
+                $join->on('review.source_id', '=', 'property.id')->where('review.source_type', 'listing_review');
             })
             ->whereIn($province, $teams->pluck('governorate_id')->filter()->unique()->all())
             ->where('property.published_at', '>=', $start)->where('property.published_at', '<', $end)
-            ->selectRaw('COALESCE(cell.governorate_id, review.governorate_id) AS governorate_id, COUNT(*) AS total')
+            ->selectRaw('COALESCE(review.governorate_id, cell.governorate_id) AS governorate_id, COUNT(*) AS total')
             ->groupBy($province)->pluck('total', 'governorate_id');
 
         $escalations = DB::table('support_task_events as e')->join('support_tasks as t','t.id','=','e.support_task_id')
-            ->whereIn('t.support_team_id',$teams->modelKeys())->whereIn('e.event',['escalated','escalated_to_executive'])
+            ->whereIn('t.support_team_id',$teams->modelKeys())->whereNotIn('t.source_type',['contact_followup','account_verification','archived_correction'])->whereIn('e.event',['escalated','escalated_to_executive'])
             ->where('e.created_at','>=',$start)->where('e.created_at','<',$end)->groupBy('t.support_team_id')
             ->selectRaw('t.support_team_id, count(distinct e.support_task_id) as total')->pluck('total','support_team_id');
         $rows = $teams->map(function (SupportTeam $team) use ($counts, $published, $escalations): array {
@@ -138,13 +137,13 @@ class SupportTeamStatistics
 
     public function provinceProperties(array $governorates): \Illuminate\Database\Eloquent\Builder
     {
-        return Property::query()->where(function ($query) use ($governorates): void {
-            $query->whereIn('geo_cell_id', DB::table('geo_cells')->select('id')
-                ->whereIn('governorate_id', $governorates))
-                ->orWhere(fn ($legacy) => $legacy->whereNull('geo_cell_id')->whereIn('id',
-                    SupportTask::query()->select('source_id')->where('source_type', 'listing_review')
-                        ->whereIn('governorate_id', $governorates)));
-        });
+        $ids = DB::table('properties as p')
+            ->leftJoin('geo_cells as cell', 'cell.id', '=', 'p.geo_cell_id')
+            ->leftJoin('support_tasks as review', fn ($join) => $join->on('review.source_id', '=', 'p.id')
+                ->where('review.source_type', 'listing_review'))
+            ->whereIn(DB::raw('COALESCE(review.governorate_id, cell.governorate_id)'), $governorates)
+            ->select('p.id');
+        return Property::query()->whereIn('id', $ids);
     }
 
     private function bounds(string $from, string $to): array

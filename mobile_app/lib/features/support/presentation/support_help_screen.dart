@@ -198,6 +198,9 @@ class _SupportHelpConversationScreenState
     final revision = ++_revision;
     try {
       final data = await ref.read(supportRepositoryProvider).details(id);
+      if (mounted && _scope.isCurrent && _case?.messages.length != data.messages.length) {
+        ref.read(unreadInboxRevisionProvider.notifier).state++;
+      }
       if (mounted && _scope.isCurrent && revision == _revision) {
         setState(() {
           _case = data;

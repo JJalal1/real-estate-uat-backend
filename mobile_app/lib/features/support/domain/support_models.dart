@@ -1,11 +1,12 @@
 class SupportCasePage {
   const SupportCasePage({required this.items, required this.currentPage,
-    required this.lastPage, required this.total});
+    required this.lastPage, required this.total, this.unreadCount = 0});
 
   final List<SupportCaseSummary> items;
   final int currentPage;
   final int lastPage;
   final int total;
+  final int unreadCount;
   bool get hasMore => currentPage < lastPage;
 }
 

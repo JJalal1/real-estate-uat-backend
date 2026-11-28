@@ -169,7 +169,8 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
                   for (final task in _cases)
                     Card(
                         child: ListTile(
-                      leading: const Icon(Icons.support_agent_outlined),
+                      leading: Badge.count(count: task.unreadReplies, isLabelVisible: task.unreadReplies > 0,
+                        child: const Icon(Icons.support_agent_outlined)),
                       title: Text(task.requesterName ?? task.subject),
                       subtitle: Text(
                           [

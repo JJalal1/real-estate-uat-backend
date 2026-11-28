@@ -44,15 +44,16 @@ class SupportController extends Controller
     public function mine(Request $request): JsonResponse
     {
         /** @var User $user */ $user=$request->user();
+        $unread = DB::table('user_notifications')->where('user_id',$user->id)->where('entity_type','support_case')
+            ->where('type','support_reply')->whereNull('read_at');
         $public = SupportCaseMessage::query()->whereColumn('support_case_id','support_cases.id')->where('is_internal',false)->latest('id')->limit(1);
         $page=SupportCase::query()->where('requester_user_id',$user->id)->select('support_cases.*')
             ->addSelect(['last_message_preview'=>(clone $public)->select('body'), 'visible_activity_at'=>(clone $public)->select('created_at'),
-                'unread_count'=>DB::table('user_notifications')->selectRaw('count(*)')->whereColumn('entity_id','support_cases.id')
-                    ->where('user_id',$user->id)->where('entity_type','support_case')->where('type','support_reply')->whereNull('read_at')])
+                'unread_count'=>(clone $unread)->selectRaw('count(*)')->whereColumn('entity_id','support_cases.id')])
             ->orderByDesc('visible_activity_at')->latest('id')->paginate(max(1,min((int)$request->input('per_page',30),50)));
         return response()->json([
             'data'=>collect($page->items())->map(fn(SupportCase $case)=>$this->summary($case))->values(),
-            'meta'=>['current_page'=>$page->currentPage(),'last_page'=>$page->lastPage(),'total'=>$page->total()],
+            'meta'=>['current_page'=>$page->currentPage(),'last_page'=>$page->lastPage(),'total'=>$page->total(),'unread_count'=>$unread->whereIn('entity_id', SupportCase::query()->select('id')->where('requester_user_id', $user->id))->count()],
         ]);
     }
 
@@ -314,8 +315,10 @@ class SupportController extends Controller
     public function showAdmin(Request $request, SupportCase $case): JsonResponse
     {
         /** @var User $actor */ $actor=$request->user();
-        $this->tasks->assertCaseAccess($actor, $case);
+        $task = $this->tasks->assertCaseAccess($actor, $case);
         $this->assertLinkedCaseAccess($actor, $case);
+        DB::table('user_notifications')->where('user_id',$actor->id)->where('entity_type','support_task')
+            ->where('entity_id',$task->id)->where('data->case_id',$case->id)->where('type','support_requester_reply')->whereNull('read_at')->update(['read_at'=>now()]);
         $this->audit->record($actor,'support.private_case_opened',$case,['reference'=>$case->reference,'kind'=>$case->kind],$request,$case->requester_user_id);
         return response()->json(['data'=>$this->detail($case,true)]);
     }

@@ -9,6 +9,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../../../core/network/api_error_message.dart';
 import '../../../core/widgets/app_components.dart';
 import 'general_manager_accounts_screen.dart';
+import 'general_manager_operations_screen.dart' show openExecutiveRecords;
 import '../../financial/data/financial_repository.dart';
 import '../../financial/domain/financial_models.dart' show financialAmounts;
 import '../../regions/data/region_repository.dart';
@@ -178,7 +179,7 @@ class GeneralManagerMarketScreen extends ConsumerWidget {
             _MetricGrid(items: [
               _Metric('إجمالي العقارات', data.marketCount('properties_total'),
                   Icons.home_work_outlined,
-                  onTap: () => _openMarket(context, data)),
+                  onTap: () => openExecutiveRecords(context, 'إجمالي العقارات', 'all_properties')),
               _Metric('منشورة', data.marketCount('published_properties'),
                   Icons.verified_outlined,
                   onTap: () => context.push('/marketplace-section?section=latest')),
@@ -200,12 +201,12 @@ class GeneralManagerMarketScreen extends ConsumerWidget {
                   onTap: () => _openProfessionals(context, data)),
               _Metric('مكاتب موثقة', data.marketCount('approved_offices'),
                   Icons.business_outlined,
-                  onTap: () => _openProfessionals(context, data)),
+                  onTap: () => openExecutiveRecords(context, 'مكاتب موثقة', 'offices')),
               _Metric(
                   'تحقق مهني معلق',
                   data.marketCount('pending_professional_verifications'),
                   Icons.hourglass_top_outlined,
-                  onTap: () => _openProfessionals(context, data)),
+                  onTap: () => openExecutiveRecords(context, 'التحقق المهني المعلّق', 'verifications')),
             ]),
             const SizedBox(height: 22),
             const _SectionTitle('حسب نوع العقار'),
@@ -219,6 +220,7 @@ class GeneralManagerMarketScreen extends ConsumerWidget {
                     .map((row) => _DataRow(
                           _propertyTypeLabel(row['type']?.toString() ?? ''),
                           _asInt(row['total']),
+                          onTap: () => openExecutiveRecords(context, _propertyTypeLabel(row['type'].toString()), 'market_properties', type: row['type'].toString()),
                         ))
                     .toList(growable: false),
               ),
@@ -1228,7 +1230,8 @@ class _GovernorateCard extends StatelessWidget {
 }
 
 class _DataRow {
-  const _DataRow(this.label, this.value);
+  const _DataRow(this.label, this.value, {this.onTap});
+  final VoidCallback? onTap;
   final String label;
   final Object value;
 }
@@ -1244,6 +1247,7 @@ class _DataList extends StatelessWidget {
         return Column(children: [
           ListTile(
               title: Text(row.label),
+              onTap: row.onTap,
               trailing: Text('${row.value}',
                   style: const TextStyle(
                       fontWeight: FontWeight.w600, fontSize: 17))),
@@ -1316,15 +1320,7 @@ void _openOperations(BuildContext context, GeneralManagerInsights data) =>
                       data.overviewCount('pending_verifications'))
                 ])));
 void _openGovernorate(BuildContext context, Map<String, dynamic> row) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => _ExecutiveDetailScreen(
-                title: row['name']?.toString() ?? 'المحافظة',
-                icon: Icons.location_city_outlined,
-                rows: [
-                  _DataRow('العقارات المنشورة', _asInt(row['total'])),
-                  _DataRow('للبيع', _asInt(row['sale'])),
-                  _DataRow('للإيجار', _asInt(row['rent']))
-                ])));
+    openExecutiveRecords(context, row['name']?.toString() ?? 'المحافظة', 'market_properties', province: _asInt(row['id']));
 
 class _ExecutiveDetailScreen extends StatelessWidget {
   const _ExecutiveDetailScreen(

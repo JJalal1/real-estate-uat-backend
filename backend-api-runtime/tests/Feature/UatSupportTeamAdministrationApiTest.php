@@ -212,6 +212,12 @@ class UatSupportTeamAdministrationApiTest extends TestCase
         $this->withHeaders($local)->getJson("$base/teams/{$foreignTeam->id}/members")->assertForbidden();
         $this->withHeaders($executive)->getJson($decisions)->assertOk()->assertJsonPath('meta.total', 0);
         $this->withHeaders($local)->getJson($operations)->assertForbidden();
+        $records = "$base/general-manager/records?period=day&governorate_id={$province->id}";
+        $this->withHeaders($local)->getJson($records.'&metric=received')->assertForbidden();
+        $this->withHeaders($executive)->getJson($records.'&metric=received')->assertOk()->assertJsonPath('meta.total',2)
+            ->assertJsonFragment(['id'=>$task->id]);
+        $this->withHeaders($executive)->getJson($records.'&metric=completed')->assertOk()->assertJsonPath('meta.total',1);
+        $this->withHeaders($executive)->getJson($records.'&metric=published')->assertOk()->assertJsonPath('meta.total',0);
         $this->withHeaders($local)->getJson("$base/team?period=day")->assertOk()
             ->assertJsonFragment(['name'=>$worker->name, 'completed_in_period'=>1]);
         $this->withHeaders($foreign)->getJson("$base/team?period=day")->assertOk()->assertJsonMissing(['name'=>$worker->name]);

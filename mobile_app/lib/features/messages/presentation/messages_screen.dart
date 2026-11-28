@@ -33,7 +33,9 @@ class MessagesScreen extends ConsumerWidget {
     return DefaultTabController(length: 2, key: ValueKey((actor, Stage6SecureSessionStore.instance.sessionEpoch)),
       child: Scaffold(appBar: AppBar(title: embedded ? null : const Text('الرسائل'),
         toolbarHeight: embedded ? 0 : null,
-        bottom: const TabBar(tabs: [Tab(text: 'محادثات العقارات'), Tab(text: 'الدعم')])),
+        bottom: TabBar(tabs: [const Tab(text: 'محادثات العقارات'),
+          Tab(child: Badge.count(count: ref.watch(supportUnreadCountProvider),
+            isLabelVisible: ref.watch(supportUnreadCountProvider) > 0, child: const Text('الدعم')))])),
         body: TabBarView(children: [market, const SupportCenterScreen(embedded: true)])));
   }
 }

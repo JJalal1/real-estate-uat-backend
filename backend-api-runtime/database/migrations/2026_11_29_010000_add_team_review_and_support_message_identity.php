@@ -36,14 +36,51 @@ return new class extends Migration
             ->join('support_tasks as t', function ($join): void {
                 $join->on('t.source_id','=','p.id')->where('t.source_type','listing_review');
             })->where('c.target_type','listing')->where('c.reason_code','decision_review')
-            ->whereColumn('c.requester_user_id','p.user_id')->where('p.review_status','returned_for_correction')
-            ->select('c.id','t.id as task_id')->orderBy('c.id')->chunkById(200, function ($rows): void {
+            ->whereColumn('c.requester_user_id','p.user_id')
+            ->select('c.id','c.created_at','c.target_id','p.review_status','t.id as task_id')
+            ->chunkById(200, function ($rows): void {
                 foreach ($rows as $row) {
+                    $decision = DB::table('listing_reviews')->where('listing_id', $row->target_id)
+                        ->whereIn('action', ['returned_for_correction','approved','rejected_duplicate','rejected_blocked'])
+                        ->where('created_at','<=',$row->created_at)->orderByDesc('created_at')->orderByDesc('id')->first();
+                    if ($decision?->action !== 'returned_for_correction') continue;
                     DB::table('support_cases')->where('id',$row->id)->update(['review_task_id'=>$row->task_id]);
                     DB::table('support_tasks')->where('source_type','support_ticket')->where('source_id',$row->id)
                         ->update(['source_type'=>'archived_correction']);
+                    $task = DB::table('support_tasks')->find($row->task_id);
+                    $metadata = json_decode($task->metadata ?? '{}', true) ?: [];
+                    $metadata['conversation_case_id'] = $row->id;
+                    DB::table('support_tasks')->where('id',$task->id)->update(['metadata'=>json_encode($metadata)]);
                 }
             }, 'c.id','id');
+
+        // Restore the last recorded reviewer only while they still hold this team's review permission.
+        DB::table('properties as p')->join('support_tasks as t', fn ($join) =>
+            $join->on('t.source_id','=','p.id')->where('t.source_type','listing_review'))
+            ->whereIn('p.review_status',['returned_for_correction','submitted'])
+            ->whereNull('p.review_assigned_to_user_id')->whereNull('t.assigned_to_user_id')
+            ->select('p.id','p.review_status','t.id as task_id','t.support_team_id')
+            ->chunkById(200, function ($rows): void {
+                $routing = app(\App\Services\SupportTeamRoutingService::class);
+                foreach ($rows as $row) {
+                    $review = DB::table('listing_reviews')->where('listing_id',$row->id)
+                        ->whereIn('action',['returned_for_correction','approved','rejected_duplicate','rejected_blocked'])
+                        ->orderByDesc('id')->first();
+                    if ($review?->action !== 'returned_for_correction') continue;
+                    $waiting = $row->review_status === 'returned_for_correction';
+                    $changes = ['status'=>$waiting ? 'waiting_user' : 'needs_followup','completed_at'=>null,
+                        'waiting_since'=>$waiting ? $review->created_at : null];
+                    $reviewer = $review->actor_user_id ? \App\Models\User::find($review->actor_user_id) : null;
+                    if ($reviewer?->isActive() && $routing->eligibleAgents('listing_review')->where('team.id',$row->support_team_id)
+                        ->where('member.user_id',$reviewer->id)->exists()) {
+                        $changes += ['assigned_to_user_id'=>$reviewer->id,'assigned_to_name_snapshot'=>$reviewer->name,
+                            'claimed_at'=>$review->created_at];
+                        DB::table('properties')->where('id',$row->id)->update(['review_assigned_to_user_id'=>$reviewer->id,
+                            'review_assigned_at'=>$review->created_at]);
+                    }
+                    DB::table('support_tasks')->where('id',$row->task_id)->update($changes);
+                }
+            }, 'p.id','id');
     }
 
     public function down(): void

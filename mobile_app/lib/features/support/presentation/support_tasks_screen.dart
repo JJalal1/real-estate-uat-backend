@@ -1007,7 +1007,8 @@ class _TaskCard extends StatelessWidget {
     final canAssign = manager && task.assignedToUserId == null && !task.isClosed && task.status != 'escalated';
     final subtitle = [if (!task.subject.startsWith(type)) type,
         if ((manager ? task.assignedToName : task.requesterName) case final name?) name,
-        task.governorateName ?? 'يلزم تحديد المحافظة'].join(' · ');
+        task.governorateName ?? 'يلزم تحديد المحافظة',
+        if (task.metadata['routing_reason'] == 'no_eligible_member') 'الدعم العام لعدم توفر موظف مختص بالمحافظة'].join(' · ');
     final label = task.isClosed ? 'التفاصيل' : canAssign ? 'إسناد' :
       manager && task.status == 'escalated' ? 'مراجعة' : task.canClaim && !manager ? 'استلم' : 'فتح';
     final action = canAssign ? onAssign : task.canClaim && !manager ? onClaim

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../messages/data/unread_inbox_repository.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -26,6 +28,8 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
   String? _error;
   String? _pageError;
   bool _loadingMore = false;
+  Timer? _poll;
+  bool _foreground = true;
   int _page = 0;
   bool _hasMore = false;
   int _request = 0;
@@ -38,6 +42,8 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _poll = Timer.periodic(const Duration(seconds: 15), (_) => _refreshVisible());
+    ref.listenManual(unreadInboxRevisionProvider, (_, __) => _refreshVisible());
     _actor = ref.read(authControllerProvider).asData?.value?.id;
     _sessionEpoch = Stage6SecureSessionStore.instance.sessionEpoch;
     ref.listenManual(authControllerProvider, (_, next) {
@@ -62,6 +68,12 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
     Future<void>.microtask(_load);
   }
 
+  void _refreshVisible() {
+    if (!mounted || !_foreground || !TickerMode.of(context) || ModalRoute.of(context)?.isCurrent == false ||
+        _loading || _loadingMore || _page > 1 || _actor == null) return;
+    _fetchPage(1, quiet: true);
+  }
+
   Future<void> _load() => _fetchPage(1);
 
   Future<void> _loadMore() async {
@@ -69,7 +81,7 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
     await _fetchPage(_page + 1, append: true);
   }
 
-  Future<void> _fetchPage(int page, {bool append = false}) async {
+  Future<void> _fetchPage(int page, {bool append = false, bool quiet = false}) async {
     if (!mounted) return;
     final actor = ref.read(authControllerProvider).asData?.value?.id;
     if (actor == null) return;
@@ -86,7 +98,7 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
       _pageError = null;
       if (append) {
         _loadingMore = true;
-      } else {
+      } else if (!quiet) {
         _loading = true;
         _loadingMore = false;
         _error = null;
@@ -128,11 +140,12 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
   }
 
   @override
-  void dispose() { WidgetsBinding.instance.removeObserver(this); _request++; super.dispose(); }
+  void dispose() { _poll?.cancel(); WidgetsBinding.instance.removeObserver(this); _request++; super.dispose(); }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && mounted) _load();
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground && mounted) _load();
   }
 
   @override
