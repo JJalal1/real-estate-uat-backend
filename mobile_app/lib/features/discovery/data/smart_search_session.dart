@@ -265,7 +265,7 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     state = SmartSearchState(revision: state.revision + 1, filters: SmartSearchFilters.fromMap(_defaultContext));
   }
 
-  Future<void> search({bool more = false}) async {
+  Future<void> search({bool more = false, bool revalidate = false}) async {
     if (!mounted) return;
     if (more && (state.loading || !state.more)) return;
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
@@ -276,7 +276,8 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     final transfer = _resultTransfer = CancelToken();
     final timing = traceMapResults ? UatMapRequestTiming.start(transfer, page) : null;
     _failedMore = more;
-    state = state.copyWith(loading: true, started: true, clearResultsError: true);
+    state = state.copyWith(loading: true, started: true, clearResultsError: true,
+        rows: revalidate ? const [] : null, page: revalidate ? 0 : null, total: revalidate ? 0 : null, more: revalidate ? false : null);
     try {
       final result = await _properties.searchListings(filters.apiFilters, page: page, cancelToken: transfer, refresh: !more && state.page > 0);
       if (!_acceptResultsDelivery(request, revision, epoch)) return;

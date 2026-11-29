@@ -222,12 +222,12 @@ class BrokerExperienceApiTest extends TestCase
         $thread = $this->conversation($buyerHeaders, $property);
         $id = $this->withHeaders($brokerHeaders)->postJson('/api/broker/customers/'.$thread.'/completed-deal', [
             'basis_amount' => 82000,
-        ])->assertCreated()->assertJsonPath('data.price_confirmation_required', false)
-            ->assertJsonPath('data.status', 'confirmed')->json('data.id');
+        ])->assertCreated()->assertJsonPath('data.price_confirmation_required', true)
+            ->assertJsonPath('data.status', 'pending_customer')->json('data.id');
         $url = '/api/broker/deals/'.$id;
         $this->flushHeaders()->getJson('/api/properties/'.$property->id)->assertNotFound();
-        $this->assertDatabaseCount('property_platform_receivables', 1);
-        $this->assertDatabaseCount('support_cases', 0);
+        $this->assertDatabaseCount('property_platform_receivables', 0);
+        $this->assertDatabaseCount('support_cases', 1);
 
         // A later price edit must not change the original listing amount for this deal.
         $property->forceFill(['price' => 125000])->saveQuietly();
@@ -345,7 +345,10 @@ class BrokerExperienceApiTest extends TestCase
         $id=(int)$result->json('data.id');
         $this->withHeaders($outsiderHeaders)->getJson('/api/broker/deals/'.$id)->assertNotFound();
         $this->withHeaders($brokerHeaders)->postJson('/api/broker/deals/'.$id.'/decision',['confirmed'=>true])->assertForbidden();
-        $this->assertDatabaseCount('property_platform_receivables',1);
+        $this->assertDatabaseCount('property_platform_receivables',0);
+        $this->assertDatabaseCount('support_cases',1);
+        $this->assertDatabaseHas('properties',['id'=>$property->id,'availability_status'=>'sold']);
+        $this->assertHiddenFromMarket($property);
         $this->withHeaders($customerHeaders)->postJson('/api/broker/deals/'.$id.'/decision',['confirmed'=>true])->assertOk()->assertJsonPath('data.status','confirmed');
         $this->withHeaders($customerHeaders)->postJson('/api/broker/deals/'.$id.'/decision',['confirmed'=>true])->assertOk();
         $this->assertDatabaseCount('broker_deal_outcomes',1);
@@ -400,6 +403,20 @@ class BrokerExperienceApiTest extends TestCase
         $this->assertDatabaseCount('broker_deal_outcomes',1);
     }
 
+    private function assertHiddenFromMarket(Property $property): void
+    {
+        $this->flushHeaders();
+        foreach (['/api/properties?search='.rawurlencode($property->title), '/api/properties?ranked_search=1',
+            '/api/properties?advertiser_id='.$property->user_id, '/api/properties/nearby?latitude=15.35&longitude=44.2'] as $url) {
+            $rows = $this->getJson($url)->assertOk()->json('data');
+            $this->assertNotContains($property->id,array_column($rows, 'id'),$url);
+        }
+        $sections = $this->getJson('/api/marketplace')->assertOk()->json('data.sections');
+        foreach ($sections as $rows) $this->assertNotContains($property->id,array_column($rows,'id'));
+        $this->getJson('/api/properties/visible?ids[]='.$property->id)->assertOk()->assertJsonCount(0,'data.property_ids');
+        $this->getJson('/api/properties/'.$property->id)->assertNotFound();
+    }
+
     public function test_external_closure_creates_only_a_linked_customer_contact_for_support(): void
     {
         [$broker, $brokerHeaders] = $this->actor('external-close-broker', true);
@@ -407,7 +424,12 @@ class BrokerExperienceApiTest extends TestCase
         $linked = $this->listing($broker);
         $unlinked = $this->listing($broker, 'rent');
         $thread = $this->conversation($customerHeaders, $linked);
+        $version = $this->getJson('/api/marketplace/inventory-version')->assertOk()->json('data.revision');
 
+        $this->withHeaders($brokerHeaders)->postJson('/api/broker/listings/availability', [
+            'property_ids' => [$linked->id], 'state' => 'sold',
+        ])->assertOk();
+        // A timeout after the commit can cause the original caller to retry the same closure.
         $this->withHeaders($brokerHeaders)->postJson('/api/broker/listings/availability', [
             'property_ids' => [$linked->id], 'state' => 'sold',
         ])->assertOk();
@@ -415,9 +437,13 @@ class BrokerExperienceApiTest extends TestCase
             'property_ids' => [$unlinked->id], 'state' => 'rented',
         ])->assertOk();
 
+        $this->assertGreaterThan($version, $this->getJson('/api/marketplace/inventory-version')->assertOk()->json('data.revision'));
+        $this->assertHiddenFromMarket($linked);
+        $this->assertHiddenFromMarket($unlinked);
         $case = SupportCase::query()->where('reason_code', 'external_listing_closure')->sole();
         $this->assertSame((int) $customer->id, (int) $case->requester_user_id);
         $this->assertSame((int) $linked->id, (int) $case->target_id);
+        $this->assertSame((int) $thread, (int)$case->source_thread_id);
         $this->assertDatabaseHas('support_tasks', ['source_type' => 'support_ticket', 'source_id' => $case->id]);
         $this->assertDatabaseHas('message_threads', ['id' => $thread, 'property_id' => $linked->id]);
         $this->assertDatabaseCount('broker_deal_outcomes', 0);
@@ -981,6 +1007,114 @@ class BrokerExperienceApiTest extends TestCase
         $this->assertDatabaseCount('viewing_bookings',2);
         $this->assertDatabaseHas('viewing_bookings',['reference'=>'DAILY-today','status'=>'confirmed']);
         $this->assertDatabaseHas('viewing_bookings',['reference'=>'DAILY-next-day','status'=>'confirmed']);
+    }
+
+    public function test_unified_direct_history_keeps_listing_cards_read_markers_and_operational_contexts(): void
+    {
+        [$owner, $ownerHeaders] = $this->actor('unified-owner', true);
+        [$buyer, $buyerHeaders] = $this->actor('unified-buyer', true);
+        [$thirdParty, $outsider] = $this->actor('unified-outsider');
+        $owner->forceFill(['public_professional_photo_path' => 'fixture/public-photo.jpg'])->save();
+        $first = $this->listing($owner);
+        $second = $this->listing($owner, 'rent');
+        $second->forceFill(['description' => 'شقة للإيجار بالقرب من الجامعة'])->saveQuietly();
+        $second->images()->create(['path' => 'fixture.jpg', 'sort_order' => 0, 'is_primary' => true]);
+        $firstStart = $this->withHeaders($buyerHeaders)->postJson("/api/properties/{$first->id}/conversation?unified=1")
+            ->assertCreated()->json('data');
+        $id = $firstStart['id'];
+        $this->assertStringContainsString("/api/advertisers/{$owner->id}/photo", $firstStart['other_user']['avatar_url']);
+        $secondStart = $this->withHeaders($buyerHeaders)->postJson("/api/properties/{$second->id}/conversation?unified=1")
+            ->assertOk()->assertJsonPath('data.id', $id)->assertJsonPath('data.listing_preview.id', $second->id)->json('data');
+        $this->assertNotSame($id, $secondStart['context_thread_id']);
+        $this->withHeaders($ownerHeaders)->postJson("/api/brokers/{$buyer->id}/conversation?unified=1")
+            ->assertOk()->assertJsonPath('data.id', $id)->assertJsonPath('data.listing_preview', null);
+        $url = "/api/messages/threads/$id";
+        $this->withHeaders($buyerHeaders)->postJson("$url/messages", ['body' => 'البيت الأول', 'property_id' => $first->id])
+            ->assertCreated()->assertJsonPath('data.listing_preview.id', $first->id);
+        $payload = ['body' => 'هل الشقة متاحة؟', 'property_id' => $second->id, 'client_message_id' => 'ad-request-2'];
+        $message = $this->withHeaders($buyerHeaders)->postJson("$url/messages", $payload)->assertCreated()
+            ->assertJsonPath('data.listing_preview.excerpt', $second->description)->json('data');
+        $this->assertStringContainsString('/api/property-media/', $message['listing_preview']['thumbnail_url']);
+        $this->withHeaders($buyerHeaders)->postJson("$url/messages", $payload)->assertOk()->assertJsonPath('data.id', $message['id']);
+        $this->withHeaders($buyerHeaders)->postJson("$url/messages", array_replace($payload, ['property_id'=>$first->id]))->assertConflict();
+        $general = $this->withHeaders($ownerHeaders)->postJson("$url/messages", ['body' => 'أهلاً بك', 'property_id' => null])
+            ->assertCreated()->assertJsonPath('data.listing_preview', null)->json('data.id');
+        $this->withHeaders($ownerHeaders)->getJson('/api/messages/threads?unified=1&unread_only=1')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.unread_count', 2)->assertJsonPath('data.0.last_message_preview', 'أهلاً بك');
+        $this->withHeaders($buyerHeaders)->postJson("$url/typing?unified=1", ['typing'=>true])->assertOk();
+        $this->withHeaders($ownerHeaders)->getJson("/api/messages/threads/{$secondStart['context_thread_id']}/typing?unified=1")
+            ->assertOk()->assertJsonPath('data.other_typing', true)->assertJsonPath('data.last_message_id', $general);
+        $this->withHeaders($ownerHeaders)->getJson("$url?unified=1&property_id={$second->id}")->assertOk()
+            ->assertJsonCount(3, 'data.messages')->assertJsonPath('data.messages.0.listing_preview.id', $first->id)
+            ->assertJsonPath('data.messages.1.listing_preview.id', $second->id)->assertJsonPath('data.messages.2.listing_preview', null)
+            ->assertJsonPath('data.thread.context_thread_id', $secondStart['context_thread_id']);
+        $this->withHeaders($ownerHeaders)->getJson('/api/messages/threads?unified=1&unread_only=1')->assertOk()->assertJsonCount(0, 'data');
+        $this->withHeaders($ownerHeaders)->getJson("$url?unified=1")->assertOk()
+            ->assertJsonPath('data.thread.can_manage_customer', true)->assertJsonPath('data.thread.context_thread_id', $secondStart['context_thread_id'])
+            ->assertJsonPath('data.thread.report_thread_id', (int) DB::table('private_messages')->where('id', $general)->value('thread_id'));
+        $this->assertDatabaseHas('message_threads', ['id' => $secondStart['context_thread_id'], 'sai_term_id' => $second->current_sai_term_id]);
+        $this->withHeaders($ownerHeaders)->patchJson("/api/broker/customers/{$secondStart['context_thread_id']}/followup", ['private_note'=>'تذكير خاص بالإيجار'])->assertOk();
+        $this->withHeaders($ownerHeaders)->getJson('/api/broker/customers?include_other_threads=1&unified=1')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.thread_id', $id)
+            ->assertJsonPath('data.0.context_thread_id', $secondStart['context_thread_id'])->assertJsonPath('data.0.followup.private_note', 'تذكير خاص بالإيجار');
+        $this->withHeaders($ownerHeaders)->patchJson("/api/broker/customers/{$secondStart['context_thread_id']}/stage", ['stage'=>'reserved'])->assertOk();
+        $this->withHeaders($buyerHeaders)->postJson("$url/messages", ['body'=>'متابعة عامة', 'property_id'=>null])->assertCreated();
+        $this->withHeaders($ownerHeaders)->getJson('/api/broker/customers?include_other_threads=1&unified=1&stage=reserved&filter=unread')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.last_message_preview', 'متابعة عامة')
+            ->assertJsonPath('data.0.unread_count', 1)->assertJsonPath('data.0.context_thread_id', $secondStart['context_thread_id']);
+        $this->withHeaders($outsider)->getJson("$url?unified=1")->assertNotFound();
+        $thirdListing = $this->listing($thirdParty);
+        $this->withHeaders($buyerHeaders)->postJson("$url/messages", ['body'=>'إعلان طرف ثالث', 'property_id'=>$thirdListing->id])->assertNotFound();
+        $this->withHeaders($buyerHeaders)->postJson("$url/external-call", ['property_id'=>$thirdListing->id])->assertNotFound();
+        $this->withHeaders($buyerHeaders)->getJson("$url?unified=1&property_id={$thirdListing->id}")->assertNotFound();
+        $second->forceFill(['status' => 'archived'])->saveQuietly();
+        $this->withHeaders($buyerHeaders)->getJson("$url?unified=1")->assertOk()->assertJsonPath('data.messages.1.listing_preview', null);
+        $this->withHeaders($buyerHeaders)->postJson("$url/messages", ['body'=>'مرجع قديم', 'property_id'=>$second->id])->assertConflict();
+    }
+
+    public function test_unified_migration_preserves_old_ids_and_cursors_and_paginates_by_person(): void
+    {
+        [$owner, $headers] = $this->actor('migrate-inbox', true);
+        [$buyer, $customer] = $this->actor('migrate-contact', true);
+        [, $newContact] = $this->actor('migrate-later');
+        $first = $this->listing($owner);
+        $second = $this->listing($owner, 'rent');
+        $oldId = $this->conversation($customer, $first);
+        $otherOldId = $this->conversation($customer, $second);
+        $url = "/api/messages/threads/$oldId";
+        $oldMessage = $this->withHeaders($customer)->postJson("$url/messages", ['body'=>'رسالة قبل الدمج'])->assertCreated()->json('data.id');
+        $this->withHeaders($headers)->getJson($url)->assertOk();
+        $otherMessage = $this->withHeaders($customer)->postJson("/api/messages/threads/$otherOldId/messages", ['body'=>'إعلان آخر'])->assertCreated()->json('data.id');
+        $newId = $this->conversation($newContact, $first);
+        $this->withHeaders($newContact)->postJson("/api/messages/threads/$newId/messages", ['body'=>'أحدث استفسار'])->assertCreated();
+        $migration = require database_path('migrations/2026_11_29_020000_group_direct_conversations.php');
+        $migration->down();
+        $migration->up();
+        $this->assertDatabaseHas('message_threads', ['id'=>$otherOldId, 'direct_thread_id'=>$oldId, 'property_id'=>$second->id]);
+        $this->assertDatabaseHas('message_thread_participants', ['thread_id'=>$oldId, 'user_id'=>$owner->id, 'last_read_message_id'=>$oldMessage]);
+        $this->assertDatabaseHas('private_messages', ['thread_id'=>$otherOldId, 'id'=>$otherMessage]);
+        $page = '/api/messages/threads?unified=1&per_page=1&page=';
+        $this->withHeaders($headers)->getJson($page.'1')->assertOk()->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('data.0.id', $newId);
+        $this->withHeaders($headers)->getJson($page.'2')->assertOk()->assertJsonPath('data.0.id', $oldId)
+            ->assertJsonPath('data.0.unread_count', 1);
+        $this->withHeaders($headers)->getJson('/api/broker/customers?include_other_threads=1&unified=1')->assertOk()
+            ->assertJsonCount(2, 'data')->assertJsonPath('data.0.thread_id', $newId);
+        $this->withHeaders($headers)->getJson("/api/messages/threads/$otherOldId?unified=1")->assertOk()
+            ->assertJsonPath('data.thread.id', $oldId)->assertJsonCount(2, 'data.messages');
+        $this->withHeaders($customer)->postJson("/api/brokers/{$owner->id}/conversation?unified=1")->assertOk()
+            ->assertJsonPath('data.id', $oldId);
+        $batch = [];
+        for ($i = 0; $i < 100; $i++) {
+            $batch[] = ['thread_id'=>$i % 2 ? $oldId : $otherOldId, 'sender_user_id'=>$buyer->id,
+                'sender_name_snapshot'=>$buyer->name, 'body'=>'مراسلة '.$i, 'created_at'=>now()];
+        }
+        DB::table('private_messages')->insert($batch);
+        $latest = $this->withHeaders($headers)->getJson("$url?unified=1")->assertOk()->assertJsonCount(100, 'data.messages')
+            ->assertJsonPath('data.pagination.has_more', true)->json('data.pagination.next_before_id');
+        $this->withHeaders($headers)->getJson("$url?unified=1&before_id=$latest")->assertOk()->assertJsonCount(2, 'data.messages')
+            ->assertJsonPath('data.messages.0.id', $oldMessage)->assertJsonPath('data.messages.1.id', $otherMessage);
+
     }
 
     private function legacyPendingPrice(int $threadId, float $amount): BrokerDealOutcome

@@ -4,6 +4,8 @@ class MessageThreadCard extends StatelessWidget {
   const MessageThreadCard({
     required this.threadId,
     required this.otherUserName,
+    this.otherUserId,
+    this.avatarUrl,
     required this.lastMessagePreview,
     required this.lastMessageIsMine,
     required this.lastMessageAt,
@@ -14,6 +16,8 @@ class MessageThreadCard extends StatelessWidget {
 
   final int threadId;
   final String otherUserName;
+  final int? otherUserId;
+  final String? avatarUrl;
   final String? lastMessagePreview;
   final bool lastMessageIsMine;
   final DateTime? lastMessageAt;
@@ -29,7 +33,7 @@ class MessageThreadCard extends StatelessWidget {
     final message = lastMessagePreview?.replaceAll(_spaces, ' ').trim() ?? '';
     final preview =
         lastMessageIsMine && message.isNotEmpty ? 'أنت: $message' : message;
-    final lastMessage = message.isEmpty ? null : lastMessageAt;
+    final lastMessage = lastMessageAt;
     final secondary =
         theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
     return Material(
@@ -46,77 +50,112 @@ class MessageThreadCard extends StatelessWidget {
         child: Container(
           constraints: const BoxConstraints(minHeight: 76),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                      child: Text(
-                    otherUserName,
-                    style: theme.textTheme.titleSmall?.copyWith(fontSize: 15),
+          child: Row(children: [
+            MessageParticipantAvatar(
+                userId: otherUserId ?? threadId,
+                imageUrl: avatarUrl,
+                radius: 25),
+            const SizedBox(width: 12),
+            Expanded(
+                child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(otherUserName,
+                    style: theme.textTheme.titleSmall
+                        ?.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
                     maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  )),
-                  if (unreadCount > 0)
-                    Badge(
-                      key: ValueKey('broker-message-unread-$threadId'),
-                      label: Text('$unreadCount',
-                          semanticsLabel: '$unreadCount رسالة غير مقروءة'),
-                      backgroundColor: const Color(0xffb91c1c),
-                      textColor: Colors.white,
-                    ),
-                ],
-              ),
-              if (preview.isNotEmpty || lastMessage != null) ...[
-                const SizedBox(height: 4),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                        child: Text(
-                      preview,
+                    overflow: TextOverflow.ellipsis),
+                if (preview.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(preview,
                       style: secondary,
                       maxLines: 1,
                       softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                    )),
-                    if (lastMessage != null) ...[
-                      const SizedBox(width: 10),
-                      Text(
-                        _messageDateLabel(lastMessage),
-                        style: secondary?.copyWith(fontSize: 11),
-                        textDirection: TextDirection.ltr,
-                      ),
-                    ],
-                  ],
-                ),
+                      overflow: TextOverflow.ellipsis),
+                ],
               ],
+            )),
+            if (unreadCount > 0) ...[
+              const SizedBox(width: 6),
+              Badge(
+                  key: ValueKey('broker-message-unread-$threadId'),
+                  label: Text('$unreadCount',
+                      semanticsLabel: '$unreadCount رسالة غير مقروءة'),
+                  backgroundColor: const Color(0xffb91c1c),
+                  textColor: Colors.white),
             ],
-          ),
+            if (lastMessage != null) ...[
+              const SizedBox(width: 8),
+              Text(messageDateLabel(lastMessage, now: DateTime.now()),
+                  style: secondary?.copyWith(fontSize: 11),
+                  textDirection: TextDirection.ltr),
+            ],
+          ]),
         ),
       ),
     );
   }
+}
 
-  String _messageDateLabel(DateTime sentAt) {
-    final local = sentAt.toLocal();
-    final now = DateTime.now();
-    final days = DateTime.utc(now.year, now.month, now.day)
-        .difference(DateTime.utc(local.year, local.month, local.day))
-        .inDays;
-    if (days >= 0 && days <= 7) {
-      return const [
-        'الاثنين',
-        'الثلاثاء',
-        'الأربعاء',
-        'الخميس',
-        'الجمعة',
-        'السبت',
-        'الأحد'
-      ][local.weekday - 1];
-    }
-    return '${local.year}/${local.month.toString().padLeft(2, '0')}/${local.day.toString().padLeft(2, '0')}';
+String messageDateLabel(DateTime sentAt, {required DateTime now}) {
+  final local = sentAt.toLocal();
+  final age = now.difference(sentAt);
+  String two(int value) => value.toString().padLeft(2, '0');
+  if (age < const Duration(days: 1)) {
+    return '${two(local.hour)}:${two(local.minute)}';
+  }
+  if (age < const Duration(days: 2)) return 'قبل يوم';
+  if (age < const Duration(days: 3)) return 'قبل أمس';
+  if (age < const Duration(days: 7)) {
+    return const [
+      'الاثنين',
+      'الثلاثاء',
+      'الأربعاء',
+      'الخميس',
+      'الجمعة',
+      'السبت',
+      'الأحد'
+    ][local.weekday - 1];
+  }
+  return '${local.year}/${two(local.month)}/${two(local.day)}';
+}
+
+class MessageParticipantAvatar extends StatelessWidget {
+  const MessageParticipantAvatar(
+      {required this.userId, this.imageUrl, this.radius = 21, super.key});
+  final int userId;
+  final String? imageUrl;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final hue = (userId * 137.508) % 360;
+    final background =
+        HSLColor.fromAHSL(1, hue, .43, dark ? .23 : .90).toColor();
+    final foreground =
+        HSLColor.fromAHSL(1, hue, .50, dark ? .81 : .29).toColor();
+    final fallback = ColoredBox(
+        color: background,
+        child: Center(
+            child: Icon(Icons.person_rounded,
+                size: radius * 1.2, color: foreground)));
+    final uri = Uri.tryParse(imageUrl?.trim() ?? '');
+    final hasPhoto = uri != null &&
+        uri.hasAuthority &&
+        const {'https', 'http'}.contains(uri.scheme);
+    return ExcludeSemantics(
+        child: ClipOval(
+            child: SizedBox.square(
+                dimension: radius * 2,
+                child: hasPhoto
+                    ? Image.network(uri.toString(),
+                        fit: BoxFit.cover,
+                        frameBuilder: (_, child, frame, synchronous) =>
+                            synchronous || frame != null ? child : fallback,
+                        errorBuilder: (_, __, ___) => fallback)
+                    : fallback)));
   }
 }
 

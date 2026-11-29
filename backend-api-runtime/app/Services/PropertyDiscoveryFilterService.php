@@ -6,14 +6,12 @@ use App\Models\Property;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /** One public filtering contract for discovery, saved results and match alerts. */
 class PropertyDiscoveryFilterService
 {
-    private const NEARBY_VISIBILITY_GENERATION = 'public-nearby:visibility-generation';
     private const TYPES = ['apartment', 'floor', 'building', 'house', 'villa', 'land', 'shop', 'office', 'farm'];
     private const PURPOSES = ['sale', 'rent'];
     private const FACADES = ['north', 'south', 'east', 'west', 'northeast', 'northwest', 'southeast', 'southwest', 'multiple'];
@@ -28,16 +26,17 @@ class PropertyDiscoveryFilterService
 
     public static function nearbyVisibilityGeneration(): string
     {
-        return (string) Cache::store('file')->get(self::NEARBY_VISIBILITY_GENERATION, 'initial');
+        return (string) DB::table('market_inventory_state')->where('id', 1)->value('revision');
     }
 
     public static function refreshNearbyVisibilityAfterCommit(): void
     {
+        DB::table('market_inventory_state')->where('id', 1)->increment('revision');
         DB::afterCommit(static function (): void {
             try {
-                Cache::store('file')->forever(self::NEARBY_VISIBILITY_GENERATION, (string) Str::uuid());
+                Cache::forget(\App\Http\Controllers\Api\GeneralManagerDashboardController::CACHE_KEY);
+                Cache::forget('general-manager:insights:v2');
             } catch (\Throwable $error) {
-                // An expired nearby response is rebuilt even if local invalidation fails.
                 report($error);
             }
         });
@@ -56,7 +55,7 @@ class PropertyDiscoveryFilterService
             'east' => ['nullable', 'numeric', 'between:-180,180'],
             'advertiser_id' => ['nullable', 'integer', 'min:1'],
             'search' => ['nullable', 'string', 'max:120'],
-            'currency' => ['nullable', 'string', 'size:3'],
+            'currency' => ['nullable', 'string', 'regex:/^(?:[A-Za-z]{3}|YER_NEW)$/D'],
             'max_monthly_rent' => ['nullable', 'numeric', 'min:0'],
             'min_monthly_rent' => ['nullable', 'numeric', 'min:0'],
             'governorate' => ['nullable', 'string', 'max:120'],
@@ -84,7 +83,7 @@ class PropertyDiscoveryFilterService
         $validated=app(DynamicPropertySchema::class)->filters($validated);
         if (isset($validated['advertiser_id'])) $query->where('user_id', $validated['advertiser_id']);
         if (! empty($validated['governorate_code'])) {
-            // Explicit picker/GPS identity is spatial and never aliases Sanaa province to the capital.
+            // Picker, GPS and historical city codes share the current market boundary.
             app(YemenGovernorateCatalog::class)->apply($query, $validated['governorate_code']);
         } elseif (! empty($validated['governorate'])) {
             $name = $validated['governorate'];
@@ -210,7 +209,7 @@ class PropertyDiscoveryFilterService
 
     public function normalizedArabicSql(string $column): string
     {
-        if (!in_array($column, ['title', 'description', 'address'], true)) {
+        if (!in_array($column, ['title', 'description', 'address', 'name'], true)) {
             throw new \InvalidArgumentException('Only fixed discovery text columns may be normalized.');
         }
         $expression = "LOWER(COALESCE({$column}, ''))";

@@ -9,7 +9,7 @@ class PropertySaiTerm extends Model
 {
     protected $fillable = [
         'property_id',
-        'version',
+        'version', 'sai_policy_version', 'selection_amount_type', 'selection_currency', 'selection_basis_amount',
         'advertiser_type',
         'purpose',
         'source_mode',
@@ -31,7 +31,7 @@ class PropertySaiTerm extends Model
     protected function casts(): array
     {
         return [
-            'version' => 'integer',
+            'version' => 'integer', 'sai_policy_version'=>'integer', 'selection_basis_amount'=>'float',
             'requested_broker_rate_percent' => 'float',
             'sai_rate_percent' => 'float',
             'fixed_sai_amount' => 'float',

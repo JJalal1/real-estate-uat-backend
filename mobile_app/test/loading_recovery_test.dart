@@ -98,7 +98,7 @@ class _Messages implements MessageRepository {
     return MessageThreadPage(items: rows, currentPage: page, lastPage: page, total: rows.length);
   }
   @override
-  Future<MessageThreadDetails> details(int id, {int? beforeId}) => onDetails!();
+  Future<MessageThreadDetails> details(int id, {int? beforeId, int? propertyId}) => onDetails!();
   @override
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError('$invocation');
 }
@@ -360,7 +360,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'نص لم أرسله');
     repo.onDetails = () async => throw _failure();
-    await tester.tap(find.byTooltip('تحديث')); await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('أمان المحادثة')); await tester.pumpAndSettle();
+    await tester.tap(find.text('تحديث')); await tester.pumpAndSettle();
     expect(find.text('رسالة اصطناعية محفوظة'), findsOneWidget);
     expect(find.text('نص لم أرسله'), findsOneWidget);
     repo.onDetails = () async => throw _failure(404);

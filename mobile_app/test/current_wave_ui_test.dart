@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/sai_menu.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:real_estate_mobile/features/discovery/data/marketplace_repository.dart';
 import 'package:real_estate_mobile/features/discovery/presentation/marketplace_home_screen.dart';
@@ -24,16 +25,19 @@ class _LocationMarketplace extends Wave3MarketplaceFake {
 }
 
 class _ConfiguredProperties extends Wave6Properties {
-  _ConfiguredProperties(this.mode);
+  _ConfiguredProperties(this.mode, {this.modern = false});
   final String mode;
+  final bool modern;
 
   @override
   Future<PropertySaiEnvelope> saiForEditor(int id) async => PropertySaiEnvelope(
     management: PropertySaiManagement(configured: true, advertiserType: 'broker', purpose: 'sale',
+      policyVersion: modern ? 2 : 1, selectionAmountType: modern ? mode : null,
+      selectionCurrency: modern ? 'YER_NEW' : null, selectionBasisAmount: modern ? 10000000 : null,
       amountType: mode, requestedBrokerRatePercent: mode == 'percentage' ? 2 : null,
       saiRatePercent: 2, fixedAmount: mode == 'fixed' ? 200000 : null,
       fixedCurrency: mode == 'fixed' ? 'AED' : null, brokerMaxRatePercent: 5,
-      professionalPlatformSharePercent: 10, platformSharePercent: 20),
+      professionalPlatformSharePercent: 10, platformSharePercent: modern ? 10 : 20),
   );
 }
 
@@ -46,15 +50,20 @@ void main() {
     final picker = find.byKey(const ValueKey('listing-sale-currency'));
     final pickerContents = tester.widget<DropdownButtonFormField<String>>(picker);
     expect(pickerContents.initialValue, 'YER');
+    final dropdown = tester.widget<DropdownButton<String>>(find.descendant(of: picker, matching: find.byType(DropdownButton<String>)));
+    expect(dropdown.items!.map((entry) => entry.value), ['YER', 'YER_NEW', 'SAR', 'USD']);
+    expect(dropdown.items!.map((entry) => (entry.child as Text).data), [
+      'السعر بالريال اليمني عملة قديم', 'السعر بالريال اليمني عملة جديد', 'السعر بالريال السعودي', 'السعر بالدولار الأمريكي',
+    ]);
     final phone = textField('رقم الاتصال');
     expect(tester.widget<TextField>(phone).controller!.text, isEmpty);
 
     final price = textField('المبلغ');
-    for (final currency in ['SAR', 'USD']) {
+    for (final currency in ['YER_NEW', 'SAR', 'USD']) {
       await tester.ensureVisible(picker);
       await tester.tap(picker);
       await tester.pumpAndSettle();
-      await tester.tap(find.text(currency == 'SAR' ? 'سعر البيع بالريال السعودي' : 'سعر البيع بالدولار').last);
+      await tester.tap(find.text(currency == 'YER_NEW' ? 'السعر بالريال اليمني عملة جديد' : currency == 'SAR' ? 'السعر بالريال السعودي' : 'السعر بالدولار الأمريكي').last);
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(price).controller!.text, isEmpty);
       await tester.ensureVisible(price);
@@ -63,9 +72,8 @@ void main() {
       expect(tester.widget<TextField>(price).controller!.text, '10,000,000');
       final fee = find.byKey(const ValueKey('listing-sai-amount'));
       await tester.ensureVisible(fee);
-      await tester.enterText(fee, '٢٠٠٠٠٠');
-      await tester.pumpAndSettle();
-      final unit = currency == 'SAR' ? 'ريال سعودي' : 'دولار أمريكي';
+      final unit = currency == 'YER_NEW' ? 'ريال يمني جديد' : currency == 'SAR' ? 'ريال سعودي' : 'دولار أمريكي';
+      await chooseSai(tester, true, '200,000 $unit');
       expect(find.text('حصة المنصة 10% وهي 20,000 $unit من سعي المعلن الذي هو 200,000 $unit'), findsOneWidget);
       await tester.ensureVisible(phone);
       await tester.enterText(phone, '771234567');
@@ -82,7 +90,7 @@ void main() {
   });
 
   for (final mode in ['fixed', 'percentage']) {
-    testWidgets('existing listing keeps legacy currency, saved contact and frozen share for $mode terms', (tester) async {
+    testWidgets('existing listing keeps legacy currency, saved contact and requires a new choice for $mode terms', (tester) async {
       final listing = PropertyDetails.fromJson({
         'id': 11, 'title': 'بيت للبيع', 'purpose': 'sale', 'type': 'house', 'currency': 'AED',
         'price': 10000000.01, 'contact_phone': '771234566', 'status': 'draft',
@@ -95,15 +103,38 @@ void main() {
       expect(find.text('سعر البيع بعملة AED'), findsOneWidget);
       expect(tester.widget<TextField>(textField('رقم الاتصال')).controller!.text, '771234566');
       expect(tester.widget<TextField>(textField('المبلغ')).controller!.text, '10000000.01');
-      expect(find.text('حصة المنصة 20% وهي 40,000 AED من سعي المعلن الذي هو 200,000 AED'), findsOneWidget);
-      final fee = find.byKey(ValueKey(mode == 'fixed' ? 'listing-sai-amount' : 'listing-sai-rate'));
-      await tester.ensureVisible(fee);
-      await tester.enterText(fee, mode == 'fixed' ? '100000' : '1');
-      await tester.pumpAndSettle();
+      expect(find.text('اختر السعي'), findsOneWidget);
+      expect(find.byKey(const ValueKey('listing-sai-total')), findsNothing);
+      if (mode == 'percentage') {
+        final chip = find.byKey(const ValueKey('listing-sai-percentage'));
+        await tester.ensureVisible(chip); await tester.tap(chip); await tester.pumpAndSettle();
+      }
+      await chooseSai(tester, mode == 'fixed', mode == 'fixed' ? '100,000 AED' : '1%');
       expect(find.text('حصة المنصة 10% وهي 10,000 AED من سعي المعلن الذي هو 100,000 AED'), findsOneWidget);
       await finishWave6(tester);
     });
   }
+
+  testWidgets('an existing confirmed fee survives reopening but a price edit requires a new choice', (tester) async {
+    final property = PropertyDetails.fromJson({
+      'id':11,'purpose':'sale','type':'house','title':'منزل','price':10000000,
+      'currency':'YER_NEW','contact_phone':'771234566','status':'draft',
+    });
+    await pumpWave6(tester, ListingEditorScreen(existingProperty:property, localRecovery:const {
+      'editor_version':11,'step':3,
+    }), properties:_ConfiguredProperties('percentage',modern:true));
+    expect(find.text('نسبة السعي المسجّلة 2%'), findsOneWidget);
+    expect(find.text('حصة المنصة 10% وهي 20,000 ريال يمني جديد من سعي المعلن الذي هو 200,000 ريال يمني جديد'), findsOneWidget);
+    final price = textField('المبلغ');
+    await tester.ensureVisible(price);
+    await tester.enterText(price, '11000000');
+    await tester.pumpAndSettle();
+    expect(find.text('اختر السعي'), findsOneWidget);
+    expect(find.byKey(const ValueKey('listing-sai-total')), findsNothing);
+    await chooseSai(tester,false,'0%');
+    expect(find.text('حصة المنصة 100% وهي 55,000 ريال يمني جديد من سعي المعلن الذي هو 55,000 ريال يمني جديد'), findsOneWidget);
+    await finishWave6(tester);
+  });
 
   test('sale and rent quote the frozen share until the publisher chooses new terms', () {
     for (final purpose in ['sale', 'rent']) {
@@ -126,13 +157,13 @@ void main() {
       await pumpWave6(tester,const ListingEditorScreen(),recovery:Wave6Recovery(snapshot),scale:scale,boundary:boundary);
       final fixed=find.byKey(const ValueKey('listing-sai-fixed')),amount=find.byKey(const ValueKey('listing-sai-amount'));
       expect(tester.widget<ChoiceChip>(fixed).selected,true);expect(find.byKey(const ValueKey('listing-sai-rate')),findsNothing);
-      await tester.ensureVisible(amount);await tester.enterText(amount,'١٠٠٠٠٠');await tester.pumpAndSettle();
-      expect(find.text('مائة ألف ريال يمني'),findsOneWidget);expect(find.text('حصة المنصة تحسب على ناشر الإعلان'),findsOneWidget);
+      await tester.ensureVisible(amount);await chooseSai(tester,true,'100,000 ريال');await tester.pumpAndSettle();
+      expect(find.text('100,000 ريال'),findsOneWidget);expect(find.text('حصة المنصة تحسب على ناشر الإعلان'),findsOneWidget);
       await tester.ensureVisible(find.text('حصة المنصة تحسب على ناشر الإعلان'));await previewWave6(tester,boundary,'wave6-current-fixed-$scale');
       final percentage=find.byKey(const ValueKey('listing-sai-percentage'));
       await tester.ensureVisible(percentage);await tester.tap(percentage);await tester.pumpAndSettle();
-      final rate=find.byKey(const ValueKey('listing-sai-rate'));await tester.ensureVisible(rate);await tester.enterText(rate,'101');await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('listing-sai-amount')),findsNothing);expect(find.text('أقصى نسبة للسعي 5% من سعر البيع.'),findsOneWidget);
+      final rate=find.byKey(const ValueKey('listing-sai-rate'));await tester.ensureVisible(rate);expect(saiMenuValues(tester,false), [0,1,2,3,4,5]); await chooseSai(tester,false,'5%');await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('listing-sai-amount')),findsNothing);expect(find.byKey(const ValueKey('listing-sai-total')),findsOneWidget);
       await previewWave6(tester,boundary,'wave6-current-rate-limit-$scale');expect(tester.takeException(),isNull);await finishWave6(tester);
     });
     testWidgets('current wave apartment floor selector contains exactly ground through seven at scale $scale',(tester)async {

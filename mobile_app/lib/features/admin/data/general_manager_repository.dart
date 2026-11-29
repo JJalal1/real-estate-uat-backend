@@ -33,6 +33,15 @@ class GeneralManagerRepository {
     return GeneralManagerOperations.fromJson(_map(result['data']));
   }
 
+  Future<Map<String, dynamic>> records(String metric, String period, int page,
+      {int? governorateId, int? teamId, String? type}) =>
+      _request('GET', '$_path/records', query: {
+        'metric': metric, 'period': period, 'page': page,
+        if (governorateId != null) 'governorate_id': governorateId,
+        if (teamId != null) 'team_id': teamId,
+        if (type != null) 'type': type,
+      });
+
   Future<SupportTaskPage> decisions({int? governorateId, int page = 1}) async {
     final result = await _request('GET', '$_path/decisions', query: {
       'page': page,

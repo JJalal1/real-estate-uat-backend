@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../messages/data/unread_inbox_repository.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,18 +15,21 @@ import '../domain/support_models.dart';
 import 'support_help_screen.dart';
 
 class SupportCenterScreen extends ConsumerStatefulWidget {
-  const SupportCenterScreen({super.key});
+  const SupportCenterScreen({this.embedded = false, super.key});
+  final bool embedded;
 
   @override
   ConsumerState<SupportCenterScreen> createState() =>
       _SupportCenterScreenState();
 }
 
-class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> {
+class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with WidgetsBindingObserver {
   bool _loading = true;
   String? _error;
   String? _pageError;
   bool _loadingMore = false;
+  Timer? _poll;
+  bool _foreground = true;
   int _page = 0;
   bool _hasMore = false;
   int _request = 0;
@@ -36,6 +41,9 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _poll = Timer.periodic(const Duration(seconds: 15), (_) => _refreshVisible());
+    ref.listenManual(unreadInboxRevisionProvider, (_, __) => _refreshVisible());
     _actor = ref.read(authControllerProvider).asData?.value?.id;
     _sessionEpoch = Stage6SecureSessionStore.instance.sessionEpoch;
     ref.listenManual(authControllerProvider, (_, next) {
@@ -60,6 +68,14 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> {
     Future<void>.microtask(_load);
   }
 
+  void _refreshVisible() {
+    if (!mounted || !_foreground || !TickerMode.of(context) || ModalRoute.of(context)?.isCurrent == false ||
+        _loading || _loadingMore || _page > 1 || _actor == null) {
+      return;
+    }
+    _fetchPage(1, quiet: true);
+  }
+
   Future<void> _load() => _fetchPage(1);
 
   Future<void> _loadMore() async {
@@ -67,7 +83,7 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> {
     await _fetchPage(_page + 1, append: true);
   }
 
-  Future<void> _fetchPage(int page, {bool append = false}) async {
+  Future<void> _fetchPage(int page, {bool append = false, bool quiet = false}) async {
     if (!mounted) return;
     final actor = ref.read(authControllerProvider).asData?.value?.id;
     if (actor == null) return;
@@ -84,7 +100,7 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> {
       _pageError = null;
       if (append) {
         _loadingMore = true;
-      } else {
+      } else if (!quiet) {
         _loading = true;
         _loadingMore = false;
         _error = null;
@@ -126,7 +142,13 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> {
   }
 
   @override
-  void dispose() { _request++; super.dispose(); }
+  void dispose() { _poll?.cancel(); WidgetsBinding.instance.removeObserver(this); _request++; super.dispose(); }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground && mounted) _load();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -136,11 +158,11 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('طلباتي')),
+        appBar: widget.embedded ? null : AppBar(title: const Text('محادثات الدعم')),
         floatingActionButton: EbrokerButton(
           onPressed: _openTicket,
           icon: const EbrokerIcon(Icons.support_agent_outlined),
-          child: const Text('أرسل طلب للدعم'),
+          child: const Text('راسل الدعم'),
         ),
         body: RefreshIndicator(
           onRefresh: _load,
@@ -162,7 +184,7 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> {
                 const Card(
                   child: Padding(
                     padding: EdgeInsets.all(24),
-                    child: Text('لا توجد تذاكر أو بلاغات حتى الآن.'),
+                    child: Text('لا توجد محادثات دعم أو بلاغات بعد.'),
                   ),
                 )
               else
@@ -182,10 +204,10 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> {
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       subtitle: Text(
-                        '${item.reference} • ${_statusLabel(item.status)}'
+                        '${item.lastMessagePreview?.isNotEmpty == true ? '${item.lastMessagePreview}\n' : ''}${item.reference} • ${_statusLabel(item.status)}'
                         '${item.isEscalated ? ' • مصعّدة' : ''}',
                       ),
-                      trailing: const EbrokerIcon(Icons.chevron_left),
+                      trailing: item.unreadCount > 0 ? Badge(label: Text('${item.unreadCount}')) : const EbrokerIcon(Icons.chevron_left),
                       onTap: () => _openDetails(item.id),
                     ),
                   ),

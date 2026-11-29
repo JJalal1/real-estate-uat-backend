@@ -105,8 +105,8 @@ class ListingWorkflowService
                 'submitted_at' => now(),
                 'reviewed_at' => null,
                 'last_review_reason' => null,
-                'review_assigned_to_user_id' => null,
-                'review_assigned_at' => null,
+                'review_assigned_to_user_id' => $from === 'returned_for_correction' ? $locked->review_assigned_to_user_id : null,
+                'review_assigned_at' => $from === 'returned_for_correction' ? $locked->review_assigned_at : null,
                 'duplicate_check_status' => 'pending',
                 'duplicate_check_score' => 0,
                 'duplicate_check_metadata' => null,
@@ -280,6 +280,12 @@ class ListingWorkflowService
                 }
             }
 
+            if ($isSupportWorker) {
+                $task = SupportTask::query()->where('source_type','listing_review')->where('source_id',$locked->id)->first()
+                    ?? $this->tasks->projectListing($locked);
+                abort_unless($task,404);
+                $this->tasks->taskFor($actor,(int)$task->id,!empty($task->metadata['manager_agent_mode']));
+            }
             if ($locked->review_status === 'under_review' && $assignedTo === (int) $actor->id) {
                 return $locked->fresh();
             }
@@ -333,8 +339,8 @@ class ListingWorkflowService
                 'review_status' => 'returned_for_correction',
                 'reviewed_at' => now(),
                 'last_review_reason' => $reason,
-                'review_assigned_to_user_id' => null,
-                'review_assigned_at' => null,
+                'review_assigned_to_user_id' => $locked->review_assigned_to_user_id ?: $actor->id,
+                'review_assigned_at' => $locked->review_assigned_at ?: now(),
             ])->save();
 
             $this->review($actor, $locked, 'returned_for_correction', $from, 'returned_for_correction', $reason, $details);
@@ -747,7 +753,14 @@ class ListingWorkflowService
             'metadata' => $metadata,
             'created_at' => now(),
         ]);
-        $this->tasks->projectListing($listing);
+        $task = $this->tasks->projectListing($listing);
+        if ($actor && $task && in_array($action, ['approved','rejected_duplicate','rejected_blocked'], true)) {
+            $cases = \App\Models\SupportCase::query()->where('review_task_id',$task->id)
+                ->whereIn('status',SupportCaseService::ACTIVE_STATUSES)->orderBy('id')->lockForUpdate()->get();
+            foreach ($cases as $case) {
+                app(SupportCaseService::class)->setStatus($actor, $case, 'resolved', request(), 'صدر قرار مراجعة الإعلان.');
+            }
+        }
         return $review;
     }
 

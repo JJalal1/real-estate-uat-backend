@@ -1,3 +1,4 @@
+import '../../regions/domain/sanaa_region.dart';
 class ViewingBooking {
   const ViewingBooking({
     required this.id,
@@ -40,7 +41,7 @@ class ViewingBooking {
         targetType: json['target_type']?.toString() ?? 'property',
         targetId: _int(json['target_id']),
         targetTitle: json['target_title']?.toString() ?? '',
-        targetAddress: json['target_address']?.toString(),
+        targetAddress: SanaaRegion.text(json['target_address']?.toString()),
         targetLatitude: (json['target_latitude'] as num?)?.toDouble(), targetLongitude: (json['target_longitude'] as num?)?.toDouble(),
         startsAt: DateTime.parse(json['starts_at'].toString()),
         endsAt: DateTime.parse(json['ends_at'].toString()),

@@ -227,17 +227,24 @@ class BrokerExperienceController extends Controller
         $managedIds = (clone $managed)->select('message_threads.id');
         $query = ($includeOtherThreads
             ? MessageThread::query()->whereHas('participants', fn (Builder $p) => $p->where('user_id', $actor->id))
-            : $managed)
-            ->with(['property:id,title,status,availability_status','participants'])
-            ->select('message_threads.*')->selectSub($this->unreadMessages($actor)->selectRaw('COUNT(*)'), 'unread_count');
+            : $managed);
         if ($includeOtherThreads) {
             $query->selectRaw(
                 'CASE WHEN message_threads.id IN ('.$managedIds->toSql().') THEN 1 ELSE 0 END AS is_managed_customer',
                 $managedIds->getBindings(),
-            )->orderByDesc('is_managed_customer');
+            );
+        } else {
+            $query->selectRaw('1 AS is_managed_customer');
         }
         if (($v['stage'] ?? null) === 'unclassified') {
-            $query->where(function (Builder $stage) use ($includeOtherThreads, $managedIds): void {
+            $query->where(function (Builder $stage) use ($includeOtherThreads, $managedIds, $managed, $request): void {
+                if ($includeOtherThreads && $request->boolean('unified')) {
+                    $family = 'COALESCE(message_threads.direct_thread_id, message_threads.id)';
+                    $stage->where(fn ($q) => $q->whereIn('message_threads.id', $managedIds)
+                        ->where(fn ($s) => $s->whereNull('lead_stage')->orWhereIn('lead_stage', ['new', 'contacted', 'viewing'])))
+                        ->orWhereNotIn(DB::raw($family), (clone $managed)->selectRaw($family));
+                    return;
+                }
                 $stage->whereNull('lead_stage')->orWhereIn('lead_stage', ['new', 'contacted', 'viewing']);
                 if ($includeOtherThreads) {
                     $stage->orWhereNotIn('message_threads.id', $managedIds);
@@ -247,18 +254,23 @@ class BrokerExperienceController extends Controller
             $query->where('lead_stage', $v['stage']);
         }
         if (!empty($v['property_id'])) $query->where('property_id',$v['property_id']);
-        if (($v['filter'] ?? null) === 'unread') $query->whereExists($this->unreadMessages($actor)->selectRaw('1'));
         if (($v['filter'] ?? null) === 'followup_due') $query->whereIn('message_threads.id', BrokerCustomerFollowup::query()
             ->where('user_id',$actor->id)->whereNotNull('remind_at')->where('remind_at','<=',now())->select('message_thread_id'));
-        $page=$query->orderByDesc('last_message_at')->orderByDesc('id')->paginate(30);
-        $rows=collect($page->items());
-        $latestTextIds = PrivateMessage::query()->whereIn('thread_id', $rows->pluck('id'))
-            ->where(fn (Builder $message) => $message->whereNull('client_message_id')
-                ->orWhere('client_message_id', 'not like', 'sys-call:%'))
-            ->selectRaw('MAX(id)')->groupBy('thread_id');
-        $lastTexts = PrivateMessage::query()->whereIn('id', $latestTextIds)
-            ->get(['thread_id', 'sender_user_id', 'body', 'created_at'])->keyBy('thread_id');
-        $isManaged = fn (MessageThread $thread) => !$includeOtherThreads || (int) $thread->is_managed_customer === 1;
+        if ($request->boolean('unified') && empty($v['property_id'])) {
+            // Filters choose a property context for CRM. All of the viewer's messages with that
+            // person still contribute to the latest preview, unread count and inbox ordering.
+            $matches = $query->addSelect('message_threads.id');
+            $query = MessageThread::whereHas('participants', fn ($q) => $q->where('user_id', $actor->id))
+                ->leftJoinSub($matches->toBase(), 'matched_context', 'matched_context.id', '=', 'message_threads.id')
+                ->selectRaw('COALESCE(matched_context.is_managed_customer, -1) AS is_managed_customer');
+        }
+        $page = app(\App\Services\DirectConversationService::class)->page($query, $actor, 30, ($v['filter'] ?? null) === 'unread', $request->boolean('unified'), true);
+        $summary = $page->getCollection()->keyBy('id');
+        $models = MessageThread::with(['property:id,title,status,availability_status', 'participants'])
+            ->whereIn('id', $summary->keys())->get()->keyBy('id');
+        $rows = $summary->map(fn ($row) => $models->get($row->id));
+        $lastTexts = PrivateMessage::whereIn('id', $summary->pluck('latest_message_id')->filter())->get()->keyBy('id');
+        $isManaged = fn (MessageThread $thread) => (bool) $summary->get($thread->id)->is_managed_customer;
         $managedPageIds = $rows->filter($isManaged)->pluck('id');
         $otherParticipants = $rows->mapWithKeys(fn (MessageThread $thread) => [
             $thread->id => $thread->participants->first(fn ($p) => (int) $p->user_id !== (int) $actor->id),
@@ -266,21 +278,24 @@ class BrokerExperienceController extends Controller
         $customerIdFor = fn (MessageThread $thread) => $isManaged($thread)
             ? $thread->started_by_user_id : $otherParticipants->get($thread->id)?->user_id;
         $users = User::query()->whereIn('id', $rows->map($customerIdFor)->filter()->unique())
-            ->get(['id', 'name'])->keyBy('id');
+            ->with('accountVerificationProfile')->get()->keyBy('id');
         $outcomes = BrokerDealOutcome::query()->whereIn('message_thread_id', $managedPageIds)
             ->get()->keyBy('message_thread_id');
         $followups = BrokerCustomerFollowup::query()->where('user_id', $actor->id)
             ->whereIn('message_thread_id', $managedPageIds)->get()->keyBy('message_thread_id');
         $data = $rows->map(function (MessageThread $thread) use (
-            $actor, $isManaged, $customerIdFor, $otherParticipants, $users, $lastTexts, $followups, $outcomes,
+            $actor, $isManaged, $customerIdFor, $otherParticipants, $users, $lastTexts, $followups, $outcomes, $summary,
         ): array {
             $managed = $isManaged($thread);
             $customerId = $customerIdFor($thread);
-            $last = $lastTexts->get($thread->id);
+            $last = $lastTexts->get($summary->get($thread->id)->latest_message_id);
             $outcome = $outcomes->get($thread->id);
 
             return [
-                'thread_id' => $thread->id,
+                'thread_id' => request()->boolean('unified') ? $thread->directId() : $thread->id,
+                'canonical_thread_id' => $thread->directId(),
+                'context_thread_id' => $thread->id,
+                'customer_avatar_url' => $users->get($customerId)?->publicAvatarUrl(),
                 'customer_id' => $customerId,
                 'customer_name' => $users->get($customerId)?->name
                     ?? $otherParticipants->get($thread->id)?->user_name_snapshot ?? 'عميل',
@@ -291,7 +306,7 @@ class BrokerExperienceController extends Controller
                 'last_message_preview' => $last ? mb_substr($last->body, 0, 120) : null,
                 'last_message_at' => $last?->created_at?->toIso8601String(),
                 'last_message_is_mine' => (int) $last?->sender_user_id === (int) $actor->id,
-                'unread_count' => (int) $thread->unread_count,
+                'unread_count' => (int) $summary->get($thread->id)->unread_count,
                 'followup' => $managed ? $this->followupData($followups->get($thread->id)) : null,
                 'deal' => $outcome ? $this->outcomeData($outcome, $actor) : null,
             ];
@@ -338,14 +353,6 @@ class BrokerExperienceController extends Controller
             'is_due'=>$row?->remind_at?->lte(now()) ?? false];
     }
 
-    private function unreadMessages(User $actor)
-    {
-        return DB::table('private_messages as unread_m')->join('message_thread_participants as read_p',fn ($join) =>
-            $join->on('read_p.thread_id','=','unread_m.thread_id')->where('read_p.user_id','=',$actor->id))
-            ->whereColumn('unread_m.thread_id','message_threads.id')->where('unread_m.sender_user_id','<>',$actor->id)
-            ->where(fn ($q) => $q->whereNull('read_p.last_read_message_id')->orWhereColumn('unread_m.id','>','read_p.last_read_message_id'));
-    }
-
     public function updateCustomer(Request $request, MessageThread $thread): JsonResponse
     {
         $actor=$this->professional($request);
@@ -385,7 +392,7 @@ class BrokerExperienceController extends Controller
             if ($v['state'] !== 'available') {
                 $externalClosure = app(\App\Services\ExternalListingClosureService::class);
                 foreach ($rows as $property) {
-                    $externalClosure->record($actor, $property, $request);
+                    if ($property->wasChanged('availability_status')) $externalClosure->record($actor, $property, $request);
                 }
             }
             return $rows;

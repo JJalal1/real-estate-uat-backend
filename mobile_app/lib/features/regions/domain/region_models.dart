@@ -1,3 +1,4 @@
+import 'sanaa_region.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 class GovernorateModel {
@@ -133,7 +134,7 @@ class RegionCell {
     return RegionCell(
       id: _int(json['id']),
       governorateId: _int(gov['id']),
-      governorateName: gov['name_ar']?.toString() ?? '',
+      governorateName: SanaaRegion.text(gov['name_ar']?.toString()) ?? '',
       code: json['code']?.toString() ?? '',
       nameAr: json['name_ar']?.toString() ?? '',
       nameEn: _nullable(json['name_en']),
@@ -223,7 +224,7 @@ class RegionProperty {
       type: json['type']?.toString() ?? '',
       price: _double(json['price']),
       currency: json['currency']?.toString() ?? '',
-      address: json['address']?.toString() ?? '',
+      address: SanaaRegion.text(json['address']?.toString()) ?? '',
       latitude: _nullableDouble(json['latitude']),
       longitude: _nullableDouble(json['longitude']),
       ownerName: _nullable(owner['name']),

@@ -170,7 +170,7 @@ class _GeneralManagerOperationsScreenState
           const SizedBox(height: 14),
           AppSectionHeader(
               title: _period == 'day' ? 'مؤشرات اليوم' : 'مؤشرات الفترة'),
-          _Metrics(data.totals),
+          _Metrics(data.totals, period: _period, province: _province),
           const SizedBox(height: 16),
           const AppSectionHeader(title: 'متابعة الفرق'),
           for (final team in teams.take(3))
@@ -189,7 +189,7 @@ class _GeneralManagerOperationsScreenState
       case GeneralManagerSection.reports:
         return [
           const AppSectionHeader(title: 'أداء فرق المحافظات'),
-          _Metrics(data.totals),
+          _Metrics(data.totals, period: _period, province: _province),
           const SizedBox(height: 12),
           for (final team in data.teams) _teamTile(context, team),
           _link(
@@ -234,6 +234,7 @@ class _GeneralManagerOperationsScreenState
             }.entries)
               ListTile(
                   title: Text(item.value),
+                  onTap: () => openExecutiveRecords(context, item.value, item.key, period: _period, province: _province),
                   trailing: Text('${data.journey[item.key] ?? 0}')),
           ])),
         ];
@@ -244,7 +245,7 @@ class _GeneralManagerOperationsScreenState
       {bool summary = false}) {
     final values = summary
         ? '${team.count('overdue')} مهام متأخرة'
-        : "${team.count('received')} مرفوعة · ${team.count('completed')} منجزة · ${team.count('published')} منشورة";
+        : "${team.count('received')} واردة · ${team.count('escalated')} مصعّدة · ${team.count('completed')} منجزة · ${team.count('published')} منشورة";
     return Card(
         child: ListTile(
       leading: const Icon(Icons.groups_outlined),
@@ -345,7 +346,7 @@ class _ExecutiveTeamDetailsState extends ConsumerState<_ExecutiveTeamDetails> {
               error: snapshot.error!,
               onRetry: () => ref.invalidate(_operations(filter)))
         else if (team != null) ...[
-          _Metrics(team.values),
+          _Metrics(team.values, period: _period, province: team.governorateId, teamId: team.id),
           ListTile(
               leading: const Icon(Icons.schedule),
               title: Text('${team.count('overdue')} مهام متأخرة')),
@@ -679,7 +680,9 @@ class _PeriodPicker extends StatelessWidget {
 }
 
 class _Metrics extends StatelessWidget {
-  const _Metrics(this.metrics);
+  const _Metrics(this.metrics, {required this.period, this.province, this.teamId});
+  final String period;
+  final int? province, teamId;
   final Map<String, dynamic> metrics;
 
   @override
@@ -691,15 +694,19 @@ class _Metrics extends StatelessWidget {
             : (constraints.maxWidth - 16) / 3;
         return Wrap(spacing: 8, runSpacing: 8, children: [
           for (final metric in const {
-            'received': 'طلبات مرفوعة',
+            'received': 'طلبات واردة',
+            'escalated': 'مهام مصعّدة',
             'completed': 'مهام منجزة',
+            'overdue': 'مهام متأخرة',
             'published': 'إعلانات منشورة'
           }.entries)
             SizedBox(
                 width: width,
                 child: Card(
                     margin: EdgeInsets.zero,
-                    child: Padding(
+                    child: InkWell(onTap: () => openExecutiveRecords(context, metric.value, metric.key,
+                      period: period, province: province, teamId: teamId),
+                      child: Padding(
                       padding: const EdgeInsets.all(12),
                       child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -709,9 +716,68 @@ class _Metrics extends StatelessWidget {
                                     Theme.of(context).textTheme.headlineSmall),
                             Text(metric.value),
                           ]),
-                    ))),
+                    )))),
         ]);
       });
+}
+
+void openExecutiveRecords(BuildContext context, String title, String metric,
+    {String period = 'day', int? province, int? teamId, String? type}) {
+  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ActorBoundPage(
+    title: title, builder: (_) => _ExecutiveRecords(title: title, metric: metric, period: period,
+        province: province, teamId: teamId, type: type))));
+}
+
+final _records = FutureProvider.autoDispose.family<Map<String, dynamic>, (String, String, int, int?, int?, String?)>((ref, key) =>
+    ref.watch(generalManagerRepositoryProvider).records(key.$1, key.$2, key.$3,
+        governorateId: key.$4, teamId: key.$5, type: key.$6));
+
+class _ExecutiveRecords extends ConsumerStatefulWidget {
+  const _ExecutiveRecords({required this.title, required this.metric, required this.period,
+    this.province, this.teamId, this.type});
+  final String title, metric, period;
+  final int? province, teamId;
+  final String? type;
+  @override
+  ConsumerState<_ExecutiveRecords> createState() => _ExecutiveRecordsState();
+}
+
+class _ExecutiveRecordsState extends ConsumerState<_ExecutiveRecords> {
+  int _page = 1;
+  static const _states = {
+    'available':'متاح','sold':'مباع','rented':'مؤجّر','paused':'متوقف',
+    'new':'جديدة','in_progress':'قيد المعالجة','waiting_user':'بانتظار المستخدم',
+    'waiting_internal':'بانتظار الفريق','needs_followup':'للمتابعة','escalated':'مصعّدة',
+    'completed':'منجزة','rejected':'مرفوض','cancelled':'ملغاة','approved':'معتمد',
+    'pending':'قيد المراجعة','needs_more_info':'بانتظار مستندات',
+  };
+  @override
+  Widget build(BuildContext context) {
+    final provider = _records((widget.metric, widget.period, _page, widget.province, widget.teamId, widget.type));
+    final result = ref.watch(provider);
+    return Scaffold(appBar: AppAppBar(title: widget.title), body: result.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, _) => _InlineFailure(error: error, onRetry: () => ref.invalidate(provider)),
+      data: (page) {
+        final rows = (page['data'] as List).whereType<Map>();
+        final meta = page['meta'] as Map;
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          if (rows.isEmpty) const ListTile(title: Text('لا توجد سجلات تطابق هذا الاختيار.')),
+          for (final row in rows) ListTile(
+            title: Text(row['title']?.toString() ?? widget.title),
+            subtitle: Text([ 'رقم السجل ${row['id']}', if (_states[row['state']] case final state?) state,
+              if (row['day_in_yemen'] != null) row['day_in_yemen'].toString() ].join(' · ')),
+            onTap: widget.metric == 'market_properties' ? () => context.push('/properties/${row['id']}') : null,
+          ),
+          if ((meta['last_page'] as int) > 1) Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            IconButton(tooltip: 'السابقة', icon: const Icon(Icons.chevron_right), onPressed: _page <= 1 ? null : () => setState(() => _page--)),
+            Text('$_page / ${meta['last_page']}'),
+            IconButton(tooltip: 'التالية', icon: const Icon(Icons.chevron_left), onPressed: _page >= (meta['last_page'] as int) ? null : () => setState(() => _page++)),
+          ]),
+        ]);
+      },
+    ));
+  }
 }
 
 class _InlineFailure extends StatelessWidget {

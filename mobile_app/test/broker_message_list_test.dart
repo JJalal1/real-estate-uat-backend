@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:real_estate_mobile/features/messages/presentation/message_thread_card.dart';
 import 'package:real_estate_mobile/core/theme/app_theme.dart';
 import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
@@ -25,6 +26,7 @@ class _Inbox extends Fake implements BrokerRepository {
   final DateTime eightDaysAgo;
   final requests = <(String?, bool)>[];
   final readThreads = <int>{};
+  bool newReply = false;
 
   @override
   Future<BrokerPage<BrokerCustomer>> customers({
@@ -39,6 +41,7 @@ class _Inbox extends Fake implements BrokerRepository {
       {
         'thread_id': 19,
         'customer_name': 'سامية الاختبار',
+        'customer_id': 208,
         'property_id': 7,
         'property_title': 'وصف العقار المخفي',
         'stage': 'appointment_set',
@@ -50,11 +53,12 @@ class _Inbox extends Fake implements BrokerRepository {
       },
       {
         'thread_id': 20,
+        'customer_id': 209,
         'customer_name': 'سامية الاختبار',
         'property_id': 8,
         'stage': 'reserved',
-        'last_message_preview': 'هل الشقة ما زالت متاحة؟',
-        'last_message_at': eightDaysAgo.toIso8601String(),
+        'last_message_preview': newReply ? 'وصل رد جديد' : 'هل الشقة ما زالت متاحة؟',
+        'last_message_at': (newReply ? DateTime.now() : eightDaysAgo).toIso8601String(),
         'unread_count': readThreads.contains(20) ? 0 : 3,
       },
       if (includeOtherThreads)
@@ -91,6 +95,19 @@ Finder _chip(String stage) =>
     find.byKey(ValueKey('broker-message-filter-$stage'));
 
 void main() {
+  test('inbox labels use elapsed hours across midnight and exact day boundaries', () {
+    final now = DateTime(2026, 11, 29, 0, 15);
+    String label(Duration ago) => messageDateLabel(now.subtract(ago), now: now);
+    expect(label(const Duration(minutes: 45)), '23:30');
+    expect(label(const Duration(hours: 23, minutes: 59)), '00:16');
+    expect(label(const Duration(hours: 24)), 'قبل يوم');
+    expect(label(const Duration(hours: 47, minutes: 59)), 'قبل يوم');
+    expect(label(const Duration(hours: 48)), 'قبل أمس');
+    expect(label(const Duration(hours: 71, minutes: 59)), 'قبل أمس');
+    expect(label(const Duration(hours: 72)), 'الخميس');
+    expect(label(const Duration(days: 6)), 'الاثنين');
+    expect(label(const Duration(days: 7)), '2026/11/22');
+  });
   for (final dark in [false, true]) {
     testWidgets('broker message cards and status filters work in dark=$dark',
         (tester) async {
@@ -99,7 +116,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final now = DateTime.now();
-      final seven = DateTime(now.year, now.month, now.day - 7, 12);
+      final seven = now.subtract(const Duration(days: 6));
       final eight = DateTime(now.year, now.month, now.day - 8, 12);
       final inbox = _Inbox(seven, eight);
       final router = GoRouter(routes: [
@@ -191,6 +208,15 @@ void main() {
       router.pop();
       await tester.pumpAndSettle();
       expect(badge, findsNothing);
+
+      inbox.newReply = true;
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(find.text('وصل رد جديد'), findsOneWidget);
+      expect(tester.getTopLeft(_card(20)).dy, lessThan(tester.getTopLeft(_card(19)).dy));
+      final avatar = tester.widget<MessageParticipantAvatar>(find.descendant(
+          of: _card(20), matching: find.byType(MessageParticipantAvatar)));
+      expect(avatar.userId, 209);
 
       await tester.tap(_chip('appointment_set'));
       await tester.pumpAndSettle();

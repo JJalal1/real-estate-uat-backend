@@ -16,7 +16,7 @@ class Property extends Model
 
     protected $fillable = [
         'user_id', 'property_asset_id', 'current_sai_term_id', 'geo_cell_id', 'owner_key', 'title', 'description', 'purpose', 'type', 'tenure_type', 'price', 'currency',
-        'listing_input_version', 'rental_conditions', 'price_display_mode', 'monthly_rent', 'rental_term_months', 'advance_months', 'financial_hold_at', 'financial_hold_reason',
+        'sai_policy_version','listing_input_version', 'rental_conditions', 'price_display_mode', 'monthly_rent', 'rental_term_months', 'advance_months', 'financial_hold_at', 'financial_hold_reason',
         'floors_count', 'units_per_floor', 'shop_openings', 'area_m2', 'area_value', 'area_unit', 'bedrooms', 'bathrooms', 'has_parking', 'has_elevator', 'building_facade', 'address', 'latitude', 'longitude', 'status',
         'parking_spaces', 'has_separate_majlis', 'has_majlis_bathroom', 'land_use', 'street_width_m', 'has_yard',
         'office_rooms', 'farm_water_source', 'farm_crop_type', 'section_elevator',
@@ -65,7 +65,7 @@ class Property extends Model
             foreach (['purpose', 'price', 'monthly_rent', 'advance_months', 'currency', 'listing_input_version', 'current_sai_term_id'] as $field) {
                 if ($property->isDirty($field)) $policyProperty->$field = $property->$field;
             }
-            if (! $policyProperty->current_sai_term_id && (int) $advertiser->identity_policy_version === 0
+            if (! $policyProperty->current_sai_term_id && (int) $policyProperty->sai_policy_version < 2 && (int) $advertiser->identity_policy_version === 0
                 && $advertiser->broker_enrolled_at === null && ! $advertiser->hasApprovedVerificationProfile()
                 && ! PropertySaiTerm::query()->where('property_id', $property->id)->exists()) return;
 

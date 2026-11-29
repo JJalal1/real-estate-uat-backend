@@ -15,7 +15,10 @@ import 'broker_activity.dart';
 import '../../account/data/auth_controller.dart';
 import '../../messages/data/message_repository.dart';
 import '../../messages/presentation/message_thread_card.dart';
+import '../../messages/presentation/inbox_activity.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import '../../messages/presentation/unread_inbox_badge.dart';
+import '../../messages/data/unread_inbox_repository.dart';
 import '../../properties/data/property_repository.dart';
 import '../../properties/domain/property_details.dart';
 import '../data/broker_repository.dart';
@@ -161,7 +164,7 @@ Future<bool> closeBrokerListing(
   );
   if (customer == null || !context.mounted || !current()) return false;
   return reportBrokerDeal(
-    context, ref, customer.threadId, propertyId: propertyId, openResult: openResult,
+    context, ref, customer.contextThreadId ?? customer.threadId, propertyId: propertyId, openResult: openResult,
   );
 }
 
@@ -501,7 +504,8 @@ class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody> {
   };
   final _items = <BrokerCustomer>[];
   bool _loading = true, _moreBusy = false, _failedMore = false;
-  bool _active = true, _refreshScheduled = false;
+  bool _active = true, _refreshScheduled = false, _quietBusy = false;
+  List<int> _firstPageIds = const [];
   String? _stage, _error, _query;
   late String _filter;
   int _page = 1, _lastPage = 1, _request = 0;
@@ -513,6 +517,9 @@ class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody> {
         ? widget.initialFilter
         : 'all';
     ref.listenManual(messageDataRevisionProvider, (_, __) => _refreshVisible());
+    ref.listenManual(offlineConnectionProvider, (old, next) {
+      if (old != OfflineConnection.online && next == OfflineConnection.online) _refreshLive();
+    });
     ref.listenManual(offlineResumeRevisionProvider, (_, __) => _refreshVisible());
     Future.microtask(_load);
   }
@@ -540,15 +547,23 @@ class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody> {
     super.dispose();
   }
 
-  Future<void> _load({bool more = false}) async {
+  void _refreshLive() {
+    if (!mounted || !_active || !widget.includeOtherThreads || _loading || _moreBusy || _quietBusy || !isMarketplaceInboxVisible(context)) return;
+    final connection = ref.read(offlineConnectionProvider);
+    if (connection == OfflineConnection.offline || connection == OfflineConnection.unavailable) return;
+    unawaited(_load(quiet: true));
+  }
+
+  Future<void> _load({bool more = false, bool quiet = false}) async {
     if (!mounted || (more && (_loading || _moreBusy || _page >= _lastPage))) return;
     final request = ++_request;
+    _quietBusy = quiet;
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final scope = ref.read(accountRequestScopeProvider);
     bool current() => mounted && request == _request && scope.isCurrent &&
         epoch == Stage6SecureSessionStore.instance.sessionEpoch;
     final query = '${widget.propertyId}:$_stage:$_filter';
-    _failedMore = more;
+    if (!quiet) _failedMore = more;
     setState(() {
       if (_query != query) {
         _items.clear();
@@ -556,32 +571,52 @@ class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody> {
         _lastPage = 1;
       }
       _query = query;
-      _error = null;
+      if (!quiet) _error = null;
       _moreBusy = more;
-      if (!more) _loading = true;
+      if (!more && !quiet) _loading = true;
     });
     try {
-      final result = await ref.read(brokerRepositoryProvider).customers(
-        stage: _stage,
-        propertyId: widget.propertyId,
-        filter: _filter,
-        page: more ? _page + 1 : 1,
+      final repository = ref.read(brokerRepositoryProvider);
+      Future<BrokerPage<BrokerCustomer>> fetch(int page) => repository.customers(
+        stage: _stage, propertyId: widget.propertyId, filter: _filter, page: page,
         includeOtherThreads: widget.includeOtherThreads && !widget.selectForDeal,
       );
+      var result = await fetch(more ? _page + 1 : 1);
       if (!current()) return;
+      final firstPageIds = [for (final row in result.items) row.threadId];
+      final keepTail = quiet && _page > 1 && _page <= result.lastPage && result.hasMore && listEquals(_firstPageIds, firstPageIds);
+      final rows = [...result.items];
+      if (quiet && !keepTail) {
+        while (result.hasMore && result.page < _page) {
+          result = await fetch(result.page + 1);
+          if (!current()) return;
+          rows.addAll(result.items);
+        }
+      }
+      final previousUnread = _items.fold<int>(0, (count, row) => count + row.unreadCount);
       setState(() {
         final merged = <int, BrokerCustomer>{
-          if (more) for (final item in _items) item.threadId: item,
-          for (final item in result.items) item.threadId: item,
+          if (more || keepTail) for (final item in _items) item.threadId: item,
+          for (final item in rows) item.threadId: item,
         };
-        _items..clear()..addAll(merged.values);
-        _page = result.page;
+        final ordered = widget.includeOtherThreads
+            ? orderInboxThreads(merged.values, threadId: (row) => row.threadId,
+                otherUserId: (row) => row.customerId, lastMessageAt: (row) => row.lastMessageAt)
+            : merged.values;
+        _items..clear()..addAll(ordered);
+        if (!more) _firstPageIds = firstPageIds;
+        if (!keepTail) _page = result.page;
         _lastPage = result.lastPage;
+        _error = null;
         _loading = false;
         _moreBusy = false;
       });
+      if (quiet && _items.fold<int>(0, (count, row) => count + row.unreadCount) != previousUnread) {
+        ref.read(unreadInboxRevisionProvider.notifier).state++;
+      }
     } catch (error) {
       if (!current()) return;
+      if (quiet && isTransientApiFailure(error) && _items.isNotEmpty) return;
       setState(() {
         if (!isTransientApiFailure(error)) {
           _items.clear();
@@ -593,6 +628,8 @@ class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody> {
         _loading = false;
         _moreBusy = false;
       });
+    } finally {
+      if (mounted && request == _request) _quietBusy = false;
     }
   }
 
@@ -613,7 +650,7 @@ class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody> {
   @override
   Widget build(BuildContext context) => BrokerScaffold(
     appBar: AppAppBar(title: widget.selectForDeal ? 'اختر عميل الصفقة' : 'الرسائل'),
-    body: RefreshIndicator(
+    body: InboxActivityListener(onRefresh: _refreshLive, child: RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -649,6 +686,8 @@ class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody> {
                   : MessageThreadCard(
                       threadId: item.threadId,
                       otherUserName: item.customerName,
+                      otherUserId: item.customerId > 0 ? item.customerId : item.threadId,
+                      avatarUrl: item.avatarUrl,
                       lastMessagePreview: item.lastMessagePreview,
                       lastMessageIsMine: item.lastMessageIsMine,
                       lastMessageAt: item.lastMessageAt,
@@ -671,7 +710,7 @@ class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody> {
             ),
         ],
       ),
-    ),
+    )),
   );
 
   Widget _dealCustomerCard(BuildContext context, BrokerCustomer item) {

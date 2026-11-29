@@ -130,7 +130,7 @@ class RegionsController extends Controller
     public function governorates(): JsonResponse
     {
         return response()->json([
-            'data' => Governorate::query()->withCount('cells')->orderBy('name_ar')->get()->map(fn (Governorate $g) => [
+            'data' => Governorate::query()->where('code', '!=', \App\Services\SanaaRegion::LEGACY_CODE)->withCount('cells')->orderBy('name_ar')->get()->map(fn (Governorate $g) => [
                 'id' => $g->id,
                 'code' => $g->code,
                 'name_ar' => $g->name_ar,

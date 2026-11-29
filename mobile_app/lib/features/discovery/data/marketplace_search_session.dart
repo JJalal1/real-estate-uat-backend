@@ -320,8 +320,8 @@ class MarketplaceSearchController extends StateNotifier<MarketplaceSearchUi> {
   Future<void> refreshActiveScopes() async {
     if (!mounted) return;
     final work = <Future<void>>[];
-    if (state.active || home.snapshot.started) work.add(home.search());
-    if (_mapActive) work.add(map.search());
+    if (state.active || home.snapshot.started) work.add(home.search(revalidate: true));
+    if (_mapActive) work.add(map.search(revalidate: true));
     await Future.wait(work);
   }
   @override

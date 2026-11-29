@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\ListingEditorDraftService;
 use App\Services\ListingImageService;
 use App\Services\PropertyIdentityService;
+use App\Services\PropertySaiService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -35,7 +36,7 @@ class ListingEditorDraftController extends Controller
         abort_unless(Str::isUuid($key),404);
         $v=$request->validate(['payload'=>['required','array'],'first_saved_at'=>['nullable','date'],'expected_revision'=>['required','integer','min:0'],'property_id'=>['nullable','integer','min:1'],
             'payload.type'=>['nullable',\Illuminate\Validation\Rule::in(array_keys(app(\App\Services\DynamicPropertySchema::class)->definition()['types']))],
-            'payload.currency'=>['sometimes','required','string','regex:/^[A-Z]{3}$/D'],
+            'payload.currency'=>['sometimes','required','string','regex:/^(?:[A-Z]{3}|YER_NEW)$/D'],
             'payload.purpose'=>['nullable','in:sale,rent'],'payload.step'=>['nullable','integer','between:0,3'],
             'payload.latitude'=>['nullable','numeric','between:-90,90'],'payload.longitude'=>['nullable','numeric','between:-180,180'],
             'payload.fields'=>['nullable','array'],'payload.image_order'=>['nullable','array','max:12'],
@@ -45,6 +46,8 @@ class ListingEditorDraftController extends Controller
             'payload.draft_kind'=>['nullable','in:recovery,saved'],'payload.entry_method'=>['nullable','in:manual,assistant'],
             'payload.type_confirmed'=>['nullable','boolean'],'payload.purpose_confirmed'=>['nullable','boolean'],
             'payload.completion_only'=>['nullable','boolean'],'payload.completion_reviewing'=>['nullable','boolean'],
+            'payload.sai_policy_version'=>['sometimes','integer','in:2'],
+            'payload.sai_choice_confirmed'=>['sometimes','boolean'], 'payload.sai_choice_basis'=>['nullable','string','max:64'],
             'payload.sai_amount_type'=>['nullable','in:percentage,fixed'],'payload.sai_touched'=>['nullable','boolean'],
             'payload.sai_terms_accepted'=>['nullable','boolean'],'payload.rental_conditions'=>['nullable','array','max:24'],
             'payload.unit_occupies_entire_floor'=>['nullable','boolean'],'payload.units_per_floor'=>['nullable','array','max:50'],
@@ -89,9 +92,16 @@ class ListingEditorDraftController extends Controller
                 $this->drafts->assertRevision($draft,$v['expected_revision']);
             }
             $currency = $v['payload']['currency'] ?? null;
+            $modern = (int) ($v['payload']['sai_policy_version'] ?? 1) === 2;
+            if (!$modern && ((int) ($draft->payload['sai_policy_version'] ?? 1) === 2 || (int) $property?->sai_policy_version === 2)) {
+                abort(409, 'حدّث التطبيق لتعديل شروط السعي المحفوظة.');
+            }
+            if ($currency === 'YER_NEW' && (!$modern || ($v['payload']['purpose'] ?? $property?->purpose) !== 'sale')) {
+                throw ValidationException::withMessages(['payload.currency'=>['اختر عملة متاحة لنوع الإعلان.']]);
+            }
             $storedCurrency = $draft->payload['currency'] ?? $property?->currency ?? 'YER';
             abort_if($currency === null && $storedCurrency !== 'YER', 409, 'حدّث التطبيق لتعديل هذه المسودة بعملة سعرها المحفوظة.');
-            if ($currency !== null && !in_array($currency, ['YER', 'SAR', 'USD'], true) && $currency !== $property?->currency) {
+            if ($currency !== null && !in_array($currency, PropertySaiService::SALE_CURRENCIES, true) && $currency !== $property?->currency) {
                 throw ValidationException::withMessages(['payload.currency'=>['اختر عملة سعر متاحة.']]);
             }
             $clean=$this->drafts->clean($v['payload']);

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/sai_menu.dart';
 import 'package:real_estate_mobile/features/properties/domain/listing_account_draft.dart';
 import 'package:real_estate_mobile/features/properties/domain/property_details.dart';
 import 'package:real_estate_mobile/features/properties/presentation/listing_editor_screen.dart';
@@ -123,7 +124,7 @@ void main() {
     await pumpWave6(tester, const ListingEditorScreen(),
         recovery: Wave6Recovery(snapshot));
 
-    await _enter(tester, 'listing-sai-amount', '50000');
+    await chooseSai(tester,true,'50,000 ريال سعودي');
     expect(
         find.text(
             'حصة المنصة 10% وهي 5,000 ريال سعودي من سعي المعلن الذي هو 50,000 ريال سعودي'),
@@ -141,23 +142,13 @@ void main() {
     // The previously accepted fee becomes excessive when the price is lowered.
     await _enter(tester, 'listing-price-input', '900000');
     expect(_key('listing-sai-total'), findsNothing);
-    expect(
-        tester
-            .widget<TextField>(_key('listing-sai-amount'))
-            .decoration!
-            .errorText,
-        contains('45,000'));
+    expect(find.text('اختر السعي'), findsOneWidget);
+    expect(saiMenuValues(tester,true).last,45000);
     await _preview(tester);
     expect(copyButton, findsNothing);
     expect(find.text('معاينة قبل الإرسال'), findsNothing);
 
-    await _enter(tester, 'listing-sai-amount', '45000');
-    expect(
-        tester
-            .widget<TextField>(_key('listing-sai-amount'))
-            .decoration!
-            .errorText,
-        isNull);
+    await chooseSai(tester,true,'45,000 ريال سعودي');
     await _preview(tester);
     expect(find.text('معاينة قبل الإرسال'), findsOneWidget);
     await tester.tap(copyButton);
@@ -199,45 +190,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(_key('listing-sai-amount'), findsOneWidget);
 
-    await _enter(tester, 'listing-sai-amount', '40000');
+    await chooseSai(tester,true,'40,000 ريال');
     expect(
         find.text(
             'حصة المنصة 10% وهي 4,000 ريال من سعي المعلن الذي هو 40,000 ريال'),
         findsOneWidget);
-    // This fee would fit three prepaid months but exceeds the first month.
-    await _enter(tester, 'listing-sai-amount', '40000.01');
-    expect(
-        tester
-            .widget<TextField>(_key('listing-sai-amount'))
-            .decoration!
-            .errorText,
-        contains('40,000'));
-    expect(_key('listing-sai-total'), findsNothing);
-    await _preview(tester);
-    expect(_key('listing-copy-text'), findsNothing);
-
+    expect(saiMenuValues(tester,true),[0,2000,4000,8000,10000,20000,30000,40000]);
     final percentage = _key('listing-sai-percentage');
     await tester.ensureVisible(percentage);
     await tester.tap(percentage);
     await tester.pumpAndSettle();
-    await _enter(tester, 'listing-sai-rate', '100');
+    expect(find.text('اختر السعي'),findsOneWidget);
+    await _preview(tester);
+    expect(_key('listing-copy-text'),findsNothing);
+    expect(saiMenuValues(tester,false),[0,5,10,20,25,50,75,100]);
+    await chooseSai(tester,false,'100%');
     expect(
         find.text(
             'حصة المنصة 10% وهي 4,000 ريال من سعي المعلن الذي هو 40,000 ريال'),
         findsOneWidget);
-    await _enter(tester, 'listing-sai-rate', '100.01');
-    expect(
-        tester
-            .widget<TextField>(_key('listing-sai-rate'))
-            .decoration!
-            .errorText,
-        contains('100%'));
-    expect(_key('listing-sai-total'), findsNothing);
-
-    await _enter(tester, 'listing-sai-rate', '0');
+    await chooseSai(tester,false,'0%');
     expect(
         find.text(
-            'حصة المنصة 100% وهي 8,000 ريال من سعي المعلن الذي هو 8,000 ريال'),
+            'حصة المنصة 100% وهي 200 ريال من سعي المعلن الذي هو 200 ريال'),
         findsOneWidget);
     await _preview(tester);
     expect(_key('listing-copy-text'), findsOneWidget);

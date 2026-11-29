@@ -21,6 +21,12 @@ class SmartSearchFilters {
       if ((!fields.contains(entry.key) && !mapFields.contains(entry.key)) || entry.value == null || entry.value == '') continue;
       if (entry.value is! String && entry.value is! num && entry.value is! bool) continue;
       next[entry.key] = entry.value;
+      if (entry.key == 'governorate_code' && entry.value == 'AMANAT_AL_ASIMAH') {
+        next[entry.key] = 'SANAA';
+      }
+      if (entry.key == 'governorate' && entry.value is String) {
+        next[entry.key] = (entry.value as String).replaceAll(RegExp(r'[اأإ]مان[ةه]\s+العاصم[ةه]'), 'صنعاء');
+      }
       if (const ['has_parking', 'has_elevator', 'unit_occupies_entire_floor', 'spotlight'].contains(entry.key)) {
         if (entry.value == 0 || entry.value == 1) { next[entry.key] = entry.value == 1; }
         else if (entry.value is! bool) { next.remove(entry.key); }

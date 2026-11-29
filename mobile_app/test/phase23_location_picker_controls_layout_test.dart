@@ -26,7 +26,7 @@ void main() {
           addTearDown(tester.view.resetDevicePixelRatio);
           final semantics = tester.ensureSemantics();
           try {
-          var locations = 0, confirmations = 0, settings = 0;
+          var locations = 0, confirmations = 0, governorates = 0;
           final enabled = state == 'ready' || state == 'error';
           await tester.pumpWidget(MaterialApp(
             theme: AppTheme.light, locale: const Locale('ar'),
@@ -39,9 +39,10 @@ void main() {
             home: Scaffold(body: Align(alignment: Alignment.bottomCenter,
               child: Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 18),
                 child: PropertyLocationPickerControls(maxHeight: 604,
+                  onChooseGovernorate: enabled ? () { governorates++; } : null,
                   onLocate: enabled ? () { locations++; } : null,
                   onConfirm: enabled ? () { confirmations++; } : null,
-                  onOpenSettings: state == 'error' ? () { settings++; } : null,
+                  mapLayers: const Icon(Icons.layers_outlined, key: ValueKey('test-picker-layers')),
                   message: state == 'error'
                     ? 'إذن الموقع مرفوض نهائيًا. افتح الإعدادات أو اختر النقطة يدويًا على الخريطة.'
                     : state == 'resolving' ? 'ثبّتنا النقطة. نجلب اقتراح العنوان…' : null,
@@ -50,8 +51,13 @@ void main() {
           ));
           await tester.pump();
           final locate = find.byKey(const ValueKey('property-picker-current-location'));
+          final governorate = find.byKey(const ValueKey('listing-map-governorate'));
+          final layers = find.byKey(const ValueKey('test-picker-layers'));
           final card = find.byKey(const ValueKey('property-picker-confirmation-card'));
           expect(tester.getRect(locate).bottom + 12, lessThanOrEqualTo(tester.getRect(card).top + .01));
+          expect(tester.getCenter(governorate).dy, lessThan(tester.getCenter(locate).dy));
+          expect(tester.getCenter(layers).dy, greaterThan(tester.getCenter(locate).dy));
+          expect(tester.getCenter(locate).dx, lessThan(width / 2));
           await tester.ensureVisible(locate);
           await tester.pump(const Duration(milliseconds: 300));
           final locateRect = tester.getRect(locate);
@@ -62,7 +68,13 @@ void main() {
             await tester.tap(locate);
             expect(locations, 1);
           } else {
-            expect(tester.widget<FloatingActionButton>(locate).onPressed, isNull);
+            expect(tester.widget<IconButton>(locate).onPressed, isNull);
+          }
+          if (enabled) {
+            await tester.ensureVisible(governorate);
+            await tester.pumpAndSettle();
+            await tester.tap(governorate);
+            expect(governorates, 1);
           }
           final confirm = find.text(state == 'resolving' ? 'جارٍ قراءة العنوان…' : 'تأكيد هذا الموقع');
           await tester.ensureVisible(confirm);
@@ -73,13 +85,6 @@ void main() {
           if (enabled) {
             await tester.tap(confirm);
             expect(confirmations, 1);
-          }
-          if (state == 'error') {
-            final action = find.text('فتح إعدادات الإذن');
-            await tester.ensureVisible(action);
-            await tester.pump(const Duration(milliseconds: 300));
-            await tester.tap(action);
-            expect(settings, 1);
           }
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());

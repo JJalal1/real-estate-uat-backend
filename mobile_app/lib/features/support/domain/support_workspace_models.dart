@@ -27,6 +27,7 @@ class SupportTaskItem {
     required this.isOverdue,
     this.sourceReference,
     this.lastMessagePreview,
+    this.unreadReplies = 0,
     this.category,
     this.assignmentSource,
     this.isUnreceivedOverdue = false,
@@ -56,6 +57,7 @@ class SupportTaskItem {
   final int sourceId;
   final String? sourceReference;
   final String? lastMessagePreview;
+  final int unreadReplies;
   final String? category;
   final String? assignmentSource;
   final bool isUnreceivedOverdue;
@@ -96,6 +98,7 @@ class SupportTaskItem {
       sourceId: _int(json['source_id']),
       sourceReference: _text(json['source_reference']),
       lastMessagePreview: _text(json['last_message_preview']),
+      unreadReplies: _int(json['unread_replies']),
       category: _text(json['category']),
       assignmentSource: _text(json['assignment_source']),
       isUnreceivedOverdue: json['is_unreceived_overdue'] == true,
@@ -271,12 +274,14 @@ class SupportTeamCandidate {
     required this.name,
     this.phone,
     this.email,
+    this.teams = const [],
   });
 
   final int id;
   final String name;
   final String? phone;
   final String? email;
+  final List<String> teams;
 
   factory SupportTeamCandidate.fromJson(Map<String, dynamic> json) =>
       SupportTeamCandidate(
@@ -284,6 +289,7 @@ class SupportTeamCandidate {
         name: _text(json['name']) ?? 'مستخدم',
         phone: _text(json['phone']),
         email: _text(json['email']),
+        teams: (json['teams'] as List? ?? const []).whereType<String>().toList(),
       );
 }
 
@@ -295,6 +301,7 @@ class SupportTeamMembership {
     required this.manager,
     required this.reviewPayments,
     required this.reviewListings,
+    this.reviewReports = true,
   });
 
   final int userId;
@@ -303,6 +310,7 @@ class SupportTeamMembership {
   final bool manager;
   final bool reviewPayments;
   final bool reviewListings;
+  final bool reviewReports;
 
   factory SupportTeamMembership.fromJson(Map<String, dynamic> json) =>
       SupportTeamMembership(
@@ -312,6 +320,7 @@ class SupportTeamMembership {
         manager: json['manager'] == true,
         reviewPayments: json['review_payments'] == true,
         reviewListings: json['review_listings'] == true,
+        reviewReports: json['review_reports'] != false,
       );
 }
 

@@ -112,7 +112,7 @@ class BookingController extends Controller
 
     private function ensurePropertyConversation(User $requester,User $host,int $propertyId): MessageThread
     {
-        $pair=[(int)$requester->id,(int)$host->id];sort($pair);$key='listing:'.$propertyId.':'.$pair[0].':'.$pair[1];$thread=MessageThread::query()->firstOrCreate(['conversation_key'=>$key],['property_id'=>$propertyId,'started_by_user_id'=>$requester->id,'last_message_at'=>now()]);foreach([[$requester->id,$requester->name],[$host->id,$host->name]] as [$id,$name])MessageThreadParticipant::query()->firstOrCreate(['thread_id'=>$thread->id,'user_id'=>$id],['user_name_snapshot'=>$name]);return $thread;
+        return app(\App\Services\DirectConversationService::class)->open($requester, $host, $propertyId);
     }
 
     private function viewingConversationMessage(ViewingBooking $booking): string

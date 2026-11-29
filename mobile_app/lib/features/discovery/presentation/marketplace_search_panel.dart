@@ -447,8 +447,7 @@ class _PublishedSuggestions extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final value = ref.watch(publishedListingSuggestionsProvider(suggestionKey));
-    final rows = value.hasError ? const <PropertySummary>[] : value.asData?.value
-      ?? ref.read(publishedListingSuggestionsRepositoryProvider).cached(suggestionKey);
+    final rows = value.isLoading || value.hasError ? const <PropertySummary>[] : value.asData?.value ?? const <PropertySummary>[];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('إعلانات منشورة مقترحة')),
       if (value.isLoading) const LinearProgressIndicator(minHeight: 2),
@@ -457,7 +456,6 @@ class _PublishedSuggestions extends ConsumerWidget {
         TextButton(onPressed: () => ref.invalidate(publishedListingSuggestionsProvider(suggestionKey)), child: const Text('إعادة المحاولة')),
       ]) else if (rows.isEmpty && !value.isLoading) const Padding(padding: EdgeInsets.all(12), child: Text('لا اقتراحات مطابقة الآن.')),
       if (rows.isNotEmpty) ...[
-        if (value.isLoading) const Text('اقتراحات حديثة؛ جارٍ تحديثها.'),
         ConstrainedBox(constraints: const BoxConstraints(maxHeight: 250), child: ListView.builder(
           key: const ValueKey('published-suggestions'), shrinkWrap: true, primary: false, cacheExtent: 0,
           itemCount: rows.length, itemBuilder: (_, i) => PublishedListingSuggestionTile(

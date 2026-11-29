@@ -281,7 +281,7 @@ class PropertyFinancialController extends Controller
         $validated=$request->validate([
             'name_ar'=>['sometimes','string','max:80'],'beneficiary_name'=>['sometimes','string','max:160'],
             'destination_label'=>['sometimes','string','max:80'],'destination_value'=>['sometimes','string','max:120'],
-            'currency'=>['sometimes','string','size:3'],'min_amount'=>['nullable','numeric','min:0'],'max_amount'=>['nullable','numeric','min:0'],
+            'currency'=>['sometimes','string','regex:/^(?:[A-Za-z]{3}|YER_NEW)$/D'],'min_amount'=>['nullable','numeric','min:0'],'max_amount'=>['nullable','numeric','min:0'],
             'instructions_ar'=>['nullable','string','max:2000'],'is_enabled'=>['sometimes','boolean'],'sort_order'=>['sometimes','integer','min:0','max:1000'],
         ]);
         if(isset($validated['currency']))$validated['currency']=strtoupper($validated['currency']);

@@ -6,6 +6,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class SupportTask extends Model
 {
+    protected static function booted(): void
+    {
+        static::addGlobalScope('operational', fn ($query) => $query->where('support_tasks.source_type','<>','archived_correction'));
+    }
+
     protected $fillable = [
         'source_type','source_id','source_reference','subject',
         'requester_user_id','requester_name_snapshot','status','priority',

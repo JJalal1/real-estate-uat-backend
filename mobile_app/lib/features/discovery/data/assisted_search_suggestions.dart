@@ -1,3 +1,4 @@
+import '../../regions/domain/sanaa_region.dart';
 import 'marketplace_repository.dart';
 
 /// Display-only examples. Reading them never starts location access or changes
@@ -46,13 +47,11 @@ class AssistedSearchSuggestions {
     final name = _text(context['governorate']);
     if (code == null && name == null) return null;
 
-    // Registry identity wins over a stale/decorated display label. This also
-    // keeps Sana'a governorate distinct from Amanat Al Asimah and supports all
-    // public governorates without duplicating a fixed city list here.
+    // Compare both current and persisted region identities.
     for (final region in regions) {
-      if (code != null && _text(region.governorateCode) == code &&
+      if (code != null && SanaaRegion.code(_text(region.governorateCode)) == SanaaRegion.code(code) &&
           !region.needsConfirmation && _text(region.governorate) != null) {
-        return _text(region.governorate);
+        return SanaaRegion.text(_text(region.governorate));
       }
     }
     if (code != null && regions.isNotEmpty) return null;

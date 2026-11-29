@@ -21,7 +21,6 @@ final propertyRepositoryProvider = Provider<PropertyRepository>((ref) {
     ref.watch(dioProvider),
     ref.watch(authRepositoryProvider),
   );
-  ref.listen(propertyDataRevisionProvider, (_, __) => repository._invalidatePublicDiscoveryCache());
   return repository;
 });
 
@@ -59,53 +58,16 @@ class PropertyRepository {
   String? alternateContactPhone(int propertyId) => _alternateContactPhones[propertyId];
   final Dio _dio;
   final AuthRepository _auth;
-  static const Duration _publicDiscoveryCacheTtl = Duration(seconds: 20);
-  static const int _publicDiscoveryCacheLimit = 32;
-  final Map<String, ({DateTime storedAt, Object value})> _publicDiscoveryCache = {};
-  int _publicCacheEpoch = 0;
-
-  String _publicCacheKey(String path, Map<String, dynamic> params) {
-    final entries = params.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
-    return Uri(path: path, queryParameters: {
-      for (final entry in entries) entry.key: entry.value.toString(),
-    }).toString();
+  Future<T> _publicRequest<T>(Future<T> Function() loader, {CancelToken? cancelToken}) async {
+    if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+    final result = await loader();
+    if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+    return result;
   }
 
-  Future<T> _cachedPublic<T>(
-    String path,
-    Map<String, dynamic> params,
-    Future<T> Function() loader,
-    {bool refresh = false, CancelToken? cancelToken}
-  ) async {
-    if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
-    final key = _publicCacheKey(path, params);
-    if (refresh) { _publicCacheEpoch++; _publicDiscoveryCache.remove(key); }
-    final now = DateTime.now();
-    final cached = _publicDiscoveryCache[key];
-    if (cached != null && now.difference(cached.storedAt) <= _publicDiscoveryCacheTtl) {
-      return cached.value as T;
-    }
-    if (cached != null) _publicDiscoveryCache.remove(key);
-
-    final epoch = _publicCacheEpoch;
-    final value = await loader();
-    // Even an already-completed HTTP response can be superseded while being
-    // decoded. Never hand it to a canceled viewport or seed a reusable cache.
-    if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
-    // A pre-mutation request may finish late but must never repopulate the cache.
-    if (epoch != _publicCacheEpoch) return value;
-    _publicDiscoveryCache[key] = (storedAt: DateTime.now(), value: value as Object);
-    if (_publicDiscoveryCache.length > _publicDiscoveryCacheLimit) {
-      final oldest = _publicDiscoveryCache.entries.reduce(
-        (a, b) => a.value.storedAt.isBefore(b.value.storedAt) ? a : b,
-      );
-      _publicDiscoveryCache.remove(oldest.key);
-    }
-    return value;
-  }
-
-  void _invalidatePublicDiscoveryCache() {
-    _publicCacheEpoch++; _publicDiscoveryCache.clear(); clearPublicDiscoveryHttpCache(_dio);
+  Future<int?> inventoryVersion() async {
+    final response = await _dio.get<Map<String, dynamic>>('/marketplace/inventory-version');
+    return (response.data?['data']?['revision'] as num?)?.toInt();
   }
 
   Future<(List<PropertySummary>, bool)> advertiserListings(int id, {int page = 1, String? purpose}) async {
@@ -158,7 +120,7 @@ class PropertyRepository {
         'east': east,
       },
     };
-    return _cachedPublic<List<PropertyMarker>>('/properties/nearby', params, () async {
+    return _publicRequest<List<PropertyMarker>>(() async {
       final response = await _dio.get<Map<String, dynamic>>(
         '/properties/nearby',
         queryParameters: params,
@@ -174,7 +136,7 @@ class PropertyRepository {
 
   Future<List<PropertyMarker>> nearbyFiltered(Map<String, dynamic> filters, {CancelToken? cancelToken}) async {
     final params = Map<String, dynamic>.from(filters);
-    return _cachedPublic<List<PropertyMarker>>('/properties/nearby', params, () async {
+    return _publicRequest<List<PropertyMarker>>(() async {
       final response = await _dio.get<Map<String, dynamic>>('/properties/nearby', queryParameters: params, cancelToken: cancelToken,
         options: Options(listFormat: ListFormat.multiCompatible));
       ensurePropertyFilterContract(response, params);
@@ -240,7 +202,7 @@ class PropertyRepository {
 
   Future<PropertySaiManagement> saiPolicy(String purpose) async {
     final response = await _dio.get<Map<String, dynamic>>('/listing-sai-policy',
-      queryParameters: {'purpose': purpose}, options: await _auth.requiredAuthOptions());
+      queryParameters: {'purpose': purpose, 'sai_policy_version': 2}, options: await _auth.requiredAuthOptions());
     final data = response.data?['data'];
     if (data is! Map<String, dynamic>) throw StateError('Invalid listing policy.');
     return PropertySaiManagement.fromJson(data);
@@ -255,7 +217,7 @@ class PropertyRepository {
     final hasCategoryFilters = filters.keys.any(_categorySpecificFilters.contains);
     final params = <String, dynamic>{...filters, 'page': page, 'per_page': 20, 'sort': 'latest',
       if (ranked) ...{'ranked_search': 1, 'ranking_version': 2}};
-    return _cachedPublic<(List<PropertySummary>, bool)>('/properties', params, () async {
+    return _publicRequest<(List<PropertySummary>, bool)>(() async {
       final response = await _dio.get<Map<String, dynamic>>('/properties', queryParameters: params, cancelToken: cancelToken,
         options: Options(listFormat: ListFormat.multiCompatible));
       ensurePropertyFilterContract(response, params, requireAcknowledgement: filters.containsKey('area_polygon'));
@@ -283,7 +245,7 @@ class PropertyRepository {
       final List<PropertySummary> pageRows = total is int && total >= rows.length
         ? PropertySearchPageRows(rows, total) : rows;
       return (pageRows, (meta['current_page'] as num? ?? 1) < (meta['last_page'] as num? ?? 1));
-    }, refresh: refresh, cancelToken: cancelToken);
+    }, cancelToken: cancelToken);
   }
 
   Future<Set<int>> publiclyVisibleIds(Iterable<int> propertyIds) async {
@@ -326,10 +288,15 @@ class PropertyRepository {
     bool deferPlatformTerms = false,
     String amountType = 'percentage',
     double? fixedAmount,
+    String? choiceBasis,
   }) async {
+    final basis = choiceBasis?.split('|');
+    if (basis == null || basis.length != 3) throw StateError('راجع سعر الإعلان وعملته ثم اختر السعي.');
     final response = await _dio.put<Map<String, dynamic>>(
       '/properties/$propertyId/sai',
       data: <String, dynamic>{
+        'sai_policy_version': 2,
+        'sai_choice_basis': choiceBasis,
         'sai_payer': payer,
         'sai_amount_type': amountType,
         if (amountType == 'fixed' && fixedAmount != null) 'fixed_sai_amount': fixedAmount,
@@ -341,7 +308,14 @@ class PropertyRepository {
       },
       options: await _auth.requiredAuthOptions(),
     );
-    return PropertySaiEnvelope.fromResponse(response.data);
+    final result = PropertySaiEnvelope.fromResponse(response.data);
+    final saved = result.management;
+    final value = amountType == 'fixed' ? fixedAmount : brokerRatePercent;
+    if (saved == null || !saved.confirmedFor(basis[0], basis[1], double.tryParse(basis[2])) ||
+        saved.selectionAmountType != amountType || saved.selectedValue != value) {
+      throw StateError('لم يؤكد الخادم اختيار السعي الحالي. راجع السعر وأعد المحاولة.');
+    }
+    return result;
   }
 
   /// Workspace paging is separate from the complete-list draft recovery API.
@@ -434,7 +408,6 @@ class PropertyRepository {
       data: form,
       options: await _listingUploadOptions(),
     );
-    _invalidatePublicDiscoveryCache();
     return _detailsFromResponse(response);
   }
 
@@ -468,7 +441,6 @@ class PropertyRepository {
       data: form,
       options: await _listingUploadOptions(),
     );
-    _invalidatePublicDiscoveryCache();
     return _detailsFromResponse(response);
   }
 
@@ -477,7 +449,6 @@ class PropertyRepository {
       '/properties/$propertyId',
       options: await _auth.requiredAuthOptions(),
     );
-    _invalidatePublicDiscoveryCache();
   }
 
   Future<PropertyIdentityResult> checkPropertyIdentity(int propertyId) async {
@@ -534,7 +505,6 @@ class PropertyRepository {
       data: {'publish_now': true, if (upgradeToBroker) 'upgrade_to_broker': true},
       options: await _auth.requiredAuthOptions(),
     );
-    _invalidatePublicDiscoveryCache();
     return response;
   }
 

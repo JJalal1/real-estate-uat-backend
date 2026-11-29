@@ -110,11 +110,20 @@ class UatSupportTeamAdministrationApiTest extends TestCase
         $this->assertDatabaseHas('support_teams', ['id' => $teamId, 'manager_user_id' => $staff->id]);
         $staff = $staff->fresh();
         $this->assertSame(['registered_user', 'support_agent', 'support_manager'], $staff->roleKeys());
-        $this->assertFalse($staff->hasPermission('payments.review'));
+        $eligibility = app(\App\Services\SupportTeamRoutingService::class);
+        $this->assertFalse($eligibility->eligibleAgents('payment_review')->where('team.id',$teamId)->where('member.user_id',$staff->id)->exists());
+        $second = SupportTeam::query()->where('is_active',true)->where('is_fallback',false)->where('id','<>',$teamId)->firstOrFail();
+        $membership = "$url/{$second->id}/membership/{$staff->id}";
+        $permissions = ['agent'=>true, 'manager'=>false, 'review_payments'=>true, 'review_listings'=>false];
+        $this->withHeaders($ownerHeaders)->putJson($membership,$permissions)->assertOk();
+        $this->withHeaders($ownerHeaders)->putJson($membership,$permissions)->assertOk();
+        $this->assertTrue($eligibility->eligibleAgents('payment_review')->where('team.id',$second->id)->where('member.user_id',$staff->id)->exists());
+        $this->assertFalse($eligibility->eligibleAgents('listing_review')->where('team.id',$second->id)->where('member.user_id',$staff->id)->exists());
         $this->withHeaders($ownerHeaders)->getJson($url.'/'.$teamId.'/members')
             ->assertOk()->assertJsonPath('data.0.user_id', $staff->id)->assertJsonPath('data.0.manager', true);
-        $this->withHeaders($staffHeaders)->getJson('/api/admin/workspace/dashboard?acting_as_agent=1&workspace_v2=1')
-            ->assertOk()->assertJsonPath('data.governorate_ids', [$province->id]);
+        $provinceIds = $this->withHeaders($staffHeaders)->getJson('/api/admin/workspace/dashboard?acting_as_agent=1&workspace_v2=1')
+            ->assertOk()->json('data.governorate_ids');
+        $this->assertEqualsCanonicalizing([$second->governorate_id,$province->id],$provinceIds);
     }
 
     public function test_unclaimed_provincial_work_reaches_the_designated_team_and_claims_keep_scope(): void
@@ -146,6 +155,11 @@ class UatSupportTeamAdministrationApiTest extends TestCase
             'agent' => true, 'manager' => false, 'is_available' => false,
         ])->assertOk();
 
+        $this->withHeaders($staffHeaders)->getJson($inbox)->assertOk()->assertJsonPath('meta.total',0);
+        $this->withHeaders($fallbackHeaders)->getJson($inbox)->assertOk()->assertJsonPath('data.0.id',$queued->id);
+        $this->withHeaders($ownerHeaders)->putJson("/api/admin/workspace/teams/{$team->id}/membership/{$staff->id}", [
+            'agent'=>true, 'manager'=>false, 'is_available'=>true,
+        ])->assertOk();
         $this->withHeaders($staffHeaders)->getJson($inbox)
             ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $queued->id);
         $this->withHeaders($fallbackHeaders)->getJson($inbox)->assertOk()->assertJsonPath('meta.total', 0);
@@ -198,6 +212,12 @@ class UatSupportTeamAdministrationApiTest extends TestCase
         $this->withHeaders($local)->getJson("$base/teams/{$foreignTeam->id}/members")->assertForbidden();
         $this->withHeaders($executive)->getJson($decisions)->assertOk()->assertJsonPath('meta.total', 0);
         $this->withHeaders($local)->getJson($operations)->assertForbidden();
+        $records = "$base/general-manager/records?period=day&governorate_id={$province->id}";
+        $this->withHeaders($local)->getJson($records.'&metric=received')->assertForbidden();
+        $this->withHeaders($executive)->getJson($records.'&metric=received')->assertOk()->assertJsonPath('meta.total',2)
+            ->assertJsonFragment(['id'=>$task->id]);
+        $this->withHeaders($executive)->getJson($records.'&metric=completed')->assertOk()->assertJsonPath('meta.total',1);
+        $this->withHeaders($executive)->getJson($records.'&metric=published')->assertOk()->assertJsonPath('meta.total',0);
         $this->withHeaders($local)->getJson("$base/team?period=day")->assertOk()
             ->assertJsonFragment(['name'=>$worker->name, 'completed_in_period'=>1]);
         $this->withHeaders($foreign)->getJson("$base/team?period=day")->assertOk()->assertJsonMissing(['name'=>$worker->name]);
@@ -213,6 +233,13 @@ class UatSupportTeamAdministrationApiTest extends TestCase
         $this->withHeaders($executive)->getJson($decisions)->assertOk()->assertJsonPath('data.0.id', $task->id);
         $this->withHeaders($local)->getJson("$decisions/{$task->id}")->assertForbidden();
         $this->withHeaders($local)->postJson("$base/tasks/{$task->id}/resolve-escalation", ['note'=>'قرار غير مصرح'])->assertForbidden();
+
+        $this->withHeaders($support)->getJson("$base/staff-contacts")->assertOk()
+            ->assertJsonPath('data.0.manager_id',$manager->id)->assertJsonMissing(['manager_id'=>$otherManager->id]);
+        $agentThread = $this->withHeaders($support)->postJson("$base/staff-messages",[
+            'channel'=>'team','team_id'=>$team->id,'member_id'=>$manager->id,
+        ])->assertOk()->json('data.id');
+        $this->withHeaders($foreign)->getJson("$base/staff-messages/$agentThread")->assertNotFound();
 
         $messages = "$base/staff-messages";
         $thread = $this->withHeaders($executive)->postJson($messages, ['channel'=>'executive', 'team_id'=>$team->id])

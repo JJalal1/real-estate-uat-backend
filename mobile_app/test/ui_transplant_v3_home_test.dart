@@ -54,6 +54,7 @@ Future<GoRouter> _pumpHome(
   List<PropertySummary> recent = const [],
   List<PropertySummary> regional = const [],
   List<BrokerProfile> brokers = const [],
+  ValueChanged<HomeFeedQuery>? onFeedQuery,
   AuthUser? user,
   double scale = 1,
   GlobalKey? boundaryKey,
@@ -113,6 +114,7 @@ Future<GoRouter> _pumpHome(
         recentPropertiesProvider.overrideWith((_) async => recent),
         marketplaceRegionalPreviewProvider.overrideWith((_, __) async => regional),
         marketplaceRepositoryProvider.overrideWithValue(Wave3MarketplaceFake(onFeed: (query) async {
+          onFeedQuery?.call(query);
           final rows = await (load?.call() ?? Future.value([_exampleProperty]));
           return MarketplaceFeed(label: 'صنعاء', governorate: 'صنعاء', brokers: brokers, sections: {'latest': rows.map((row) => PropertySummary.fromJson({
             'id': row.id, 'title': row.title, 'price': row.basePrice ?? row.price, 'display_price': row.price,
@@ -196,6 +198,43 @@ void main() {
     expect(find.text('property 37'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final broker in [false, true]) {
+    testWidgets('Home shows latest directly below selected types and restores brokers on clear (broker=$broker)', (tester) async {
+      final queries = <HomeFeedQuery>[];
+      await _pumpHome(tester, user: AuthUser.fromJson({
+        'id': 9, 'name': 'مستخدم اختبار', 'account_status': 'active', 'broker_enrolled': broker,
+      }), onFeedQuery: queries.add, brokers: const [
+        BrokerProfile(id: 71, name: 'وسيط صنعاء', type: 'broker', verified: true,
+          rating: 4.8, ratingCount: 6, completedDeals: 7, activeListings: 8),
+      ]);
+      await tester.pumpAndSettle();
+      final directory = find.byKey(const ValueKey('home-broker-directory'));
+      final brokerTitle = find.text('أفضل الدلالين في صنعاء');
+      final latest = find.widgetWithText(EbrokerTitleHeader, 'أحدث العقارات');
+      final apartments = find.widgetWithText(EbrokerCategoryCard, 'شقق');
+      final houses = find.widgetWithText(EbrokerCategoryCard, 'منازل');
+      expect(directory, findsOneWidget);
+      expect(brokerTitle, findsOneWidget);
+      await tester.tap(apartments);
+      await tester.pumpAndSettle();
+      expect(queries.last.filters.selectedTypes, ['apartment']);
+      expect(directory, findsNothing);
+      expect(brokerTitle, findsNothing);
+      expect(tester.getRect(latest).top - tester.getRect(apartments).bottom, inInclusiveRange(0, 12));
+      await tester.tap(houses);
+      await tester.pumpAndSettle();
+      expect(queries.last.filters.selectedTypes, unorderedEquals(['apartment', 'house']));
+      await tester.tap(apartments);
+      await tester.pumpAndSettle();
+      expect(directory, findsNothing);
+      await tester.tap(houses);
+      await tester.pumpAndSettle();
+      expect(directory, findsOneWidget);
+      expect(brokerTitle, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('home uses compact property rails and a taller broker photo', (tester) async {
     tester.view.devicePixelRatio = 1;

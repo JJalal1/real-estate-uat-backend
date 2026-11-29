@@ -107,6 +107,10 @@ class _MarketplaceListingResultsState
   @override
   void initState() {
     super.initState();
+    ref.listenManual(propertyDataRevisionProvider, (_, __) {
+      _rows.clear();
+      _load();
+    });
     _scheduleFirstPage();
   }
 

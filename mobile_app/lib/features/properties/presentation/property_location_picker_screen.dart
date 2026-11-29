@@ -8,6 +8,8 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/platform/app_permission_settings.dart';
+import '../../../core/widgets/app_components.dart';
+import '../../discovery/data/marketplace_repository.dart';
 import '../../map/domain/map_screen_coordinate_space.dart';
 import '../../map/presentation/aqer_map.dart';
 import '../../map/presentation/map_address_search_sheet.dart';
@@ -19,11 +21,31 @@ typedef PropertyLocationPicker = Future<PropertyLocationSelection?> Function(
   BuildContext context, {double? initialLatitude, double? initialLongitude});
 
 final propertyLocationPickerProvider = Provider<PropertyLocationPicker>((ref) =>
-  (context, {initialLatitude, initialLongitude}) => Navigator.of(context).push<PropertyLocationSelection>(
-    MaterialPageRoute<PropertyLocationSelection>(builder: (_) => PropertyLocationPickerScreen(
-      initialLatitude: initialLatitude, initialLongitude: initialLongitude,
-      reverseLookup: (latitude, longitude) => ref.read(propertyRepositoryProvider)
-        .resolveLocationAddress(latitude: latitude, longitude: longitude)))));
+  (context, {initialLatitude, initialLongitude}) {
+    final home = ref.read(homeLocationProvider);
+    final useSavedPoint = hasValidPropertyCoordinates(initialLatitude, initialLongitude);
+    final useGovernorate = !useSavedPoint && home.provinceSearchContext.isNotEmpty &&
+        hasValidPropertyCoordinates(home.latitude, home.longitude);
+    return Navigator.of(context).push<PropertyLocationSelection>(
+      MaterialPageRoute<PropertyLocationSelection>(builder: (_) => PropertyLocationPickerScreen(
+        initialLatitude: useGovernorate ? home.latitude : initialLatitude,
+        initialLongitude: useGovernorate ? home.longitude : initialLongitude,
+        initialZoom: useGovernorate ? 13 : 15,
+        reverseLookup: (latitude, longitude) => ref.read(propertyRepositoryProvider)
+          .resolveLocationAddress(latitude: latitude, longitude: longitude))));
+  });
+
+final propertyLocationSettingsProvider = Provider<Future<bool> Function(String)>((ref) => (code) async {
+  try {
+    return switch (code) {
+      'LOCATION_DISABLED' => await ref.read(locationServiceSettingsProvider)(),
+      'LOCATION_DENIED_FOREVER' => await ref.read(appPermissionSettingsProvider)(),
+      _ => false,
+    };
+  } catch (_) {
+    return false;
+  }
+}, dependencies: [locationServiceSettingsProvider, appPermissionSettingsProvider]);
 
 typedef PropertyCurrentLocation = Future<PropertyLocationSelection> Function();
 final propertyCurrentLocationProvider = Provider<PropertyCurrentLocation>((ref) => () async {
@@ -76,12 +98,14 @@ class PropertyLocationPickerScreen extends ConsumerStatefulWidget {
     super.key,
     this.initialLatitude,
     this.initialLongitude,
+    this.initialZoom = 15,
     this.reverseLookup,
     this.title = 'تحديد موقع العقار',
   });
 
   final double? initialLatitude;
   final double? initialLongitude;
+  final double initialZoom;
   final String title;
   final Future<PropertyLocationAddress> Function(
     double latitude,
@@ -105,7 +129,7 @@ class _PropertyLocationPickerScreenState
   bool _panningMap = false;
   bool _previewingAddress = false, _googleAddressUsed = false;
   bool _resolving = false;
-  bool _styleFailed = false, _needsSettings = false, _locationDisabled = false, _locating = false;
+  bool _styleFailed = false, _locating = false;
   int _mapAttempt = 0, _pointVersion = 0;
   double? _accuracyMetres;
   bool? _reducedAccuracy;
@@ -266,7 +290,7 @@ class _PropertyLocationPickerScreenState
   Future<void> _moveToCurrentLocation() async {
     if (_locating || _resolving || _draggingPin) return;
     final version = ++_pointVersion;
-    setState(() { _locating=true;_needsSettings=false;_locationDisabled=false; });
+    setState(() => _locating = true);
     try {
       final position = await ref.read(propertyCurrentLocationProvider)();
       final location = LatLng(position.latitude, position.longitude);
@@ -282,16 +306,87 @@ class _PropertyLocationPickerScreenState
       await _controller
           ?.animateCamera(CameraUpdate.newLatLngZoom(location, 16));
     } on PlatformException catch (error) {
-      if (mounted) { setState(() {
-        _needsSettings = error.code == 'LOCATION_DENIED_FOREVER';
-        _locationDisabled = error.code == 'LOCATION_DISABLED';
-        _message = error.message ?? 'تعذر تحديد الموقع. يمكنك اختيار النقطة يدويًا.';
-      }); }
+      if (!mounted || version != _pointVersion) return;
+      final opened = await ref.read(propertyLocationSettingsProvider)(error.code);
+      if (!mounted || version != _pointVersion) return;
+      setState(() => _message = opened
+        ? 'بعد تفعيل الموقع، اضغط على زر موقعي الحالي مجددًا.'
+        : error.message ?? 'تعذر تحديد الموقع. يمكنك اختيار النقطة يدويًا.');
     } catch (_) {
       if (mounted) {
         setState(() => _message = 'تعذر الحصول على موقع الهاتف الآن.');
       }
     } finally { if(mounted)setState(()=>_locating=false); }
+  }
+
+  Future<void> _selectGovernorate() async {
+    final controller = _controller;
+    final version = _pointVersion;
+    if (controller == null || !_styleLoaded || _locating || _resolving || _draggingPin) return;
+    final area = await AppBottomSheet.show<Object>(
+      context,
+      builder: (sheetContext) => Consumer(builder: (context, ref, child) {
+        final locations = ref.watch(homeLocationsProvider);
+        return SizedBox(
+          height: MediaQuery.sizeOf(context).height * .6,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text('اختر المحافظة', style: Theme.of(context).textTheme.titleLarge),
+            ),
+            ListTile(
+              key: const ValueKey('listing-map-find-address'),
+              leading: const Icon(Icons.search),
+              title: const Text('انتقل إلى حي أو عنوان'),
+              onTap: () => Navigator.of(sheetContext).pop('address'),
+            ),
+            Expanded(child: locations.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (_, __) => Center(child: TextButton(
+                onPressed: () => ref.invalidate(homeLocationsProvider),
+                child: const Text('إعادة تحميل المحافظات'),
+              )),
+              data: (rows) => ListView(children: [
+                for (final row in rows)
+                  if (hasValidPropertyCoordinates(row.latitude, row.longitude))
+                    ListTile(
+                      key: ValueKey('listing-map-area-${row.governorateCode ?? row.label}'),
+                      leading: const Icon(Icons.location_on_outlined),
+                      title: Text(row.label),
+                      onTap: () => Navigator.of(sheetContext).pop(row),
+                    ),
+              ]),
+            )),
+          ]),
+        );
+      }),
+    );
+    if (!mounted || area == null || version != _pointVersion || _controller != controller) return;
+    if (area == 'address') {
+      await _findAddress();
+      return;
+    }
+    if (area is! HomeLocation) return;
+
+    final changeVersion = ++_pointVersion;
+    setState(() {
+      _previewingAddress = true;
+      _panningMap = false;
+      _pinOffset = null;
+      _message = 'حرّك الدبوس على موقع العقار لتأكيده.';
+    });
+    try {
+      await controller.animateCamera(CameraUpdate.newLatLngZoom(
+        LatLng(area.latitude, area.longitude), 13,
+      ));
+    } catch (_) {
+      if (!mounted || _controller != controller || changeVersion != _pointVersion) return;
+      setState(() {
+        _previewingAddress = false;
+        _message = 'تعذّر فتح المحافظة على الخريطة. حاول مرة أخرى.';
+      });
+      await _syncPinToSelection();
+    }
   }
 
   Future<void> _findAddress() async {
@@ -394,16 +489,6 @@ class _PropertyLocationPickerScreenState
         appBar: AppBar(
           title: Text(widget.title),
           centerTitle: true,
-          actions: [
-            if (_styleLoaded && _controller?.usesGoogle == true)
-              AqerMapLayerButton(enabled: !_resolving && !_locating && !_draggingPin),
-            IconButton(
-              key: const ValueKey('listing-map-find-address'),
-              tooltip: 'انتقل إلى حي أو عنوان',
-              onPressed: _styleLoaded && !_resolving && !_locating && !_draggingPin ? _findAddress : null,
-              icon: const Icon(Icons.travel_explore),
-            ),
-          ],
         ),
         body: LayoutBuilder(
           builder: (context, constraints) {
@@ -420,7 +505,7 @@ class _PropertyLocationPickerScreenState
                     child: IgnorePointer(ignoring: _resolving || _draggingPin, child: AqerMap(
                     key:ValueKey(_mapAttempt),
                     initialCameraPosition:
-                        CameraPosition(target: _selection, zoom: 15),
+                        CameraPosition(target: _selection, zoom: widget.initialZoom),
                     onMapCreated: _onMapCreated,
                     onStyleLoadedCallback: _onStyleLoaded,
                     onCameraIdle: _onCameraIdle,
@@ -524,10 +609,13 @@ class _PropertyLocationPickerScreenState
                   bottom: 18,
                   child: PropertyLocationPickerControls(
                     maxHeight: (constraints.maxHeight - 36).clamp(0.0, double.infinity).toDouble(),
-                    onLocate: _styleLoaded && !_locating ? _moveToCurrentLocation : null,
-                    onConfirm: _styleLoaded && !_resolving && !_locating && !_draggingPin && !_previewingAddress ? _confirm : null,
-                    onOpenSettings: _needsSettings ? () => ref.read(appPermissionSettingsProvider)() : null,
-                    onEnableLocation: _locationDisabled ? () => ref.read(locationServiceSettingsProvider)() : null,
+                    onChooseGovernorate: _mapControlsEnabled ? _selectGovernorate : null,
+                    onLocate: _mapControlsEnabled ? _moveToCurrentLocation : null,
+                    mapLayers: AqerMapLayerButton(
+                      key: const ValueKey('listing-map-layers'),
+                      enabled: _mapControlsEnabled && _controller?.usesGoogle == true,
+                    ),
+                    onConfirm: _mapControlsEnabled && !_previewingAddress ? _confirm : null,
                     message: _message,
                     resolving: _resolving,
                   ),
@@ -539,6 +627,8 @@ class _PropertyLocationPickerScreenState
       ),
     );
   }
+
+  bool get _mapControlsEnabled => _styleLoaded && !_resolving && !_locating && !_draggingPin;
 }
 
 
@@ -547,20 +637,20 @@ class _PropertyLocationPickerScreenState
 class PropertyLocationPickerControls extends StatelessWidget {
   const PropertyLocationPickerControls({
     required this.maxHeight,
+    this.onChooseGovernorate,
     this.onLocate,
     this.onConfirm,
-    this.onOpenSettings,
-    this.onEnableLocation,
+    this.mapLayers,
     this.message,
     this.resolving = false,
     super.key,
   });
 
   final double maxHeight;
+  final VoidCallback? onChooseGovernorate;
   final VoidCallback? onLocate;
   final VoidCallback? onConfirm;
-  final VoidCallback? onOpenSettings;
-  final VoidCallback? onEnableLocation;
+  final Widget? mapLayers;
   final String? message;
   final bool resolving;
 
@@ -574,15 +664,32 @@ class PropertyLocationPickerControls extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Align(alignment: AlignmentDirectional.centerEnd, child: Semantics(
-            container: true, label: 'موقعي الحالي', button: true,
-            enabled: onLocate != null, onTap: onLocate, excludeSemantics: true,
-            child: FloatingActionButton.small(
-              key: const ValueKey('property-picker-current-location'),
-              heroTag: 'property-picker-current-location',
-              tooltip: 'موقعي الحالي', onPressed: onLocate,
-              child: const EbrokerIcon(Icons.my_location_rounded),
-            ),
+          Align(alignment: Alignment.centerLeft, child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AqerMapControlSurface(child: IconButton(
+                key: const ValueKey('listing-map-governorate'),
+                tooltip: 'تغيير المحافظة',
+                onPressed: onChooseGovernorate,
+                icon: const Icon(Icons.language),
+              )),
+              const SizedBox(height: 8),
+              AqerMapControlSurface(child: Semantics(
+                label: 'موقعي الحالي', button: true,
+                enabled: onLocate != null, onTap: onLocate,
+                excludeSemantics: true,
+                child: IconButton(
+                  key: const ValueKey('property-picker-current-location'),
+                  tooltip: 'موقعي الحالي',
+                  onPressed: onLocate,
+                  icon: const Icon(Icons.near_me_outlined),
+                ),
+              )),
+              if (mapLayers != null) ...[
+                const SizedBox(height: 8),
+                AqerMapControlSurface(child: mapLayers!),
+              ],
+            ],
           )),
           const SizedBox(height: 12),
           Card(
@@ -592,10 +699,6 @@ class PropertyLocationPickerControls extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (onOpenSettings != null)
-                  TextButton(onPressed: onOpenSettings, child: const Text('فتح إعدادات الإذن')),
-                if (onEnableLocation != null)
-                  TextButton(onPressed: onEnableLocation, child: const Text('تفعيل خدمة الموقع')),
                 if (message != null) ...[
                   Text(message!, textAlign: TextAlign.center,
                     style: const TextStyle(fontWeight: FontWeight.w700)),

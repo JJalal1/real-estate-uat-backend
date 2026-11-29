@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\Governorate;
-use App\Models\Permission;
 use App\Models\Role;
 use App\Models\SupportTask;
 use App\Models\SupportTeam;
@@ -18,6 +17,7 @@ class SupportTeamAdministrationService
     private const REVIEW_PERMISSIONS = [
         'review_payments' => 'payments.review',
         'review_listings' => 'listings.moderate',
+        'review_reports' => 'support.handle_reports',
     ];
 
     private const DELEGATION_REASON = 'تفويض مراجعة مهام فريق الدعم';
@@ -27,21 +27,31 @@ class SupportTeamAdministrationService
     public function candidates(string $term): array
     {
         $term = trim($term);
-        if ($term === '') return [];
+        if (mb_strlen($term) < 2) return [];
 
+        $normalizer = app(PropertyDiscoveryFilterService::class);
+        $nameColumn = $normalizer->normalizedArabicSql('name');
+        $term = strtr($term, array_combine(mb_str_split('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹'), str_split('01234567890123456789')));
+        $nameLike = '%'.strtr($normalizer->normalizeArabicSearch(mb_strtolower($term)), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
         $escaped = strtr(mb_strtolower($term), ['!' => '!!', '%' => '!%', '_' => '!_']);
         $like = '%'.$escaped.'%';
 
-        return User::query()->where('account_status', User::STATUS_ACTIVE)
+        $rows = User::query()->where('account_status', User::STATUS_ACTIVE)
             ->whereNotNull('phone_verified_at')->where('is_platform_owner', false)
             ->whereDoesntHave('roles', fn ($roles) => $roles->where('key', 'super_admin'))
-            ->where(function ($query) use ($like): void {
-                $query->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like])
+            ->where(function ($query) use ($like, $nameLike, $nameColumn): void {
+                $query->whereRaw("{$nameColumn} LIKE ? ESCAPE '!'", [$nameLike])
                     ->orWhereRaw("LOWER(email) LIKE ? ESCAPE '!'", [$like])
                     ->orWhereRaw("phone LIKE ? ESCAPE '!'", [$like]);
             })
             ->orderBy('name')->orderBy('id')->limit(25)
-            ->get(['id', 'name', 'phone', 'email'])->toArray();
+            ->get(['id', 'name', 'phone', 'email', 'account_status']);
+        $memberships = DB::table('support_team_members as member')->join('support_teams as team','team.id','=','member.support_team_id')
+            ->whereIn('member.user_id',$rows->modelKeys())->where('team.is_active',true)->orderBy('team.name_ar')
+            ->get(['member.user_id','team.name_ar'])->groupBy('user_id');
+        return $rows->map(fn (User $user) => $user->toArray() + [
+            'teams' => $memberships->get($user->id, collect())->pluck('name_ar')->all(),
+        ])->all();
     }
 
     public function saveTeam(User $actor, int $governorateId, string $name, Request $request): SupportTeam
@@ -84,24 +94,6 @@ class SupportTeamAdministrationService
 
             $existing = $team->members()->where('user_id', $user->id)->lockForUpdate()->first();
             $oldManagerId = $team->manager_user_id;
-            $preservePermissions = [];
-            foreach (self::REVIEW_PERMISSIONS as $field => $key) {
-                $preservePermissions[$field] = $user->hasPermission($key);
-            }
-
-            if ($data['agent']) {
-                $otherAgentTeams = SupportTeamMember::query()->where('user_id', $user->id)
-                    ->where('member_role', 'agent')->where('support_team_id', '<>', $team->id)
-                    ->lockForUpdate()->pluck('support_team_id')->all();
-                $otherManagerTeams = SupportTeam::query()->whereIn('id', $otherAgentTeams)
-                    ->where('manager_user_id', $user->id)->pluck('id')->all();
-                $this->assertNoOpenWork($user->id, $otherAgentTeams);
-                SupportTeamMember::query()->where('user_id', $user->id)->whereIn('support_team_id', $otherManagerTeams)
-                    ->update(['member_role' => 'manager']);
-                SupportTeamMember::query()->where('user_id', $user->id)
-                    ->whereIn('support_team_id', array_diff($otherAgentTeams, $otherManagerTeams))->delete();
-            }
-
             if (!$data['agent'] && !$data['manager']) {
                 $this->assertNoOpenWork($user->id, [$team->id]);
                 $existing?->delete();
@@ -110,6 +102,19 @@ class SupportTeamAdministrationService
                     $this->assertNoOpenWork($user->id, [$team->id]);
                 }
                 $existing ??= $team->members()->make(['user_id' => $user->id, 'joined_at' => now()]);
+                foreach (self::REVIEW_PERMISSIONS as $field => $permission) {
+                    if (!array_key_exists($field, $data)) continue;
+                    $sourceTypes = match ($field) {
+                        'review_payments' => ['payment_review'], 'review_listings' => ['listing_review'],
+                        default => ['report','support_ticket','account_verification'],
+                    };
+                    if (!$data[$field] && SupportTask::query()->where('support_team_id',$team->id)
+                        ->where('assigned_to_user_id',$user->id)->whereIn('source_type',$sourceTypes)
+                        ->whereIn('status',SupportTaskService::ACTIVE_STATUSES)->exists()) {
+                        throw new ConflictHttpException('أعد توزيع المهام المفتوحة في هذا الفريق قبل إلغاء صلاحية مراجعتها.');
+                    }
+                    $existing->$field = (bool) $data[$field];
+                }
                 $existing->fill([
                     'member_role' => $data['agent'] ? 'agent' : 'manager',
                     'is_available' => $data['is_available'] ?? $existing->is_available ?? true,
@@ -136,26 +141,6 @@ class SupportTeamAdministrationService
             }
 
             $user = $this->syncRoles($actor, $user);
-            if ($user->hasRole('support_agent') || $user->hasRole('support_manager')) {
-                foreach (self::REVIEW_PERMISSIONS as $field => $key) {
-                    if (!array_key_exists($field, $data) && $user->hasPermission($key) === $preservePermissions[$field]) continue;
-                    $allow = $data[$field] ?? $preservePermissions[$field];
-                    if (!$allow && $preservePermissions[$field]) {
-                        $source = $field === 'review_payments' ? 'payment_review' : 'listing_review';
-                        if (SupportTask::query()->where('assigned_to_user_id', $user->id)
-                            ->where('source_type', $source)->whereIn('status', SupportTaskService::ACTIVE_STATUSES)->exists()) {
-                            throw new ConflictHttpException('أعد توزيع المهام المفتوحة قبل إلغاء صلاحية مراجعتها.');
-                        }
-                    }
-                    $permission = Permission::query()->where('key', $key)->firstOrFail();
-                    $user->permissionOverrides()->updateOrCreate(['permission_id' => $permission->id], [
-                        'effect' => $allow ? 'allow' : 'deny',
-                        'reason' => self::DELEGATION_REASON,
-                        'assigned_by_user_id' => $actor->id,
-                    ]);
-                }
-            }
-            $user = $user->fresh();
             $result = $this->memberData($team, $user, $team->members()->where('user_id', $user->id)->first());
             $this->audit->record($actor, 'support_team.delegation_updated', $team, [
                 ...$result, 'previous_manager_id' => $oldManagerId,
@@ -206,8 +191,9 @@ class SupportTeamAdministrationService
             'name' => $user->name,
             'agent' => $member?->member_role === 'agent',
             'manager' => (int) $team->manager_user_id === (int) $user->id || $member?->member_role === 'manager',
-            'review_payments' => $user->hasPermission('payments.review'),
-            'review_listings' => $user->hasPermission('listings.moderate'),
+            'review_payments' => ($member?->review_payments ?? true) && $user->hasPermission('payments.review'),
+            'review_listings' => ($member?->review_listings ?? true) && $user->hasPermission('listings.moderate'),
+            'review_reports' => ($member?->review_reports ?? true) && $user->hasPermission('support.handle_reports'),
             'is_available' => $member?->is_available ?? true,
             'capacity' => $member?->capacity ?? 10,
         ];

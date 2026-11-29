@@ -7,6 +7,8 @@ use App\Models\Governorate;
 /** Completes only unambiguous, explicitly labelled facts; never guesses missing data. */
 class ExplicitListingFacts
 {
+    public const CURRENCY_UNIT = '(?:(?:ال)?ريال(?:\s+(?:ال)?سعودي|(?:\s+(?:ال)?يمني)?(?:\s+(?:ال)?(?:جديد|قديم))?)|دولار|سعودي)';
+
     public function __construct(private readonly ArabicListingNumber $numbers) {}
 
     public function extract(string $message, string $defaultCurrency = 'YER'): array
@@ -79,7 +81,7 @@ class ExplicitListingFacts
             elseif ($yes && !$no) $fields[$key] = true;
         }
         foreach (['price'=>'(?:سعر البيع|السعر)', 'monthly_rent'=>'(?:الايجار الشهري|الايجار|الاجار)'] as $key => $label) {
-            if (preg_match_all('/(?<!\pL)'.$label.'\s*[:=]?\s*('.$number.')(?:\s*(ريال(?:\s*(?:يمني|سعودي))?|دولار|سعودي))?(?!\pL|\d)/u', $text, $m, PREG_SET_ORDER) !== 1) continue;
+            if (preg_match_all('/(?<!\pL)'.$label.'\s*[:=]?\s*('.$number.')(?:\s*('.self::CURRENCY_UNIT.'))?(?!\pL|\d)/u', $text, $m, PREG_SET_ORDER) !== 1) continue;
             $match = $m[0];
             if ($this->negated($text, $match[0]) || $this->alternativeAfter($text, $match[0])) continue;
             $value = $this->numbers->parse($match[1]);
@@ -88,13 +90,13 @@ class ExplicitListingFacts
             $target = $key === 'price' && ($fields['purpose'] ?? '') === 'rent' ? 'monthly_rent' : $key;
             if (isset($fields[$target]) && $fields[$target] !== $value) { unset($fields[$target]); continue; }
             $fields[$target] = $value;
-            $fields['currency'] = empty($match[2]) ? $defaultCurrency : $this->currencyCode($match[2]);
+            $fields['currency'] = empty($match[2]) ? $defaultCurrency : self::currencyCode($match[2], $defaultCurrency);
         }
         // A single requested currency amount in an explicitly rental brief is
         // the quoted rent. Never use an unlabelled number, advance/deposit,
         // alternative amount or a brief whose sale/rent purpose is unclear.
         if (($fields['purpose'] ?? '') === 'rent' && !isset($fields['monthly_rent'])
-            && preg_match_all('/(?<!\pL)(?:و)?(?:المطلوب|مطلوب)\s*[:=]?\s*('.$number.')\s*(ريال(?:\s*(?:يمني|سعودي))?|دولار|سعودي)(?!\pL)/u', $text, $m, PREG_SET_ORDER) === 1) {
+            && preg_match_all('/(?<!\pL)(?:و)?(?:المطلوب|مطلوب)\s*[:=]?\s*('.$number.')\s*('.self::CURRENCY_UNIT.')(?!\pL)/u', $text, $m, PREG_SET_ORDER) === 1) {
             $match = $m[0];
             $tail = mb_substr($text, mb_strpos($text, $match[0]) + mb_strlen($match[0]));
             $prefix = mb_substr($text, 0, mb_strpos($text, $match[0]));
@@ -104,7 +106,7 @@ class ExplicitListingFacts
                 $amount = $this->numbers->parse($match[1]);
                 if ($amount !== null) {
                     $fields['monthly_rent'] = $amount;
-                    $fields['currency'] = empty($match[2]) ? $defaultCurrency : $this->currencyCode($match[2]);
+                    $fields['currency'] = empty($match[2]) ? $defaultCurrency : self::currencyCode($match[2], $defaultCurrency);
                 }
             }
         }
@@ -125,11 +127,11 @@ class ExplicitListingFacts
         $feeNumber = '(?:'.$number.'|صفر)';
         $rate = $this->one('/(?<!\pL)(?:و)?(?:نسبه\s*)?(?:السعي|العموله)\s*[:=]?\s*('.$feeNumber.')\s*(?:%|بالمئه)(?!\pL)/u', $text, true);
         if ($rate !== null) { $fields['sai_amount_type']='percentage'; $fields['broker_sai_rate_percent']=$rate; }
-        $feePattern = '/(?<!\pL)(?:و)?(?:مبلغ\s*)?(?:السعي|العموله)\s*[:=]?\s*('.$feeNumber.')\s*(ريال(?:\s*(?:يمني|سعودي))?|دولار|سعودي)(?!\pL)/u';
+        $feePattern = '/(?<!\pL)(?:و)?(?:مبلغ\s*)?(?:السعي|العموله)\s*[:=]?\s*('.$feeNumber.')\s*('.self::CURRENCY_UNIT.')(?!\pL)/u';
         if ($rate === null && preg_match_all($feePattern, $text, $fees, PREG_SET_ORDER) === 1) {
             $match = $fees[0];
             $fee = $this->numbers->parse($match[1], true);
-            $currency = $this->currencyCode($match[2]);
+            $currency = self::currencyCode($match[2], $defaultCurrency);
             if ($fee !== null && !$this->negated($text, $match[0]) && !$this->alternativeAfter($text, $match[0])
                 && (!isset($fields['currency']) || $fields['currency'] === $currency)) {
                 $fields['sai_amount_type'] = 'fixed';
@@ -170,16 +172,16 @@ class ExplicitListingFacts
         return null;
     }
 
-    private function currencyCode(string $unit): string
+    public static function currencyCode(string $unit, string $context = 'YER'): string
     {
-        return str_contains($unit, 'دولار') ? 'USD' : (str_contains($unit, 'سعودي') ? 'SAR' : 'YER');
+        return match (true) { str_contains($unit, 'دولار')=>'USD', str_contains($unit, 'سعودي')=>'SAR', str_contains($unit, 'جديد')=>'YER_NEW', str_contains($unit, 'قديم')=>'YER', default=>$context === 'YER_NEW' ? 'YER_NEW' : 'YER' };
     }
 
     /** A listing and its fixed fee use one currency, without exchange-rate conversions. */
-    public function hasMixedCurrencies(string $message): bool
+    public function hasMixedCurrencies(string $message, string $context = 'YER'): bool
     {
-        preg_match_all('/(?:دولار|ريال(?:\s+(?:يمني|سعودي))?)/u', ArabicListingNumber::normalize($message), $units);
-        return count(array_unique(array_map($this->currencyCode(...), $units[0]))) > 1;
+        preg_match_all('/'.self::CURRENCY_UNIT.'/u', ArabicListingNumber::normalize($message), $units);
+        return count(array_unique(array_map(fn ($unit) => self::currencyCode($unit, $context), $units[0]))) > 1;
     }
 
     private function one(string $pattern, string $text, bool $allowZero = false): ?float

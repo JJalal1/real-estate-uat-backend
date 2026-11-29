@@ -125,7 +125,7 @@ class DiscoverySearchQualityTest extends TestCase
         }
 
         $response->assertOk()
-            ->assertJsonPath('data.context.governorate_code', 'AMANAT_AL_ASIMAH')
+            ->assertJsonPath('data.context.governorate_code', 'SANAA')
             ->assertJsonPath('data.section_order', ['nearby', 'spotlight', 'latest', 'sale', 'rent']);
         $sections = $response->json('data.sections');
         $this->assertSame([$rent->id, $sale->id], array_column($sections['nearby'], 'id'));

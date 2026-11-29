@@ -31,10 +31,14 @@ class SupportCaseService
         ?string $channel = null,
         ?string $intakeKey = null,
         ?int $contextPropertyId = null,
+        ?int $reviewTaskId = null,
+        ?int $sourceThreadId = null,
     ): SupportCase {
-        return DB::transaction(function () use ($requester,$kind,$subject,$description,$targetType,$targetId,$reasonCode,$priority,$request,$initiator,$channel,$intakeKey,$contextPropertyId): SupportCase {
+        return DB::transaction(function () use ($requester,$kind,$subject,$description,$targetType,$targetId,$reasonCode,$priority,$request,$initiator,$channel,$intakeKey,$contextPropertyId,$reviewTaskId,$sourceThreadId): SupportCase {
             $case=SupportCase::query()->create([
                 'reference'=>$this->reference(),
+                'review_task_id'=>$reviewTaskId,
+                'source_thread_id'=>$sourceThreadId,
                 'kind'=>$kind,
                 'channel'=>$channel,
                 'intake_key'=>$intakeKey,
@@ -64,16 +68,16 @@ class SupportCaseService
         });
     }
 
-    public function requesterReply(User $requester, SupportCase $case, string $body, Request $request): SupportCase
+    public function requesterReply(User $requester, SupportCase $case, string $body, Request $request, ?string $clientKey = null): SupportCase
     {
         if ((int)$case->requester_user_id !== (int)$requester->id) abort(404);
-        if (in_array($case->status,self::CLOSED_STATUSES,true)) throw new ConflictHttpException('Closed support cases cannot receive new replies.');
 
-        return DB::transaction(function () use ($requester,$case,$body,$request): SupportCase {
+        return DB::transaction(function () use ($requester,$case,$body,$request,$clientKey): SupportCase {
             $locked=SupportCase::query()->lockForUpdate()->findOrFail($case->id);
+            if ($this->sentMessage($locked, $requester, $clientKey, $body)) return $locked;
             $this->assertOpen($locked);
             $from=$locked->status;
-            $this->message($locked,$requester,'requester',false,$body);
+            $message = $this->message($locked,$requester,'requester',false,$body,$clientKey);
             $changes=['last_activity_at'=>now()];
             if ($locked->status === 'waiting_requester') {
                 $changes['status']='in_progress';
@@ -84,7 +88,30 @@ class SupportCaseService
             $locked->forceFill($changes)->save();
             $this->event($locked,$requester,'requester_replied',$from,$locked->status,['sla_due_at'=>$locked->sla_due_at?->toIso8601String()]);
             $this->audit->record($requester,'support.requester_replied',$locked,['reference'=>$locked->reference],$request,$requester->id);
-            return $this->projected($locked->fresh());
+            $result = $this->projected($locked->fresh());
+            if ($locked->channel !== 'assistant') {
+                $task = $locked->review_task_id
+                    ? \App\Models\SupportTask::find($locked->review_task_id)
+                    : \App\Models\SupportTask::where('source_type', $locked->kind === 'report' ? 'report' : 'support_ticket')->where('source_id',$locked->id)->first();
+                if ($task?->support_team_id) {
+                    $eligible = app(SupportTeamRoutingService::class)->eligibleAgents($task->source_type)
+                        ->where('team.id',$task->support_team_id);
+                    if ($task->assigned_to_user_id) $eligible->where('member.user_id',$task->assigned_to_user_id);
+                    else $eligible->where('member.is_available', true);
+                    $recipients = $eligible->pluck('member.user_id');
+                    $manager = DB::table('support_teams as t')->join('users as u','u.id','=','t.manager_user_id')
+                        ->where('t.id',$task->support_team_id)->where('t.is_active',true)->where('u.account_status','active')
+                        ->whereNotNull('u.phone_verified_at')->value('u.id');
+                    if ($manager && ($recipients->isEmpty() || (int)$manager === (int)$task->assigned_to_user_id)) $recipients->push($manager);
+                    foreach ($recipients->unique() as $recipient) {
+                        if ((int)$recipient === (int)$requester->id) continue;
+                        $this->notifications->create((int)$recipient, 'support_requester_reply','رد جديد من صاحب الطلب',
+                            'افتح المهمة للاطلاع على الرد.', 'support_task',$task->id,
+                            ['case_id'=>$locked->id,'task_id'=>$task->id,'message_id'=>$message->id]);
+                    }
+                }
+            }
+            return $result;
         });
     }
 
@@ -107,14 +134,14 @@ class SupportCaseService
         });
     }
 
-    public function staffReply(User $actor, SupportCase $case, string $body, Request $request): SupportCase
+    public function staffReply(User $actor, SupportCase $case, string $body, Request $request, ?string $clientKey = null): SupportCase
     {
-        $this->assertOpen($case);
-        return DB::transaction(function () use ($actor,$case,$body,$request): SupportCase {
+        return DB::transaction(function () use ($actor,$case,$body,$request,$clientKey): SupportCase {
             $locked=SupportCase::query()->lockForUpdate()->findOrFail($case->id);
+            if ($this->sentMessage($locked, $actor, $clientKey, $body)) return $locked;
             $this->assertOpen($locked);
             $from=$locked->status;
-            $this->message($locked,$actor,'staff',false,$body);
+            $message = $this->message($locked,$actor,'staff',false,$body,$clientKey);
             $changes=[
                 'status'=>$locked->status==='open'?'in_progress':$locked->status,
                 'first_response_at'=>$locked->first_response_at ?: now(),
@@ -125,7 +152,7 @@ class SupportCaseService
             $locked->forceFill($changes)->save();
             $this->event($locked,$actor,'staff_replied',$from,$locked->status);
             $this->audit->record($actor,'support.case_replied',$locked,['reference'=>$locked->reference],$request,$locked->requester_user_id);
-            if($locked->requester_user_id){$this->notifications->create((int)$locked->requester_user_id,'support_reply','رد جديد من الدعم','لديك رد جديد في مركز الدعم.','support_case',$locked->id,['reference'=>$locked->reference]);}
+            if($locked->requester_user_id){$this->notifications->create((int)$locked->requester_user_id,'support_reply','رد جديد من الدعم','افتح محادثة الدعم للاطلاع على الرد.','support_case',$locked->id,['reference'=>$locked->reference,'message_id'=>$message->id]);}
             return $this->projected($locked->fresh());
         });
     }
@@ -261,13 +288,23 @@ class SupportCaseService
         return $case;
     }
 
-    private function message(SupportCase $case, ?User $actor, string $role, bool $internal, string $body): SupportCaseMessage
+    public function sentMessage(SupportCase $case, User $actor, ?string $key, string $body): ?SupportCaseMessage
+    {
+        if (!$key) return null;
+        $message = SupportCaseMessage::query()->where('support_case_id',$case->id)->where('actor_user_id',$actor->id)
+            ->where('client_key',$key)->first();
+        if ($message && $message->body !== $body) throw new ConflictHttpException('تغيّر محتوى الرسالة المعاد إرسالها.');
+        return $message;
+    }
+
+    private function message(SupportCase $case, ?User $actor, string $role, bool $internal, string $body, ?string $key = null): SupportCaseMessage
     {
         return SupportCaseMessage::query()->create([
             'support_case_id'=>$case->id,
             'actor_user_id'=>$actor?->id,
             'actor_name_snapshot'=>$actor?->name,
             'actor_role'=>$role,
+            'client_key'=>$key,
             'is_internal'=>$internal,
             'body'=>$body,
             'created_at'=>now(),

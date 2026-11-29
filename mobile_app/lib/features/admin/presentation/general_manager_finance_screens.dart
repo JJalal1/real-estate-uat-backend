@@ -1,3 +1,4 @@
+import '../../../core/formatters/money.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -522,7 +523,7 @@ class _GeneralManagerFinanceWorkspaceScreenState
 
   String _money(dynamic value, [dynamic currency = 'YER']) {
     final number = value is num ? value.toDouble() : double.tryParse('${value ?? 0}') ?? 0;
-    return '${number.toStringAsFixed(number == number.roundToDouble() ? 0 : 2)} ${currency ?? 'YER'}';
+    return '${number.toStringAsFixed(number == number.roundToDouble() ? 0 : 2)} ${transactionCurrencyLabel('${currency ?? 'YER'}')}';
   }
 }
 

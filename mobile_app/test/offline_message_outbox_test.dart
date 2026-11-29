@@ -14,7 +14,7 @@ void main() {
   late List<MessageOutbox> boxes;
   MessageOutbox box(
       {int actor = 7,
-      Future<void> Function(int, String, String)? send,
+      Future<void> Function(int, String, String, int?)? send,
       Future<int> Function(String, int)? resolve}) {
     final result = MessageOutbox(
         actor: actor,
@@ -23,12 +23,24 @@ void main() {
         connected: () => online,
         resolveThread: resolve ?? (_, id) async => id + 100,
         sendMessage: send ??
-            (thread, body, key) async {
+            (thread, body, key, propertyId) async {
               sent.add((thread, body, key));
             });
     boxes.add(result);
     return result;
   }
+
+  test('property context survives a restart while general replies stay unattached', () async {
+    final first = box();
+    await first.enqueue('thread', 21, 'عن العقار', propertyId: 93);
+    await first.enqueue('thread', 21, 'رد عام');
+    await first.enqueue('property', 7, 'من الإعلان');
+    final deliveries = <(int, int?)>[];
+    final restored = box(send: (thread, body, key, propertyId) async => deliveries.add((thread, propertyId)));
+    online = true;
+    await restored.flush();
+    expect(deliveries, [(21, 93), (21, null), (107, 7)]);
+  });
 
   DioException failure({int? status}) => DioException(
       requestOptions: RequestOptions(path: '/messages/threads/107/messages'),
@@ -89,7 +101,7 @@ void main() {
     final first = box(resolve: (_, id) async {
       resolveCalls++;
       return 107;
-    }, send: (thread, body, key) async {
+    }, send: (thread, body, key, propertyId) async {
       attempts.add(key);
       if (dropped) {
         dropped = false;
@@ -107,7 +119,7 @@ void main() {
     final restarted = box(resolve: (_, id) async {
       resolveCalls++;
       return 999;
-    }, send: (thread, body, key) async {
+    }, send: (thread, body, key, propertyId) async {
       attempts.add(key);
       sent.add((thread, body, key));
     });
@@ -146,7 +158,7 @@ void main() {
       '403 is visibly failed and never auto-retried; cancel removes only pending work',
       () async {
     var calls = 0;
-    final first = box(send: (_, body, key) async {
+    final first = box(send: (_, body, key, propertyId) async {
       calls++;
       throw failure(status: 403);
     });
@@ -172,7 +184,7 @@ void main() {
   test('concurrent reconnect signals coalesce into one send', () async {
     final reply = Completer<void>(), started = Completer<void>();
     var calls = 0;
-    final first = box(send: (_, body, key) async {
+    final first = box(send: (_, body, key, propertyId) async {
       calls++;
       started.complete();
       await reply.future;

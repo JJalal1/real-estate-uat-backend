@@ -181,6 +181,19 @@ class _PublicPropertyMapState extends State<_PublicPropertyMap> {
           ]),
         ))
       : const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2)))),
+    if (widget.interactive && AqerMap.supportsGoogle)
+      Align(
+        alignment: const Alignment(-1, .42),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 14),
+          child: AqerMapControlSurface(
+            child: AqerMapLayerButton(
+              key: const ValueKey('property-view-map-layers'),
+              enabled: _ready && _controller?.usesGoogle == true,
+            ),
+          ),
+        ),
+      ),
     if (_isReview && AqerMap.supportsGoogle)
       PositionedDirectional(start: 12, end: 12, top: 12,
         child: SafeArea(bottom: false, child: Wrap(spacing: 8, children: [

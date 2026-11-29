@@ -82,6 +82,8 @@ class _PushLaunchCoordinatorState extends ConsumerState<PushLaunchCoordinator>
 
   bool _allowed(String route) {
     if (route == '/notifications') return true;
+    if (RegExp(r'^/support\?case=[1-9][0-9]*$').hasMatch(route)) return true;
+    if (RegExp(r'^/(support/(workspace/tasks|internal)|admin/general-manager/decisions|broker/deals)/[1-9][0-9]*$').hasMatch(route)) return true;
     return RegExp(r'^/properties/[1-9][0-9]*$').hasMatch(route) ||
         RegExp(r'^/messages/[1-9][0-9]*$').hasMatch(route);
   }

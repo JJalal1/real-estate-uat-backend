@@ -38,7 +38,7 @@ class MessageRepository {
 
   Future<List<MessageThreadSummary>> threads() async {
     final response = await _dio.get<Map<String, dynamic>>('/messages/threads',
-        options: await _sessionOptions());
+        queryParameters: const {'unified': 1}, options: await _sessionOptions());
     return _list(response.data)
         .map(MessageThreadSummary.fromJson)
         .toList(growable: false);
@@ -48,7 +48,7 @@ class MessageRepository {
       bool unreadOnly = false}) async {
     return _inboxPage('/messages/threads', MessageThreadSummary.fromJson,
       page: page, perPage: perPage, maxPerPage: 250,
-      filters: {if (unreadOnly) 'unread_only': 1});
+      filters: {'unified': 1, if (unreadOnly) 'unread_only': 1});
   }
 
   Future<NotificationPage> notificationsPage({int page = 1, int perPage = 40,
@@ -124,29 +124,30 @@ class MessageRepository {
   Future<MessageThreadSummary> startForProperty(int propertyId) async {
     final response = await _dio.post<Map<String, dynamic>>(
         '/properties/$propertyId/conversation',
-        options: await _sessionOptions());
+        queryParameters: const {'unified': 1}, options: await _sessionOptions());
     return MessageThreadSummary.fromJson(_dataMap(response.data));
   }
 
   Future<MessageThreadSummary> startForBroker(int brokerId) async {
-    final response=await _dio.post<Map<String,dynamic>>('/brokers/$brokerId/conversation',options:await _sessionOptions());
+    final response=await _dio.post<Map<String,dynamic>>('/brokers/$brokerId/conversation',queryParameters: const {'unified': 1}, options:await _sessionOptions());
     return MessageThreadSummary.fromJson(_dataMap(response.data));
   }
 
-  Future<MessageThreadDetails> details(int threadId, {int? beforeId}) async {
+  Future<MessageThreadDetails> details(int threadId, {int? beforeId, int? propertyId}) async {
     final response = await _dio.get<Map<String, dynamic>>(
         '/messages/threads/$threadId',
-        queryParameters: {if (beforeId != null) 'before_id': beforeId},
+        queryParameters: {'unified': 1, if (beforeId != null) 'before_id': beforeId, if (propertyId != null) 'property_id': propertyId},
         options: await _sessionOptions());
     return MessageThreadDetails.fromJson(_dataMap(response.data));
   }
 
   Future<PrivateMessageItem> send(int threadId, String body,
-      {String? clientMessageId}) async {
+      {String? clientMessageId, int? propertyId}) async {
     final response = await _dio.post<Map<String, dynamic>>(
         '/messages/threads/$threadId/messages',
         data: {
           'body': body.trim(),
+          'property_id': propertyId,
           if (clientMessageId != null) 'client_message_id': clientMessageId,
         },
         options: await _sessionOptions());
@@ -154,16 +155,17 @@ class MessageRepository {
   }
 
 
-  Future<ExternalCallStart> startExternalCall(int threadId) async {
+  Future<ExternalCallStart> startExternalCall(int threadId, {int? propertyId}) async {
     final response = await _dio.post<Map<String, dynamic>>(
         '/messages/threads/$threadId/external-call',
+        data: {if (propertyId != null) 'property_id': propertyId},
         options: await _sessionOptions());
     return ExternalCallStart.fromJson(_dataMap(response.data));
   }
 
   Future<void> markRead(int threadId) async {
     await _dio.post<void>('/messages/threads/$threadId/read',
-        options: await _sessionOptions());
+        queryParameters: const {'unified': 1}, options: await _sessionOptions());
     _requestScope?.verify();
   }
 

@@ -55,7 +55,7 @@ class ListingEditorDraftService
 
     public function clean(array $payload): array
     {
-        $allowed = ['draft_kind','entry_method','checkpoint_key','media_version','editor_version','sai_amount_type','rental_conditions','unit_occupies_entire_floor','sai_touched','sai_terms_accepted',
+        $allowed = ['sai_policy_version','sai_choice_confirmed','sai_choice_basis','draft_kind','entry_method','checkpoint_key','media_version','editor_version','sai_amount_type','rental_conditions','unit_occupies_entire_floor','sai_touched','sai_terms_accepted',
             'units_per_floor','same_floor_units','step','purpose','currency','type','area_unit','tenure_type','parking','elevator','facade','ownership_document_type','relationship_type',
             'latitude','longitude','land_boundary','replace_images','price_display_mode','server_property_id','proof_needs_reselection',
             'location_accuracy_m','location_reduced_accuracy','location_method','location_context',
@@ -108,14 +108,22 @@ class ListingEditorDraftService
     /** Preserve incomplete input for recovery, but only carry consent for a verifiable amount. */
     public function reviewSaiConsent(array $payload): array
     {
-        if (empty($payload['sai_terms_accepted'])) return $payload;
-        $facts = ['purpose' => $payload['purpose'] ?? null];
+        $modern = (int) ($payload['sai_policy_version'] ?? 1) === 2;
+        if (empty($payload['sai_terms_accepted']) && (!$modern || empty($payload['sai_choice_confirmed']))) return $payload;
+        $facts = ['purpose' => $payload['purpose'] ?? null, 'sai_policy_version'=>$modern ? 2 : 1];
         foreach (['price', 'monthly_rent', 'fixed_sai_amount', 'broker_sai_rate_percent'] as $key) {
             $value = $payload['fields'][$key] ?? null;
             if (is_scalar($value)) $facts[$key] = ArabicListingNumber::normalize(trim((string) $value));
         }
-        $payload['sai_terms_accepted'] = ($payload['purpose_confirmed'] ?? true)
-            && app(PropertySaiService::class)->draftAmountFits($facts, $payload['sai_amount_type'] ?? 'percentage');
+        $sai = app(PropertySaiService::class);
+        $valid = ($payload['purpose_confirmed'] ?? true) && $sai->draftAmountFits($facts, $payload['sai_amount_type'] ?? 'percentage');
+        if ($modern) {
+            $basis = (float) ($facts[$facts['purpose'] === 'rent' ? 'monthly_rent' : 'price'] ?? 0);
+            $valid = $valid && !empty($payload['sai_choice_confirmed'])
+                && $sai->basisMatches($payload['sai_choice_basis'] ?? null, (string) $facts['purpose'], $payload['currency'] ?? 'YER', $basis);
+            $payload['sai_choice_confirmed'] = $valid;
+        }
+        $payload['sai_terms_accepted'] = !empty($payload['sai_terms_accepted']) && $valid;
         return $payload;
     }
 

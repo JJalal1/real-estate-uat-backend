@@ -93,6 +93,7 @@ class _Properties extends Wave3PropertiesFake {
 }
 
 Map<String, dynamic> _snapshot() => {
+  'sai_policy_version': 2, 'sai_choice_confirmed': true, 'sai_choice_basis': 'sale|YER|10000000.00',
   'editor_version': 7, 'units_per_floor': ['2','1'], 'step': 3, 'type': 'house', 'purpose': 'sale', 'tenure_type': 'freehold',
   'latitude': 15.3694, 'longitude': 44.1910, 'parking': 'no', 'facade': 'north', 'sai_touched': true,
   'fields': {'title': 'منزل اختبار المساعد', 'description': 'وصف مدخل يدويًا', 'price': '10000000',
@@ -324,7 +325,7 @@ void main() {
     await _tap(tester, 'listing-ai-apply-draft');
     expect(find.text('أكمل الناقص فقط'), findsOneWidget);
     expect(find.text('2/4'), findsNothing);
-    expect(find.text('تأكيد الموقع على الخريطة'), findsOneWidget);
+    expect(find.text('تحديد الموقع على الخريطة'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1)); await tester.pumpAndSettle();
     final fields = recovery.snapshot!['fields'] as Map;
     expect(fields['ai_listing_brief'], 'شقة في صنعاء أربع غرف');
@@ -347,7 +348,7 @@ void main() {
     expect(saved['rental_conditions'], ai.proposals['rental_conditions']);
     expect(fields['governorate'], 'إب'); expect(fields['street'], 'السبل');
     expect(fields['bedrooms'], '3'); expect(fields['bathrooms'], '2');
-    expect(fields['monthly_rent'], '100000'); expect(fields['broker_sai_rate_percent'], '100');
+    expect(fields['monthly_rent'], '100000'); expect(fields['broker_sai_rate_percent'], isEmpty); expect(saved['sai_choice_confirmed'], isFalse);
     expect(fields['title'], 'شقة للإيجار في إب'); expect(fields['description'], contains('ضمانة تجارية'));
     expect(saved['latitude'], 15.3694); expect(saved['longitude'], 44.1910);
     expect(fields['floor_number'], isEmpty); expect(fields['area'], isEmpty);

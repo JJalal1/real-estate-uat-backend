@@ -27,22 +27,11 @@ final FutureProvider<List<PropertySummary>> recentPropertiesProvider = FuturePro
   ref.watch(_recentPropertiesRevisionProvider);
   ref.watch(propertyDataRevisionProvider);
   ref.watch(offlineResumeRevisionProvider);
-  final canCheckVisibility = ref.watch(offlineConnectionProvider.select(
-    (connection) => connection != OfflineConnection.unknown,
-  ));
-  final store = ref.watch(recentPropertiesStoreProvider);
-  final repository = canCheckVisibility ? ref.watch(propertyRepositoryProvider) : null;
-  final properties = await store.load();
-  if (repository == null || properties.isEmpty) return properties;
-
-  try {
-    final visible = await repository.publiclyVisibleIds(properties.map((item) => item.id));
-    return properties.where((item) => visible.contains(item.id)).toList(growable: false);
-  } catch (_) {
-    // Retain the device's history when neither the service nor its last
-    // visibility snapshot can answer, including on older servers.
-    return properties;
-  }
+  final repository = ref.watch(propertyRepositoryProvider);
+  final properties = await ref.watch(recentPropertiesStoreProvider).load();
+  if (properties.isEmpty) return properties;
+  final visible = await repository.publiclyVisibleIds(properties.map((item) => item.id));
+  return properties.where((item) => visible.contains(item.id)).toList(growable: false);
 });
 
 class RecentPropertiesStore {

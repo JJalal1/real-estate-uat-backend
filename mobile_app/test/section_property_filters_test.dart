@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_estate_mobile/core/theme/app_theme.dart';
-import 'package:real_estate_mobile/core/theme/ebroker_design.dart';
 import 'package:real_estate_mobile/features/discovery/presentation/marketplace_category_filter_sheet.dart';
 
 Finder _filter(String key) => find.byKey(ValueKey('section-filter-$key'));
@@ -78,15 +77,10 @@ void main() {
     await tester.enterText(_filter('max_area_m2'), '٣٠٠');
     await _tap(tester, _filter('min_bedrooms-3'));
     final chosenBedrooms = _filter('min_bedrooms-3');
-    expect(tester.widget<ChoiceChip>(chosenBedrooms).selected, isTrue);
-    final decoration = tester
-        .widget<DecoratedBox>(
-          find
-              .ancestor(of: chosenBedrooms, matching: find.byType(DecoratedBox))
-              .first,
-        )
-        .decoration as BoxDecoration;
-    expect(decoration.gradient, EbrokerDesign.propertyTypeSelectionGradient);
+    final chip = tester.widget<ChoiceChip>(chosenBedrooms);
+    expect(chip.selected, isTrue);
+    expect(chip.selectedColor, AppTheme.light.colorScheme.primaryContainer);
+    expect(chip.side?.color, AppTheme.light.colorScheme.primary);
     await _tap(tester, _filter('min_bathrooms-2'));
     await _tap(tester, _filter('has_parking'));
     await _tap(tester, _filter('select-building_facade'));

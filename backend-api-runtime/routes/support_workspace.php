@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/dashboard', [SupportWorkspaceController::class, 'dashboard']);
 Route::get('/team-statistics', [SupportWorkspaceController::class, 'statistics']);
 Route::get('/general-manager/insights', GeneralManagerDashboardController::class);
+Route::get('/general-manager/records', [GeneralManagerOperationsController::class, 'records']);
 Route::get('/general-manager/operations', [GeneralManagerOperationsController::class, 'overview']);
 Route::get('/general-manager/decisions', [GeneralManagerOperationsController::class, 'decisions']);
 Route::get('/general-manager/decisions/{task}', [GeneralManagerOperationsController::class, 'decision'])->whereNumber('task');
@@ -18,6 +19,7 @@ Route::post('/general-manager/decisions/{task}/resolve', [GeneralManagerOperatio
 Route::get('/general-manager/team', [GeneralManagerInsightsController::class, 'team']);
 Route::get('/general-manager/place-search', [GeneralManagerInsightsController::class, 'placeSearch']);
 Route::get('/tasks', [SupportWorkspaceController::class, 'index']);
+Route::get('/staff-contacts', [SupportStaffMessageController::class, 'contacts']);
 Route::get('/staff-messages', [SupportStaffMessageController::class, 'index']);
 Route::post('/staff-messages', [SupportStaffMessageController::class, 'open'])->middleware('throttle:30,1,staff-message-open');
 Route::get('/staff-messages/{threadId}', [SupportStaffMessageController::class, 'show'])->whereNumber('threadId');

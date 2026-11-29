@@ -15,6 +15,7 @@ import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
 import 'package:real_estate_mobile/features/messages/data/message_repository.dart';
 import 'package:real_estate_mobile/features/messages/data/unread_inbox_repository.dart';
 import 'package:real_estate_mobile/features/messages/presentation/messages_screen.dart';
+import 'package:real_estate_mobile/features/messages/presentation/message_thread_card.dart';
 import 'package:real_estate_mobile/features/messages/presentation/notifications_screen.dart';
 import 'package:real_estate_mobile/features/messages/presentation/conversation_reports_screen.dart';
 import 'package:real_estate_mobile/features/messages/presentation/unread_inbox_badge.dart';
@@ -66,6 +67,11 @@ DioException _failure(RequestOptions request, int status) => DioException(
 class _Wire {
   _Wire(this.respond) {
     dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) async {
+      if (request.path == '/support/cases/mine') {
+        handler.resolve(Response<Map<String, dynamic>>(requestOptions: request, statusCode: 200,
+            data: _page(1, [], unreadCount: supportUnread)));
+        return;
+      }
       requests.add(request);
       try {
         handler.resolve(Response<Map<String, dynamic>>(
@@ -76,6 +82,7 @@ class _Wire {
   final Future<Map<String, dynamic>> Function(RequestOptions) respond;
   final dio = Dio(BaseOptions(baseUrl: 'https://synthetic.invalid/api'));
   final requests = <RequestOptions>[];
+  int supportUnread = 0;
   Iterable<int> get pages => requests.where((r) => r.queryParameters['page'] != null)
       .map((r) => r.queryParameters['page'] as int);
 }
@@ -139,15 +146,17 @@ void main() {
           ? [_row(11), {..._row(12), 'type': 'message_received'}]
           : [_row(13), _row(14)], last: 2, total: 4);
     });
+    wire.supportUnread = 2;
     final container = await _open(tester, wire, const Scaffold(body: Row(children: [
       MessageUnreadBadge(child: Icon(Icons.chat_outlined)),
       PlatformNotificationUnreadBadge(child: Icon(Icons.notifications_outlined)),
     ])));
     final messages = find.byKey(const ValueKey('message-unread-total'));
     final notices = find.byKey(const ValueKey('platform-notification-unread-total'));
-    expect(find.descendant(of: messages, matching: find.text('6')), findsOneWidget);
+    expect(find.descendant(of: messages, matching: find.text('8')), findsOneWidget);
     expect(find.descendant(of: notices, matching: find.text('3')), findsOneWidget);
     cleared = true;
+    wire.supportUnread = 0;
     container.read(unreadInboxRevisionProvider.notifier).state++;
     await tester.pump();
     await tester.pumpAndSettle();
@@ -259,7 +268,7 @@ void main() {
     final reports = await repository.adminReportsPage(page: 2, status: 'under_review');
     expect(wire.requests.map((r) => r.path), _screens.map((s) => s.route));
     expect(wire.requests.map((r) => r.queryParameters), [
-      {'page': 2, 'per_page': 40, 'unread_only': 1},
+      {'page': 2, 'per_page': 40, 'unread_only': 1, 'unified': 1},
       {'page': 2, 'per_page': 40},
       {'page': 2, 'per_page': 40, 'status': 'under_review'},
     ]);
@@ -481,13 +490,62 @@ void main() {
       await tester.tap(filter);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('message-thread-300')), findsOneWidget);
-      expect(wire.requests.last.queryParameters, {'page': 1, 'per_page': 40, 'unread_only': 1});
+      expect(wire.requests.last.queryParameters, {'page': 1, 'per_page': 40, 'unread_only': 1, 'unified': 1});
       pending.complete(_page(2, [_row(999)], last: 2));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('message-thread-999')), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
+
+  phase23WidgetTest('direct and property messages share a person card, incoming and outgoing activity reorder it in place', (tester) async {
+    DateTime at(int hour) => DateTime.utc(2026, 11, 29, hour);
+    Map<String, dynamic> row(int id, int other, String name, String preview, int hour,
+        {bool mine = false}) => {
+      ..._row(id), 'other_user': {'id': other, 'name': name},
+      'last_message_at': at(hour).toIso8601String(), 'last_message_preview': preview,
+      'last_message_is_mine': mine,
+    };
+    final stale = Completer<Map<String, dynamic>>();
+    int revision = 0;
+    final wire = _Wire((_) async => switch (revision) {
+      0 => _page(1, [row(8, 40, 'ريم', 'تفاصيل سابقة', 3),
+        row(13, 41, 'علي', 'موعد المعاينة', 6), row(2, 40, 'ريم', 'أهلاً', 8)]),
+      1 => _page(1, [row(2, 40, 'ريم', 'أهلاً', 8),
+        row(13, 41, 'علي', 'وصل رد جديد', 9)]),
+      2 => _page(1, [row(13, 41, 'علي', 'وصل رد جديد', 9),
+        row(2, 40, 'ريم', 'أرسلت الموقع', 10, mine: true)]),
+      3 => stale.future,
+      _ => _page(1, [row(77, 90, 'حساب جديد', 'رسالة أخرى', 4)]),
+    });
+    final container = await _open(tester, wire, const MessagesScreen());
+    Finder card(int id) => find.byKey(ValueKey('message-thread-$id'));
+    bool above(int first, int second) => tester.getTopLeft(card(first)).dy < tester.getTopLeft(card(second)).dy;
+    expect(find.text('ريم'), findsOneWidget);
+    expect(card(8), findsNothing);
+    expect(above(2, 13), isTrue);
+    expect(find.descendant(of: card(2), matching: find.byIcon(Icons.person_rounded)), findsOneWidget);
+    final avatar = tester.widget<MessageParticipantAvatar>(
+      find.descendant(of: card(2), matching: find.byType(MessageParticipantAvatar)));
+    expect(avatar.userId, 40);
+    for (final value in [1, 2]) {
+      revision = value;
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(above(2, 13), value == 2);
+    }
+    expect(find.text('أنت: أرسلت الموقع'), findsOneWidget);
+    revision = 3;
+    await tester.pump(const Duration(seconds: 6));
+    revision = 4;
+    (container.read(authControllerProvider.notifier) as _Auth).change(88);
+    await tester.pumpAndSettle();
+    stale.complete(_page(1, [row(2, 40, 'تسليم متأخر', 'خاص', 12)]));
+    await tester.pumpAndSettle();
+    expect(find.text('تسليم متأخر'), findsNothing);
+    expect(card(77), findsOneWidget);
+    expect(find.text('ريم'), findsNothing);
+  });
 
   phase23WidgetTest('inbox and chat keep conversation history without an unavailable listing cue', (tester) async {
     const property = 'عنوان عقار طويل في حي المطار، بجانب السوق والمدرسة والمسجد';

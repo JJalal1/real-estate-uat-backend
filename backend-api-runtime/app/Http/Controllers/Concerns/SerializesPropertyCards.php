@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Concerns;
 use App\Models\Property;
 use App\Models\PropertyImage;
 use App\Services\CategoryListingFeatures;
+use App\Services\PropertySaiService;
 use Illuminate\Http\Request;
 
 trait SerializesPropertyCards
@@ -71,8 +72,8 @@ trait SerializesPropertyCards
         $saiAmount=0.0;$sai=null;$note=null;$displayPrice=(float)$property->price;
         if($term){
             $basis=$property->purpose==='rent'?(float)($property->monthly_rent?:0):(float)$property->price;
-            $fixed = ($term->sai_amount_type ?? 'percentage') === 'fixed';
-            if($fixed)$saiAmount=round((float)$term->fixed_sai_amount,2);
+            $fixed = PropertySaiService::publicFixedSai($term);
+            if($fixed !== null)$saiAmount=$fixed['amount'];
             elseif($basis>0)$saiAmount=round($basis*((float)$term->sai_rate_percent/100),2);
             $buyerPays=in_array($term->payer,['buyer','tenant'],true);
             $displayMode=$property->price_display_mode ?: ($buyerPays?'excludes_sai':null);
@@ -82,11 +83,11 @@ trait SerializesPropertyCards
             }
             if ((int) $property->listing_input_version >= 6) {
                 $displayPrice = (float) $property->price;
-                $note = $fixed ? 'السعي '.$saiAmount.' '.$term->fixed_sai_currency : 'السعي '.(float) $term->sai_rate_percent.'%';
+                $note = $fixed ? 'السعي '.$saiAmount.' '.$fixed['currency'] : 'السعي '.(float) $term->sai_rate_percent.'%';
             }
             $sai=['rate_percent'=>$fixed?null:(float)$term->sai_rate_percent,'payer'=>$term->payer,'amount'=>$saiAmount,
                 'amount_type'=>$fixed?'fixed':'percentage','fixed_amount'=>$fixed?$saiAmount:null,
-                'currency'=>$fixed?$term->fixed_sai_currency:$property->currency];
+                'currency'=>$fixed?$fixed['currency']:$property->currency];
         }
         return [
             'base_price'=>(float)$property->price,'display_price'=>$displayPrice,'price_display_mode'=>$property->price_display_mode ?: (($term&&in_array($term->payer,['buyer','tenant'],true))?'excludes_sai':null),

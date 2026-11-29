@@ -21,7 +21,7 @@ import '../domain/broker_models.dart';
 import 'broker_workspaces.dart';
 import 'customer_followup_sheet.dart';
 
-String brokerMoney(dynamic amount, String currency) => '${brokerNumber(amount).toStringAsFixed(2)} ${currency == 'YER' ? 'ر.ي' : currency}';
+String brokerMoney(dynamic amount, String currency) => '${brokerNumber(amount).toStringAsFixed(2)} ${currency == 'YER' ? 'ر.ي' : transactionCurrencyLabel(currency)}';
 
 Future<bool> reportBrokerDeal(
   BuildContext context,
@@ -469,7 +469,7 @@ class _BrokerDealScreenState extends ConsumerState<BrokerDealScreen> {
   String _resultMoney(double? amount, String? currency, MaterialLocalizations localizations) =>
       amount == null || currency == null || currency.isEmpty
       ? 'غير مسجل'
-      : '${_resultNumber(amount, localizations)} ${currency == 'YER' ? 'ر.ي' : currency}';
+      : '${_resultNumber(amount, localizations)} ${currency == 'YER' ? 'ر.ي' : transactionCurrencyLabel(currency)}';
 
   String _resultNumber(double number, MaterialLocalizations localizations) {
     final parts = number.toStringAsFixed(2).split('.');
@@ -574,57 +574,45 @@ class BrokerConversationTools extends ConsumerWidget {
       ),
     );
     if (selected != null && context.mounted) {
-      await saveCustomerStage(context, ref, thread.id, selected);
+      await saveCustomerStage(context, ref, thread.operationalId, selected);
     }
   }
 
-  Widget _compactActions(BuildContext context, WidgetRef ref, String stage) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final iconSpace = MediaQuery.sizeOf(context).width >= 340 &&
-        MediaQuery.textScalerOf(context).scale(11) <= 14;
-    Widget action(String label, String key, VoidCallback? press, {IconData? icon, bool tonal = false}) {
-      final style = OutlinedButton.styleFrom(
-        minimumSize: const Size(0, 40),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-        foregroundColor: tonal ? scheme.onPrimaryContainer : scheme.primary,
-        backgroundColor: tonal ? scheme.primaryContainer : null,
-        side: BorderSide(color: press == null ? scheme.outlineVariant : scheme.primary),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        textStyle: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w600),
-      );
-      return Expanded(child: OutlinedButton(
-        key: ValueKey(key),
-        style: style,
-        onPressed: press,
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (iconSpace && icon != null) ...[Icon(icon, size: 14), const SizedBox(width: 4)],
-          Flexible(child: Text(label, textAlign: TextAlign.center)),
-        ]),
-      ));
-    }
-
-    return ColoredBox(
-      color: scheme.surface,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Row(children: [
-          if (!thread.isPropertyUnavailable) ...[
-            action('هذا الإعلان', 'conversation-property',
-                () => context.push('/properties/${thread.propertyId}')),
-            if (thread.canManageCustomer) const SizedBox(width: 6),
-          ],
-          if (thread.canManageCustomer) ...[
-            action('تصنيف العميل', 'conversation-classification',
-                stage == 'completed' ? null : () => _openClassification(context, ref, stage),
-                icon: Icons.expand_more),
-            const SizedBox(width: 6),
-            action('ملاحظة وتذكير', 'conversation-followup',
-                () => editCustomerFollowup(context, ref, thread.id),
-                icon: Icons.event_note_outlined, tonal: true),
-          ],
-        ]),
-      ),
+  Widget _compactMenu(BuildContext context, WidgetRef ref, String stage, BrokerDeal? deal, bool dealsLoaded) {
+    final scope = ref.read(accountRequestScopeProvider);
+    final manage = thread.canManageCustomer && thread.propertyId != null;
+    return PopupMenuButton<String>(
+      key: const ValueKey('conversation-actions'), tooltip: 'خيارات المحادثة',
+      icon: const Icon(Icons.more_vert),
+      itemBuilder: (_) => [
+        PopupMenuItem(value: 'deal', enabled: deal != null || (manage && dealsLoaded && stage != 'completed'),
+          child: const Text('تسجيل نتيجة الصفقة')),
+        PopupMenuItem(value: 'classify', enabled: manage && stage != 'completed',
+          child: const Text('تصنيف العميل', key: ValueKey('conversation-classification'))),
+        PopupMenuItem(value: 'note', enabled: manage,
+          child: const Text('ملاحظة', key: ValueKey('conversation-note'))),
+        PopupMenuItem(value: 'reminder', enabled: manage,
+          child: const Text('تذكير', key: ValueKey('conversation-reminder'))),
+      ],
+      onSelected: (value) {
+        if (!context.mounted || !scope.isCurrent) return;
+        if (value == 'deal' && deal != null) {
+          context.push('/broker/deals/${deal.id}');
+        } else if (manage) {
+          switch (value) {
+            case 'deal':
+              if (dealsLoaded && stage != 'completed') {
+                reportBrokerDeal(context, ref, thread.operationalId, propertyId: thread.propertyId);
+              }
+            case 'classify':
+              if (stage != 'completed') _openClassification(context, ref, stage);
+            case 'note':
+              editCustomerFollowup(context, ref, thread.operationalId, part: FollowupPart.note);
+            case 'reminder':
+              editCustomerFollowup(context, ref, thread.operationalId, part: FollowupPart.reminder);
+          }
+        }
+      },
     );
   }
 
@@ -667,7 +655,7 @@ class BrokerConversationTools extends ConsumerWidget {
                 onTap: () {
                   Navigator.pop(sheet);
                   if (context.mounted && scope.isCurrent) {
-                    reportBrokerDeal(context, ref, thread.id, propertyId: thread.propertyId);
+                    reportBrokerDeal(context, ref, thread.operationalId, propertyId: thread.propertyId);
                   }
                 },
               ),
@@ -677,7 +665,7 @@ class BrokerConversationTools extends ConsumerWidget {
                 title: const Text('ملاحظة وتذكير'),
                 onTap: () {
                   Navigator.pop(sheet);
-                  if (context.mounted && scope.isCurrent) editCustomerFollowup(context, ref, thread.id);
+                  if (context.mounted && scope.isCurrent) editCustomerFollowup(context, ref, thread.operationalId);
                 },
               ),
               ListTile(
@@ -694,19 +682,19 @@ class BrokerConversationTools extends ConsumerWidget {
       ),
     ));
     if (selected != null && context.mounted && scope.isCurrent) {
-      await saveCustomerStage(context, ref, thread.id, selected);
+      await saveCustomerStage(context, ref, thread.operationalId, selected);
     }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (thread.propertyId == null || (!thread.canManageCustomer && compact && thread.isPropertyUnavailable)) {
+    if (thread.propertyId == null && !compact) {
       return const SizedBox.shrink();
     }
-    final dealData = ref.watch(brokerThreadDealProvider(thread.id)).asData;
+    final dealData = thread.propertyId == null ? null : ref.watch(brokerThreadDealProvider(thread.operationalId)).asData;
     final deal = dealData?.value;
     final stage = deal?.status == 'confirmed' ? 'completed' : thread.leadStage;
-    if (compact) return _compactActions(context, ref, stage);
+    if (compact) return _compactMenu(context, ref, stage, deal, dealData != null);
     if (!thread.canManageCustomer && deal == null) return const SizedBox.shrink();
 
     final stageLabel = brokerLeadLabels[stage];

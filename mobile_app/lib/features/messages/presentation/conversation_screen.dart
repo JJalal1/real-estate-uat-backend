@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
 import '../../../core/offline/offline_connection.dart';
 import '../data/message_outbox.dart';
 import 'pending_message_card.dart';
@@ -12,7 +13,7 @@ import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/network/api_error_message.dart';
 import '../../../core/theme/messaging_system_navigation.dart';
 import '../../../core/widgets/app_components.dart';
-import '../../broker/data/broker_repository.dart';
+import 'message_thread_card.dart';
 import '../../broker/presentation/broker_activity.dart';
 import '../data/message_repository.dart';
 import '../data/message_typing_repository.dart';
@@ -26,18 +27,20 @@ import '../domain/message_models.dart';
 import 'conversation_typing_session.dart';
 
 class ConversationScreen extends ConsumerWidget {
-  const ConversationScreen({required this.threadId, super.key});
+  const ConversationScreen({required this.threadId, this.propertyId, super.key});
   final int threadId;
+  final int? propertyId;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider).asData?.value;
     return ActorBoundPage(title: 'المحادثة', builder: (_) =>
-      _ConversationBody(key: ValueKey('${user?.id}:$threadId'), threadId: threadId));
+      _ConversationBody(key: ValueKey((user?.id, threadId, propertyId)), threadId: threadId, propertyId: propertyId));
   }
 }
 class _ConversationBody extends ConsumerStatefulWidget {
-  const _ConversationBody({required this.threadId, super.key});
+  const _ConversationBody({required this.threadId, this.propertyId, super.key});
   final int threadId;
+  final int? propertyId;
   @override
   ConsumerState<_ConversationBody> createState() => _ConversationScreenState();
 }
@@ -48,6 +51,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
   MessageThreadDetails? _details;
   bool _loading = true;
   bool _loadingOlder = false;
+  bool _refreshingMessages = false;
   bool _sending = false;
   bool _calling = false;
   bool _blocking = false;
@@ -78,7 +82,25 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     final threadId = widget.threadId;
     final typingRepository = ref.read(messageTypingRepositoryProvider);
     _typing = ConversationTypingSession(
-      readPeer: () => typingRepository.read(threadId),
+      readPeer: () async {
+        late final ({bool typing, int? lastMessageId}) activity;
+        try {
+          activity = await typingRepository.read(threadId);
+        } on DioException catch (error) {
+          if ({401, 403, 404}.contains(error.response?.statusCode) && mounted &&
+              !_closing && _routeCurrent && _foreground && _scope.isCurrent && !_refreshingMessages) {
+            await _load(quiet: true);
+          }
+          rethrow;
+        }
+        final latest = activity.lastMessageId;
+        if (mounted && !_closing && _routeCurrent && _foreground && _scope.isCurrent &&
+            latest != null && (_details?.messages.lastOrNull?.id ?? 0) < latest &&
+            !_refreshingMessages && !_loading) {
+          await _load(quiet: true);
+        }
+        return activity.typing;
+      },
       setTyping: (typing) => typingRepository.setTyping(threadId, typing),
       isCurrent: () => _scope.isCurrent && epoch == Stage6SecureSessionStore.instance.sessionEpoch,
       onPeerChanged: (typing) {
@@ -96,21 +118,38 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     ref.listenManual(offlineResumeRevisionProvider, (_, __) {
       if (mounted && _scope.isCurrent) Future.microtask(_load);
     });
-    ref.listenManual(offlineConnectionProvider, (_, __) => _syncTypingAvailability());
+    ref.listenManual(offlineConnectionProvider, (previous, connection) {
+      _syncTypingAvailability();
+      if (previous != connection && connection == OfflineConnection.online) _refreshVisible();
+    });
     Future.microtask(_load);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final wasCurrent = _routeCurrent;
     _routeCurrent = ModalRoute.isCurrentOf(context) ?? true;
     _syncTypingAvailability();
+    if (!wasCurrent && _routeCurrent) _refreshVisible();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
     _syncTypingAvailability();
+    if (_foreground) _refreshVisible();
+  }
+
+  void _refreshVisible() {
+    if (_details != null && !_refreshingMessages && _foreground && _routeCurrent && _scope.isCurrent &&
+        ref.read(offlineConnectionProvider) == OfflineConnection.online) {
+      Future.microtask(() {
+        if (mounted && !_closing && _foreground && _routeCurrent && !_refreshingMessages) {
+          _load(quiet: true);
+        }
+      });
+    }
   }
 
   void _syncTypingAvailability() {
@@ -129,17 +168,27 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool quiet = false}) async {
     if (!mounted || !_scope.isCurrent) return;
     final generation = ++_loadGeneration;
-    setState(() { _loading = true; _error = null; });
+    _refreshingMessages = true;
+    if (!quiet) setState(() { _loading = true; _error = null; });
     try {
       final details =
-          await ref.read(messageRepositoryProvider).details(widget.threadId);
+          await ref.read(messageRepositoryProvider).details(widget.threadId, propertyId: widget.propertyId);
       if (!mounted || !_scope.isCurrent || generation != _loadGeneration)
         { return; }
       setState(() {
-        _details = details;
+        final previous = _details;
+        final first = details.messages.firstOrNull?.id;
+        if (previous != null && details.hasMore && first != null &&
+            previous.messages.any((item) => item.id == first)) {
+          _details = MessageThreadDetails(thread: details.thread,
+            messages: [...previous.messages.where((item) => item.id < first), ...details.messages],
+            hasMore: previous.hasMore, nextBeforeId: previous.nextBeforeId);
+        } else {
+          _details = details;
+        }
         _loading = false;
         _error = null;
       });
@@ -151,21 +200,22 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
       // cleanup can finish independently without hiding authoritative messages.
       final actor = ref.read(authControllerProvider).asData?.value?.id;
       if (actor != null) {
-        unawaited(ref.read(messageOutboxProvider(actor).notifier).reconcile(
-            widget.threadId,
-            details.messages
-                .map((m) => m.clientMessageId)
-                .whereType<String>()
-                .toSet()).catchError((Object _) {}));
+        final received = details.messages.map((message) => message.clientMessageId).whereType<String>().toSet();
+        for (final id in {details.thread.id, widget.threadId}) {
+          unawaited(ref.read(messageOutboxProvider(actor).notifier).reconcile(id, received).catchError((Object _) {}));
+        }
       }
     } catch (error) {
       if (!mounted || !_scope.isCurrent || generation != _loadGeneration) return;
+      if (quiet && isTransientApiFailure(error)) return;
       setState(() {
         if (!isTransientApiFailure(error)) _details = null;
         _loading = false;
         _error = friendlyApiError(error);
       });
       _syncTypingAvailability();
+    } finally {
+      if (generation == _loadGeneration) _refreshingMessages = false;
     }
   }
 
@@ -176,22 +226,22 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     if (current == null || !current.hasMore || beforeId == null || _loadingOlder) {
       return;
     }
-    final generation = _loadGeneration;
     setState(() => _loadingOlder = true);
     try {
       final older = await ref
           .read(messageRepositoryProvider)
-          .details(widget.threadId, beforeId: beforeId);
-      if (!mounted || !_scope.isCurrent || generation != _loadGeneration) return;
+          .details(widget.threadId, beforeId: beforeId, propertyId: widget.propertyId);
+      final latest = _details;
+      if (!mounted || !_scope.isCurrent || latest == null || latest.nextBeforeId != beforeId) return;
       final byId = <int, PrivateMessageItem>{
         for (final item in older.messages) item.id: item,
-        for (final item in current.messages) item.id: item,
+        for (final item in latest.messages) item.id: item,
       };
       final merged = byId.values.toList()
         ..sort((a, b) => a.id.compareTo(b.id));
       setState(() {
         _details = MessageThreadDetails(
-          thread: current.thread,
+          thread: latest.thread,
           messages: merged,
           hasMore: older.hasMore,
           nextBeforeId: older.nextBeforeId,
@@ -217,7 +267,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     setState(() => _sending = true);
     try {
       await ref.read(messageOutboxProvider(actor).notifier)
-          .enqueue('thread', widget.threadId, text, label: _details?.thread.otherUserName);
+          .enqueue('thread', _details!.thread.id, text, label: _details?.thread.otherUserName, propertyId: widget.propertyId);
       if (!mounted || !_scope.isCurrent) return;
       _controller.clear();
     } catch (error) {
@@ -236,7 +286,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     setState(() => _calling = true);
     try {
       final call =
-          await ref.read(messageRepositoryProvider).startExternalCall(widget.threadId);
+          await ref.read(messageRepositoryProvider).startExternalCall(widget.threadId, propertyId: widget.propertyId ?? _details?.thread.propertyId);
       if (!mounted || !_scope.isCurrent) return;
       ref.read(messageDataRevisionProvider.notifier).state++;
       final uri = Uri(scheme: 'tel', path: call.phone);
@@ -284,11 +334,11 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
   Future<void> _report(MessageThreadSummary thread) async {
     if (!mounted || !_scope.isCurrent) return;
     final input = await showCommunityReportDialog(context, ref: ref, label: 'المحادثة',
-      target: thread.otherUserName, property: thread.propertyTitle, conversation: true);
+      target: thread.otherUserName, property: thread.reportedId == thread.operationalId ? thread.propertyTitle : null, conversation: true);
     if (input == null) return;
     try {
       if (!mounted || !_scope.isCurrent) return;
-      final report = await ref.read(messageRepositoryProvider).report(widget.threadId,
+      final report = await ref.read(messageRepositoryProvider).report(thread.reportedId,
         reason: input.reason, details: input.details, attachment: input.attachment);
       if (mounted && _scope.isCurrent) {
         await showReportReceipt(context, ref: ref,
@@ -307,11 +357,6 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
   @override
   Widget build(BuildContext context) {
     final thread = _details?.thread;
-    final dealData = thread?.propertyId != null
-        ? ref.watch(brokerThreadDealProvider(thread!.id)).asData : null;
-    final deal = dealData?.value;
-    final mayRecordDeal = dealData != null && deal == null &&
-        thread?.canManageCustomer == true && thread?.leadStage != 'completed';
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final page = Directionality(
@@ -319,9 +364,15 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
       child: Scaffold(
         backgroundColor: scheme.surfaceContainerLow,
         appBar: AppBar(
-            title: Text(thread?.otherUserName ?? 'محادثة', maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleSmall),
+            titleSpacing: 0,
+            title: Row(children: [
+              if (thread != null) ...[
+                MessageParticipantAvatar(userId: thread.otherUserId, imageUrl: thread.otherUserAvatarUrl, radius: 17),
+                const SizedBox(width: 6),
+              ],
+              Flexible(child: Text(thread?.otherUserName ?? 'محادثة', maxLines: 1,
+                overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall)),
+            ]),
             actions: [
               if (thread?.canCallAdvertiser == true)
                 IconButton(
@@ -333,32 +384,27 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                             height: 18,
                             child: CircularProgressIndicator(strokeWidth: 2))
                         : const EbrokerIcon(Icons.phone_outlined)),
-              IconButton(
-                  onPressed: _loading ? null : _load,
-                  tooltip: 'تحديث',
-                  icon: const EbrokerIcon(Icons.refresh)),
-              IconButton(
-                  onPressed: _loading || thread == null ? null : () => _report(thread),
-                  tooltip: 'بلاغ',
-                  icon: const EbrokerIcon(Icons.flag_outlined)),
-              if (thread != null && thread.otherUserId > 0) PopupMenuButton<String>(tooltip: 'خيارات المحادثة', enabled: !_blocking,
-                onSelected: (action) {
-                  if (!_scope.isCurrent) return;
-                  if (action == 'deal' && deal != null) {
-                    context.push('/broker/deals/${deal.id}');
-                  } else if (action == 'record-deal' && mayRecordDeal) {
-                    reportBrokerDeal(context, ref, thread.id, propertyId: thread.propertyId);
-                  } else if (action == 'block') {
-                    _changeBlock();
-                  }
-                }, itemBuilder: (_) => [
-                  if (deal != null) PopupMenuItem(value: 'deal', child: Text(deal.resultActionLabel)),
-                  if (mayRecordDeal) const PopupMenuItem(value: 'record-deal', child: Text('تسجيل نتيجة الصفقة')),
-                  PopupMenuItem(value: 'block', child: Text(thread.blockedByMe ? 'إلغاء الحظر' : 'حظر الحساب')),
-                ]),
+              if (thread != null) ...[
+                PopupMenuButton<String>(tooltip: 'أمان المحادثة', enabled: !_blocking,
+                  icon: const Icon(Icons.shield_outlined),
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'report', child: Text('بلاغ')),
+                    if (thread.otherUserId > 0) PopupMenuItem(value: 'block',
+                      child: Text(thread.blockedByMe ? 'إلغاء الحظر' : 'حظر الحساب')),
+                    const PopupMenuItem(value: 'refresh', child: Text('تحديث')),
+                  ],
+                  onSelected: (action) {
+                    if (!_scope.isCurrent) return;
+                    switch (action) {
+                      case 'report': _report(thread);
+                      case 'block': _changeBlock();
+                      case 'refresh': _load();
+                    }
+                  }),
+                BrokerConversationTools(thread: thread, compact: true),
+              ],
             ]),
         body: Column(children: [
-          if (thread != null) BrokerConversationTools(thread: thread, compact: true),
           if (_details != null && (_loading || _error != null)) AppRefreshStatus(loading: _loading, error: _error, onRetry: _load),
           if (!_loading && thread?.canSend == false) Padding(padding: const EdgeInsets.all(12), child: Text(thread!.blockedByMe
             ? 'هذا الحساب محظور لديك. تبقى المحادثة السابقة محفوظة.' : 'الرسائل الجديدة غير متاحة حاليًا. يبقى تاريخ المحادثة والبلاغ متاحين.')),
@@ -427,14 +473,15 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     final darkMode = scheme.brightness == Brightness.dark;
     final messages = details?.messages ?? const <PrivateMessageItem>[];
     final actor = ref.watch(authControllerProvider).asData?.value?.id;
+    final threadIds = {widget.threadId, if (details != null) details.thread.id};
+    final deliveredIds = messages.map((message) => message.clientMessageId).whereType<String>().toSet();
     final pending = actor == null
         ? <PendingMessage>[]
         : ref
             .watch(messageOutboxProvider(actor))
             .where((m) =>
-                (m.threadId == widget.threadId ||
-                    m.target == 'thread' && m.targetId == widget.threadId) &&
-                !messages.any((row) => row.clientMessageId == m.id))
+                threadIds.contains(m.threadId ?? (m.target == 'thread' ? m.targetId : null)) &&
+                !deliveredIds.contains(m.id))
             .toList()
             .reversed
             .toList();
@@ -478,7 +525,12 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                 color: Theme.of(context).colorScheme.surfaceContainerLow,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Row(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (item.listingPreview case final listing?) ...[
+                  _ConversationListingPreview(listing: listing),
+                  const SizedBox(height: 8),
+                ],
+                Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const EbrokerIcon(Icons.phone_in_talk_outlined, size: 20),
@@ -496,7 +548,8 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                     Text(time, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
                   ],
                 ],
-              ),
+                ),
+              ]),
             ),
           );
         }
@@ -520,7 +573,11 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                 borderRadius: BorderRadius.circular(8)),
             child:
                 Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(item.body, style: TextStyle(fontSize: 14, height: 1.3, color: textColor)),
+              if (item.listingPreview case final listing?) ...[
+                _ConversationListingPreview(listing: listing),
+                if (item.body.isNotEmpty) const SizedBox(height: 8),
+              ],
+              if (item.body.isNotEmpty) Text(item.body, style: TextStyle(fontSize: 14, height: 1.3, color: textColor)),
               if (time != null) ...[
                 const SizedBox(height: 4),
                 Text(time, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: item.isMine ? textColor : scheme.onSurfaceVariant)),
@@ -530,6 +587,36 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
         );
       },
     );
+  }
+}
+
+class _ConversationListingPreview extends StatelessWidget {
+  const _ConversationListingPreview({required this.listing});
+  final MessageListingPreview listing;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme;
+    final image = listing.thumbnailUrl;
+    final placeholder = ColoredBox(color: color.surfaceContainerHighest,
+      child: Icon(Icons.home_outlined, color: color.onSurfaceVariant));
+    return Material(color: color.surfaceContainerLow, borderRadius: BorderRadius.circular(8),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(key: ValueKey('conversation-property-${listing.id}'),
+        onTap: () => context.push('/properties/${listing.id}'),
+        child: Padding(padding: const EdgeInsets.all(7), child: Row(mainAxisSize: MainAxisSize.min,
+          children: [
+            ClipRRect(borderRadius: BorderRadius.circular(5), child: SizedBox.square(dimension: 54,
+              child: image == null ? placeholder : Image.network(image, fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => placeholder))),
+            const SizedBox(width: 8),
+            Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(listing.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(color: color.onSurface)),
+              if (listing.excerpt case final excerpt?) Text(excerpt, maxLines: 2,
+                overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+            ])),
+          ]))));
   }
 }
 

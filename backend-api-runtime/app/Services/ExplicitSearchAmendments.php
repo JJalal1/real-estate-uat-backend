@@ -114,7 +114,7 @@ class ExplicitSearchAmendments
     private function budgetPattern(string $bound): string
     {
         $gap = '(?:\s+(?:للسعر|للايجار|للميزانيه|السعر|الايجار|الشهري|شهريا|الميزانيه)){0,4}\s*[:=]?\s*';
-        $currency = '(ريال(?:\s*(?:يمني|سعودي))?|دولار|سعودي)';
+        $currency = '('.ExplicitListingFacts::CURRENCY_UNIT.')';
         return $bound.$gap.'('.$this->numbers->pattern().')\s*'.$currency;
     }
 
@@ -131,7 +131,7 @@ class ExplicitSearchAmendments
             $amount = $this->numbers->parse($match[1][0]);
             if ($amount === null) continue;
             $facts[$key] = $amount;
-            $currencies[] = str_contains($match[2][0], 'دولار') ? 'USD' : (str_contains($match[2][0], 'سعودي') ? 'SAR' : 'YER');
+            $currencies[] = ExplicitListingFacts::currencyCode($match[2][0]);
         }
         if ($facts === [] || count(array_unique($currencies)) !== 1) return [];
         $facts['currency'] = $currencies[0];

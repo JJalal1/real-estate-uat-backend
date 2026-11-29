@@ -107,6 +107,12 @@ class PropertyController extends Controller
         ])->header('X-Aqer-Filter-Contract', '2')->header('X-Aqer-Category-Filters', '1');
     }
 
+    public function inventoryVersion(): JsonResponse
+    {
+        $revision = (int) \App\Services\PropertyDiscoveryFilterService::nearbyVisibilityGeneration();
+        return response()->json(['data' => ['revision' => $revision]])->header('Cache-Control', 'no-store');
+    }
+
     public function visible(Request $request): JsonResponse
     {
         $input = $request->validate([
@@ -119,6 +125,14 @@ class PropertyController extends Controller
 
         return response()->json(['data' => ['property_ids' => $ids]])
             ->header('Cache-Control', 'no-store');
+    }
+
+    private function visibleCachedRows(array $rows): array
+    {
+        if (!$rows) return [];
+        // Local spatial caches on other API workers may predate a committed sale.
+        $visible = Property::query()->publiclyVisible()->whereIntegerInRaw('id',array_column($rows,'id'))->pluck('id')->flip();
+        return array_values(array_filter($rows, fn ($row) => $visible->has($row['id'])));
     }
 
     public function nearby(Request $request): JsonResponse
@@ -172,7 +186,7 @@ class PropertyController extends Controller
             $cache = Cache::store('file');
             $cached = $cache->get($cacheKey);
             if (is_array($cached)) {
-                return response()->json(['data' => $cached], 200, [
+                return response()->json(['data' => $this->visibleCachedRows($cached)], 200, [
                     'Cache-Control' => 'public, max-age=0, must-revalidate',
                     'X-Aqer-Nearby-Cache' => 'HIT',
                     'X-Aqer-Filter-Contract' => '2',
@@ -214,7 +228,7 @@ class PropertyController extends Controller
                     12,
                     function () use ($cache, $cacheKey, $load): array {
                         $cached = $cache->get($cacheKey);
-                        if (is_array($cached)) return $cached;
+                        if (is_array($cached)) return $this->visibleCachedRows($cached);
 
                         $properties = $load();
                         $cache->put($cacheKey, $properties, 10);
@@ -645,7 +659,8 @@ class PropertyController extends Controller
             'type' => array_merge($required, [Rule::in(self::TYPES)]),
             'tenure_type' => ['nullable', 'string', Rule::in(self::TENURE_TYPES)],
             'price' => array_merge($required, ['numeric', 'min:0', 'max:9999999999999']),
-            'currency' => ['sometimes', 'string', 'size:3'],
+            'currency' => ['sometimes', 'string', 'regex:/^(?:[A-Za-z]{3}|YER_NEW)$/D'],
+            'sai_policy_version' => ['sometimes', 'integer', 'in:2'],
             'listing_input_version' => ['nullable', 'integer', Rule::in([1, 2, 3, 4, 5, 6, 7, 8, 9])],
             'rental_conditions' => ['nullable'],
             'editor_draft_key' => ['nullable','uuid'],
@@ -691,7 +706,7 @@ class PropertyController extends Controller
     private function listingPayload(array $validated, bool $partial): array
     {
         $allowed = [
-            'listing_input_version', 'rental_conditions', 'title', 'description', 'purpose', 'type', 'tenure_type', 'price', 'currency',
+            'sai_policy_version','listing_input_version', 'rental_conditions', 'title', 'description', 'purpose', 'type', 'tenure_type', 'price', 'currency',
             'floors_count', 'units_per_floor', 'shop_openings', 'area_m2', 'area_value', 'area_unit', 'bedrooms', 'bathrooms', 'has_parking', 'has_elevator', 'building_facade', 'address', 'latitude', 'longitude',
             'building_reference', 'unit_number', 'floor_number', 'unit_occupies_entire_floor', 'land_boundary_geojson',
             'contact_phone', 'contact_whatsapp',
@@ -733,6 +748,13 @@ class PropertyController extends Controller
     private function normalizeListingFields(array $validated, ?Property $existing, bool $partial): array
     {
         $purpose = (string) ($validated['purpose'] ?? $existing?->purpose ?? '');
+        $currency = strtoupper($validated['currency'] ?? $existing?->currency ?? 'YER');
+        $modern = (int) ($validated['sai_policy_version'] ?? $existing?->sai_policy_version ?? 1) >= 2;
+        if ($currency === 'YER_NEW' && (!$modern || $purpose !== 'sale')
+            || ($modern && !in_array($currency, PropertySaiService::SALE_CURRENCIES, true) && $currency !== $existing?->currency)
+            || ($modern && $purpose === 'rent' && $currency !== 'YER' && !($existing?->purpose === 'rent' && $currency === $existing?->currency))) {
+            throw ValidationException::withMessages(['currency'=>['اختر عملة متاحة لنوع الإعلان.']]);
+        }
         $type = (string) ($validated['type'] ?? $existing?->type ?? '');
         $version = (int) ($validated['listing_input_version'] ?? $existing?->listing_input_version ?? 1);
         if ($version >= 8) {

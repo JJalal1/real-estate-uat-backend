@@ -18,7 +18,7 @@ class YemenGovernorateCatalog
     public function feature(string $code): ?array
     {
         foreach ($this->features() as $feature) {
-            if ($feature['properties']['code'] === $code) {
+            if ($feature['properties']['code'] === SanaaRegion::code($code)) {
                 return $feature;
             }
         }

@@ -148,7 +148,7 @@ class UatWave3MarketplaceSeeder extends Seeder
             if ($type === 'broker' && $key !== 'pending') $roles[Role::where('key', 'broker')->firstOrFail()->id] = ['created_at' => now()];
             $user->roles()->sync($roles);
             if ($type) {
-                $details = ['governorate' => 'أمانة العاصمة', 'district' => 'السبعين', 'work_areas' => ['حدة', 'بيت بوس', 'السنينة'], 'specialties' => ['شقق سكنية', 'عقارات تجارية'], 'uat_fixture' => true];
+                $details = ['governorate' => 'صنعاء', 'district' => 'السبعين', 'work_areas' => ['حدة', 'بيت بوس', 'السنينة'], 'specialties' => ['شقق سكنية', 'عقارات تجارية'], 'uat_fixture' => true];
                 if ($type === 'office') $details += ['office_name' => $name, 'commercial_register_number' => 'UAT-WAVE3-OFFICE', 'neighborhood' => 'حدة', 'street' => 'شارع الخمسين', 'landmark' => 'قرب الحديقة', 'latitude' => 15.328, 'longitude' => 44.196, 'office_phone' => $phone];
                 $profile = AccountVerificationProfile::create(['user_id' => $user->id, 'type' => $type, 'status' => $key === 'pending' ? 'pending' : 'approved', 'details' => $details,
                     'submitted_at' => now()->subDays(3), 'reviewed_at' => $key === 'pending' ? null : now()->subDays(2), 'review_note' => 'UAT Wave3 fictional persona; no real identity asserted.']);

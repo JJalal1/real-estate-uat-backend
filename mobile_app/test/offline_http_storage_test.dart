@@ -36,7 +36,7 @@ class _Wire implements HttpClientAdapter {
     return await (response?.call(options) ??
         ResponseBody.fromString(
             jsonEncode({
-              'data': {'id': 7, 'title': 'عقار محفوظ'}
+              'data': {'id': 7, 'title': 'عقار محفوظ', 'is_owner': options.headers.containsKey('Authorization')}
             }),
             200,
             headers: {
@@ -83,13 +83,29 @@ void main() {
     await root.delete(recursive: true);
   });
 
-  test('Home reads an exact snapshot while a live refresh replaces it', () async {
+  test('repeating the identical search and map viewport hides a property closed on another device', () async {
+    final properties = PropertyRepository(dio, AuthRepository(dio, offlineStore: store));
+    var available = true;
+    wire.response = (_) => ResponseBody.fromString(jsonEncode({
+      'data': [if (available) {'id': 101, 'title': 'عقار الاختبار', 'type': 'house', 'purpose': 'sale',
+        'status': 'published', 'currency': 'YER', 'price': 100000, 'latitude': 15.37, 'longitude': 44.19}],
+      'meta': {'current_page': 1, 'last_page': 1, 'total': available ? 1 : 0},
+    }), 200, headers: {'content-type':['application/json'], 'x-aqer-filter-contract':['2']});
+    Future<List<int>> listIds() async => (await properties.searchListings({'search':'عقار','ranked_search':0})).$1.map((p) => p.id).toList();
+    Future<List<int>> mapIds() async => (await properties.nearby(latitude:15.37, longitude:44.19)).map((p) => p.id).toList();
+    expect(await listIds(), [101]);
+    expect(await mapIds(), [101]);
+    available = false;
+    expect(await listIds(), isEmpty);
+    expect(await mapIds(), isEmpty);
+    connection.offline();
+    await expectLater(listIds(), throwsA(isA<DioException>()));
+    await expectLater(mapIds(), throwsA(isA<DioException>()));
+  });
+
+  test('Home displays only the latest response after restart or reconnection', () async {
     const query = HomeFeedQuery(latitude: 14.54, longitude: 44.40,
         governorate: 'ذمار', governorateCode: 'DHAMAR', device: false);
-    const other = HomeFeedQuery(latitude: 14.54, longitude: 44.40,
-        governorate: 'إب', governorateCode: 'IBB', device: false);
-    const filtered = HomeFeedQuery(latitude: 14.54, longitude: 44.40,
-        governorate: 'ذمار', governorateCode: 'DHAMAR', purpose: 'rent', device: false);
     ResponseBody marketplace(int id) => ResponseBody.fromString(jsonEncode({
       'data': {
         'context': {'label': 'ذمار', 'governorate': 'ذمار', 'governorate_code': 'DHAMAR'},
@@ -115,18 +131,14 @@ void main() {
     };
     final refreshed = repository.feed(query);
     await requested.future.timeout(const Duration(seconds: 2));
-    expect((await repository.initialSnapshot(query))?.sections['latest']?.single.id, 1);
-    expect(await repository.initialSnapshot(other), isNull);
-    expect(await repository.initialSnapshot(filtered), isNull);
     expect(restartedConnection.usedSnapshot, isFalse);
 
     pending.complete(marketplace(2));
     expect((await refreshed).sections['latest']?.single.id, 2);
-    expect((await repository.initialSnapshot(query))?.sections['latest']?.single.id, 2);
 
     restartedConnection.offline();
     repository.invalidateFeed(query);
-    expect((await repository.feed(query)).sections['latest']?.single.id, 2);
+    await expectLater(repository.feed(query), throwsA(isA<DioException>()));
     expect(restartedWire.calls, hasLength(1));
   });
 
@@ -165,6 +177,14 @@ void main() {
         restarted.get<dynamic>('/messages/threads',
             queryParameters: {'unread_only': 1}, options: auth),
         throwsA(isA<DioException>()));
+    for (final path in ['/messages/threads', '/messages/threads/9']) {
+      final upgraded = await restarted.get<dynamic>(path, options: auth, queryParameters: {'unified': 1});
+      expect(upgraded.extra['offline_snapshot'], true);
+      await expectLater(restarted.get<dynamic>(path, options: Options(headers: {'Authorization': 'Bearer actor-two'}),
+        queryParameters: {'unified': 1}), throwsA(isA<DioException>()));
+      await expectLater(restarted.get<dynamic>(path, options: auth,
+        queryParameters: {'unified': 1, 'property_id': 808}), throwsA(isA<DioException>()));
+    }
     expect(restartedWire.calls, isEmpty);
     final files = await root
         .list(recursive: true)
@@ -184,10 +204,10 @@ void main() {
   test(
       'transport failure restores data; 404 and 503 are never disguised as empty results or offline success',
       () async {
-    await dio.get<dynamic>('/properties/7');
+    await dio.get<dynamic>('/marketplace/locations');
     wire.response = (r) => throw DioException(
         requestOptions: r, type: DioExceptionType.connectionError);
-    expect((await dio.get<dynamic>('/properties/7')).extra['offline_snapshot'],
+    expect((await dio.get<dynamic>('/marketplace/locations')).extra['offline_snapshot'],
         true);
     await connection.check(force: true);
     // No failing health probe or lost Android route confirmed an outage.
@@ -197,7 +217,7 @@ void main() {
           'content-type': ['application/json']
         });
     await expectLater(
-        dio.get<dynamic>('/properties/7'),
+        dio.get<dynamic>('/marketplace/locations'),
         throwsA(isA<DioException>()
             .having((e) => e.response?.statusCode, 'status', 503)));
     expect(connection.current, OfflineConnection.online);
@@ -205,10 +225,10 @@ void main() {
           'content-type': ['application/json']
         });
     await expectLater(
-        dio.get<dynamic>('/properties/7'), throwsA(isA<DioException>()));
+        dio.get<dynamic>('/marketplace/locations'), throwsA(isA<DioException>()));
     connection.offline();
     await expectLater(
-        dio.get<dynamic>('/properties/7'), throwsA(isA<DioException>()));
+        dio.get<dynamic>('/marketplace/locations'), throwsA(isA<DioException>()));
   });
 
   test(
@@ -240,14 +260,13 @@ void main() {
   });
 
   test(
-      'query key order cannot break cache; a changed filter never receives another result set',
+      'public search requires current availability for both the old and changed filters',
       () async {
     await dio.get<dynamic>('/properties',
         queryParameters: {'purpose': 'sale', 'page': 2, 'min_bedrooms': 3});
     connection.offline();
-    final response = await dio.get<dynamic>('/properties',
-        queryParameters: {'min_bedrooms': 3, 'page': 2, 'purpose': 'sale'});
-    expect(response.extra['offline_snapshot'], true);
+    await expectLater(dio.get<dynamic>('/properties',
+        queryParameters: {'min_bedrooms': 3, 'page': 2, 'purpose': 'sale'}), throwsA(isA<DioException>()));
     await expectLater(
         dio.get<dynamic>('/properties',
             queryParameters: {'purpose': 'rent', 'page': 2, 'min_bedrooms': 3}),
@@ -298,7 +317,7 @@ void main() {
   });
 
   test(
-      'last feed restores a default reopen but never an uncached governorate or GPS area',
+      'offline Home cannot restore a closed listing from a previous governorate or GPS area',
       () async {
     wire.response = (_) => ResponseBody.fromString(
             jsonEncode({
@@ -313,10 +332,7 @@ void main() {
     await dio.get<dynamic>('/marketplace',
         queryParameters: {'latitude': 14.54, 'longitude': 44.40});
     connection.offline();
-    expect(
-        (await dio.get<dynamic>('/marketplace')).data['data']['context']
-            ['governorate'],
-        'ذمار');
+    await expectLater(dio.get<dynamic>('/marketplace'), throwsA(isA<DioException>()));
     await expectLater(
         dio.get<dynamic>('/marketplace',
             queryParameters: {'governorate_code': 'YE-IB'}),

@@ -1,9 +1,10 @@
+import '../../regions/domain/sanaa_region.dart';
 import 'smart_search_filters.dart';
 
 /// Public ADM1 identifiers used by /marketplace/locations and the spatial
-/// listings filter. Keep the capital distinct from the surrounding province.
+/// listings filter. Historical city searches share the Sana'a market.
 const _governorateCodes = {
-  'أمانة العاصمة': 'AMANAT_AL_ASIMAH', 'صنعاء': 'SANAA', 'عدن': 'ADEN',
+  'صنعاء': 'SANAA', 'عدن': 'ADEN',
   'تعز': 'TAIZ', 'الحديدة': 'HODEIDAH', 'إب': 'IBB', 'ذمار': 'DHAMAR',
   'حضرموت': 'HADRAMOUT', 'حجة': 'HAJJAH', 'صعدة': 'SAADAH', 'عمران': 'AMRAN',
   'الجوف': 'AL_JAWF', 'مأرب': 'MARIB', 'المحويت': 'AL_MAHWIT', 'ريمة': 'RAYMAH',
@@ -18,7 +19,7 @@ String _normalize(String text) => text.trim().replaceAll(RegExp('[ـً-ٰٟ]'), 
 final _namesByCode = {for (final entry in _governorateCodes.entries) entry.value: entry.key};
 final _names = {
   for (final name in _governorateCodes.keys) _normalize(name): name,
-  'صنعا': 'صنعاء', 'ذماء': 'ذمار', 'سقطري': 'أرخبيل سقطرى',
+  'امانه العاصمه': 'صنعاء', 'صنعا': 'صنعاء', 'ذماء': 'ذمار', 'سقطري': 'أرخبيل سقطرى',
 };
 final _alternatives = _names.keys.map(RegExp.escape).join('|');
 final _onlyProvince = RegExp('^(?:(?:محافظه|مدينه) *)?($_alternatives)[.!،,؟]*\$');
@@ -38,7 +39,7 @@ class GovernorateSearch {
   String get code => _governorateCodes[name]!;
   Map<String, dynamic> get filters => {'governorate': name, 'governorate_code': code};
 
-  static String? nameForCode(String? code) => _namesByCode[code?.trim().toUpperCase()];
+  static String? nameForCode(String? code) => _namesByCode[SanaaRegion.code(code)];
 
   static String? canonical(String? value) {
     if (value == null) return null;

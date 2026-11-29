@@ -13,6 +13,10 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class PropertySaiService
 {
+    public const SALE_CURRENCIES = ['YER', 'YER_NEW', 'SAR', 'USD'];
+    public const ZERO_FALLBACK_RATE = 0.5;
+    private const SALE_CHOICES = [0, 1, 2, 3, 4, 5];
+    private const RENT_CHOICES = [0, 5, 10, 20, 25, 50, 75, 100];
     public const OWNER_SALE_RATE = 1.0;
     public const OWNER_RENT_RATE = 20.0;
     public const BROKER_SALE_MAX = 5.0;
@@ -60,6 +64,21 @@ class PropertySaiService
                 throw ValidationException::withMessages(['sai_amount_type' => ['اختر نسبة مئوية أو مبلغًا ثابتًا دون الجمع بينهما.']]);
             }
 
+            $version = $request->integer('sai_policy_version', 1);
+            $basisAmount = $this->listingBasis($locked);
+            if ($version < (int) $locked->sai_policy_version) {
+                throw new ConflictHttpException('حدّث التطبيق لتأكيد السعي على السعر الحالي.');
+            }
+            if ($version === 2) {
+                $value = $amountType === 'fixed' ? $fixedAmount : $brokerRate;
+                if (!$this->basisMatches($request->input('sai_choice_basis'), $purpose, $locked->currency, $basisAmount)) {
+                    throw ValidationException::withMessages(['sai_choice_basis'=>['تغير السعر أو العملة. اختر السعي مرة أخرى.']]);
+                }
+                if ($value === null || !$this->allowedChoice($purpose, $basisAmount, $amountType, $value)) {
+                    $key = $amountType === 'fixed' ? 'fixed_sai_amount' : 'broker_sai_rate_percent';
+                    throw ValidationException::withMessages([$key=>['اختر السعي من الخيارات المتاحة للسعر الحالي.']]);
+                }
+            }
             $noAmountRequested = $amountType === 'percentage' && $brokerRate === null
                 && $platformTermsDecision === null && ! $deferPlatformTerms;
             $legacyPersonalRequest = $noAmountRequested && ! $actor->hasMarketplaceProfessionalProfile()
@@ -79,7 +98,7 @@ class PropertySaiService
             }
 
             $sourceMode = 'platform_fallback';
-            $effectiveRate = $this->fixedRate($purpose);
+            $effectiveRate = $version === 2 ? self::ZERO_FALLBACK_RATE : $this->fixedRate($purpose);
             $platformShare = 100.0;
             $brokerShare = 0.0;
             $termsStatus = 'not_required';
@@ -142,6 +161,10 @@ class PropertySaiService
             $candidate = [
                 'property_id' => (int) $locked->id,
                 'version' => $nextVersion,
+                'sai_policy_version' => $version,
+                'selection_amount_type' => $version === 2 ? $amountType : null,
+                'selection_currency' => $version === 2 ? $locked->currency : null,
+                'selection_basis_amount' => $version === 2 ? $basisAmount : null,
                 'advertiser_type' => $advertiserType,
                 'purpose' => $purpose,
                 'source_mode' => $sourceMode,
@@ -165,7 +188,7 @@ class PropertySaiService
             }
 
             $term = PropertySaiTerm::query()->create($candidate);
-            $locked->forceFill(['current_sai_term_id' => $term->id])->save();
+            $locked->forceFill(['current_sai_term_id' => $term->id, 'sai_policy_version'=>$version])->save();
 
             $this->audit->record(
                 $actor,
@@ -210,7 +233,7 @@ class PropertySaiService
             throw new ConflictHttpException('السعي خارج الحد المسموح لسعر الإعلان أو عملته. عدّل السعي قبل المتابعة.');
         }
         $this->validatePayer($term->purpose, $term->payer);
-        $fixed = $this->fixedRate($term->purpose);
+        $fixed = (int) $term->sai_policy_version === 2 ? self::ZERO_FALLBACK_RATE : $this->fixedRate($term->purpose);
 
         if ($advertiserType === 'owner') {
             if ($term->source_mode !== 'owner_fixed'
@@ -266,31 +289,48 @@ class PropertySaiService
 
         $rate = (float) $term->sai_rate_percent;
         $label = $this->payerLabel($term->purpose, $term->payer);
+        $fixed = self::publicFixedSai($term);
 
         return [
-            'rate_percent' => $term->sai_amount_type === 'fixed' ? null : $rate,
-            'amount_type' => $term->sai_amount_type,
-            'fixed_amount' => $term->fixed_sai_amount,
-            'currency' => $term->fixed_sai_currency,
+            'rate_percent' => $fixed === null ? $rate : null,
+            'amount_type' => $fixed === null ? 'percentage' : 'fixed',
+            'fixed_amount' => $fixed['amount'] ?? null,
+            'currency' => $fixed['currency'] ?? null,
             'payer' => $term->payer,
             'payer_label' => $label,
             'calculation_basis' => $term->calculation_basis,
-            'display_text' => $term->sai_amount_type === 'fixed'
-                ? 'السعي '.$this->formatRate((float) $term->fixed_sai_amount).' '.$term->fixed_sai_currency.' - يتحمله '.$label
+            'display_text' => $fixed !== null
+                ? 'السعي '.$this->formatRate($fixed['amount']).' '.$fixed['currency'].' - يتحمله '.$label
                 : 'السعي '.$this->formatRate($rate).'% - يتحملها '.$label,
         ];
     }
 
-    public function policy(User $advertiser, string $purpose): array
+    /** Keep the publisher's amount display for a zero selection with a percentage-based platform fee. */
+    public static function publicFixedSai(object $term): ?array
+    {
+        if (($term->sai_amount_type ?? '') === 'fixed') {
+            return ['amount'=>(float) $term->fixed_sai_amount, 'currency'=>$term->fixed_sai_currency];
+        }
+        if (($term->selection_amount_type ?? null) !== 'fixed' || ($term->source_mode ?? null) !== 'platform_fallback') {
+            return null;
+        }
+        return ['amount'=>round((float) $term->selection_basis_amount * ((float) $term->sai_rate_percent / 100), 2),
+            'currency'=>$term->selection_currency];
+    }
+
+    public function policy(User $advertiser, string $purpose, int $version = 1): array
     {
         $type = $this->advertiserType($advertiser);
         return [
             'configured' => false,
+            'sai_policy_version' => $version,
+            'allowed_rate_percents' => $this->choices($purpose),
+            'zero_fallback_rate_percent' => $version === 2 ? self::ZERO_FALLBACK_RATE : $this->fixedRate($purpose),
             'advertiser_type' => $type,
             'purpose' => $purpose,
             'payer' => $purpose === 'rent' ? 'tenant' : 'buyer',
             'payer_label' => $purpose === 'rent' ? 'المستأجر' : 'المشتري',
-            'fixed_rate_percent' => $this->fixedRate($purpose),
+            'fixed_rate_percent' => $version === 2 ? self::ZERO_FALLBACK_RATE : $this->fixedRate($purpose),
             'broker_max_rate_percent' => $this->brokerMaxRate($purpose),
             'professional_platform_share_percent' => self::PLATFORM_BROKER_SHARE,
             'fallback_platform_share_percent' => 100.0,
@@ -307,11 +347,15 @@ class PropertySaiService
         $purpose = (string) $property->purpose;
 
         if (! $term || $term->purpose !== $purpose || $term->advertiser_type !== $type) {
-            return $this->policy($advertiser, $purpose);
+            return $this->policy($advertiser, $purpose, (int) ($property->sai_policy_version ?? 1));
         }
 
-        return array_merge($this->policy($advertiser, $purpose), [
+        return array_merge($this->policy($advertiser, $purpose, (int) $term->sai_policy_version), [
             'configured' => true,
+            'sai_policy_version' => (int) $term->sai_policy_version,
+            'selection_amount_type' => $term->selection_amount_type ?? $term->sai_amount_type,
+            'selection_basis_amount' => $term->selection_basis_amount,
+            'selection_currency' => $term->selection_currency,
             'term_id' => (int) $term->id,
             'version' => (int) $term->version,
             'advertiser_type' => $term->advertiser_type,
@@ -383,7 +427,7 @@ class PropertySaiService
     {
         // Existing terms are immutable and may still be awaiting editorial approval.
         $share = (float) $term->platform_share_percent;
-        return in_array($share, [self::PLATFORM_BROKER_SHARE, self::PREVIOUS_PLATFORM_SHARE], true)
+        return ($share === self::PLATFORM_BROKER_SHARE || ((int) $term->sai_policy_version < 2 && $share === self::PREVIOUS_PLATFORM_SHARE))
             && (float) $term->broker_share_percent === 100.0 - $share;
     }
 
@@ -413,17 +457,46 @@ class PropertySaiService
 
     public function maximumFixedAmount(string $purpose, float $basis): float
     {
-        if (! is_finite($basis) || $basis <= 0) return 0.0;
-        // Prices are persisted to two decimals. Integer division floors the cap
-        // at a whole minor unit, including at the largest supported price.
+        return min(self::MAX_FIXED_AMOUNT, $this->amountAtRate($basis, (int) $this->brokerMaxRate($purpose)));
+    }
+
+    private function amountAtRate(float $basis, int $rate): float
+    {
+        if (!is_finite($basis) || $basis <= 0) return 0.0;
         $basis = min($basis, 9999999999999.99);
         $basisCents = (int) round($basis * 100);
         if ($basisCents / 100 > $basis) $basisCents--;
-        $maximumCents = intdiv($basisCents * (int) $this->brokerMaxRate($purpose), 100);
-        return min(self::MAX_FIXED_AMOUNT, $maximumCents / 100);
+        return intdiv($basisCents * $rate, 100) / 100;
+    }
+
+    private function choices(string $purpose): array
+    {
+        return $purpose === 'rent' ? self::RENT_CHOICES : self::SALE_CHOICES;
+    }
+
+    private function allowedChoice(string $purpose, float $basis, string $mode, float $value): bool
+    {
+        if (!is_finite($basis) || $basis <= 0 || !is_finite($value) || $value < 0) return false;
+        foreach ($this->choices($purpose) as $rate) {
+            $choice = $mode === 'fixed' ? $this->amountAtRate($basis, $rate) : (float) $rate;
+            if ($choice <= self::MAX_FIXED_AMOUNT && $choice === $value) return true;
+        }
+        return false;
+    }
+
+    public function basisMatches(?string $signature, string $purpose, string $currency, float $basis): bool
+    {
+        $parts = explode('|', $signature ?? '');
+        return count($parts) === 3 && $parts[0] === $purpose && $parts[1] === $currency && $basis > 0
+            && preg_match('/^\d+(?:\.\d{1,2})?$/D', $parts[2]) && (float) $parts[2] === $basis;
     }
 
     private function fixedAmountLimit(Property $property): float
+    {
+        return $this->maximumFixedAmount((string) $property->purpose, $this->listingBasis($property));
+    }
+
+    private function listingBasis(Property $property): float
     {
         $basis = $property->price;
         if ($property->purpose === 'rent') {
@@ -431,12 +504,21 @@ class PropertySaiService
             $legacyMonthly = (int) $property->listing_input_version < 6 && (int) ($property->advance_months ?? 1) === 1;
             $basis = $property->monthly_rent ?? ($legacyMonthly ? $property->price : 0);
         }
-        return $this->maximumFixedAmount((string) $property->purpose, (float) $basis);
+        return (float) $basis;
     }
 
     private function termFitsListing(PropertySaiTerm $term, Property $property): bool
     {
         if ($term->purpose !== $property->purpose || (int) $term->property_id !== (int) $property->id) return false;
+        if ((int) $property->sai_policy_version >= 2 && (int) $term->sai_policy_version < 2) return false;
+        if ((int) $term->sai_policy_version >= 2) {
+            $basis = $this->listingBasis($property);
+            $mode = $term->selection_amount_type;
+            $value = $term->sai_amount_type === 'fixed' ? $term->fixed_sai_amount : $term->requested_broker_rate_percent;
+            if (!in_array($mode, ['fixed','percentage'], true) || $value === null
+                || ($value > 0 && $mode !== $term->sai_amount_type) || $term->selection_currency !== $property->currency
+                || $term->selection_basis_amount !== $basis || !$this->allowedChoice($property->purpose, $basis, $mode, $value)) return false;
+        }
         if ($term->sai_amount_type === 'fixed') {
             return $term->fixed_sai_currency === $property->currency
                 && (float) $term->fixed_sai_amount > 0
@@ -472,6 +554,9 @@ class PropertySaiService
         $amount = $facts[$mode === 'fixed' ? 'fixed_sai_amount' : 'broker_sai_rate_percent'] ?? null;
         if (!is_numeric($basis) || !is_finite((float) $basis) || (float) $basis <= 0 || !is_numeric($amount)
             || !preg_match('/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/D', (string) $amount)) return false;
+        if ((int) ($facts['sai_policy_version'] ?? 1) === 2) {
+            return $this->allowedChoice($purpose, (float) $basis, $mode, (float) $amount);
+        }
         $maximum = $mode === 'fixed' ? $this->maximumFixedAmount($purpose, (float) $basis) : $this->brokerMaxRate($purpose);
         return (float) $amount <= $maximum;
     }
@@ -513,12 +598,12 @@ class PropertySaiService
     private function equivalent(PropertySaiTerm $current, array $candidate): bool
     {
         foreach ([
-            'advertiser_type', 'purpose', 'source_mode', 'payer', 'calculation_basis', 'platform_terms_status', 'sai_amount_type', 'fixed_sai_currency',
+            'sai_policy_version','selection_currency','selection_amount_type','advertiser_type', 'purpose', 'source_mode', 'payer', 'calculation_basis', 'platform_terms_status', 'sai_amount_type', 'fixed_sai_currency',
         ] as $key) {
             if ((string) $current->{$key} !== (string) $candidate[$key]) return false;
         }
         foreach ([
-            'requested_broker_rate_percent', 'sai_rate_percent', 'platform_share_percent', 'broker_share_percent', 'fixed_sai_amount',
+            'selection_basis_amount','requested_broker_rate_percent', 'sai_rate_percent', 'platform_share_percent', 'broker_share_percent', 'fixed_sai_amount',
         ] as $key) {
             $a = $current->{$key};
             $b = $candidate[$key];

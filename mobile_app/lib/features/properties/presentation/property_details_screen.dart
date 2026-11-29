@@ -97,7 +97,7 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
     final user = ref.watch(authControllerProvider).asData?.value;
     final scope = '${user?.id}:${widget.propertyId}';
     if (details.asData != null) _loadedScope = scope;
-    final retain = _loadedScope == scope && details.hasValue && details.hasError && isTransientApiFailure(details.error!);
+    final retain = _loadedScope == scope && details.valueOrNull?.isOwner == true && details.hasError && isTransientApiFailure(details.error!);
     final pendingFavorite = ref.watch(pendingFavoriteAfterAuthProvider);
     final favoriteState = user == null ? null : ref.watch(favoritePropertyIdsProvider);
     final favoriteStatus = PropertyFavoriteStatus.fromAsync(favoriteState, widget.propertyId);
@@ -165,8 +165,7 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
         body: details.when(
           skipLoadingOnReload: false,
           skipError: retain,
-          loading: () => _PropertyDetailsSkeleton(scrollController: widget.scrollController,
-            summary: widget.initialSummary?.id == widget.propertyId && widget.initialSummary?.status == 'published' ? widget.initialSummary : null),
+          loading: () => _PropertyDetailsSkeleton(scrollController: widget.scrollController),
           error: (error, _) => error is DioException && error.response?.statusCode == 404
               ? const AppUnavailableState()
               : AppErrorState(
@@ -596,14 +595,17 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
       return;
     }
     if (_startingConversation) return;
+    final scope = ref.read(accountRequestScopeProvider);
     setState(() => _startingConversation = true);
     try {
       final thread =
           await ref.read(messageRepositoryProvider).startForProperty(property.id);
+      if (!mounted || !scope.isCurrent) return;
       ref.read(messageDataRevisionProvider.notifier).state++;
-      if (mounted) await context.push('/messages/${thread.id}');
+      if (mounted) await context.push('/messages/${thread.id}?property_id=${property.id}');
     } catch (error) {
-      if (mounted&& offlineTransportFailure(error)) {
+      if (!mounted || !scope.isCurrent) return;
+      if (offlineTransportFailure(error)) {
         await Navigator.of(context).push<void>(MaterialPageRoute(
             builder: (_) => OfflineMessageComposer(
                 target: 'property',
@@ -830,9 +832,8 @@ class _PropertyPrimaryActions extends StatelessWidget {
 }
 
 class _PropertyDetailsSkeleton extends StatelessWidget {
-  const _PropertyDetailsSkeleton({this.scrollController, this.summary});
+  const _PropertyDetailsSkeleton({this.scrollController});
   final ScrollController? scrollController;
-  final PropertySummary? summary;
 
   @override
   Widget build(BuildContext context) {
@@ -840,16 +841,9 @@ class _PropertyDetailsSkeleton extends StatelessWidget {
       controller: scrollController,
       padding: const EdgeInsetsDirectional.all(AppLayout.compactPageGutter),
       children: [
-        if (summary case final PropertySummary row) ...[
-          AppPropertyMedia(imageUrl: row.mainImage, height: 260, propertyType: row.type),
-          const SizedBox(height: 12), Text(row.title, style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8), AppPropertyPrice(price: _formatPrice(row.purpose == 'rent' ? row.monthlyRent ?? row.price : row.price), currency: row.currency),
-          const SizedBox(height: 8), const Text('جارٍ تحديث تفاصيل الإعلان…'),
-        ] else ...[
-          const AppSkeleton(height: 260, radius: AppRadii.card),
-          const SizedBox(height: AppSpacing.s40), const AppSkeleton(height: 32),
-          const SizedBox(height: AppSpacing.s12), const AppSkeleton(height: 24, width: 180),
-        ],
+        const AppSkeleton(height: 260, radius: AppRadii.card),
+        const SizedBox(height: AppSpacing.s40), const AppSkeleton(height: 32),
+        const SizedBox(height: AppSpacing.s12), const AppSkeleton(height: 24, width: 180),
         const SizedBox(height: AppSpacing.s24), const AppSkeleton(height: 120, radius: AppRadii.card),
         const SizedBox(height: AppSpacing.s16), const AppSkeleton(height: 160, radius: AppRadii.card),
       ],

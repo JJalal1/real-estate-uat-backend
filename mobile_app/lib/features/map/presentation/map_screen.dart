@@ -570,6 +570,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   @override
   void initState() {
     super.initState();
+    ref.listenManual(propertyDataRevisionProvider, (_, __) {
+      if (!mounted) return;
+      setState(() {
+        _lastGoodItems = const [];
+        _selected = null;
+      });
+      _queueMarkerSync(const []);
+    });
     if (widget.cameraCenterHint != null) _center = widget.cameraCenterHint!;
     if (widget.hasInitialLocation) _center = LatLng(widget.initialLatitude!, widget.initialLongitude!);
     if (const ['apartment', 'house', 'villa', 'building', 'land', 'shop', 'office', 'farm'].contains(widget.initialType)) _filterType = widget.initialType;
@@ -862,14 +870,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (_selectingArea || _fittingShared|| _restoringCamera) return;
     if (ref.read(offlineConnectionProvider) == OfflineConnection.offline) {
       _mapViewportGesture = false;
-      // Keep cached rows and their original classification, but recluster the
-      // local annotations at the camera's new zoom without a network query.
-      _queueMarkerSync(_latestMarkerItems);
-      if (mounted &&
-          _mapMessage !=
-              'غير متصل: النتائج من آخر نطاق محفوظ. المناطق غير المحفوظة تحتاج إلى الإنترنت.')
-        { setState(() => _mapMessage =
-            'غير متصل: النتائج من آخر نطاق محفوظ. المناطق غير المحفوظة تحتاج إلى الإنترنت.'); }
+      _lastGoodItems = const [];
+      _queueMarkerSync(const []);
+      const offlineMessage = 'اتصل بالإنترنت لعرض العقارات المتاحة في هذا النطاق.';
+      if (mounted && (_mapMessage != offlineMessage || _selected != null)) {
+        setState(() { _mapMessage = offlineMessage; _selected = null; });
+      }
       return;
     }
     final generation = ++_viewportGeneration;
@@ -1613,8 +1619,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       ..removeWhere((key, _) => const ['latitude','longitude','radius_km','south','west','north','east','governorate','governorate_code'].contains(key));
     final criterionKeys = criterionValues.keys.toList()..sort();
     final criteria = [for (final key in criterionKeys) '$key:${criterionValues[key]}'].join('|');
-    if (rawProperties.asData != null) { _lastGoodItems = rawProperties.asData!.value; _lastGoodCriteria = criteria; }
-    final displayed = _currentVisibleItems(rawProperties.asData?.value ?? (criteria == _lastGoodCriteria ? _lastGoodItems : const []));
+    final offline = ref.watch(offlineConnectionProvider) == OfflineConnection.offline;
+    final current = offline || rawProperties.isLoading || rawProperties.hasError ? null : rawProperties.asData?.value;
+    if (current != null) { _lastGoodItems = current; _lastGoodCriteria = criteria; }
+    final displayed = _currentVisibleItems(offline ? const [] : current ?? (criteria == _lastGoodCriteria ? _lastGoodItems : const []));
     final properties = rawProperties.whenData(_currentVisibleItems);
     _queueMarkerSync(_selectingArea ? const [] : displayed);
     if (_selected != null && !displayed.any((row) => row.id == _selected!.id)) _selected = null;
@@ -2709,7 +2717,7 @@ String _currencyLabel(String value) {
     case 'USD':
       return 'دولار';
     default:
-      return value;
+      return currencyLabel(value);
   }
 }
 

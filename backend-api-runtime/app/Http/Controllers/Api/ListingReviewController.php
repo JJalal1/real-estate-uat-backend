@@ -48,6 +48,10 @@ class ListingReviewController extends Controller
             $q->whereIn('review_status', ['submitted', 'under_review']);
         }
 
+        if ($user && !$user->is_platform_owner && !$user->hasRole('super_admin') &&
+            ($user->hasRole('support_agent') || $user->hasRole('support_manager'))) {
+            $q->whereIn('properties.id', app(SupportTaskService::class)->reviewListingsFor($user));
+        }
         if ($isSupportWorker) {
             $q->where(function ($assignment) use ($user): void {
                 $assignment
@@ -56,7 +60,7 @@ class ListingReviewController extends Controller
                             ->whereNull('review_assigned_to_user_id');
                     })
                     ->orWhere(function ($mine) use ($user): void {
-                        $mine->where('review_status', 'under_review')
+                        $mine->whereIn('review_status', ['submitted','under_review','returned_for_correction'])
                             ->where('review_assigned_to_user_id', $user->id);
                     });
             });

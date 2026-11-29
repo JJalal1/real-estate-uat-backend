@@ -47,6 +47,7 @@ final class ExternalListingClosureService
             'normal',
             $request,
             initiator: $advertiser,
+            sourceThreadId: (int)$thread->id,
         );
     }
 }

@@ -169,8 +169,6 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
     final regional = regionalFilters == null ? null : ref.watch(marketplaceRegionalPreviewProvider(query));
     final feed = ref.watch(marketplaceFeedProvider(query));
     final transientError = feed.hasError && isTransientApiFailure(feed.error!);
-    final canShowSnapshot = !feed.hasValue && (feed.hasError ? transientError : feed.isLoading);
-    final snapshot = canShowSnapshot ? ref.watch(marketplaceInitialSnapshotProvider(query)).valueOrNull : null;
     final recent = ref.watch(recentPropertiesProvider).asData?.value;
     ref.listen(marketplaceFeedProvider(query), (_, next) {
       final governorate = next.asData?.value.governorate;
@@ -184,7 +182,7 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
         } catch (_) { /* Public region caching never blocks browsing. */ }
       }());
     });
-    final data = feed.hasError && !transientError ? null : feed.valueOrNull ?? snapshot;
+    final data = feed.isLoading || feed.hasError ? null : feed.asData?.value;
     return Scaffold(backgroundColor: background,
       appBar: AppBar(backgroundColor: background, elevation: 0, automaticallyImplyLeading: false,
         toolbarHeight: (58 + (MediaQuery.textScalerOf(context).scale(15) - 15) * 2).clamp(58, 112).toDouble(),
@@ -245,23 +243,14 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
                       icon: ebrokerCategoryIcon(category.$2), selected: selectedTypes.contains(category.$2),
                       onTap: () => ref.read(marketplaceSearchControllerProvider.notifier).chooseType(category.$2))),
                 ]))),
-        if (data != null && (feed.isLoading || transientError))
-          SliverToBoxAdapter(child: AppRefreshStatus(loading: feed.isLoading,
-            error: feed.hasError ? friendlyApiError(feed.error!) : null,
-            onRetry: () => ref.invalidate(marketplaceFeedProvider(query)))),
-        if (snapshot != null) _feedSliver(snapshot, regional)
-        else feed.when(skipLoadingOnReload: true, skipError: feed.hasValue && transientError,
+        feed.when(skipLoadingOnReload: false, skipLoadingOnRefresh: false, skipError: false,
           loading: () => const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(18),
             child: AppSkeleton(key: ValueKey('home-feed-loading'), height: 270, radius: 8))),
           error: (error, _) => SliverToBoxAdapter(child: AppErrorState(message: friendlyApiError(error),
-            onRetry: () => ref.invalidate(marketplaceFeedProvider(query)))), data: (data) => _feedSliver(data, regional)),
+            onRetry: () => ref.invalidate(marketplaceFeedProvider(query)))), data: (data) => _feedSliver(data, regional, showBrokers: selectedTypes.isEmpty)),
         if (regionalFilters != null && regional != null && (!feed.hasError || transientError))
           SliverToBoxAdapter(child: regional.when(
-          skipLoadingOnReload: true,
-          skipError: regional.hasValue && regional.hasError && isTransientApiFailure(regional.error!),
-          // The main feed already reports a page-wide load or connectivity
-          // error. Keep any available regional cards, and report a separate
-          // retry only when the regional request alone is affected.
+          skipLoadingOnReload: false, skipLoadingOnRefresh: false, skipError: false,
           loading: () => feed.isLoading || feed.hasError
               ? const SizedBox.shrink() : const AppRefreshStatus(loading: true),
           error: (error, _) => feed.isLoading || feed.hasError ? const SizedBox.shrink()
@@ -327,9 +316,9 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
         : '${formatMoneyAmount((distance / 1000).toStringAsFixed(1))} كم';
   }
 
-  Widget _feedSliver(MarketplaceFeed data, AsyncValue<List<PropertySummary>>? regional) {
+  Widget _feedSliver(MarketplaceFeed data, AsyncValue<List<PropertySummary>>? regional, {required bool showBrokers}) {
     final entries = <WidgetBuilder>[];
-    if (data.brokers.isNotEmpty) {
+    if (showBrokers && data.brokers.isNotEmpty) {
       entries.add((context) {
         final viewportWidth = MediaQuery.sizeOf(context).width;
         final largeText = MediaQuery.textScalerOf(context).scale(12) > 18;

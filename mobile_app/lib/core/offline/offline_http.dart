@@ -31,12 +31,14 @@ class OfflineHttpInterceptor extends Interceptor {
       return false;
     }
     final path = r.uri.path.replaceFirst(Uri.parse(r.baseUrl).path, '');
+    // Public inventory is time-sensitive. The private account, draft and conversation
+    // caches still use the existing account-scoped persistence rules.
+    if (const {'/marketplace','/properties','/properties/nearby','/properties/visible'}.contains(path) ||
+        (!private(r) && RegExp(r'^/properties/[1-9][0-9]*$').hasMatch(path))) {
+      return false;
+    }
     return const [
-          '/marketplace',
           '/marketplace/locations',
-          '/properties',
-          '/properties/nearby',
-          '/properties/visible',
           '/properties/mine/list',
           '/auth/me',
           '/messages/threads',
@@ -66,56 +68,35 @@ class OfflineHttpInterceptor extends Interceptor {
       r.extra['offline_epoch'] ==
           Stage6SecureSessionStore.instance.sessionEpoch &&
       r.cancelToken?.isCancelled != true;
-  Map<String, dynamic> _semantics(RequestOptions r) {
-    final values = Map<String, dynamic>.from(r.queryParameters)
-      ..removeWhere((key, _) => const [
-            'latitude',
-            'longitude',
-            'accuracy_m',
-            'governorate',
-            'governorate_code'
-          ].contains(key));
-    final keys = values.keys.toList()..sort();
-    return {for (final key in keys) key: values[key]};
+  bool _propertyDetail(RequestOptions r) =>
+      RegExp(r'^/properties/[1-9][0-9]*$').hasMatch(r.uri.path.replaceFirst(Uri.parse(r.baseUrl).path, ''));
+
+  bool _ownerBody(dynamic body) => body is Map && body['data'] is Map && body['data']['is_owner'] == true;
+
+  String? _legacyConversationCacheIdentity(RequestOptions r) {
+    final path = r.uri.path.replaceFirst(Uri.parse(r.baseUrl).path, '');
+    if (r.queryParameters['unified'] != 1 || r.queryParameters.containsKey('property_id') ||
+        !RegExp(r'^/messages/threads(?:/[1-9][0-9]*)?$').hasMatch(path)) {
+      return null;
+    }
+    final legacyQuery = Map<String, dynamic>.of(r.queryParameters)..remove('unified');
+    return identity(r.copyWith(queryParameters: legacyQuery));
   }
 
   Future<Map<String, dynamic>?> _cached(RequestOptions r) async {
-    final exact = await store.read(space(r), identity(r), private: true);
-    if (exact != null || !r.uri.path.endsWith('/marketplace')) return exact;
-    final latest =
-        await store.read(space(r), 'latest_marketplace', private: true);
-    if (latest == null ||
-        jsonEncode(latest['semantics']) != jsonEncode(_semantics(r))) {
-      return null;
+    var exact = await store.read(space(r), identity(r), private: true);
+    final legacyKey = _legacyConversationCacheIdentity(r);
+    if (exact == null && legacyKey != null) {
+      // Keep conversations last opened before the upgrade available offline.
+      exact = await store.read(space(r), legacyKey, private: true);
     }
-    final savedLocation = latest['request_location'] as Map? ?? const {};
-    for (final key in const ['latitude', 'longitude']) {
-      if (r.queryParameters.containsKey(key) &&
-          r.queryParameters[key] != savedLocation[key]) {
-        return null;
-      }
+    if (_propertyDetail(r)) {
+      if (exact == null || !_ownerBody(exact['body'])) return null;
+      final body = Map<String, dynamic>.from(exact['body'] as Map);
+      body['data'] = {...Map<String, dynamic>.from(body['data'] as Map), 'similar': <dynamic>[]};
+      return {...exact, 'body': body};
     }
-    final context =
-        ((latest['body'] as Map?)?['data'] as Map?)?['context'] as Map?;
-    final code = r.queryParameters['governorate_code'],
-        name = r.queryParameters['governorate'];
-    if (code != null && context?['governorate_code'] != code) return null;
-    if (code == null && name != null && context?['governorate'] != name) {
-      return null;
-    }
-    return latest;
-  }
-
-  Future<Response<dynamic>?> readExactPublicMarketplace(
-      RequestOptions request) async {
-    if (request.path != '/marketplace' || !eligible(request) || private(request)) {
-      return null;
-    }
-    final session = Stage6SecureSessionStore.instance;
-    final epoch = session.sessionEpoch;
-    final cache = await store.read(space(request), identity(request), private: true);
-    if (cache == null || epoch != session.sessionEpoch) return null;
-    return _response(request, cache, markUsed: false);
+    return exact;
   }
 
   Response<dynamic> _response(RequestOptions r, Map<String, dynamic> cache,
@@ -179,6 +160,7 @@ class OfflineHttpInterceptor extends Interceptor {
         response.statusCode == 200 &&
         eligible(r) &&
         response.data is Map &&
+        (!_propertyDetail(r) || _ownerBody(response.data)) &&
         _current(r)) {
       final headers = <String, List<String>>{
         for (final e in response.headers.map.entries)
@@ -190,21 +172,12 @@ class OfflineHttpInterceptor extends Interceptor {
         'body': body,
         'headers': headers,
         'at': DateTime.now().toIso8601String(),
-        'semantics': _semantics(r),
-        'request_location': {
-          for (final key in const ['latitude', 'longitude'])
-            if (r.queryParameters.containsKey(key)) key: r.queryParameters[key]
-        }
       };
       // Complete the atomic checkpoint before exposing the response to the UI.
       // Cache/storage failure still cannot turn a successful API read into an error.
       try {
         await store.write(space(r), identity(r), record,
             private: true, current: () => _current(r));
-        if (r.uri.path.endsWith('/marketplace') && !private(r)) {
-          await store.write(space(r), 'latest_marketplace', record,
-              private: true, current: () => _current(r));
-        }
       } catch (_) {}
     }
     handler.next(response);
@@ -231,6 +204,8 @@ class OfflineHttpInterceptor extends Interceptor {
       if (const [401, 403, 404, 410].contains(err.response?.statusCode)) {
         try {
           await store.forget(space(r), identity(r));
+          final legacyKey = _legacyConversationCacheIdentity(r);
+          if (legacyKey != null) await store.forget(space(r), legacyKey);
           if (r.uri.path.endsWith('/auth/me') &&
               const [401, 403].contains(err.response?.statusCode)) {
             await store.clear('http_snapshots');

@@ -1,3 +1,4 @@
+import '../../regions/domain/sanaa_region.dart';
 import 'listing_duplicate_candidate.dart';
 
 class BrokerVerificationRecord {
@@ -357,7 +358,7 @@ class ReviewListingDetail {
       ownershipDocumentPresent: ownershipMap['document_present'] == true ||
           ownershipMap['document_present'] == 1,
       description: json['description']?.toString() ?? '',
-      address: json['address']?.toString() ?? '',
+      address: SanaaRegion.text(json['address']?.toString()) ?? '',
       latitude: _asDouble(json['latitude']),
       longitude: _asDouble(json['longitude']),
       areaM2: _nullableInt(json['area_m2']),
@@ -475,7 +476,7 @@ class BrokerVerificationQueueItem {
       listingTitle: listingMap['title']?.toString() ?? '',
       purpose: listingMap['purpose']?.toString() ?? '',
       type: listingMap['type']?.toString() ?? '',
-      address: listingMap['address']?.toString() ?? '',
+      address: SanaaRegion.text(listingMap['address']?.toString()) ?? '',
       areaValue: _nullableDouble(listingMap['area_value']),
       areaUnit: _nullable(listingMap['area_unit']),
       areaM2: _nullableInt(listingMap['area_m2']),

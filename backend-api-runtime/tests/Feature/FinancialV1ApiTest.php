@@ -325,7 +325,7 @@ class FinancialV1ApiTest extends TestCase
     public function test_payment_review_routes_to_the_property_governorate_even_for_legacy_unassigned_proofs(): void
     {
         [$agreementId, $property, , $buyer] = $this->acceptedSaleDeal('buyer');
-        $property->forceFill(['address' => 'المحافظة: محافظة ذمار - المدينة: ذمار', 'geo_cell_id' => null])->saveQuietly();
+        $property->forceFill(['address' => 'المحافظة: محافظة ذمار - المدينة: ذمار', 'latitude'=>14.55, 'longitude'=>44.4, 'geo_cell_id' => null])->saveQuietly();
         $provinceId = (int) DB::table('governorates')->where('code', 'DHAMAR')->value('id');
         $localTeamId = (int) DB::table('support_teams')->where('governorate_id', $provinceId)->value('id');
         $fallbackTeamId = (int) DB::table('support_teams')->where('is_fallback', true)->value('id');

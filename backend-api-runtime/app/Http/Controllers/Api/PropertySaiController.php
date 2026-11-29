@@ -20,8 +20,8 @@ class PropertySaiController extends Controller
 
     public function policy(Request $request): JsonResponse
     {
-        $validated = $request->validate(['purpose' => ['required', Rule::in(['sale', 'rent'])]]);
-        return response()->json(['data' => $this->sai->policy($request->user(), $validated['purpose'])]);
+        $validated = $request->validate(['purpose' => ['required', Rule::in(['sale', 'rent'])], 'sai_policy_version'=>['sometimes','integer','in:2']]);
+        return response()->json(['data' => $this->sai->policy($request->user(), $validated['purpose'], (int) ($validated['sai_policy_version'] ?? 1))]);
     }
 
     public function management(Request $request, Property $property): JsonResponse
@@ -56,6 +56,8 @@ class PropertySaiController extends Controller
         $user = $request->user();
 
         $validated = $request->validate([
+            'sai_policy_version' => ['sometimes', 'integer', 'in:2'],
+            'sai_choice_basis' => ['required_if:sai_policy_version,2','string','max:64'],
             'sai_payer' => ['sometimes', 'string', Rule::in(['seller', 'buyer', 'landlord', 'tenant'])],
             'broker_sai_rate_percent' => ['nullable', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
             'sai_amount_type' => ['sometimes', Rule::in(['percentage', 'fixed'])],

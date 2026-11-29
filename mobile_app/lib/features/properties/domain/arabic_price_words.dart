@@ -1,7 +1,8 @@
 const listingCurrencyPhrases = {
-  'YER': 'بالريال اليمني',
+  'YER': 'بالريال اليمني عملة قديم',
+  'YER_NEW': 'بالريال اليمني عملة جديد',
   'SAR': 'بالريال السعودي',
-  'USD': 'بالدولار',
+  'USD': 'بالدولار الأمريكي',
 };
 
 String? arabicRiyalAmountInWords(String rawValue, {String currency = 'YER'}) {
@@ -16,6 +17,7 @@ String? arabicRiyalAmountInWords(String rawValue, {String currency = 'YER'}) {
   if (!listingCurrencyPhrases.containsKey(currency)) return null;
   final (unit, fraction) = switch (currency) {
     'YER' => ('ريال يمني', 'فلس'),
+    'YER_NEW' => ('ريال يمني جديد', 'فلس'),
     'SAR' => ('ريال سعودي', 'هللة'),
     'USD' => ('دولار أمريكي', 'سنت'),
     _ => (currency, ''),

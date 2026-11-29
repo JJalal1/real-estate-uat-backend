@@ -1,3 +1,4 @@
+import '../../regions/domain/sanaa_region.dart';
 import 'property_schema.dart';
 import 'property_coordinates.dart';
 import 'dart:convert';
@@ -141,7 +142,7 @@ class PropertySummary {
       unitsPerFloor: (json['units_per_floor'] as List? ?? const []).whereType<num>().map((e) => e.toInt()).toList(),
       shopOpenings: _asInt(json['shop_openings']),
       buildingFacade: _nullableString(json['building_facade']),
-      address: _nullableString(json['address']),
+      address: SanaaRegion.text(_nullableString(json['address'])),
       publishedAt: DateTime.tryParse(json['published_at']?.toString() ?? ''),
       status: json['status']?.toString() ?? 'published',
       availabilityStatus: json['availability_status']?.toString() ?? 'available',
@@ -428,7 +429,7 @@ class PropertyDetails {
       shopOpenings: _asInt(json['shop_openings']),
       buildingFacade: _nullableString(json['building_facade']),
       categoryFacts: CategoryPropertyFacts.fromJson(json),
-      address: _nullableString(json['address']),
+      address: SanaaRegion.text(_nullableString(json['address'])),
       buildingReference: _nullableString(json['building_reference']),
       unitNumber: _nullableString(json['unit_number']),
       floorNumber: _nullableString(json['floor_number']),
@@ -623,6 +624,7 @@ class PropertyListingInput {
       if (purpose == 'rent' && advanceMonths != null)
         'advance_months': advanceMonths,
       'listing_input_version': inputVersion,
+      'sai_policy_version': 2,
       ...?categoryFacts?.toMap(includeCleared: clearUnsetCategoryFacts),
       if (inputVersion >= 6) 'rental_conditions': jsonEncode(purpose == 'rent' ? rentalConditions : []),
       if (inputVersion >= 6 && areaValue == null && areaM2 == null) ...{'area_value': null, 'area_unit': null},

@@ -122,6 +122,20 @@ Future<void> _open(
 }
 
 void main() {
+  testWidgets('all status filters remain reachable on a narrow display with enlarged Arabic text', (tester) async {
+    await _open(tester, [_listing(1, 'منزل للبيع')], textScale: 1.6);
+    tester.view.physicalSize = const Size(320, 760);
+    await tester.pumpAndSettle();
+    expect(_filter('all').hitTestable(), findsOneWidget);
+    await tester.ensureVisible(_drafts);
+    await tester.pumpAndSettle();
+    expect(_drafts.hitTestable(), findsOneWidget);
+    await tester.tap(_drafts);
+    await tester.pumpAndSettle();
+    expect(find.text('مسار المسودات 1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('one RTL filter row keeps closed owner history and draft route',
       (tester) async {
     await _open(tester, [
@@ -148,6 +162,13 @@ void main() {
             ..sort((a, b) => b.compareTo(a)),
         ));
     expect(tester.getRect(_drafts).left, greaterThanOrEqualTo(0));
+    final outlines = [
+      _filter('all'), _filter('published'), _filter('review'), _filter('rejected'), _drafts,
+    ].map((finder) => tester.getRect(find.descendant(of: finder, matching: find.byType(Ink)))).toList();
+    expect(outlines.map((rect) => rect.height).toSet(), hasLength(1));
+    for (var i = 1; i < outlines.length; i++) {
+      expect(outlines[i - 1].left - outlines[i].right, closeTo(6, .01));
+    }
     expect(
         find.descendant(
             of: _drafts, matching: find.byIcon(Icons.drafts_outlined)),

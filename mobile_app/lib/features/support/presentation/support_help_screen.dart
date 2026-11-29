@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/offline/offline_store.dart';
+import '../../account/data/auth_controller.dart';
+import '../../messages/data/unread_inbox_repository.dart';
 import '../../../core/platform/client_request_key.dart';
 import '../../../core/platform/stage5_media_picker.dart';
 import '../../../core/widgets/app_components.dart';
@@ -141,11 +144,30 @@ class _SupportHelpConversationScreenState
   bool _busy = false;
   bool _loading = false;
   int _revision = 0;
+  late final OfflineStore _draftStore;
+  late final String _draftId;
+  bool _pending = false;
+  bool _savingDraft = false;
+
+  Future<void> _restorePending() async {
+    final row = await _draftStore.read('outbox', _draftId, private: true);
+    if (!mounted || !_scope.isCurrent || row == null || _composer.text.isNotEmpty) return;
+    if (row['body'] is! String || row['key'] is! String) return;
+    setState(() {
+      _composer.text = row['body'] as String;
+      _clientKey = row['key'] as String;
+      _attachment = row['file'] as String?;
+      _pending = true;
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     _scope = ref.read(accountRequestScopeProvider);
+    _draftStore = ref.read(offlineStoreProvider);
+    _draftId = 'support:${ref.read(authControllerProvider).asData?.value?.id}:${widget.caseId ?? widget.channel}';
+    unawaited(_restorePending());
     if (widget.caseId != null) {
       _loading = true;
       Future<void>.microtask(_refresh);
@@ -164,7 +186,7 @@ class _SupportHelpConversationScreenState
   void dispose() {
     _poll?.cancel();
     _composer.dispose();
-    if (!_busy && _attachment != null) {
+    if (!_pending && !_busy && _attachment != null) {
       _picker.clearTemporaryFiles([_attachment!]).ignore();
     }
     super.dispose();
@@ -176,6 +198,9 @@ class _SupportHelpConversationScreenState
     final revision = ++_revision;
     try {
       final data = await ref.read(supportRepositoryProvider).details(id);
+      if (mounted && _scope.isCurrent && _case?.messages.length != data.messages.length) {
+        ref.read(unreadInboxRevisionProvider.notifier).state++;
+      }
       if (mounted && _scope.isCurrent && revision == _revision) {
         setState(() {
           _case = data;
@@ -219,19 +244,33 @@ class _SupportHelpConversationScreenState
       _show('اكتب رسالتك أولًا.');
       return;
     }
+    if (_busy || _savingDraft || !_scope.isCurrent || (_case == null && widget.caseId != null)) return;
+    _savingDraft = true;
     final file = _attachment;
+    _pending = true;
+    try {
+      await _draftStore.write('outbox', _draftId, {'body': body,'key': _clientKey,'file': file},
+          private: true, current: () => _scope.isCurrent);
+    } catch (_) {
+      // A device without local storage can still send a live message.
+    }
+    _savingDraft = false;
+    if (!mounted || !_scope.isCurrent) return;
     await _change(
         (repo) => _case == null
             ? repo.openInteraction(widget.channel, body, _clientKey,
                 attachment: file)
-            : repo.reply(_case!.summary.id, body, attachment: file),
+            : repo.reply(_case!.summary.id, body, attachment: file, clientKey: _clientKey),
         onSuccess: () {
+      _pending = false;
+      _draftStore.forget('outbox', _draftId).ignore();
+      ref.read(unreadInboxRevisionProvider.notifier).state++;
       _composer.clear();
       _clientKey = newClientRequestKey();
       setState(() => _attachment = null);
       if (file != null) _picker.clearTemporaryFiles([file]).ignore();
     });
-    if (!mounted && file != null) _picker.clearTemporaryFiles([file]).ignore();
+    if (!mounted && !_pending && file != null) _picker.clearTemporaryFiles([file]).ignore();
   }
 
   Future<void> _change(

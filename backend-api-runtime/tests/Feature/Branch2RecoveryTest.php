@@ -53,6 +53,23 @@ class Branch2RecoveryTest extends TestCase
         }
     }
 
+    public function test_confirmed_choice_is_bound_to_its_draft_price_and_denomination(): void
+    {
+        [, $headers] = $this->actor('draft-choice','broker');
+        $url = '/api/listing-editor-drafts/'.Str::uuid();
+        $draft = ['draft_kind'=>'saved', 'purpose'=>'sale', 'currency'=>'YER_NEW', 'sai_policy_version'=>2,
+            'sai_amount_type'=>'fixed', 'sai_choice_confirmed'=>true, 'sai_terms_accepted'=>true,
+            'sai_choice_basis'=>'sale|YER_NEW|10000.00', 'fields'=>['price'=>'10000','fixed_sai_amount'=>'500']];
+        $this->withHeaders($headers)->putJson($url, ['expected_revision'=>0,'payload'=>$draft])
+            ->assertOk()->assertJsonPath('data.payload.sai_choice_confirmed',true)->assertJsonPath('data.payload.sai_terms_accepted',true)
+            ->assertJsonPath('data.payload.currency','YER_NEW');
+        $draft['currency'] = 'YER';
+        $this->withHeaders($headers)->putJson($url, ['expected_revision'=>1,'payload'=>$draft])
+            ->assertOk()->assertJsonPath('data.payload.sai_choice_confirmed',false)->assertJsonPath('data.payload.sai_terms_accepted',false);
+        unset($draft['sai_policy_version']);
+        $this->withHeaders($headers)->putJson($url, ['expected_revision'=>2,'payload'=>$draft])->assertConflict();
+    }
+
     public function test_historical_currency_can_only_be_retained_on_the_linked_listing(): void
     {
         [$owner, $headers] = $this->actor('legacy-currency', 'broker');

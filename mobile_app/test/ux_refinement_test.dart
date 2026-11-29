@@ -10,6 +10,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/sai_menu.dart';
 import 'package:go_router/go_router.dart';
 import 'package:real_estate_mobile/core/local/listing_recovery_store.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
@@ -57,7 +58,7 @@ class _Properties implements PropertyRepository {
   final PropertySaiManagement? configuredTerms;
   final writes = <String>[];
   Map<String, dynamic>? lastInput, lastQuery;
-  String? payer;
+  String? payer, choiceBasis;
   double? rate;
   bool deferred = false;
   String? amountType;
@@ -103,6 +104,7 @@ class _Properties implements PropertyRepository {
       }));
     }
     if (invocation.memberName == #configureSai) {
+      choiceBasis = invocation.namedArguments[#choiceBasis] as String?;
       deferred = invocation.namedArguments[#deferPlatformTerms] == true;
       writes.add('sai'); payer = invocation.namedArguments[#payer] as String?;
       rate = invocation.namedArguments[#brokerRatePercent] as double?;
@@ -139,6 +141,7 @@ class _Messages implements MessageRepository {
 }
 
 Map<String, dynamic> _snapshot({int step = 2, String type = 'house'}) => {
+  'sai_policy_version': 2, 'sai_choice_confirmed': true, 'sai_choice_basis': 'sale|YER|10000000.00',
   'editor_version': 4, if(type=='house'||type=='building') 'units_per_floor':['2','1'], 'step': step, 'type': type, 'purpose': 'sale', 'tenure_type': 'freehold',
   'latitude': 15.3694, 'longitude': 44.1910, 'parking': 'no', 'facade': 'north', 'sai_touched': true, 'sai_terms_accepted': true,
   'fields': {if(type=='house'||type=='building')'floors_count':'2',if(type=='shop')'shop_openings':'2','phone':'771234567','title': 'منزل اختبار التحسين', 'description': 'وصف العقار', 'price': '10000000',
@@ -349,21 +352,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('explicit draft save carries v9 fields and customer-paid commission, without submission', (tester) async {
+  for (final currency in ['YER_NEW', 'USD']) {
+  testWidgets('explicit draft save carries the $currency basis and advertiser commission without submission', (tester) async {
     final repository = _Properties();
     final router = GoRouter(routes: [GoRoute(path: '/', builder: (_, __) => const ListingEditorScreen()),
       GoRoute(path: '/my-listings', builder: (_, __) => const Scaffold(body: Text('saved listing')))]);
     addTearDown(router.dispose);
-    await _pump(tester, const SizedBox(), snapshot: {..._snapshot(step: 3), 'currency': 'USD'}, properties: repository, router: router);
+    await _pump(tester, const SizedBox(), snapshot: {..._snapshot(step: 3), 'currency': currency, 'sai_choice_basis': 'sale|$currency|10000000.00'}, properties: repository, router: router);
     await tester.tap(find.byTooltip('خيارات المسودة')); await tester.pumpAndSettle();
     await tester.tap(find.text('حفظ مسودة')); await tester.pumpAndSettle();
     expect(repository.writes, ['draft', 'sai']); expect(repository.lastInput!['listing_input_version'], 9);
     expect(repository.lastInput!.containsKey('rental_conditions'), isFalse);
-    expect(repository.lastInput!['currency'], 'USD');
+    expect(repository.lastInput!['currency'], currency);
+    expect(repository.lastInput!['sai_policy_version'], 2);
+    expect(repository.choiceBasis, 'sale|$currency|10000000.00');
     expect(repository.deferred, isTrue);
     expect(repository.payer, 'buyer'); expect(repository.rate, 2);
     expect(find.text('saved listing'), findsOneWidget); expect(tester.takeException(), isNull);
   });
+  }
 
   testWidgets('fixed fee hides the percentage and saves only the selected amount contract', (tester) async {
     final repository = _Properties();
@@ -378,15 +385,14 @@ void main() {
     await tester.ensureVisible(find.byKey(const ValueKey('listing-sai-percentage')));
     await tester.tap(find.byKey(const ValueKey('listing-sai-percentage'))); await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('listing-sai-rate')));
-    final empty = tester.widget<TextField>(find.byKey(const ValueKey('listing-sai-rate')));
-    expect(empty.controller!.text, isEmpty);
-    expect(empty.decoration!.hintText, '0');
-    await tester.enterText(find.byKey(const ValueKey('listing-sai-rate')), '2');
+    expect(tester.widget<DropdownButtonFormField<double>>(saiMenu(false)).initialValue, isNull);
+    expect(find.text('اختر السعي'), findsOneWidget);
+    await chooseSai(tester,false,'2%');
     await tester.ensureVisible(find.byKey(const ValueKey('listing-sai-fixed')));
     await tester.tap(find.byKey(const ValueKey('listing-sai-fixed'))); await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('listing-sai-rate')), findsNothing);
     await tester.ensureVisible(find.byKey(const ValueKey('listing-sai-amount')));
-    await tester.enterText(find.byKey(const ValueKey('listing-sai-amount')), '٣٠٠٠٠٠'); await tester.pump();
+    await chooseSai(tester,true,'300,000 ريال'); await tester.pump();
     expect(find.text('حصة المنصة 10% وهي 30,000 ريال من سعي المعلن الذي هو 300,000 ريال'),findsOneWidget);
     expect(find.textContaining('المبالغ تقديرية'), findsNothing);
     expect(find.textContaining('صافي السعي'), findsNothing);
@@ -427,13 +433,11 @@ void main() {
       addTearDown(router.dispose);
       await _pump(tester, const SizedBox(), snapshot: recovery, properties: repository, router: router);
 
-      final rateField = find.byKey(const ValueKey('listing-sai-rate'));
-      expect(double.parse(tester.widget<TextField>(rateField).controller!.text), 2);
-      expect(find.text('حصة المنصة 20% وهي 40,000 ريال من سعي المعلن الذي هو 200,000 ريال'), findsOneWidget);
+      expect(find.text('اختر السعي'),findsOneWidget);
       if (edited) {
-        await tester.ensureVisible(rateField);
-        await tester.enterText(rateField, '3');
-        await tester.pumpAndSettle();
+        final percentage = find.byKey(const ValueKey('listing-sai-percentage'));
+        await tester.ensureVisible(percentage); await tester.tap(percentage); await tester.pumpAndSettle();
+        await chooseSai(tester,false,'3%');
         expect(find.text('حصة المنصة 10% وهي 30,000 ريال من سعي المعلن الذي هو 300,000 ريال'), findsOneWidget);
       }
       await tester.tap(find.byTooltip('خيارات المسودة')); await tester.pumpAndSettle();
@@ -469,12 +473,12 @@ void main() {
       addTearDown(router.dispose);
       await _pump(tester, const SizedBox(), snapshot: recovery, properties: repository, router: router);
 
-      final fee = find.byKey(ValueKey(fixed ? 'listing-sai-amount' : 'listing-sai-rate'));
-      String? fieldError() => tester.widget<TextField>(fee).decoration!.errorText;
-      expect(fieldError(), contains('5%'));
-      if (fixed) expect(fieldError(), contains('50,000 ريال سعودي'));
+      final chip = find.byKey(ValueKey(fixed ? 'listing-sai-fixed' : 'listing-sai-percentage'));
+      await tester.ensureVisible(chip); await tester.tap(chip); await tester.pumpAndSettle();
+      expect(find.text('اختر السعي'), findsOneWidget);
+      expect(saiMenuValues(tester, fixed).last, fixed ? 50000 : 5);
       expect(find.byKey(const ValueKey('listing-sai-total')), findsNothing);
-      for (final action in ['معاينة', 'حفظ مسودة', 'نشر الإعلان']) {
+      for (final action in ['معاينة', 'نشر الإعلان']) {
         if (action != 'نشر الإعلان') {
           await tester.tap(find.byTooltip('خيارات المسودة'));
           await tester.pumpAndSettle();
@@ -486,10 +490,7 @@ void main() {
         expect(find.text('القسم قبل الإرسال'), findsNothing);
         expect(repository.writes, isEmpty);
       }
-      await tester.ensureVisible(fee);
-      await tester.enterText(fee, fixed ? '50000' : '5');
-      await tester.pumpAndSettle();
-      expect(fieldError(), isNull);
+      await chooseSai(tester, fixed, fixed ? '50,000 ريال سعودي' : '5%');
       expect(find.text('حصة المنصة 10% وهي 5,000 ريال سعودي من سعي المعلن الذي هو 50,000 ريال سعودي'), findsOneWidget);
       await tester.tap(find.byTooltip('خيارات المسودة'));
       await tester.pumpAndSettle();

@@ -13,6 +13,43 @@ void main() {
       validatePropertySaiInput(purpose: purpose, fixed: fixed, value: value,
           basis: basis, policyMaximumPercent: max, currency: currency);
 
+  test('version 2 choices are exact, use first-month rent and keep explicit zero distinct', () {
+    for (final purpose in ['sale','rent']) {
+      final rates = listingSaiChoices(purpose, false, 100000, null);
+      expect(rates, purpose == 'sale' ? [0,1,2,3,4,5] : [0,5,10,20,25,50,75,100]);
+      expect(listingSaiChoices(purpose, true, 100000, null),
+          [for (final rate in rates) rate * 1000]);
+      for (final fixed in [false,true]) {
+        final zero = PropertySaiQuote.calculate(policy, 0, 100000,
+            fixedAmount: fixed ? 0 : null, purpose: purpose, menuSelection: true)!;
+        expect(zero.total, 500); expect(zero.platform, 500); expect(zero.net, 0);
+        expect(PropertySaiQuote.calculate(policy, 0.1, 100000, fixedAmount: fixed ? 1 : null,
+            purpose: purpose, menuSelection: true), isNull);
+      }
+    }
+    expect(listingSaiChoices('sale', true, 16.40, null), [0,.16,.32,.49,.65,.82]);
+    expect(listingSaiChoices('sale', true, .01, null), [0]);
+    expect(listingSaiChoices('rent', true, 2000000000000, null).last, 500000000000);
+    expect(listingSaiBasis('sale', 'YER_NEW', 1050.05), 'sale|YER_NEW|1050.05');
+    expect(listingSaiBasis('sale', 'USD', 1.005), isNull);
+  });
+
+  test('confirmed server terms bind the selection mode to its basis and denomination', () {
+    final terms = <String, dynamic>{
+      'configured':true, 'sai_policy_version':2, 'purpose':'sale', 'sai_amount_type':'percentage',
+      'selection_amount_type':'fixed','selection_currency':'YER_NEW','selection_basis_amount':'100000.00',
+      'source_mode':'platform_fallback','requested_broker_rate_percent':0,'sai_rate_percent':0.5,
+    };
+    final zero = PropertySaiManagement.fromJson(terms);
+    expect(zero.confirmedFor('sale','YER_NEW',100000),isTrue);
+    expect(zero.selectedValue,0);
+    expect(zero.confirmedFor('sale','YER',100000),isFalse);
+    expect(zero.confirmedFor('sale','YER_NEW',99999),isFalse);
+    expect(PropertySaiManagement.fromJson({...terms,'sai_policy_version':1}).confirmedFor('sale','YER_NEW',100000),isFalse);
+    expect(PropertySaiManagement.fromJson({...terms,'selection_amount_type':'percentage','requested_broker_rate_percent':0.1})
+        .confirmedFor('sale','YER_NEW',100000),isFalse);
+  });
+
   test('percentage uses the lower of the business cap and server policy', () {
     expect(error('٥', fixed: false), isNull);
     expect(error('5.01', fixed: false), contains('5%'));

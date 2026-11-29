@@ -2,7 +2,7 @@ name: Alazzi broker preview
 
 on:
   push:
-    branches: ['العزي', 'work/alazzi-marketplace-1847', 'work/alazzi-account-smart-search-1848', 'work/alazzi-ui-parity-1849', 'work/alazzi-category-filters-1851', 'work/alazzi-polish-1853']
+    branches: ['العزي', 'work/alazzi-marketplace-1847', 'work/alazzi-account-smart-search-1848', 'work/alazzi-ui-parity-1849', 'work/alazzi-category-filters-1851', 'work/alazzi-polish-1853', 'work/alazzi-support-sanaa-1857']
     paths:
       - 'mobile_app/**'
       - 'backend-api-runtime/**'
@@ -56,6 +56,7 @@ jobs:
         run: >-
           php artisan test tests/Feature/BrokerExperienceApiTest.php
           tests/Feature/Stage11MessagingNotificationsApiTest.php
+          tests/Feature/Stage10CommunitySupportApiTest.php
           tests/Feature/Branch2RecoveryTest.php
           tests/Feature/ActiveWaveDiscoveryTest.php
           tests/Feature/Phase3BuyerDiscoveryFavoritesApiTest.php
@@ -70,6 +71,8 @@ jobs:
           tests/Feature/EmailLoginAndNameTest.php
           tests/Feature/SpokenSearchCityTest.php
           tests/Feature/Phase04GovernoratesTest.php
+          tests/Feature/UatSupportTeamAdministrationApiTest.php
+          tests/Feature/UatListingSupportClaimApiTest.php
           tests/Feature/UatAccountTypesBrokerKycApiTest.php
           --display-warnings --fail-on-warning --fail-on-risky
       - name: Exercise the broker API on PostgreSQL and PostGIS
@@ -95,6 +98,8 @@ jobs:
           tests/Feature/EmailLoginAndNameTest.php
           tests/Feature/SpokenSearchCityTest.php
           tests/Feature/Phase04GovernoratesTest.php
+          tests/Feature/UatSupportTeamAdministrationApiTest.php
+          tests/Feature/UatListingSupportClaimApiTest.php
           tests/Feature/UatAccountTypesBrokerKycApiTest.php
           --display-warnings --fail-on-warning --fail-on-risky
 
@@ -139,6 +144,8 @@ jobs:
           test/broker_experience_ui_test.dart
           test/listing_card_parity_test.dart
           test/private_listing_card_photo_test.dart
+          test/offline_http_storage_test.dart
+          test/buyer_loading_recovery_test.dart
           test/broker_listing_assistant_test.dart
           test/branch2_voice_test.dart
           test/broker_convenience_test.dart
@@ -196,7 +203,7 @@ jobs:
       - name: Test the Sections tab, category filters and navigation
         if: >-
           ${{ !cancelled() && steps.analyze.outcome == 'success' &&
-              (github.ref_name == 'work/alazzi-category-filters-1851' || github.ref_name == 'work/alazzi-polish-1853' || github.ref_name == 'العزي') }}
+              (github.ref_name == 'work/alazzi-category-filters-1851' || github.ref_name == 'work/alazzi-polish-1853' || github.ref_name == 'work/alazzi-support-sanaa-1857' || github.ref_name == 'العزي') }}
         run: |
           flutter test --no-pub --reporter expanded \
             test/marketplace_categories_screen_test.dart \

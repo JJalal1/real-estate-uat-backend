@@ -84,7 +84,7 @@ class ListingDescriptionComposer
         if (($facts[$moneyKey] ?? 0) > 0) {
             $value = $read($moneyKey);
             // Missing currency is left unstated rather than assumed in ad copy.
-            $currency = isset($facts['currency']) ? ' '.(['YER'=>'ريال', 'USD'=>'دولار أمريكي', 'SAR'=>'ريال سعودي'][$read('currency')] ?? $facts['currency']) : '';
+            $currency = isset($facts['currency']) ? ' '.(['YER'=>'ريال', 'YER_NEW'=>'ريال يمني جديد', 'USD'=>'دولار أمريكي', 'SAR'=>'ريال سعودي'][$read('currency')] ?? $facts['currency']) : '';
             $price = ($purpose === 'rent' ? 'الإيجار الشهري ' : 'السعر ').$this->number($value).$currency;
         }
         $requirements = [];
@@ -98,7 +98,7 @@ class ListingDescriptionComposer
             $fee = 'السعي بنسبة '.$this->number($read('broker_sai_rate_percent')).'%';
         } elseif (($facts['sai_amount_type'] ?? '') === 'fixed' && ($facts['fixed_sai_amount'] ?? 0) > 0) {
             $read('sai_amount_type');
-            $fee = 'السعي '.$this->number($read('fixed_sai_amount')).(isset($facts['currency']) ? ' '.(['YER'=>'ريال', 'USD'=>'دولار أمريكي', 'SAR'=>'ريال سعودي'][$facts['currency']] ?? $facts['currency']) : '');
+            $fee = 'السعي '.$this->number($read('fixed_sai_amount')).(isset($facts['currency']) ? ' '.(['YER'=>'ريال', 'YER_NEW'=>'ريال يمني جديد', 'USD'=>'دولار أمريكي', 'SAR'=>'ريال سعودي'][$facts['currency']] ?? $facts['currency']) : '');
         }
         $parts = array_filter([$lead, implode(' و', $layout), implode(' و', $amenities), $price, implode('، ', $requirements), $fee]);
         $text = implode('. ', array_map(fn ($part) => rtrim(trim($part), '.، '), $parts));

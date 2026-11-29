@@ -20,6 +20,7 @@ Future<bool> showPropertySaiConfigurationSheet(
 }) async {
   final initial = await repository.saiForEditor(propertyId);
   if (initial.management == null) throw StateError('تعذر تحميل سياسة السعي. أعد المحاولة.');
+  final policy = await repository.saiPolicy(purpose);
   if (!context.mounted) return false;
 
   return await AppBottomSheet.show<bool>(
@@ -30,6 +31,7 @@ Future<bool> showPropertySaiConfigurationSheet(
           purpose: purpose,
           basis: basis,
           initial: initial,
+          policy: policy,
           currency: currency,
         ),
       ) ??
@@ -42,6 +44,7 @@ class _SaiConfigurationBody extends StatefulWidget {
     required this.propertyId,
     required this.purpose,
     required this.initial,
+    required this.policy,
     required this.basis,
     required this.currency,
   });
@@ -50,6 +53,7 @@ class _SaiConfigurationBody extends StatefulWidget {
   final int propertyId;
   final String purpose;
   final PropertySaiEnvelope initial;
+  final PropertySaiManagement policy;
   final double basis;
   final String currency;
 
@@ -64,28 +68,30 @@ class _SaiConfigurationBodyState extends State<_SaiConfigurationBody> {
   String? _payer;
   bool _busy = false;
   String? _error;
-  PropertySaiManagement? _editablePolicy;
-
-  PropertySaiManagement get management => _editablePolicy ?? widget.initial.management!;
+  bool _preserve = false, _chosen = false;
+  PropertySaiManagement get management => _preserve ? widget.initial.management! : widget.policy;
 
   bool get isSale => widget.purpose == 'sale';
-  bool get historicalFixed => management.hasHistoricalFixedTerms;
+  bool get historicalFixed => _preserve && management.hasHistoricalFixedTerms;
   double get enteredRate => parseSaiNumber(_rateController.text) ?? double.nan;
   double get enteredAmount => parseSaiNumber(_amountController.text) ?? double.nan;
   bool get fixed => !historicalFixed && _amountType == 'fixed';
   PropertySaiQuote? get quote => PropertySaiQuote.calculate(management, historicalFixed ? (management.effectiveFixedRate ?? double.nan) : enteredRate, widget.basis,
-      fixedAmount: fixed ? enteredAmount : null, purpose: widget.purpose);
+      fixedAmount: fixed ? enteredAmount : null, purpose: widget.purpose, menuSelection: true, keepConfiguredShare: _preserve);
   bool get custom => !historicalFixed && quote != null && !quote!.fallback;
 
   @override
   void initState() {
     super.initState();
-    final currentRequested = management.requestedBrokerRatePercent;
+    _preserve = widget.initial.management!.confirmedFor(widget.purpose, widget.currency, widget.basis);
+    _chosen = _preserve;
+    final currentRequested = _preserve ? management.requestedBrokerRatePercent : null;
     _rateController = TextEditingController(
       text: currentRequested == null ? '' : _formatRate(currentRequested),
     );
-    _amountController = TextEditingController(text: management.fixedAmount?.toString() ?? '');
-    _amountType = management.configured ? management.amountType : 'fixed';
+    _amountType = _preserve ? management.selectionAmountType ?? management.amountType : 'fixed';
+    final amount = _preserve ? management.fixedAmount ?? (_amountType == 'fixed' && currentRequested == 0 ? 0 : null) : null;
+    _amountController = TextEditingController(text: amount?.toString() ?? '');
     _payer = isSale ? 'buyer' : 'tenant';
   }
 
@@ -120,13 +126,14 @@ class _SaiConfigurationBodyState extends State<_SaiConfigurationBody> {
               ListingSaiSection(
                 purpose: widget.purpose, policy: management, basis: widget.basis,
                 rateController: _rateController, amountController: _amountController, amountType: _amountType,
-                currency: widget.currency,
+                currency: widget.currency, choiceConfirmed: _chosen, keepConfiguredShare: _preserve,
                 onEditHistoricalTerms: _editHistoricalTerms,
-                accepted: false, enabled: !_busy, onChanged: () => setState(() => _error = null),
+                accepted: false, enabled: !_busy, onChanged: () => setState(() { _chosen = true; _error = null; }),
                 onAcceptanceChanged: (_) {}, onRetry: () {},
                 onAmountTypeChanged: (value) => setState(() {
-                  _amountType = value; _error = null;
-                  if (fixed) { _rateController.clear(); } else { _amountController.clear(); }
+                  if (_amountType == value) return;
+                  _amountType = value; _error = null; _chosen = false; _preserve = false;
+                  _rateController.clear(); _amountController.clear();
                 }),
               ),
               const SizedBox(height: AppSpacing.s16),
@@ -179,22 +186,11 @@ class _SaiConfigurationBodyState extends State<_SaiConfigurationBody> {
     );
   }
 
-  Future<void> _editHistoricalTerms() async {
-    setState(() { _busy = true; _error = null; });
-    try {
-      final policy = await widget.repository.saiPolicy(widget.purpose);
-      if (!mounted) return;
-      setState(() {
-        _editablePolicy = policy;
-        _amountType = 'fixed';
-        _rateController.clear();
-        _amountController.clear();
-      });
-    } catch (error) {
-      if (mounted) setState(() => _error = friendlyApiError(error));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  void _editHistoricalTerms() {
+    setState(() {
+      _preserve = false; _chosen = false; _error = null;
+      _amountController.clear(); _rateController.clear();
+    });
   }
 
   Future<void> _save(String? decision) async {
@@ -205,6 +201,11 @@ class _SaiConfigurationBodyState extends State<_SaiConfigurationBody> {
     }
 
     final rate = enteredRate;
+    final selected = fixed ? enteredAmount : rate;
+    if (!_chosen || (!_preserve && !listingSaiChoices(widget.purpose, fixed, widget.basis, management.brokerMaxRatePercent).contains(selected))) {
+      setState(() => _error = 'اختر السعي من القائمة.');
+      return;
+    }
     final validation = validatePropertySaiInput(
       purpose: widget.purpose,
       fixed: fixed,
@@ -213,14 +214,14 @@ class _SaiConfigurationBodyState extends State<_SaiConfigurationBody> {
       basis: widget.basis,
       policyMaximumPercent: management.brokerMaxRatePercent,
       currency: widget.currency,
-      zeroFallbackRate: management.effectiveFixedRate,
+      zeroFallbackRate: _preserve ? management.effectiveFixedRate : 0.5,
     );
     if (validation != null || quote == null) {
       setState(() => _error = validation ?? 'تعذر حساب السعي، راجع سياسة الإعلان.');
       return;
     }
 
-    if (historicalFixed) {
+    if (_preserve && (historicalFixed || management.platformTermsStatus == 'accepted' && decision != 'reject')) {
       Navigator.pop(context, true);
       return;
     }
@@ -232,6 +233,7 @@ class _SaiConfigurationBodyState extends State<_SaiConfigurationBody> {
       final result = await widget.repository.configureSai(
         widget.propertyId,
         payer: payer,
+        choiceBasis: listingSaiBasis(widget.purpose, widget.currency, widget.basis),
         brokerRatePercent: fixed ? null : rate,
         amountType: fixed ? 'fixed' : 'percentage',
         fixedAmount: fixed ? enteredAmount : null,
