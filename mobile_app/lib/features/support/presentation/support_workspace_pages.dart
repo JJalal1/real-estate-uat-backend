@@ -228,7 +228,9 @@ class _SupportTeamScreenState extends ConsumerState<SupportTeamScreen> {
 
   Future<void> _refresh() async {
     if (!mounted || !_scope.isCurrent) return;
-    setState(() => _future = _load());
+    setState(() {
+      _future = _load();
+    });
     try { await _future; } catch (_) { /* The view shows the retry action. */ }
   }
 
@@ -349,7 +351,9 @@ class _SupportTeamScreenState extends ConsumerState<SupportTeamScreen> {
                 if (snapshot.hasError) {
                   return ListTile(title: Text(friendlyApiError(snapshot.error!)),
                     trailing: IconButton(tooltip: 'إعادة المحاولة', icon: const Icon(Icons.refresh),
-                      onPressed: () => update(() => activity = _memberActivity(member, period))));
+                      onPressed: () => update(() {
+                        activity = _memberActivity(member, period);
+                      })));
                 }
                 final value = snapshot.data;
                 if (value == null) return const ListTile(title: Text('العضو غير متاح ضمن فريقك الآن.'));
@@ -368,13 +372,21 @@ class _SupportTeamScreenState extends ConsumerState<SupportTeamScreen> {
               leading: const Icon(Icons.toggle_on_outlined), title: const Text('تعديل التوفر'),
               onTap: () async {
                 await _manageMember(member);
-                if (pageContext.mounted) update(() => activity = _memberActivity(member, period));
+                if (pageContext.mounted) {
+                  update(() {
+                    activity = _memberActivity(member, period);
+                  });
+                }
               })),
             if (member.openTasks > 0)
               Card(child: ListTile(leading: const Icon(Icons.move_to_inbox_outlined), title: const Text('إعادة توزيع المهام'),
                 onTap: () async {
                   await _redistribute(member);
-                  if (pageContext.mounted) update(() => activity = _memberActivity(member, period));
+                  if (pageContext.mounted) {
+                    update(() {
+                      activity = _memberActivity(member, period);
+                    });
+                  }
                 })),
           ]),
         )),
