@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Governorate;
 use App\Models\Property;
 use App\Models\User;
+use App\Services\SavedPropertySearchService;
 use App\Services\YemenGovernorateCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -71,26 +72,66 @@ class Phase04GovernoratesTest extends TestCase
     {
         $user = User::create(['name' => 'Governorate fixture', 'email' => 'gov@example.invalid', 'password' => 'fixture-only']);
         $ids = [];
-        foreach ([[15.3694, 44.191, 'صنعاء'], [15.46, 44.36, 'صنعاء'], [13.9667, 44.1833, 'صنعاء، نص لا يغيّر النقطة']] as [$lat, $lon, $address]) {
+        foreach ([[15.3694, 44.191, null], [15.46, 44.36, null], [13.9667, 44.1833, 'صنعاء، نص لا يغيّر النقطة']] as [$lat, $lon, $address]) {
             $ids[] = Property::create(['user_id' => $user->id, 'title' => 'تجريبي', 'description' => 'وهمي', 'type' => 'house', 'purpose' => 'rent',
                 'price' => 100000, 'monthly_rent' => 100000, 'currency' => 'YER', 'address' => $address,
                 'latitude' => $lat, 'longitude' => $lon, 'status' => 'published', 'review_status' => 'approved',
                 'availability_status' => 'available', 'availability_confirmed_at' => now(), 'availability_due_at' => now()->addDays(7)])->id;
         }
+        $this->assertDatabaseCount('geo_cells', 0);
         if (DB::getDriverName() === 'pgsql') {
             DB::statement('UPDATE properties SET location=ST_SetSRID(ST_MakePoint(longitude,latitude),4326)::geography');
         }
-        foreach (['AMANAT_AL_ASIMAH', 'SANAA', 'IBB'] as $i => $code) {
+        $savedSearches = app(SavedPropertySearchService::class);
+        $sanaa = [$ids[0], $ids[1]];
+        foreach (['AMANAT_AL_ASIMAH', 'SANAA', 'IBB'] as $code) {
             $query = http_build_query(['ranked_search' => 1, 'governorate_code' => $code]);
-            $expected = $code === 'IBB' ? [$ids[2]] : [$ids[0],$ids[1]];
+            $expected = $code === 'IBB' ? [$ids[2]] : $sanaa;
             $list = $this->getJson('/api/properties?'.$query)->assertOk()->assertJsonPath('meta.exact_total',count($expected))->json();
             $this->assertEqualsCanonicalizing($expected,array_column($list['data'],'id'));
-            $this->assertSame(count($expected), app(\App\Services\SavedPropertySearchService::class)->matchingCount(['governorate_code'=>$code]));
+            $this->assertSame(count($expected), $savedSearches->matchingCount(['governorate_code' => $code]));
             $this->assertSame($code === 'IBB' ? 'IBB' : 'SANAA',app(\App\Services\SmartSearchService::class)->validate(['governorate_code'=>$code])['governorate_code']);
             $this->assertSame($list,$this->getJson('/api/properties/nearby?'.$query)->assertOk()->json());
             $rows = $this->getJson('/api/marketplace?governorate_code='.$code)->assertOk()->json('data.sections.latest');
             $this->assertEqualsCanonicalizing($expected,array_column($rows,'id'));
         }
+
+        $home = $this->getJson('/api/marketplace')->assertOk()
+            ->assertJsonPath('data.context.governorate_code', 'SANAA')->json('data.sections.latest');
+        $this->assertEqualsCanonicalizing($sanaa, array_column($home, 'id'));
+
+        foreach (['صنعاء', 'أمانة العاصمة'] as $name) {
+            $filters = ['governorate' => $name];
+            $query = http_build_query($filters);
+            $list = $this->getJson('/api/properties?'.$query)->assertOk()->json('data');
+            $this->assertEqualsCanonicalizing($sanaa, array_column($list, 'id'));
+            $nearby = $this->getJson('/api/properties/nearby?'.http_build_query($filters + [
+                'latitude' => 15.3694, 'longitude' => 44.191, 'viewport' => 1,
+                'south' => 13, 'west' => 43, 'north' => 16, 'east' => 45,
+            ]))->assertOk()->json('data');
+            $this->assertEqualsCanonicalizing($sanaa, array_column($nearby, 'id'));
+            $home = $this->getJson('/api/marketplace?'.$query)->assertOk()
+                ->assertJsonPath('data.context.governorate_code', 'SANAA')->json('data.sections.latest');
+            $this->assertEqualsCanonicalizing($sanaa, array_column($home, 'id'));
+            $this->assertEqualsCanonicalizing($sanaa, $savedSearches->queryFor($filters)->pluck('id')->all());
+            $textOnly = ['search' => $name];
+            $list = $this->getJson('/api/properties?'.http_build_query($textOnly))->assertOk()->json('data');
+            $this->assertEqualsCanonicalizing($sanaa, array_column($list, 'id'));
+            $this->assertEqualsCanonicalizing($sanaa, $savedSearches->queryFor($textOnly)->pluck('id')->all());
+        }
+
+        foreach (['صنعاء', 'أمانة العاصمة', 'مدينة صنعا', 'مدينة سنعا'] as $place) {
+            $approximate = $place === 'مدينة سنعا';
+            $query = http_build_query(['search' => $place, 'ranked_search' => 1, 'ranking_version' => 2]);
+            $list = $this->getJson('/api/properties?'.$query)->assertOk()
+                ->assertJsonPath('meta.exact_total', $approximate ? 0 : 2)->json();
+            $this->assertEqualsCanonicalizing($sanaa, array_column($list['data'], 'id'));
+            $this->assertSame($list, $this->getJson('/api/properties/nearby?'.$query)->assertOk()->json());
+            foreach ($list['data'] as $row) {
+                $this->assertSame($approximate ? 'nearby' : 'exact', $row['discovery_match']['kind']);
+            }
+        }
+
         $before = Property::findOrFail($ids[2]);
         $before->update(['address' => 'محافظة أخرى، شارع افتراضي']);
         $this->getJson('/api/properties?ranked_search=1&governorate_code=IBB')->assertOk()->assertJsonPath('data.0.id', $ids[2]);

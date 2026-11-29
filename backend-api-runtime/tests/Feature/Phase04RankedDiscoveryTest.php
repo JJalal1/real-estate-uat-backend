@@ -184,7 +184,7 @@ class Phase04RankedDiscoveryTest extends TestCase
 
     public function test_registry_alias_and_typo_are_explained_without_merging_valid_similar_names(): void
     {
-        $city = Governorate::firstOrCreate(['name_ar' => 'صنعاء'], ['code' => 'p4-sanaa', 'is_active' => true]);
+        $city = Governorate::where('code', 'SANAA')->firstOrFail();
         $city->update(['name_en' => 'Sanaa', 'is_active' => true]);
         $row = $this->listing(['address' => 'صنعاء', 'price' => 100000]);
         foreach (['صنعاء', 'صنعا', 'Sanaa'] as $name) {
@@ -236,7 +236,7 @@ class Phase04RankedDiscoveryTest extends TestCase
 
     public function test_empty_named_neighborhood_uses_recorded_boundary_and_same_name_other_city_stays_scoped(): void
     {
-        $sanaa = Governorate::firstOrCreate(['name_ar' => 'صنعاء'], ['code' => 'p4-sanaa', 'is_active' => true]);
+        $sanaa = Governorate::where('code', 'SANAA')->firstOrFail();
         $taiz = Governorate::firstOrCreate(['name_ar' => 'تعز'], ['code' => 'p4-taiz', 'is_active' => true]);
         $a = $this->cell(['governorate_id' => $sanaa->id, 'code' => 'p4-a', 'name_ar' => 'حي المرحلة الرابعة', 'name_en' => 'Old quarter',
             'is_active' => true, 'boundary_json' => ['type' => 'Polygon', 'coordinates' => [$this->ring]]]);

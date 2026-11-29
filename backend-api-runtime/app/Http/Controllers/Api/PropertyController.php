@@ -21,6 +21,7 @@ use App\Services\ListingWorkflowService;
 use App\Services\PropertyAssetService;
 use App\Services\PropertyIdentityService;
 use App\Services\PropertySaiService;
+use App\Services\SanaaRegion;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
@@ -289,15 +290,20 @@ class PropertyController extends Controller
         unset($filters['latitude'], $filters['longitude'], $filters['accuracy_m']);
         $discovery->validateGeometry($filters);
         $filters = app(\App\Services\DynamicPropertySchema::class)->filters($filters);
-        $context = app(\App\Services\MarketplaceContextService::class)->resolve($v);
+        $regionalContext = $v;
+        if (! isset($regionalContext['governorate_code']) && SanaaRegion::matchesGovernorateName($regionalContext['governorate'] ?? '')) {
+            $regionalContext['governorate_code'] = SanaaRegion::CODE;
+        }
+        $context = app(\App\Services\MarketplaceContextService::class)->resolve($regionalContext);
         $context['purpose'] = $filters['purpose'] ?? null;
         $context['filters'] = $filters;
         $base = $this->publicQuery()->without('images');
         if ($context['governorate_code'] === null) $base->whereRaw('1=0');
         else {
             $regionalFilters = array_replace($filters, ['governorate' => $context['governorate']]);
-            // New explicit picker/GPS identities are exact; old name-only clients retain their contract.
-            if (isset($v['governorate_code']) || isset($v['latitude'], $v['longitude'])) $regionalFilters['governorate_code'] = $context['governorate_code'];
+            if ($context['governorate_code'] === SanaaRegion::CODE || isset($v['governorate_code']) || isset($v['latitude'], $v['longitude'])) {
+                $regionalFilters['governorate_code'] = $context['governorate_code'];
+            }
             $this->applyFilters($base, $regionalFilters);
         }
         $sectionRows = [];

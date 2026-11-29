@@ -1,7 +1,7 @@
 name: Phase04 maps and ranked search
 on:
   push:
-    branches: [work/phase04-maps-search-20261117]
+    branches: [work/phase04-maps-search-20261117, work/alazzi-sanaa-property-regions]
     paths: ['mobile_app/**', 'backend-api-runtime/**', 'scripts/verify_phase04_apk.py', '.github/workflows/phase04-maps-search.yml']
   pull_request:
     types: [synchronize]
@@ -64,9 +64,19 @@ jobs:
         run: php artisan test tests/Feature/Phase04RankedDiscoveryTest.php tests/Feature/Phase04GovernoratesTest.php tests/Feature/Phase04RegionalFixturesTest.php tests/Feature/UatCityDemoSeedTest.php tests/Feature/Wave3MarketplacePurposeTest.php tests/Feature/Wave3MarketplaceApiTest.php --display-warnings --fail-on-warning --fail-on-risky
       - name: Small affected search regression
         run: php artisan test tests/Feature/DiscoverySearchQualityTest.php tests/Feature/SpokenSearchCityTest.php tests/Feature/Wave01SharedFiltersTest.php --display-warnings --fail-on-warning --fail-on-risky
+      - name: Verify Sana'a listing attribution across operations and finance
+        if: github.ref_name == 'work/alazzi-sanaa-property-regions'
+        run: >-
+          php artisan test
+          tests/Feature/PropertyGovernoratesTest.php
+          tests/Feature/UatGeneralManagerInsightsApiTest.php
+          tests/Feature/UatSupportTeamAdministrationApiTest.php
+          tests/Feature/FinancialV1ApiTest.php
+          tests/Feature/Branch2LocationTest.php
+          --display-warnings --fail-on-warning --fail-on-risky
   mobile:
     name: Flutter ranked search contracts
-    if: github.event_name == 'push' || (github.event.number == 193 && github.head_ref == 'work/map-search-ux-1820-20261117' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.ref_name == 'work/phase04-maps-search-20261117' || (github.event.number == 193 && github.head_ref == 'work/map-search-ux-1820-20261117' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

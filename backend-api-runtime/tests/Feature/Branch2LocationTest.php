@@ -1,6 +1,7 @@
 <?php
 namespace Tests\Feature;
 
+use App\Models\Governorate;
 use App\Services\GeocodingGateway;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
@@ -26,6 +27,28 @@ class Branch2LocationTest extends TestCase
             ->assertJsonPath('data.neighborhood','حي صناعي')->assertJsonPath('data.street',null)
             ->assertJsonPath('data.field_sources.neighborhood','nominatim')->assertJsonPath('data.requires_review',true);
         $this->assertStringContainsString('no-store',$response->headers->get('Cache-Control'));
+    }
+
+    public function test_both_sanaa_areas_suggest_the_same_governorate_and_keep_local_address_details(): void
+    {
+        $sanaa = Governorate::query()->updateOrCreate(['code' => 'SANAA'], [
+            'name_ar' => 'صنعاء', 'name_en' => 'Sanaa', 'is_active' => true,
+        ]);
+        $address = $this->address();
+        $address['address']['road'] = 'شارع صناعي';
+        Http::fake(['*nominatim*' => Http::response($address)]);
+
+        foreach ([[15.3694, 44.191], [15.46, 44.36]] as [$latitude, $longitude]) {
+            $this->postJson('/api/regions/reverse-address', compact('latitude', 'longitude'))->assertOk()
+                ->assertJsonPath('data.governorate', 'صنعاء')
+                ->assertJsonPath('data.governorate_id', $sanaa->id)
+                ->assertJsonPath('data.latitude', $latitude)
+                ->assertJsonPath('data.longitude', $longitude)
+                ->assertJsonPath('data.district', 'مديرية صناعية')
+                ->assertJsonPath('data.neighborhood', 'حي صناعي')
+                ->assertJsonPath('data.street', 'شارع صناعي');
+            $this->travel(2)->seconds();
+        }
     }
     public function test_landmarks_have_traceable_osm_source_and_calculated_straight_line_distance(): void
     {

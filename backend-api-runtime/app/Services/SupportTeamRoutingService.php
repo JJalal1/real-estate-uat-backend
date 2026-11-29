@@ -186,7 +186,7 @@ class SupportTeamRoutingService
         }
         if ($property?->geo_cell_id && Schema::hasTable('geo_cells')) {
             $id = DB::table('geo_cells')->where('id', $property->geo_cell_id)->value('governorate_id');
-            if ($id) return (int) $id;
+            if ($id) return app(PropertyGovernorates::class)->canonicalId((int) $id);
         }
 
         return $this->governorateIdFromName($property?->address);

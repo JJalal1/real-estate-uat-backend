@@ -12,7 +12,10 @@ use Illuminate\Support\Facades\DB;
 
 class SupportTeamStatistics
 {
-    public function __construct(private readonly SupportTeamRoutingService $routing) {}
+    public function __construct(
+        private readonly SupportTeamRoutingService $routing,
+        private readonly PropertyGovernorates $propertyGovernorates,
+    ) {}
 
     public function forManager(User $actor, string $from, string $to): array
     {
@@ -61,16 +64,12 @@ class SupportTeamStatistics
         }
         $lastActivity = DB::query()->fromSub($periodActivity, 'activity')->groupBy('support_team_id')
             ->selectRaw('support_team_id, MAX(happened_at) AS latest')->pluck('latest', 'support_team_id');
-        $province = DB::raw('COALESCE(review.governorate_id, cell.governorate_id)');
         $published = DB::table('properties as property')
-            ->leftJoin('geo_cells as cell', 'cell.id', '=', 'property.geo_cell_id')
-            ->leftJoin('support_tasks as review', function ($join): void {
-                $join->on('review.source_id', '=', 'property.id')->where('review.source_type', 'listing_review');
-            })
-            ->whereIn($province, $teams->pluck('governorate_id')->filter()->unique()->all())
+            ->joinSub($this->propertyGovernorates->query(), 'region', 'region.id', '=', 'property.id')
+            ->whereIn('region.governorate_id', $teams->pluck('governorate_id')->filter()->unique()->all())
             ->where('property.published_at', '>=', $start)->where('property.published_at', '<', $end)
-            ->selectRaw('COALESCE(review.governorate_id, cell.governorate_id) AS governorate_id, COUNT(*) AS total')
-            ->groupBy($province)->pluck('total', 'governorate_id');
+            ->selectRaw('region.governorate_id, COUNT(*) AS total')
+            ->groupBy('region.governorate_id')->pluck('total', 'governorate_id');
 
         $escalations = DB::table('support_task_events as e')->join('support_tasks as t','t.id','=','e.support_task_id')
             ->whereIn('t.support_team_id',$teams->modelKeys())->whereNotIn('t.source_type',['contact_followup','account_verification','archived_correction'])->whereIn('e.event',['escalated','escalated_to_executive'])
@@ -151,13 +150,7 @@ class SupportTeamStatistics
 
     public function provinceProperties(array $governorates): \Illuminate\Database\Eloquent\Builder
     {
-        $ids = DB::table('properties as p')
-            ->leftJoin('geo_cells as cell', 'cell.id', '=', 'p.geo_cell_id')
-            ->leftJoin('support_tasks as review', fn ($join) => $join->on('review.source_id', '=', 'p.id')
-                ->where('review.source_type', 'listing_review'))
-            ->whereIn(DB::raw('COALESCE(review.governorate_id, cell.governorate_id)'), $governorates)
-            ->select('p.id');
-        return Property::query()->whereIn('id', $ids);
+        return Property::query()->whereIn('properties.id', $this->propertyGovernorates->ids($governorates));
     }
 
     private function bounds(string $from, string $to): array

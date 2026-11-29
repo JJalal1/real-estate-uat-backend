@@ -170,6 +170,11 @@ class RankedPropertyDiscoveryService
 
     private function applyRecordedGovernorate(Builder $query, array $place): void
     {
+        if ($place['code'] === SanaaRegion::CODE) {
+            $this->filters->apply($query, ['governorate_code' => SanaaRegion::CODE]);
+
+            return;
+        }
         $query->where(function (Builder $region) use ($place): void {
             $this->filters->apply($region, ['governorate' => $place['name']]);
             $region->orWhere(function (Builder $legacy) use ($place): void {
@@ -336,6 +341,9 @@ class RankedPropertyDiscoveryService
         }
         if ($place === null) {
             return null;
+        }
+        if (($place['code'] ?? null) === SanaaRegion::CODE) {
+            return app(YemenGovernorateCatalog::class)->feature(SanaaRegion::CODE)['geometry'] ?? null;
         }
         $cells = GeoCell::query()->where('is_active', true);
         $place['kind'] === 'cell' ? $cells->where('id', $place['id']) : $cells->where('governorate_id', $place['id']);

@@ -8,6 +8,7 @@ use App\Models\PropertyPlatformReceivable;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\CurrencyTotals;
+use App\Services\PropertyGovernorates;
 use App\Services\ReceivableFollowUpService;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
@@ -21,6 +22,7 @@ class PropertyFinanceAdminController extends Controller
     public function __construct(
         private readonly AuditLogService $audit,
         private readonly ReceivableFollowUpService $followUp,
+        private readonly PropertyGovernorates $governorates,
     ) {}
 
     public function summary(Request $request): JsonResponse
@@ -71,6 +73,8 @@ class PropertyFinanceAdminController extends Controller
         $advertiserIds=(clone $terms)->pluck('d.advertiser_user_id')->unique()->values();
 
         $deals=(clone $terms)
+            ->leftJoinSub($this->governorates->query(), 'region', 'region.id', '=', 'p.id')
+            ->leftJoin('governorates as g', 'g.id', '=', 'region.governorate_id')
             ->leftJoin('users as buyer','buyer.id','=','d.buyer_user_id')
             ->leftJoin('users as advertiser','advertiser.id','=','d.advertiser_user_id')
             ->select(['d.id','d.property_agreement_id','d.property_id','p.title as property_title','d.transaction_type','d.advertiser_type','d.currency','d.base_amount','d.sai_total_amount','d.sai_payer','d.platform_share_amount','d.advertiser_sai_share_amount','d.frozen_at','buyer.name as buyer_name','advertiser.name as advertiser_name','g.name_ar as governorate_name'])
@@ -186,16 +190,16 @@ class PropertyFinanceAdminController extends Controller
     private function termsQuery(array $filters): Builder
     {
         $q=DB::table('property_deal_financial_terms as d')
-            ->join('properties as p','p.id','=','d.property_id')
-            ->leftJoin('geo_cells as gc','gc.id','=','p.geo_cell_id')
-            ->leftJoin('governorates as g','g.id','=','gc.governorate_id');
+            ->join('properties as p','p.id','=','d.property_id');
         $period=$filters['period']??'30d';
         if($period==='day')$q->where('d.frozen_at','>=',now()->startOfDay());
         elseif($period==='7d')$q->where('d.frozen_at','>=',now()->subDays(7));
         elseif($period==='30d')$q->where('d.frozen_at','>=',now()->subDays(30));
         if(!empty($filters['transaction_type']))$q->where('d.transaction_type',$filters['transaction_type']);
         if(!empty($filters['advertiser_type']))$q->where('d.advertiser_type',$filters['advertiser_type']);
-        if(!empty($filters['governorate_id']))$q->where('gc.governorate_id',(int)$filters['governorate_id']);
+        if (isset($filters['governorate_id'])) {
+            $q->whereIn('d.property_id', $this->governorates->ids([(int) $filters['governorate_id']]));
+        }
         return $q;
     }
 
