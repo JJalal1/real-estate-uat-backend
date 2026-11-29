@@ -430,6 +430,7 @@ class PropertyFinancialService
             $receivable->save();
             $this->allocation($payment, 'receivable_payment', null, $applied);
             if ($receivable->status === 'paid') {
+                app(ReceivableFollowUpService::class)->markSettled($receivable, $reviewer);
                 DB::table('property_financial_holds')->where('user_id',$term->advertiser_user_id)
                     ->where('source_type','property_platform_receivable')->where('source_id',$receivable->id)->whereNull('released_at')
                     ->update(['released_at'=>now(),'released_by_user_id'=>$reviewer->id,'release_reason'=>'platform_receivable_paid','updated_at'=>now()]);

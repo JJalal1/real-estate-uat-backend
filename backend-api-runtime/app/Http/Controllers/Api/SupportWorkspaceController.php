@@ -27,7 +27,7 @@ class SupportWorkspaceController extends Controller
     {
         $actor=$request->user();$v=$request->validate([
             'scope'=>['nullable',Rule::in(['inbox','mine','all',...SupportTaskService::WORKSPACE_BUCKETS,...SupportTaskService::MANAGER_SCOPES])],
-            'type'=>['nullable',Rule::in(['account_verification','listing_review','support_ticket','report','payment_review','contact_followup'])],
+            'type'=>['nullable',Rule::in(['account_verification','listing_review','support_ticket','report','payment_review','contact_followup',SupportTaskService::RECEIVABLE_FOLLOWUP])],
             'category'=>['nullable',Rule::in(SupportTaskService::WORK_CATEGORIES)],
             'status'=>['nullable',Rule::in(['new','in_progress','waiting_user','waiting_internal','needs_followup','escalated','completed','rejected'])],
             'priority'=>['nullable',Rule::in(['urgent','normal','low'])],'severity'=>['nullable',Rule::in(['low','medium','high','critical'])],

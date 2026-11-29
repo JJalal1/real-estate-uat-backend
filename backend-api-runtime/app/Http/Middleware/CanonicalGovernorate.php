@@ -19,7 +19,8 @@ class CanonicalGovernorate
             $canonical = SanaaRegion::fields($data);
             if (isset($data['governorate_id']) && is_numeric($data['governorate_id'])
                 && Governorate::query()->whereKey($data['governorate_id'])->where('code', SanaaRegion::LEGACY_CODE)->exists()) {
-                $canonical['governorate_id'] = Governorate::query()->where('code', 'SANAA')->value('id');
+                $canonical['governorate_id'] = Governorate::query()->where('code', 'SANAA')->value('id')
+                    ?? $data['governorate_id'];
             }
             if ($canonical !== $data) $bag->replace($canonical);
         }

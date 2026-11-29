@@ -17,7 +17,11 @@ class UatSupportManagerAgentWorkflowApiTest extends TestCase
     {
         [, $requesterHeaders]=$this->user('direct-requester@example.test','+967744410001');
         [, $agentHeaders]=$this->user('direct-agent@example.test','+967744410002',['support_agent']);
-        $case=$this->withHeaders($requesterHeaders)->postJson('/api/support/cases',['subject'=>'طلب يصل مباشرة','description'=>'يجب إنشاء مهمة الدعم فور إنشاء الطلب دون انتظار فتح الوارد.','category'=>'technical'])->assertCreated();
+        $case=$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
+            'channel' => 'human',
+            'body' => 'يجب إنشاء مهمة الدعم فور إنشاء الطلب دون انتظار فتح الوارد.',
+            'client_key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertCreated();
         $caseId=(int)$case->json('data.id');
         $this->assertDatabaseHas('support_tasks',['source_type'=>'support_ticket','source_id'=>$caseId,'status'=>'new']);
         $this->withHeaders($agentHeaders)->getJson('/api/admin/workspace/tasks?scope=inbox&type=support_ticket')->assertOk()->assertJsonPath('meta.total',1)->assertJsonPath('data.0.source_id',$caseId);
@@ -28,7 +32,11 @@ class UatSupportManagerAgentWorkflowApiTest extends TestCase
         [, $requesterHeaders]=$this->user('escalate-requester@example.test','+967744410011');
         [$agent,$agentHeaders]=$this->user('escalate-agent@example.test','+967744410012',['support_agent']);
         [, $managerHeaders]=$this->user('escalate-manager@example.test','+967744410013',['support_manager']);
-        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/cases',['subject'=>'حالة غير اعتيادية','description'=>'حالة تحتاج قرار إداري استثنائي فقط.','category'=>'technical'])->assertCreated()->json('data.id');
+        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
+            'channel' => 'human',
+            'body' => 'حالة تحتاج قرار إداري استثنائي فقط.',
+            'client_key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertCreated()->json('data.id');
         $task=SupportTask::query()->where('source_type','support_ticket')->where('source_id',$caseId)->firstOrFail();
         $this->withHeaders($agentHeaders)->postJson("/api/admin/workspace/tasks/{$task->id}/claim")->assertOk()->assertJsonPath('data.assigned_to_user_id',$agent->id);
         $this->withHeaders($agentHeaders)->postJson("/api/admin/workspace/tasks/{$task->id}/escalate",['reason'=>'تعارض يحتاج قرار مدير الدعم.'])->assertOk()->assertJsonPath('data.status','escalated');
@@ -40,7 +48,11 @@ class UatSupportManagerAgentWorkflowApiTest extends TestCase
     {
         [, $requesterHeaders]=$this->user('mode-requester@example.test','+967744410021');
         [$manager,$managerHeaders]=$this->user('mode-manager@example.test','+967744410022',['support_manager']);
-        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/cases',['subject'=>'ضغط وارد','description'=>'مدير الدعم يساعد الفريق فقط عبر الوضع الواضح.','category'=>'other'])->assertCreated()->json('data.id');
+        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
+            'channel' => 'human',
+            'body' => 'مدير الدعم يساعد الفريق فقط عبر الوضع الواضح.',
+            'client_key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertCreated()->json('data.id');
         $task=SupportTask::query()->where('source_id',$caseId)->where('source_type','support_ticket')->firstOrFail();
         $this->withHeaders($managerHeaders)->postJson("/api/admin/workspace/tasks/{$task->id}/claim")->assertStatus(409);
         $this->withHeaders($managerHeaders)->postJson("/api/admin/workspace/tasks/{$task->id}/claim",['acting_as_agent'=>true])->assertOk()->assertJsonPath('data.assigned_to_user_id',$manager->id);
@@ -54,7 +66,11 @@ class UatSupportManagerAgentWorkflowApiTest extends TestCase
         [, $managerHeaders]=$this->user('team-manager@example.test','+967744410033',['support_manager']);
         $teams=$this->withHeaders($managerHeaders)->getJson('/api/admin/workspace/teams')->assertOk();$teamId=(int)$teams->json('data.0.id');
         $this->withHeaders($managerHeaders)->putJson("/api/admin/workspace/team/members/{$agent->id}",['team_id'=>$teamId,'is_available'=>false,'capacity'=>3])->assertOk();
-        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/cases',['subject'=>'مهمة للفريق','description'=>'اختبار حالة توفر الموظف والحد التشغيلي.','category'=>'other'])->assertCreated()->json('data.id');
+        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
+            'channel' => 'human',
+            'body' => 'اختبار حالة توفر الموظف والحد التشغيلي.',
+            'client_key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertCreated()->json('data.id');
         $task=SupportTask::query()->where('source_id',$caseId)->where('source_type','support_ticket')->firstOrFail();
         $this->withHeaders($agentHeaders)->postJson("/api/admin/workspace/tasks/{$task->id}/claim")->assertStatus(409);
         $this->withHeaders($managerHeaders)->putJson("/api/admin/workspace/team/members/{$agent->id}",['team_id'=>$teamId,'is_available'=>true,'capacity'=>3])->assertOk();

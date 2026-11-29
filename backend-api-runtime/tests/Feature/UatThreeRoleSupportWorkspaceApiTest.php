@@ -22,10 +22,10 @@ class UatThreeRoleSupportWorkspaceApiTest extends TestCase
         [$agentB, $agentBHeaders] = $this->user('ws-agent-b@example.test', '+967733300003', ['support_agent']);
         [, $managerHeaders] = $this->user('ws-manager@example.test', '+967733300004', ['support_manager']);
 
-        $caseId = (int) $this->withHeaders($requesterHeaders)->postJson('/api/support/cases', [
-            'subject' => 'Workspace queue ticket',
-            'description' => 'A support ticket that must be claimed from the shared queue.',
-            'category' => 'technical',
+        $caseId = (int) $this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
+            'channel' => 'human',
+            'body' => 'A support ticket that must be claimed from the shared queue.',
+            'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertCreated()->json('data.id');
 
         $firstQueue = $this->withHeaders($agentAHeaders)
@@ -134,10 +134,10 @@ class UatThreeRoleSupportWorkspaceApiTest extends TestCase
         [, $agentHeaders] = $this->user('ws-dash-agent@example.test', '+967733300012', ['support_agent']);
         [, $managerHeaders] = $this->user('ws-dash-manager@example.test', '+967733300013', ['support_manager']);
 
-        $this->withHeaders($requesterHeaders)->postJson('/api/support/cases', [
-            'subject' => 'Dashboard ticket',
-            'description' => 'Dashboard metric source.',
-            'category' => 'other',
+        $this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
+            'channel' => 'human',
+            'body' => 'Dashboard metric source.',
+            'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertCreated();
 
         $this->withHeaders($agentHeaders)

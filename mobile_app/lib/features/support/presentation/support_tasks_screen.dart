@@ -11,6 +11,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../account/data/auth_controller.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/presentation/actor_scoped_page.dart';
+import '../../admin/presentation/general_manager_finance_screens.dart';
 import '../../broker/data/broker_repository.dart';
 import '../../reviews/domain/listing_duplicate_candidate.dart';
 import '../../reviews/presentation/listing_review_workspace_screen.dart';
@@ -72,6 +73,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
   int _sessionEpoch = 0;
   String? _query;
   bool _initialTaskOpened = false;
+  int? _claimingTaskId;
 
   @override
   void initState() {
@@ -100,6 +102,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
         _error = null;
         _pageError = null;
         _loadingMore = false;
+        _claimingTaskId = null;
         _loading = _actor != null;
         _query = null;
       });
@@ -141,7 +144,9 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
       if (!_initialTaskOpened) {
         _initialTaskOpened = true;
         final manager = !widget.actingAsAgent;
-        if ((!item.isClosed && (manager && item.status == 'escalated' || item.isMine && !item.canClaim))
+        final managerDetail = manager && (item.status == 'escalated' ||
+            item.sourceType == 'receivable_followup' && !item.canClaim);
+        if ((!item.isClosed && (managerDetail || item.isMine && !item.canClaim))
             || item.isClosed && item.isMine && const {'report', 'support_ticket'}.contains(item.sourceType)) {
           await _open(item, manager);
         }
@@ -297,7 +302,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
     if (widget.messagesOnly) return 'رسائل الدعم';
     if (_scope == 'assigned') return 'المهام المسندة إليك';
     if (_scope == 'received') return 'المهام المستلمة';
-    if (_scope == 'open_tickets') return 'التذاكر المفتوحة';
+    if (_scope == 'open_tickets') return 'محادثات الدعم المفتوحة';
     if (_scope == 'waiting_user') return 'بانتظار المستخدم';
     if (_scope == 'unreceived_overdue') return 'المتأخر';
     if (_scope == 'mine') return 'مهامي';
@@ -331,7 +336,8 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
             child: Row(children: [
               _choice('الكل', _type == null && _category == null, () => _setCategory(null)),
               for (final category in _taskCategories)
-                if (category != 'payment_review' || showPayments)
+                if (!const {'payment_review', 'receivable_followup'}.contains(category) ||
+                    showPayments)
                   _choice(_typeLabel(category), (_category ?? _type) == category, () => _setCategory(category)),
             ]),
           ),
@@ -382,48 +388,79 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
         itemCount: _items.length + (_hasMore ? 1 : 0),
         separatorBuilder: (_, __) => const SizedBox(height: 8),
-        itemBuilder: (_, index) => index == _items.length
-            ? _pageError != null || _loadingMore
-                ? AppRefreshStatus(key: const ValueKey('support-tasks-page-status'),
-                    loading: _loadingMore, error: _pageError, onRetry: _loadMore)
-                : TextButton(key: const ValueKey('support-tasks-more'),
-                    onPressed: _loading ? null : _loadMore,
-                    child: const Text('المزيد من المهام'))
-            : _TaskCard(
-          key: ValueKey('support-task-${_items[index].id}'),
-          task: _items[index],
-          manager: manager,
-          onAssign: () => _assign(_items[index]),
-          onClaim: () => _claim(_items[index]),
-          onOpen: () => _open(_items[index], manager),
-          onManage: manager || _items[index].isMine
-              ? () => _manage(_items[index], manager)
-              : null,
-        ),
+        itemBuilder: (_, index) {
+          if (index == _items.length) {
+            if (_pageError != null || _loadingMore) {
+              return AppRefreshStatus(
+                key: const ValueKey('support-tasks-page-status'),
+                loading: _loadingMore,
+                error: _pageError,
+                onRetry: _loadMore,
+              );
+            }
+            return TextButton(
+              key: const ValueKey('support-tasks-more'),
+              onPressed: _loading ? null : _loadMore,
+              child: const Text('المزيد من المهام'),
+            );
+          }
+          final task = _items[index];
+          return _TaskCard(
+            key: ValueKey('support-task-${task.id}'),
+            task: task,
+            manager: manager,
+            actionPending: _claimingTaskId != null,
+            claiming: _claimingTaskId == task.id,
+            onAssign: () => _assign(task),
+            onClaim: () => _claim(task),
+            onOpen: () => _open(task, manager),
+            onManage: task.sourceType != 'receivable_followup' &&
+                    (manager || task.isMine)
+                ? () => _manage(task, manager)
+                : null,
+          );
+        },
       ),
     );
   }
 
   Future<void> _claim(SupportTaskItem task) async {
+    if (_claimingTaskId != null) return;
     final scope = ref.read(accountRequestScopeProvider);
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    bool current() => mounted &&
+        scope.isCurrent &&
+        epoch == Stage6SecureSessionStore.instance.sessionEpoch;
+    if (!scope.isCurrent) return;
+    setState(() => _claimingTaskId = task.id);
     try {
       final claimed = await ref.read(supportWorkspaceRepositoryProvider).claim(
             task.id,
             actingAsAgent: widget.actingAsAgent,
           );
-      if (!mounted || !scope.isCurrent) return;
+      if (!current()) return;
       _message('تم استلام المهمة.');
       ref.read(supportWorkspaceRevisionProvider.notifier).state++;
       await _open(claimed, false);
     } catch (error) {
-      if (!mounted || !scope.isCurrent) return;
+      if (!current()) return;
       _message(friendlyApiError(error));
+      ref.read(supportWorkspaceRevisionProvider.notifier).state++;
       await _load();
+    } finally {
+      if (current()) {
+        setState(() => _claimingTaskId = null);
+      }
     }
   }
 
   Future<void> _open(SupportTaskItem task, bool manager) async {
-    if (manager && !widget.actingAsAgent &&
+    final scope = ref.read(accountRequestScopeProvider);
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    if (!scope.isCurrent) return;
+    if (task.sourceType != 'receivable_followup' &&
+        manager &&
+        !widget.actingAsAgent &&
         (task.status != 'escalated' || !const {'support_ticket', 'report'}.contains(task.sourceType)) &&
         (!task.isMine || task.canClaim)) {
       await _manage(task, true);
@@ -471,8 +508,23 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
       case 'payment_review':
         await _paymentReviewDialog(task);
         break;
+      case 'receivable_followup':
+        final actor = ref.read(authControllerProvider).asData?.value?.id;
+        if (actor == null) return;
+        await Navigator.of(context).push<void>(MaterialPageRoute(
+          builder: (_) => ActorBoundPage(
+            title: 'متابعة مستحق',
+            actorId: actor,
+            sessionEpoch: epoch,
+            requestScope: scope,
+            builder: (_) => ReceivableFollowUpScreen(receivableId: task.sourceId),
+          ),
+        ));
+        break;
     }
-    if (mounted) {
+    if (mounted &&
+        scope.isCurrent &&
+        epoch == Stage6SecureSessionStore.instance.sessionEpoch) {
       ref.read(supportWorkspaceRevisionProvider.notifier).state++;
       await _load();
     }
@@ -988,10 +1040,12 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
 
 class _TaskCard extends StatelessWidget {
   const _TaskCard({super.key, required this.task, required this.manager,
-    required this.onClaim, required this.onAssign, required this.onOpen, this.onManage});
+    required this.onClaim, required this.onAssign, required this.onOpen,
+    required this.actionPending, required this.claiming, this.onManage});
 
   final SupportTaskItem task;
   final bool manager;
+  final bool actionPending, claiming;
   final VoidCallback onClaim, onAssign, onOpen;
   final VoidCallback? onManage;
 
@@ -1004,7 +1058,8 @@ class _TaskCard extends StatelessWidget {
     final duplicate = source == 'listing_review' && !task.isClosed
       ? ListingDuplicateDetection.fromJson(task.metadata) : null;
     final overdue = !task.isClosed && (task.claimedAt == null ? task.isUnreceivedOverdue : task.isOverdue);
-    final canAssign = manager && task.assignedToUserId == null && !task.isClosed && task.status != 'escalated';
+    final canAssign = source != 'receivable_followup' &&
+        manager && task.assignedToUserId == null && !task.isClosed && task.status != 'escalated';
     final subtitle = [if (!task.subject.startsWith(type)) type,
         if ((manager ? task.assignedToName : task.requesterName) case final name?) name,
         task.governorateName ?? 'يلزم تحديد المحافظة',
@@ -1035,7 +1090,8 @@ class _TaskCard extends StatelessWidget {
                 style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
           ])),
           if (onManage != null && !task.canClaim)
-            IconButton(icon: const Icon(Icons.more_vert, size: 18), tooltip: 'خيارات المهمة', onPressed: onManage),
+            IconButton(icon: const Icon(Icons.more_vert, size: 18), tooltip: 'خيارات المهمة',
+              onPressed: actionPending ? null : onManage),
         ]),
         const SizedBox(height: 4),
         Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
@@ -1049,7 +1105,10 @@ class _TaskCard extends StatelessWidget {
                 Text(status, style: TextStyle(fontSize: 12, color: overdue ? scheme.error : scheme.onSurfaceVariant)),
             ],
           )),
-          EbrokerFilledButton(onPressed: action, child: Text(label)),
+          EbrokerFilledButton(
+            onPressed: actionPending ? null : action,
+            child: Text(claiming ? 'جارٍ الاستلام…' : label),
+          ),
         ]),
       ]),
     ));
@@ -1402,15 +1461,17 @@ const _taskCategories = [
   'support_question',
   'report',
   'payment_review',
+  'receivable_followup',
 ];
 
 String _typeLabel(String value) => switch (value) {
       'account_verification' => 'تحقق حساب',
       'listing_review' => 'تحقق إعلان',
-      'support_ticket' => 'تذكرة',
+      'support_ticket' => 'محادثة دعم',
       'support_question' => 'سؤال للدعم',
       'report' => 'بلاغ',
       'payment_review' => 'متابعة مالية',
+      'receivable_followup' => 'متابعة مستحق',
       _ => value,
     };
 

@@ -66,10 +66,10 @@ class UatSupportCompletedInboxFlowApiTest extends TestCase
         $this->putAgentInFallback($other);
         $this->travelTo(now()->startOfSecond());
 
-        $caseId = $this->withHeaders($requester)->postJson('/api/support/cases', [
-            'subject' => 'سؤال عن الإعلان',
-            'description' => 'أحتاج مساعدة بخصوص الإعلان.',
-            'category' => 'listing',
+        $caseId = $this->withHeaders($requester)->postJson('/api/support/interactions', [
+            'channel' => 'human',
+            'body' => 'أحتاج مساعدة بخصوص الإعلان.',
+            'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertCreated()->json('data.id');
         $task = SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $caseId)->sole();
         $task->forceFill(['created_at' => now()->subMinutes(59)])->save();
@@ -108,6 +108,16 @@ class UatSupportCompletedInboxFlowApiTest extends TestCase
         $this->withHeaders($worker)->getJson($dashboard)->assertOk()
             ->assertJsonPath('data.assigned', 1)->assertJsonPath('data.open_tickets', 1)
             ->assertJsonPath('data.unreceived_overdue', 0);
+
+        SupportTask::query()->create([
+            'source_type' => 'report', 'source_id' => 988,
+            'subject' => 'بلاغ قيد المعالجة', 'status' => 'in_progress', 'priority' => 'normal',
+            'support_team_id' => $team, 'assigned_to_user_id' => $agent->id, 'claimed_at' => now(),
+        ]);
+        $this->withHeaders($worker)->getJson($dashboard)->assertOk()
+            ->assertJsonPath('data.open_tickets', 1);
+        $this->withHeaders($worker)->getJson($scope.'&scope=open_tickets')
+            ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $task->id);
     }
 
     private function putAgentInFallback(User $agent): int

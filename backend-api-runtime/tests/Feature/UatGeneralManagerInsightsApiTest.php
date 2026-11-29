@@ -4,7 +4,13 @@ namespace Tests\Feature;
 
 use App\Models\Role;
 use App\Models\User;
+use App\Models\Property;
+use App\Models\SupportTask;
+use App\Models\BrokerDealOutcome;
+use App\Services\AuditLogService;
+use App\Services\SanaaRegion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
@@ -54,6 +60,93 @@ class UatGeneralManagerInsightsApiTest extends TestCase
         $this->assertTrue($ids->contains($agent->id));
     }
 
+    public function test_market_counts_public_listings_once_under_the_canonical_region(): void
+    {
+        [, $headers] = $this->user('gm-market@example.test', '+967733301020', ['super_admin']);
+        [$advertiser] = $this->user('gm-listings@example.test', '+967733301021');
+        $legacy = $this->province(SanaaRegion::LEGACY_CODE, 'أمانة العاصمة');
+        $sanaa = $this->province('SANAA', 'صنعاء');
+        $this->listing($advertiser, 'sale', $legacy);
+        $this->listing($advertiser, 'rent', $sanaa);
+        $this->listing($advertiser, 'sale');
+        $this->listing($advertiser, 'sale', $sanaa)->forceFill(['availability_status' => 'sold'])->save();
+
+        $response = $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/market')
+            ->assertOk()->assertJsonPath('data.published_properties', 3)
+            ->assertJsonPath('data.published_sale', 2)->assertJsonPath('data.published_rent', 1)
+            ->assertJsonPath('data.by_type.0.total', 3);
+        $rows = collect($response->json('data.by_governorate'));
+        $this->assertSame(3, $rows->sum('total'));
+        $this->assertSame(1, $rows->where('name', 'صنعاء')->count());
+        $this->assertSame(2, $rows->firstWhere('id', $sanaa)['total']);
+        $this->assertSame(1, $rows->firstWhere('id', null)['total']);
+    }
+
+    public function test_executive_reports_attribute_a_unified_broker_conversation_once_before_filtering(): void
+    {
+        [, $headers] = $this->user('gm-reports@example.test', '+967733301022', ['super_admin']);
+        [$buyer] = $this->user('gm-report-buyer@example.test', '+967733301023');
+        [$broker] = $this->user('gm-report-broker@example.test', '+967733301024');
+        $broker->forceFill(['broker_enrolled_at' => now()])->save();
+        $this->travelTo(now('Asia/Aden')->setTime(14, 0));
+        $sanaa = $this->province('SANAA', 'صنعاء');
+        $dhamar = $this->province('DHAMAR', 'ذمار');
+        $sale = $this->listing($broker, 'sale', $sanaa);
+        $rent = $this->listing($broker, 'rent', $dhamar);
+        $contexts = [];
+        foreach ([$sale, $rent] as $i => $property) {
+            $key = "listing:{$property->id}:{$buyer->id}:{$broker->id}";
+            $thread = DB::table('message_threads')->insertGetId([
+                'conversation_key' => $key,
+                'property_id' => $property->id,
+                'started_by_user_id' => $buyer->id,
+                'direct_thread_id' => $contexts[0] ?? null,
+                'created_at' => now()->utc()->subDays(3),
+            ]);
+            $contexts[] = $thread;
+            foreach ([$buyer, $broker] as $participant) {
+                DB::table('message_thread_participants')->insert([
+                    'thread_id' => $thread,
+                    'user_id' => $participant->id,
+                    'user_name_snapshot' => $participant->name,
+                ]);
+            }
+            DB::table('private_messages')->insert([
+                'thread_id' => $thread, 'sender_user_id' => $buyer->id,
+                'body' => 'اختبار تقرير تنفيذي', 'created_at' => now()->utc()->subMinutes(10 - $i),
+            ]);
+        }
+        BrokerDealOutcome::query()->create([
+            'reference' => 'DEAL-EXECUTIVE-REPORT', 'property_id' => $sale->id,
+            'message_thread_id' => $contexts[0], 'advertiser_user_id' => $broker->id,
+            'customer_user_id' => $buyer->id, 'transaction_type' => 'sale', 'status' => 'confirmed',
+            'basis_amount' => 10000, 'currency' => 'YER', 'snapshot' => [],
+            'advertiser_confirmed_at' => now()->utc(), 'confirmed_at' => now()->utc(),
+        ]);
+
+        $url = '/api/admin/workspace/general-manager/operations?period=day';
+        $this->withHeaders($headers)->getJson($url)->assertOk()
+            ->assertJsonPath('data.market_report.conversations', 1)->assertJsonPath('data.market_report.sale', 1);
+        $this->withHeaders($headers)->getJson($url . "&governorate_id=$dhamar")->assertOk()
+            ->assertJsonPath('data.market_report.conversations', 1)->assertJsonPath('data.market_report.sale', 0);
+        $this->withHeaders($headers)->getJson($url . "&governorate_id=$sanaa")->assertOk()
+            ->assertJsonPath('data.market_report.conversations', 0)->assertJsonPath('data.market_report.sale', 1);
+    }
+
+    public function test_executive_activity_is_grounded_in_the_audit_log(): void
+    {
+        [$actor, $headers] = $this->user('gm-audit@example.test', '+967733301025', ['super_admin']);
+        $audit = app(AuditLogService::class);
+        $audit->record($actor, 'support_team.delegation_updated', metadata: ['manager' => true], targetUserId: $actor->id);
+        $audit->record($actor, 'finance.payment_reviewed', metadata: ['status' => 'rejected']);
+        $payment = $audit->record($actor, 'finance.payment_reviewed', metadata: ['status' => 'confirmed']);
+
+        $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/activity')->assertOk()
+            ->assertJsonCount(2, 'data')->assertJsonPath('data.0.id', $payment->id)
+            ->assertJsonPath('data.0.day_in_yemen', now('Asia/Aden')->format('Y-m-d H:i'))
+            ->assertJsonPath('data.1.manager_appointed', true);
+    }
+
     public function test_place_search_requires_a_real_query(): void
     {
         [, $headers] = $this->user('gm-place-owner@example.test', '+967733301014', ['super_admin']);
@@ -73,6 +166,8 @@ class UatGeneralManagerInsightsApiTest extends TestCase
             $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/insights')->assertForbidden();
             $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/team')->assertForbidden();
             $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/place-search?q=صنعاء')->assertForbidden();
+            $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/market')->assertForbidden();
+            $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/activity')->assertForbidden();
         }
     }
 
@@ -90,6 +185,31 @@ class UatGeneralManagerInsightsApiTest extends TestCase
             ->getJson('/api/admin/workspace/dashboard')
             ->assertOk()
             ->assertJsonPath('data.mode', 'agent');
+    }
+
+    private function province(string $code, string $name): int
+    {
+        return (int) (DB::table('governorates')->where('code', $code)->value('id')
+            ?? DB::table('governorates')->insertGetId(['code' => $code, 'name_ar' => $name, 'is_active' => true]));
+    }
+
+    private function listing(User $advertiser, string $purpose, ?int $province = null): Property
+    {
+        $property = Property::query()->create([
+            'user_id' => $advertiser->id, 'title' => 'عقار للتقرير التنفيذي', 'type' => 'house',
+            'purpose' => $purpose, 'price' => 10000, 'currency' => 'YER',
+            'latitude' => 15.35, 'longitude' => 44.2, 'status' => 'published',
+            'review_status' => 'approved', 'published_at' => now(),
+        ]);
+        if ($province !== null) {
+            SupportTask::query()->create([
+                'source_type' => 'listing_review', 'source_id' => $property->id,
+                'subject' => $property->title, 'status' => 'completed', 'priority' => 'normal',
+                'governorate_id' => $province, 'completed_at' => now(), 'last_activity_at' => now(),
+            ]);
+        }
+
+        return $property;
     }
 
     private function user(string $email, string $phone, array $roles = []): array

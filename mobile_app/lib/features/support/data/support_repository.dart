@@ -40,23 +40,6 @@ class SupportRepository {
   Future<SupportCasePage> mine({int page = 1, int perPage = 30}) =>
       _casePage('/support/cases/mine', page: page, perPage: perPage, maxPerPage: 50);
 
-  Future<SupportCaseDetails> openTicket({
-    required String subject,
-    required String description,
-    String category = 'other',
-  }) async {
-    final response = await _dio.post<Map<String, dynamic>>(
-      '/support/cases',
-      data: {
-        'subject': subject.trim(),
-        'description': description.trim(),
-        'category': category,
-      },
-      options: await _sessionOptions(),
-    );
-    return _details(response.data);
-  }
-
   Future<SupportCaseDetails> details(int caseId) async {
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final response = await _dio.get<Map<String, dynamic>>(

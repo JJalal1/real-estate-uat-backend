@@ -59,14 +59,18 @@ class SupportTeamAdministrationService
         return DB::transaction(function () use ($actor, $governorateId, $name, $request): SupportTeam {
             $governorate = Governorate::query()->where('is_active', true)->lockForUpdate()->findOrFail($governorateId);
             $team = SupportTeam::query()->where('governorate_id', $governorate->id)
-                ->where('is_fallback', false)->orderByDesc('is_active')->orderBy('id')
+                ->where('is_fallback', false)->whereNull('archived_into_team_id')
+                ->orderByDesc('is_active')->orderBy('id')
                 ->lockForUpdate()->first();
             $team ??= new SupportTeam([
                 'code' => 'gov-'.$governorate->code,
                 'governorate_id' => $governorate->id,
                 'is_fallback' => false,
             ]);
-            $team->fill(['name_ar' => trim($name), 'is_active' => true])->save();
+            $team->fill([
+                'name_ar' => $governorate->code === 'SANAA' ? 'دعم صنعاء' : trim($name),
+                'is_active' => true,
+            ])->save();
             $this->audit->record($actor, 'support_team.saved', $team, ['governorate_id' => $governorate->id], $request);
 
             return $team->load(['governorate', 'manager']);

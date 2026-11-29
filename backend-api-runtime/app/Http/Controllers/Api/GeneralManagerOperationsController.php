@@ -3,9 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Property;
 use App\Models\SupportTask;
 use App\Models\UserNotification;
+use App\Services\ExecutiveMarketStatistics;
+use App\Services\ReceivableFollowUpService;
 use App\Services\SupportTaskService;
 use App\Services\SupportTeamStatistics;
 use Carbon\CarbonImmutable;
@@ -41,7 +44,12 @@ class GeneralManagerOperationsController extends Controller
         return $query;
     }
 
-    public function overview(Request $request, SupportTeamStatistics $statistics): JsonResponse
+    public function overview(
+        Request $request,
+        SupportTeamStatistics $statistics,
+        ExecutiveMarketStatistics $market,
+        ReceivableFollowUpService $finance,
+    ): JsonResponse
     {
         $this->authorizeExecutive($request);
         $filters = $request->validate([
@@ -55,12 +63,45 @@ class GeneralManagerOperationsController extends Controller
         $result['decisions'] = $this->pendingDecisions($province)->count();
         $result['unread_messages'] = UserNotification::query()->where('user_id', $request->user()->id)
             ->where('entity_type', 'support_staff_thread')->whereNull('read_at')->count();
+        $result['governorates'] = $market->governorates();
+        $result['market_report'] = $market->reports($start->utc(), $end->addDay()->utc(), $province);
+        $result['finance_follow_up'] = $finance->overview($province);
         $result['journey'] = [];
         foreach (array_keys(self::JOURNEY) as $metric) {
             $result['journey'][$metric] = $this->journey($metric, $start, $end, $province, $statistics)->count();
         }
 
-        return response()->json(['data' => $result]);
+        return response()->json(['data' => $result])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function market(Request $request, ExecutiveMarketStatistics $statistics): JsonResponse
+    {
+        $this->authorizeExecutive($request);
+
+        return response()->json(['data' => $statistics->market()])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function activity(Request $request): JsonResponse
+    {
+        $this->authorizeExecutive($request);
+        abort_unless($request->user()->hasPermission('audit.view'), 403);
+
+        $rows = AuditLog::query()->where(fn ($actions) => $actions
+            ->whereIn('action', ['support_team.saved', 'support_team.delegation_updated',
+                'access.roles_changed', 'access.permission_overrides_changed', 'finance.payment_method_updated'])
+            ->orWhere(fn ($payment) => $payment->where('action', 'finance.payment_reviewed')
+                ->where('metadata->status', 'confirmed')))
+            ->latest('id')->limit(15)->get();
+
+        return response()->json(['data' => $rows->map(fn (AuditLog $log) => [
+            'id' => $log->id,
+            'action' => $log->action,
+            'actor' => $log->actor_name_snapshot,
+            'manager_appointed' => $log->action === 'support_team.delegation_updated'
+                && ($log->metadata['manager'] ?? false)
+                && (int) ($log->metadata['previous_manager_id'] ?? 0) !== (int) $log->target_user_id,
+            'day_in_yemen' => $log->created_at?->copy()->setTimezone('Asia/Aden')->format('Y-m-d H:i'),
+        ])])->header('Cache-Control', 'private, no-store');
     }
 
     public function records(Request $request, SupportTeamStatistics $statistics): JsonResponse

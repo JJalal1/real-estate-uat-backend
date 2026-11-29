@@ -81,7 +81,7 @@ class SupportWorkspaceScreen extends ConsumerWidget {
                     _row(
                         context,
                         Icons.support_agent_outlined,
-                        'طلبات الدعم والتذاكر',
+                        'محادثات الدعم والبلاغات',
                         'الرد، الحالة، الملاحظات الداخلية والإسناد حسب الصلاحية.',
                         '/admin/support'),
                     _row(
@@ -110,7 +110,7 @@ class SupportWorkspaceScreen extends ConsumerWidget {
                           context,
                           Icons.history_outlined,
                           'سجل العمل والمتابعة',
-                          'الإجراءات والتذاكر المحولة والمغلقة ووقت كل إجراء.',
+                          'الإجراءات والحالات المحوّلة والمغلقة ووقت كل إجراء.',
                           '/support/worklog'),
                     if (user.hasPermission('accounts.verify_profiles') == true ||
                         user.isPlatformOwner == true)
@@ -173,7 +173,7 @@ class _SupportMetrics extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rows = [
-      ('تذاكر جديدة', summary.newTickets, Icons.mark_email_unread_outlined),
+      ('محادثات دعم جديدة', summary.newTickets, Icons.mark_email_unread_outlined),
       ('مسندة لي', summary.assignedToMe, Icons.assignment_ind_outlined),
       ('مفتوحة', summary.open, Icons.inbox_outlined),
       ('متأخرة', summary.overdueUnescalated, Icons.schedule_outlined),

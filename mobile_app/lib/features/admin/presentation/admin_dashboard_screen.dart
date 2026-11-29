@@ -107,7 +107,7 @@ class _SummaryGrid extends StatelessWidget {
         visible: _can('listings.moderate')
       ),
       (
-        label: 'طلبات دعم مفتوحة',
+        label: 'محادثات دعم مفتوحة',
         value: summary.supportTicketsOpen,
         icon: Icons.support_agent_outlined,
         visible: _can('support.handle_reports')
@@ -205,7 +205,7 @@ class _AdminMenu extends StatelessWidget {
       ),
       (
         title: 'الدعم والبلاغات',
-        subtitle: 'لوحة الدعم والتذاكر والبلاغات وفريق الدعم.',
+        subtitle: 'لوحة محادثات الدعم والبلاغات وفريق الدعم.',
         icon: Icons.support_agent_outlined,
         route: '/support/workspace',
         visible: _can('support.handle_reports')

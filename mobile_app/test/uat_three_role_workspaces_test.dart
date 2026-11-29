@@ -50,9 +50,10 @@ void main() {
     expect(operations, contains('يحتاج قرارك'));
     expect(operations, contains('إرسال القرار لمدير الفريق'));
     expect(operations, contains('/support/internal'));
-    expect(pages, contains('الخريطة الإدارية'));
-    expect(pages, contains('ابحث عن محافظة أو مديرية أو منطقة'));
-    expect(pages, contains('عرض اليمن بالكامل'));
+    expect(pages, contains('توزيع العقارات حسب المحافظة'));
+    expect(pages, contains('كل المحافظات'));
+    expect(pages, contains('DataTable('));
+    expect(pages, isNot(contains('MapLibreMap(')));
     expect(administration, contains('فرق المحافظات'));
     expect(administration, contains('GeneralManagerAccountsScreen'));
     expect(operations, contains('رحلة العقار'));

@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\PropertyPaymentMethod;
+use App\Models\PropertyPlatformReceivable;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\CurrencyTotals;
+use App\Services\ReceivableFollowUpService;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,7 +18,10 @@ use Illuminate\Validation\Rule;
 
 class PropertyFinanceAdminController extends Controller
 {
-    public function __construct(private readonly AuditLogService $audit) {}
+    public function __construct(
+        private readonly AuditLogService $audit,
+        private readonly ReceivableFollowUpService $followUp,
+    ) {}
 
     public function summary(Request $request): JsonResponse
     {
@@ -121,9 +126,24 @@ class PropertyFinanceAdminController extends Controller
         return response()->json(['data'=>[
             'filters'=>$filters,
             'summary'=>$this->summary($request)->getData(true)['data'],
+            'collection'=>$this->followUp->workspace($request->user(), $filters),
             'deals'=>$deals,'payments'=>$payments,'payouts'=>$payouts,'receivables'=>$receivables,'overdue'=>$overdue,
             'holds'=>$holds,'refunds'=>$refunds,'disputes'=>$disputes,'audit_log'=>$audit,
         ]]);
+    }
+
+    public function receivableFollowUp(Request $request, PropertyPlatformReceivable $receivable): JsonResponse
+    {
+        return response()->json(['data' => $this->followUp->detail($request->user(), $receivable)]);
+    }
+
+    public function assignReceivableFollowUp(Request $request, PropertyPlatformReceivable $receivable): JsonResponse
+    {
+        $validated = $request->validate(['employee_id' => ['required', 'integer', 'min:1']]);
+
+        return response()->json(['data' => $this->followUp->assign(
+            $request->user(), $receivable, (int) $validated['employee_id'], $request,
+        )]);
     }
 
     public function paymentMethods(Request $request): JsonResponse

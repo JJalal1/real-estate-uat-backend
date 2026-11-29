@@ -19,14 +19,27 @@ class GovernorateModel {
   final int cellsCount;
 
   factory GovernorateModel.fromJson(Map<String, dynamic> json) {
+    final code = SanaaRegion.code(json['code']?.toString()) ?? '';
     return GovernorateModel(
       id: _int(json['id']),
-      code: json['code']?.toString() ?? '',
-      nameAr: json['name_ar']?.toString() ?? '',
-      nameEn: _nullable(json['name_en']),
+      code: code,
+      nameAr: code == 'SANAA' ? 'صنعاء' : json['name_ar']?.toString() ?? '',
+      nameEn: code == 'SANAA' ? 'Sanaa' : _nullable(json['name_en']),
       isActive: json['is_active'] == true || json['is_active'] == 1,
       cellsCount: _int(json['cells_count']),
     );
+  }
+
+  static List<GovernorateModel> fromRows(Iterable<Map<String, dynamic>> rows) {
+    final hasCanonicalSanaa = rows.any(
+      (row) => row['code']?.toString().trim().toUpperCase() == 'SANAA',
+    );
+    return [
+      for (final row in rows)
+        if (!hasCanonicalSanaa ||
+            row['code']?.toString().trim().toUpperCase() != 'AMANAT_AL_ASIMAH')
+          GovernorateModel.fromJson(row),
+    ];
   }
 }
 

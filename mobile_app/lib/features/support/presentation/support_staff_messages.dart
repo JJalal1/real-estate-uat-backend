@@ -37,9 +37,11 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
   List<SupportStaffThread> _internal = const [];
   List<SupportTaskItem> _cases = const [];
   int _page = 0;
-  int _revision = 0;
+  int _internalRevision = 0;
+  int _caseRevision = 0;
   bool _more = false;
-  bool _loading = true;
+  bool _loadingInternal = true;
+  bool _loadingCases = true;
   bool _opening = false;
   String? _error;
   String? _internalError;
@@ -48,50 +50,77 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
   void initState() {
     super.initState();
     _scope = ref.read(accountRequestScopeProvider);
+    if (!widget.executive) {
+      ref.listenManual(supportWorkspaceRevisionProvider, (_, __) {
+        unawaited(_loadCases(1));
+      });
+    }
     Future<void>.microtask(_refresh);
   }
 
-  Future<void> _refresh() => _load(1);
+  Future<void> _refresh() async {
+    await Future.wait<void>([
+      _loadInternal(),
+      if (!widget.executive) _loadCases(1),
+    ]);
+  }
 
-  Future<void> _load(int page) async {
-    if (!_scope.isCurrent) return;
-    final revision = ++_revision;
+  Future<void> _loadInternal() async {
+    if (!mounted || !_scope.isCurrent) return;
+    final revision = ++_internalRevision;
     setState(() {
-      _loading = true;
+      _loadingInternal = true;
+      _internalError = null;
+    });
+    try {
+      final rows = await ref.read(supportWorkspaceRepositoryProvider).staffThreads();
+      if (!mounted || !_scope.isCurrent || revision != _internalRevision) return;
+      setState(() {
+        _internal = rows;
+        _loadingInternal = false;
+      });
+    } catch (error) {
+      if (!mounted || !_scope.isCurrent || revision != _internalRevision) return;
+      setState(() {
+        if (!isTransientApiFailure(error)) _internal = const [];
+        _internalError = friendlyApiError(error);
+        _loadingInternal = false;
+      });
+    }
+  }
+
+  Future<void> _loadCases(int page) async {
+    if (!mounted || !_scope.isCurrent) return;
+    final revision = ++_caseRevision;
+    setState(() {
+      _loadingCases = true;
       _error = null;
     });
     try {
       final repo = ref.read(supportWorkspaceRepositoryProvider);
-      if (page == 1) {
-        try {
-          final internal = await repo.staffThreads();
-          if (!mounted || !_scope.isCurrent || revision != _revision) return;
-          setState(() { _internal = internal; _internalError = null; });
-        } catch (error) {
-          if (!mounted || !_scope.isCurrent || revision != _revision) return;
-          setState(() => _internalError = friendlyApiError(error));
-        }
-      }
-      final results = widget.executive
-          ? null
-          : await repo.messages(
-              page: page, actingAsAgent: widget.actingAsAgent);
-      if (!mounted || !_scope.isCurrent || revision != _revision) return;
+      final results = await repo.messages(
+          page: page, actingAsAgent: widget.actingAsAgent);
+      if (!mounted || !_scope.isCurrent || revision != _caseRevision) return;
       setState(() {
         _cases = <int, SupportTaskItem>{
           if (page > 1)
             for (final task in _cases) task.id: task,
-          for (final task in results?.items ?? const <SupportTaskItem>[])
+          for (final task in results.items)
             task.id: task,
         }.values.toList();
         _page = page;
-        _more = results?.hasMore ?? false;
-        _loading = false;
+        _more = results.hasMore;
+        _loadingCases = false;
       });
     } catch (error) {
-      if (!mounted || !_scope.isCurrent || revision != _revision) return;
+      if (!mounted || !_scope.isCurrent || revision != _caseRevision) return;
       setState(() {
-        _loading = false;
+        if (!isTransientApiFailure(error)) {
+          _cases = const [];
+          _page = 0;
+          _more = false;
+        }
+        _loadingCases = false;
         _error = friendlyApiError(error);
       });
     }
@@ -124,9 +153,7 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
     final contacts = widget.manager || widget.executive ? null : ref.watch(_staffContacts);
     return Scaffold(
       appBar: const AppAppBar(title: 'الرسائل'),
-      body: _loading && _internal.isEmpty && _cases.isEmpty
-          ? const AppLoadingState(label: 'جارٍ تحميل المحادثات…')
-          : RefreshIndicator(
+      body: RefreshIndicator(
               onRefresh: _refresh,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
@@ -139,9 +166,12 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
                             title: const Text('مراسلة المدير العام'),
                             trailing: const Icon(Icons.chevron_left),
                             onTap: _opening ? null : () => _openChannel())),
+                  const Text('مراسلات الفريق'),
                   if (contacts != null) contacts.when(
                     loading: () => const LinearProgressIndicator(),
-                    error: (error, _) => ListTile(title: Text(friendlyApiError(error)),
+                    error: (error, _) => ListTile(
+                      title: const Text('تعذّر تحميل قائمة مديري الفريق'),
+                      subtitle: Text(friendlyApiError(error)),
                       trailing: IconButton(icon: const Icon(Icons.refresh), tooltip: 'إعادة المحاولة',
                           onPressed: () => ref.invalidate(_staffContacts))),
                     data: (rows) => Column(children: [for (final row in rows) ListTile(
@@ -150,16 +180,17 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
                       onTap: _opening ? null : () => _openChannel(memberId: row['manager_id'] as int, teamId: row['team_id'] as int),
                     )]),
                   ),
-                  if (_error case final error?)
-                    ListTile(
-                        title: Text(error),
-                        trailing: IconButton(
-                            tooltip: 'إعادة المحاولة',
-                            icon: const Icon(Icons.refresh),
-                            onPressed: _refresh)),
-                  const Text('مراسلات الفريق'),
+                  if (_loadingInternal)
+                    const LinearProgressIndicator(semanticsLabel: 'جارٍ تحميل مراسلات الفريق'),
                   if (_internalError case final problem?)
-                    ListTile(title: Text(problem), trailing: IconButton(tooltip: 'إعادة المحاولة', onPressed: _refresh, icon: const Icon(Icons.refresh))),
+                    ListTile(
+                      title: const Text('تعذّر تحميل مراسلات الفريق'),
+                      subtitle: Text(problem),
+                      trailing: IconButton(tooltip: 'إعادة المحاولة',
+                        onPressed: _loadInternal, icon: const Icon(Icons.refresh)),
+                    ),
+                  if (!_loadingInternal && _internalError == null && _internal.isEmpty)
+                    const ListTile(title: Text('لا توجد مراسلات للفريق.')),
                   for (final thread in _internal)
                     Card(
                         child: ListTile(
@@ -181,7 +212,23 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
                         if (mounted) await _refresh();
                       },
                     )),
-                  if (!widget.executive) const Text('محادثات المستخدمين'),
+                  if (!widget.executive) ...[
+                    const Text('محادثات المستخدمين'),
+                    if (_loadingCases)
+                      const LinearProgressIndicator(semanticsLabel: 'جارٍ تحميل محادثات المستخدمين'),
+                    if (_error case final error?)
+                      ListTile(
+                        title: const Text('تعذّر تحميل محادثات المستخدمين'),
+                        subtitle: Text(error),
+                        trailing: IconButton(
+                          tooltip: 'إعادة المحاولة',
+                          icon: const Icon(Icons.refresh),
+                          onPressed: () => _loadCases(1),
+                        ),
+                      ),
+                    if (!_loadingCases && _error == null && _cases.isEmpty)
+                      const ListTile(title: Text('لا توجد محادثات مفتوحة.')),
+                  ],
                   for (final task in _cases)
                     Card(
                         child: ListTile(
@@ -205,16 +252,9 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
                         if (mounted) await _refresh();
                       },
                     )),
-                  if (!_loading &&
-                      _error == null &&
-                      _internal.isEmpty &&
-                      _cases.isEmpty)
-                    const Padding(
-                        padding: EdgeInsets.all(20),
-                        child: Text('لا توجد محادثات مفتوحة.')),
                   if (_more)
                     TextButton(
-                        onPressed: _loading ? null : () => _load(_page + 1),
+                        onPressed: _loadingCases ? null : () => _loadCases(_page + 1),
                         child: const Text('المزيد')),
                 ],
               )),
@@ -323,6 +363,7 @@ class _SupportStaffChatScreenState
     if (_sending ||
         _loading ||
         !_scope.isCurrent ||
+        _thread?.canReply != true ||
         _composer.text.trim().isEmpty) {
       return;
     }
@@ -362,6 +403,7 @@ class _SupportStaffChatScreenState
     if (!_scope.isCurrent) return const SizedBox.shrink();
     final user = ref.watch(authControllerProvider).asData?.value;
     final executive = user?.isPlatformOwner == true || user?.hasRole('super_admin') == true;
+    final manager = executive || user?.hasRole('support_manager') == true;
     final thread = _thread;
     return Scaffold(
       appBar: AppAppBar(title: thread?.name ?? 'محادثة داخلية'),
@@ -399,23 +441,33 @@ class _SupportStaffChatScreenState
                                     TextButton.icon(
                                         icon: const Icon(
                                             Icons.assignment_outlined),
-                                        onPressed: () => context.push(executive
-                                            ? '/admin/general-manager/decisions/$task'
-                                            : '/support/workspace/tasks/$task?manager=1'),
+                                        onPressed: () {
+                                          if (message.taskSourceType == 'receivable_followup') {
+                                            context.push('/support/workspace/tasks/$task${manager ? '?manager=1' : ''}');
+                                          } else {
+                                            context.push(executive
+                                                ? '/admin/general-manager/decisions/$task'
+                                                : '/support/workspace/tasks/$task?manager=1');
+                                          }
+                                        },
                                         label: const Text('فتح الحالة')),
                                 ],
                               )))),
               ])),
-              if (_linkedTask case final task?)
+              if (thread.canReply && _linkedTask != null)
                 ListTile(
                     dense: true,
-                    title: Text('مهمة #$task'),
+                    title: Text('مهمة #$_linkedTask'),
                     trailing: IconButton(
                         onPressed: _sending
                             ? null
                             : () => setState(() => _linkedTask = null),
                         icon: const Icon(Icons.close))),
-              SafeArea(
+              if (!thread.canReply)
+                const SafeArea(
+                    top: false,
+                    child: ListTile(title: Text('مراسلة مؤرشفة'))),
+              if (thread.canReply) SafeArea(
                   top: false,
                   child: Padding(
                       padding: const EdgeInsets.all(12),

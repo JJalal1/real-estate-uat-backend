@@ -40,8 +40,9 @@ class SupportTeamStatistics
         [$start, $end] = $this->bounds($from, $to);
         $closed = implode(',', array_fill(0, count(SupportTaskService::CLOSED_STATUSES), '?'));
         $active = implode(',', array_fill(0, count(SupportTaskService::ACTIVE_STATUSES), '?'));
-        $counts = SupportTask::query()->whereIn('support_team_id', $teams->modelKeys())
-            ->whereNotIn('source_type', ['contact_followup', 'account_verification'])
+        $executiveTasks = SupportTask::query()->whereIn('support_team_id', $teams->modelKeys())
+            ->whereNotIn('source_type', ['contact_followup', 'account_verification', 'archived_correction']);
+        $counts = (clone $executiveTasks)
             ->select('support_team_id')
             ->selectRaw('SUM(CASE WHEN created_at >= ? AND created_at < ? THEN 1 ELSE 0 END) AS received',
                 [$start, $end])
@@ -50,6 +51,16 @@ class SupportTeamStatistics
             ->selectRaw("SUM(CASE WHEN status IN ($active) AND sla_due_at <= ? THEN 1 ELSE 0 END) AS overdue",
                 [...SupportTaskService::ACTIVE_STATUSES, now()])
             ->groupBy('support_team_id')->get()->keyBy('support_team_id');
+        $periodActivity = DB::table('support_task_events as event')
+            ->joinSub((clone $executiveTasks)->select('id', 'support_team_id'), 'task', 'task.id', '=', 'event.support_task_id')
+            ->where('event.created_at', '>=', $start)->where('event.created_at', '<', $end)
+            ->select('task.support_team_id', 'event.created_at as happened_at');
+        foreach (['created_at', 'completed_at', 'last_activity_at'] as $column) {
+            $periodActivity->unionAll((clone $executiveTasks)->select('support_team_id', "$column as happened_at")
+                ->where($column, '>=', $start)->where($column, '<', $end));
+        }
+        $lastActivity = DB::query()->fromSub($periodActivity, 'activity')->groupBy('support_team_id')
+            ->selectRaw('support_team_id, MAX(happened_at) AS latest')->pluck('latest', 'support_team_id');
         $province = DB::raw('COALESCE(review.governorate_id, cell.governorate_id)');
         $published = DB::table('properties as property')
             ->leftJoin('geo_cells as cell', 'cell.id', '=', 'property.geo_cell_id')
@@ -65,8 +76,9 @@ class SupportTeamStatistics
             ->whereIn('t.support_team_id',$teams->modelKeys())->whereNotIn('t.source_type',['contact_followup','account_verification','archived_correction'])->whereIn('e.event',['escalated','escalated_to_executive'])
             ->where('e.created_at','>=',$start)->where('e.created_at','<',$end)->groupBy('t.support_team_id')
             ->selectRaw('t.support_team_id, count(distinct e.support_task_id) as total')->pluck('total','support_team_id');
-        $rows = $teams->map(function (SupportTeam $team) use ($counts, $published, $escalations): array {
+        $rows = $teams->map(function (SupportTeam $team) use ($counts, $published, $escalations, $lastActivity): array {
             $work = $counts->get($team->id);
+            $activity = $lastActivity->get($team->id);
             return [
                 'id' => $team->id,
                 'name' => $team->name_ar,
@@ -81,6 +93,8 @@ class SupportTeamStatistics
                 'completed' => (int) ($work?->completed ?? 0),
                 'overdue' => (int) ($work?->overdue ?? 0),
                 'published' => (int) $published->get($team->governorate_id, 0),
+                'last_activity_yemen' => $activity === null ? null
+                    : CarbonImmutable::parse($activity, 'UTC')->setTimezone('Asia/Aden')->format('Y-m-d H:i'),
             ];
         });
 

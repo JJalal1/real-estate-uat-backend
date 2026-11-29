@@ -322,6 +322,83 @@ class FinancialV1ApiTest extends TestCase
         $this->assertDatabaseHas('support_tasks', ['id' => $taskId, 'status' => 'needs_followup', 'assigned_to_user_id' => $agent->id]);
     }
 
+    public function test_receivable_follow_up_is_scoped_idempotent_and_settles_with_the_ledger(): void
+    {
+        [$agreementId, $property, $advertiser, , $advertiserHeaders, $buyerHeaders] = $this->acceptedSaleDeal('seller');
+        $confirm = "/api/finance/agreements/$agreementId/direct-confirmation";
+        $this->withHeaders($buyerHeaders)->postJson($confirm, ['decision' => 'confirmed'])->assertOk();
+        $dueId = $this->withHeaders($advertiserHeaders)->postJson($confirm, ['decision' => 'confirmed'])
+            ->assertOk()->json('data.receivable.id');
+        $path = "/api/admin/finance/receivables/$dueId/follow-up";
+        $this->getJson($path)->assertForbidden();
+
+        [, $executiveHeaders] = $this->user('receivable-executive@example.test', '+967772000051', ['super_admin']);
+        [$assignee, $agentHeaders] = $this->user('receivable-agent@example.test', '+967772000052', ['support_agent']);
+        [$other, $otherHeaders] = $this->user('receivable-other@example.test', '+967772000053', ['support_agent']);
+        $fallback = DB::table('support_teams')->where('is_fallback', true)->value('id');
+        foreach ([$assignee, $other] as $employee) {
+            DB::table('support_team_members')->insert([
+                'support_team_id' => $fallback,
+                'user_id' => $employee->id,
+                'member_role' => 'agent',
+                'is_available' => true,
+                'capacity' => 10,
+                'joined_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        // An existing partial payment must leave only the currently outstanding amount.
+        DB::table('property_platform_receivables')->where('id', $dueId)->update(['amount_paid' => 200_000]);
+        $this->withHeaders($executiveHeaders)->getJson($path)->assertOk()
+            ->assertJsonPath('data.remaining_amount', 700_000)
+            ->assertJsonPath('data.can_assign', true)
+            ->assertJsonPath('data.can_message', false);
+        $this->withHeaders($agentHeaders)->postJson($path.'/assign', ['employee_id' => $assignee->id])->assertForbidden();
+        $this->withHeaders($executiveHeaders)->postJson($path.'/assign', ['employee_id' => $advertiser->id])->assertUnprocessable();
+        $taskId = $this->postJson($path.'/assign', ['employee_id' => $assignee->id])->assertOk()
+            ->assertJsonPath('data.can_assign', false)->assertJsonPath('data.can_message', true)->json('data.task_id');
+        $this->postJson($path.'/assign', ['employee_id' => $assignee->id])->assertOk()->assertJsonPath('data.task_id', $taskId);
+        $this->postJson($path.'/assign', ['employee_id' => $other->id])->assertConflict();
+        $this->assertSame(1, DB::table('support_tasks')->where('source_type', 'receivable_followup')->where('source_id', $dueId)->count());
+        $this->assertSame(1, DB::table('support_task_events')->where('support_task_id', $taskId)->where('event', 'assigned')->count());
+        $this->withHeaders($otherHeaders)->getJson($path)->assertForbidden();
+        $this->withHeaders($agentHeaders)->getJson($path)->assertOk()->assertJsonPath('data.task_id', $taskId);
+
+        $termId = DB::table('property_platform_receivables')->where('id', $dueId)->value('deal_financial_term_id');
+        $payment = PropertyPayment::query()->create([
+            'reference' => 'PAY-FOLLOW-UP-BALANCE',
+            'deal_financial_term_id' => $termId,
+            'property_id' => $property->id,
+            'payment_method_id' => DB::table('property_payment_methods')->value('id'),
+            'payer_user_id' => $advertiser->id,
+            'advertiser_user_id' => $advertiser->id,
+            'mode' => 'platform_receivable',
+            'status' => 'proof_submitted',
+            'required_amount' => 700_000,
+            'currency' => 'YER',
+            'submitted_at' => now(),
+        ]);
+        $receiptTask = app(FinancialSupportTaskService::class)->projectPayment($payment);
+        $this->assertNotEquals($taskId, $receiptTask->id);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.awaiting_review', true);
+        $this->withHeaders($executiveHeaders)->postJson("/api/admin/finance/payments/{$payment->id}/review", [
+            'decision' => 'confirm',
+        ])->assertOk();
+        $this->getJson($path)->assertOk()
+            ->assertJsonPath('data.status', 'paid')
+            ->assertJsonPath('data.remaining_amount', 0)
+            ->assertJsonPath('data.can_message', false)
+            ->assertJsonPath('data.awaiting_review', false);
+        $this->assertDatabaseHas('support_tasks', [
+            'id' => $taskId,
+            'source_type' => 'receivable_followup',
+            'status' => 'completed',
+            'assigned_to_user_id' => $assignee->id,
+        ]);
+    }
+
     public function test_payment_review_routes_to_the_property_governorate_even_for_legacy_unassigned_proofs(): void
     {
         [$agreementId, $property, , $buyer] = $this->acceptedSaleDeal('buyer');

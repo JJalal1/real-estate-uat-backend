@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\FinancialPropertyController;
 use App\Http\Controllers\Api\PropertyFinanceAdminController;
 use App\Http\Controllers\Api\PropertyFinancialController;
+use App\Http\Controllers\Api\SupportStaffMessageController;
 use Illuminate\Support\Facades\Route;
 
 // Re-declare public property reads after routes/api.php so Financial V1 is
@@ -32,6 +33,11 @@ Route::middleware(['auth.api', 'account.active'])->group(function (): void {
 
     Route::get('/admin/finance/summary', [PropertyFinanceAdminController::class, 'summary'])->middleware('permission:finance.view');
     Route::get('/admin/finance/workspace', [PropertyFinanceAdminController::class, 'workspace'])->middleware('permission:finance.view');
+Route::post('/admin/finance/receivables/{receivable}/follow-up/conversation',
+    [SupportStaffMessageController::class, 'openReceivableConversation'])
+    ->middleware(['permission:finance.view', 'throttle:30,1,collection-conversation']);
+    Route::get('/admin/finance/receivables/{receivable}/follow-up', [PropertyFinanceAdminController::class, 'receivableFollowUp'])->whereNumber('receivable');
+    Route::post('/admin/finance/receivables/{receivable}/follow-up/assign', [PropertyFinanceAdminController::class, 'assignReceivableFollowUp'])->whereNumber('receivable');
     Route::get('/admin/finance/payment-methods', [PropertyFinanceAdminController::class, 'paymentMethods'])->middleware('permission:finance.manage');
     Route::patch('/admin/finance/payment-methods/{method}', [PropertyFinanceAdminController::class, 'updatePaymentMethod'])->middleware('permission:finance.manage');
     Route::get('/admin/finance/payments/{payment}', [PropertyFinancialController::class, 'adminPayment'])->middleware('permission:payments.review');

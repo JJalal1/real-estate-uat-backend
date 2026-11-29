@@ -2,6 +2,7 @@ import '../../../core/formatters/money.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
 import '../../account/data/account_request_scope.dart';
@@ -205,7 +206,14 @@ class _GeneralManagerPaymentMethodsScreenState
 }
 
 class GeneralManagerFinanceWorkspaceScreen extends ConsumerStatefulWidget {
-  const GeneralManagerFinanceWorkspaceScreen({super.key});
+  const GeneralManagerFinanceWorkspaceScreen({
+    this.receivableId,
+    this.governorateId,
+    super.key,
+  });
+
+  final int? receivableId;
+  final int? governorateId;
 
   @override
   ConsumerState<GeneralManagerFinanceWorkspaceScreen> createState() =>
@@ -222,20 +230,23 @@ class _GeneralManagerFinanceWorkspaceScreenState
   String? _transactionType;
   String? _advertiserType;
   int? _governorateId;
+  int _loadRevision = 0;
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(_load);
+    _governorateId = widget.governorateId;
+    if (widget.receivableId == null) Future.microtask(_load);
   }
 
   Future<void> _load() async {
-    if (mounted) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    }
+    if (!mounted) return;
+    final scope = ref.read(accountRequestScopeProvider);
+    final revision = ++_loadRevision;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final workspace = await ref.read(financialRepositoryProvider).adminWorkspace(
             period: _period,
@@ -251,14 +262,14 @@ class _GeneralManagerFinanceWorkspaceScreenState
           governorates = const [];
         }
       }
-      if (!mounted) return;
+      if (!mounted || !scope.isCurrent || revision != _loadRevision) return;
       setState(() {
         _data = workspace;
         _governorates = governorates;
         _loading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || !scope.isCurrent || revision != _loadRevision) return;
       setState(() {
         _loading = false;
         _error = friendlyApiError(error);
@@ -267,7 +278,12 @@ class _GeneralManagerFinanceWorkspaceScreenState
   }
 
   @override
-  Widget build(BuildContext context) => Directionality(
+  Widget build(BuildContext context) {
+    final receivableId = widget.receivableId;
+    if (receivableId != null) {
+      return ReceivableFollowUpScreen(receivableId: receivableId);
+    }
+    return Directionality(
         textDirection: TextDirection.rtl,
         child: Scaffold(
           appBar: AppBar(
@@ -280,18 +296,44 @@ class _GeneralManagerFinanceWorkspaceScreenState
                   ? _FinanceError(message: _error!, retry: _load)
                   : RefreshIndicator(onRefresh: _load, child: _body()),
         ),
-      );
+    );
+  }
 
   Widget _body() {
     final data = _data ?? const <String, dynamic>{};
     final summary = Map<String, dynamic>.from(data['summary'] as Map? ?? const {});
+    final collection = Map<String, dynamic>.from(data['collection'] as Map? ?? const {});
+    final collectionRows = _maps(collection['receivables']);
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
         _filters(),
         const SizedBox(height: 12),
-        _metrics(summary),
+        _metrics(summary, collection),
+        if (collection.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Text('متابعة المستحقات', style: Theme.of(context).textTheme.titleLarge),
+          const Text('المبالغ المتبقية وقت العرض'),
+          if (collectionRows.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('لا توجد مستحقات قائمة ضمن الفلاتر.'),
+            ),
+          for (final row in collectionRows)
+            Card(
+              child: ListTile(
+                leading: const EbrokerIcon(Icons.receipt_long_outlined),
+                title: Text('${row['debtor_name'] ?? 'معلن'} · ${row['reference']}'),
+                subtitle: Text(
+                  '${_money(row['remaining_amount'], row['currency'])} · '
+                  '${row['assignee_name'] ?? 'بلا مسؤول'}',
+                ),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => _openFollowUp(row['id'] as int),
+              ),
+            ),
+        ],
         const SizedBox(height: 18),
         _section('الصفقات والمعاملات', 'deals', Icons.handshake_outlined),
         _section('المدفوعات الواردة', 'payments', Icons.payments_outlined),
@@ -365,7 +407,9 @@ class _GeneralManagerFinanceWorkspaceScreenState
             SizedBox(
               width: 190,
               child: DropdownButtonFormField<int?>(
-                value: _governorateId,
+                value: _governorates.any((g) => g.id == _governorateId)
+                    ? _governorateId
+                    : null,
                 decoration: const InputDecoration(labelText: 'المحافظة'),
                 items: [
                   const DropdownMenuItem<int?>(value: null, child: Text('كل المحافظات')),
@@ -381,7 +425,7 @@ class _GeneralManagerFinanceWorkspaceScreenState
         ),
       );
 
-  Widget _metrics(Map<String, dynamic> summary) => GridView.count(
+  Widget _metrics(Map<String, dynamic> summary, Map<String, dynamic> collection) => GridView.count(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
         crossAxisCount: 2,
@@ -389,6 +433,11 @@ class _GeneralManagerFinanceWorkspaceScreenState
         crossAxisSpacing: 8,
         childAspectRatio: 1.75,
         children: [
+          for (final balance in (collection['confirmed_amounts'] as Map? ??
+              financialAmounts(summary, 'confirmed_payments_amount')).entries)
+            _metric('المقبوض المؤكّد', _money(balance.value, balance.key), Icons.payments_outlined),
+          for (final balance in (collection['outstanding_amounts'] as Map? ?? const {}).entries)
+            _metric('المتبقي عند العملاء', _money(balance.value, balance.key), Icons.pending_actions_outlined),
           for (final balance in financialAmounts(summary, 'gross_transaction_value').entries)
             _metric('قيمة الصفقات', _money(balance.value, balance.key), Icons.monetization_on_outlined),
           for (final balance in financialAmounts(summary, 'total_sai_amount').entries)
@@ -396,8 +445,9 @@ class _GeneralManagerFinanceWorkspaceScreenState
           for (final balance in financialAmounts(summary, 'platform_entitlement_amount').entries)
             _metric('مستحق المنصة', _money(balance.value, balance.key), Icons.account_balance_outlined),
           _metric('بانتظار التحقق', '${summary['payments_waiting_review'] ?? 0}', Icons.fact_check_outlined),
-          for (final balance in financialAmounts(summary, 'open_receivables_amount').entries)
-            _metric('غير محصل', _money(balance.value, balance.key), Icons.pending_actions_outlined),
+          if (collection.isEmpty)
+            for (final balance in financialAmounts(summary, 'open_receivables_amount').entries)
+              _metric('غير محصل', _money(balance.value, balance.key), Icons.pending_actions_outlined),
           for (final balance in financialAmounts(summary, 'overdue_receivables_amount').entries)
             _metric('متأخر >24 ساعة', _money(balance.value, balance.key), Icons.timer_off_outlined),
           for (final balance in financialAmounts(summary, 'pending_payouts_amount').entries)
@@ -442,6 +492,18 @@ class _GeneralManagerFinanceWorkspaceScreenState
     );
   }
 
+  Future<void> _openFollowUp(int id) async {
+    final scope = ref.read(accountRequestScopeProvider);
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => ActorBoundPage(
+        title: 'متابعة المستحق',
+        requestScope: scope,
+        builder: (_) => ReceivableFollowUpScreen(receivableId: id),
+      ),
+    ));
+    if (mounted && scope.isCurrent) await _load();
+  }
+
   void _openRecord(Map<String, dynamic> row, String key) {
     final pageTitle = key == 'audit_log' ? 'تفاصيل إجراء مالي' : 'تفاصيل المعاملة';
     final scope = ref.read(accountRequestScopeProvider);
@@ -482,6 +544,7 @@ class _GeneralManagerFinanceWorkspaceScreenState
     'finance.payment_method_changed' => 'عُدّلت طريقة الدفع',
     'finance.payment_proof_submitted' => 'رُفع إثبات الدفع',
     'finance.payment_reviewed' => 'رُوجعت الدفعة',
+    'finance.receivable_followup_assigned' => 'أُسندت متابعة مستحق',
     'listing.sai_attested' => 'أُقرّت شروط السعي',
     'support_task.payment_assigned' => 'أُسندت مراجعة السداد',
     'support_task.payment_claimed' => 'استُلمت مراجعة السداد',
@@ -524,6 +587,208 @@ class _GeneralManagerFinanceWorkspaceScreenState
   String _money(dynamic value, [dynamic currency = 'YER']) {
     final number = value is num ? value.toDouble() : double.tryParse('${value ?? 0}') ?? 0;
     return '${number.toStringAsFixed(number == number.roundToDouble() ? 0 : 2)} ${transactionCurrencyLabel('${currency ?? 'YER'}')}';
+  }
+}
+
+class ReceivableFollowUpScreen extends ConsumerStatefulWidget {
+  const ReceivableFollowUpScreen({required this.receivableId, super.key});
+
+  final int receivableId;
+
+  @override
+  ConsumerState<ReceivableFollowUpScreen> createState() =>
+      _ReceivableFollowUpScreenState();
+}
+
+class _ReceivableFollowUpScreenState
+    extends ConsumerState<ReceivableFollowUpScreen> {
+  Map<String, dynamic>? _details;
+  late final AccountRequestScope _scope;
+  String? _error;
+  bool _loading = true;
+  bool _working = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scope = ref.read(accountRequestScopeProvider);
+    Future.microtask(_load);
+  }
+
+  Future<void> _load() async {
+    if (!mounted || !_scope.isCurrent) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final details = await ref
+          .read(financialRepositoryProvider)
+          .adminReceivableFollowUp(widget.receivableId);
+      if (!mounted || !_scope.isCurrent) return;
+      setState(() {
+        _details = details;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted || !_scope.isCurrent) return;
+      setState(() {
+        _details = null;
+        _loading = false;
+        _error = friendlyApiError(error);
+      });
+    }
+  }
+
+  Future<void> _assign() async {
+    if (_working || !_scope.isCurrent) return;
+    final candidates =
+        (_details?['candidates'] as List? ?? const []).whereType<Map>();
+    final repository = ref.read(financialRepositoryProvider);
+    setState(() => _working = true);
+    try {
+      final employeeId = await showActorDialog<int>(
+        context: context,
+        ref: ref,
+        builder: (dialog) => SimpleDialog(
+          title: const Text('إسناد المتابعة'),
+          children: [
+            for (final employee in candidates)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialog, employee['id'] as int),
+                child: Text(employee['name'].toString()),
+              ),
+          ],
+        ),
+      );
+      if (employeeId == null || !mounted || !_scope.isCurrent) return;
+      final details = await repository.assignReceivableFollowUp(
+          widget.receivableId, employeeId);
+      if (!mounted || !_scope.isCurrent) return;
+      setState(() => _details = details);
+    } catch (error) {
+      if (!mounted || !_scope.isCurrent) return;
+      _showError(error);
+      await _load();
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  Future<void> _messageEmployee(int taskId) async {
+    if (_working || !_scope.isCurrent) return;
+    setState(() => _working = true);
+    try {
+      final threadId = await ref
+          .read(financialRepositoryProvider)
+          .openReceivableFollowUpConversation(widget.receivableId);
+      if (!mounted || !_scope.isCurrent) return;
+      await context.push<void>('/support/internal/$threadId?task=$taskId');
+    } catch (error) {
+      if (!mounted || !_scope.isCurrent) return;
+      _showError(error);
+      await _load();
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  void _showError(Object error) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(accountRequestScopeProvider);
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('متابعة المستحق')),
+        body: _scope.isCurrent
+            ? _body()
+            : const Center(child: Text('أعد فتح الصفحة من حسابك الحالي.')),
+      ),
+    );
+  }
+
+  Widget _body() {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error case final error?) {
+      return _FinanceError(message: error, retry: _load);
+    }
+    final details = _details;
+    if (details == null) return const SizedBox.shrink();
+    final taskId = details['task_id'];
+    return RefreshIndicator(
+      onRefresh: _working ? () async {} : _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Column(children: [
+              ListTile(
+                title: Text(details['reference'].toString()),
+                subtitle: Text([
+                  details['debtor_name'],
+                  details['property_title'],
+                ].whereType<String>().join(' · ')),
+              ),
+              ListTile(
+                  title: const Text('إجمالي المستحق'),
+                  trailing: Text(_amount(details, 'amount_total'))),
+              ListTile(
+                  title: const Text('المقبوض المؤكّد'),
+                  trailing: Text(_amount(details, 'amount_paid'))),
+              ListTile(
+                  title: const Text('المبلغ المتبقي'),
+                  trailing: Text(_amount(details, 'remaining_amount'))),
+              if (details['awaiting_review'] == true)
+                const ListTile(
+                    leading: EbrokerIcon(Icons.hourglass_empty),
+                    title: Text('دفعة بانتظار الاعتماد')),
+              ListTile(
+                title: const Text('مسؤول المتابعة'),
+                subtitle:
+                    Text(details['assignee_name'] as String? ?? 'بلا مسؤول'),
+              ),
+              if (details['status'] == 'paid')
+                const ListTile(
+                    leading: EbrokerIcon(Icons.check_circle_outline),
+                    title: Text('مسدّد بالكامل')),
+              if (taskId != null)
+                ListTile(
+                    title: const Text('مهمة المتابعة'),
+                    subtitle: Text('#$taskId')),
+            ]),
+          ),
+          if (_working) const LinearProgressIndicator(),
+          if (details['can_assign'] == true)
+            EbrokerFilledButton.icon(
+              onPressed: _working ? null : _assign,
+              icon: const EbrokerIcon(Icons.assignment_ind_outlined),
+              label: const Text('إسناد لموظف'),
+            )
+          else if (details['can_message'] == true && taskId is int)
+            EbrokerFilledButton.icon(
+              onPressed: _working ? null : () => _messageEmployee(taskId),
+              icon: const EbrokerIcon(Icons.chat_bubble_outline),
+              label: const Text('مراسلة المسؤول'),
+            )
+          else if (details['assignment_unavailable'] == true)
+            const ListTile(
+                title: Text('لا يوجد موظف مخوّل متاح للإسناد في الفريق.')),
+        ],
+      ),
+    );
+  }
+
+  String _amount(Map<String, dynamic> details, String field) {
+    final value = double.tryParse('${details[field]}') ?? 0;
+    final amount =
+        value.toStringAsFixed(value == value.roundToDouble() ? 0 : 2);
+    return '$amount ${transactionCurrencyLabel(details['currency'].toString())}';
   }
 }
 

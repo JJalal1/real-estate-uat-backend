@@ -190,15 +190,15 @@ class _SupportAdminScreenState extends ConsumerState<_SupportAdminBody> {
       child: Scaffold(
         appBar: AppBar(
             title:
-                Text(_kind == 'report' ? 'البلاغات' : 'طلبات الدعم والبلاغات'),
+                Text(_kind == 'report' ? 'البلاغات' : 'محادثات الدعم والبلاغات'),
             actions: [
               IconButton(
-                  tooltip: 'تحديث طلبات الدعم',
+                  tooltip: 'تحديث محادثات الدعم',
                   onPressed: _loading ? null : _load,
                   icon: const EbrokerIcon(Icons.refresh))
             ]),
         body: _loading && _summary == null
-            ? const AppLoadingState(label: 'جارٍ تحميل طلبات الدعم…')
+            ? const AppLoadingState(label: 'جارٍ تحميل محادثات الدعم…')
             : _error != null && _items.isEmpty
                 ? AppErrorState(message: _error!, onRetry: _load)
                 : RefreshIndicator(
@@ -302,7 +302,7 @@ class _SupportAdminScreenState extends ConsumerState<_SupportAdminBody> {
                 items: const [
                   DropdownMenuItem(value: null, child: Text('الكل')),
                   DropdownMenuItem(
-                      value: 'support_ticket', child: Text('طلبات الدعم')),
+                      value: 'support_ticket', child: Text('محادثات الدعم')),
                   DropdownMenuItem(value: 'report', child: Text('البلاغات'))
                 ],
                 onChanged: (v) {

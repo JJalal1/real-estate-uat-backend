@@ -13,6 +13,8 @@ Route::get('/team-statistics', [SupportWorkspaceController::class, 'statistics']
 Route::get('/general-manager/insights', GeneralManagerDashboardController::class);
 Route::get('/general-manager/records', [GeneralManagerOperationsController::class, 'records']);
 Route::get('/general-manager/operations', [GeneralManagerOperationsController::class, 'overview']);
+Route::get('/general-manager/market', [GeneralManagerOperationsController::class, 'market']);
+Route::get('/general-manager/activity', [GeneralManagerOperationsController::class, 'activity']);
 Route::get('/general-manager/decisions', [GeneralManagerOperationsController::class, 'decisions']);
 Route::get('/general-manager/decisions/{task}', [GeneralManagerOperationsController::class, 'decision'])->whereNumber('task');
 Route::post('/general-manager/decisions/{task}/resolve', [GeneralManagerOperationsController::class, 'resolve'])->whereNumber('task');

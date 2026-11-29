@@ -187,6 +187,36 @@ class FinancialRepository {
     return _data(response.data);
   }
 
+  Future<Map<String, dynamic>> adminReceivableFollowUp(int receivableId) async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/admin/finance/receivables/$receivableId/follow-up',
+      options: await _options(),
+    );
+    return _data(response.data);
+  }
+
+  Future<Map<String, dynamic>> assignReceivableFollowUp(
+    int receivableId,
+    int employeeId,
+  ) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/admin/finance/receivables/$receivableId/follow-up/assign',
+      data: {'employee_id': employeeId},
+      options: await _options(),
+    );
+    return _data(response.data);
+  }
+
+  Future<int> openReceivableFollowUpConversation(int receivableId) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/admin/finance/receivables/$receivableId/follow-up/conversation',
+      options: await _options(),
+    );
+    final threadId = _data(response.data)['id'];
+    if (threadId is! int) throw StateError('Invalid staff conversation response.');
+    return threadId;
+  }
+
   Future<List<FinancialPaymentMethod>> adminPaymentMethods() async {
     final response = await _dio.get<Map<String, dynamic>>(
       '/admin/finance/payment-methods',

@@ -1,20 +1,18 @@
-import 'dart:async';
 import 'package:go_router/go_router.dart';
 
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../account/data/account_request_scope.dart';
+import '../../account/presentation/actor_scoped_page.dart';
 import '../../../core/widgets/app_components.dart';
 import 'general_manager_accounts_screen.dart';
 import 'general_manager_operations_screen.dart' show openExecutiveRecords;
 import '../../financial/data/financial_repository.dart';
 import '../../financial/domain/financial_models.dart' show financialAmounts;
-import '../../regions/data/region_repository.dart';
 import '../../properties/data/property_repository.dart';
-import '../../regions/domain/region_models.dart';
 import '../data/general_manager_repository.dart';
 import '../domain/general_manager_insights.dart';
 
@@ -147,51 +145,56 @@ class GeneralManagerMarketScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return _ExecutiveDataPage(
       title: 'السوق',
+      marketOnly: true,
       builder: (context, data, refresh) {
         final types = data.marketList('by_type');
-        final governorates = data.marketList('by_governorate');
-        final unmapped = data.marketCount('unmapped_published');
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          physics: const AlwaysScrollableScrollPhysics(),
           children: [
-            _ActionPanel(
-              icon: Icons.map_outlined,
-              title: 'الخريطة الإدارية',
-              subtitle:
-                  'ابحث عن محافظة أو مديرية، وانتقل إليها على الخريطة وشاهد مواقع العقارات المنشورة.',
-              actionLabel: 'فتح الخريطة',
-              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => GeneralManagerMapScreen(initialInsights: data),
-              )),
-            ),
-            if (unmapped > 0) ...[
-              const SizedBox(height: 10),
-              _InfoPanel(
-                icon: Icons.info_outline,
-                title:
-                    '$unmapped عقارات منشورة لم تُربط بعد بحدود إدارية داخلية',
-                subtitle:
-                    'مواقعها الجغرافية تظل ظاهرة على الخريطة من الإحداثيات المسجلة، وربط المحافظات والمديريات سيتم تدريجيًا.',
-              ),
-            ],
-            const SizedBox(height: 22),
             const _SectionTitle('العقارات'),
             const SizedBox(height: 10),
             _MetricGrid(items: [
               _Metric('إجمالي العقارات', data.marketCount('properties_total'),
-                  Icons.home_work_outlined,
-                  onTap: () => openExecutiveRecords(context, 'إجمالي العقارات', 'all_properties')),
-              _Metric('منشورة', data.marketCount('published_properties'),
-                  Icons.verified_outlined,
-                  onTap: () => context.push('/marketplace-section?section=latest')),
+                  Icons.home_work_outlined),
+              _Metric('المنشور حاليًا', data.marketCount('published_properties'),
+                  Icons.verified_outlined),
               _Metric('بيع', data.marketCount('published_sale'),
-                  Icons.sell_outlined,
-                  onTap: () => context.push('/marketplace-section?section=sale')),
+                  Icons.sell_outlined),
               _Metric('إيجار', data.marketCount('published_rent'),
-                  Icons.key_outlined,
-                  onTap: () => context.push('/marketplace-section?section=rent')),
+                  Icons.key_outlined),
             ]),
-            const SizedBox(height: 22),
+            const SizedBox(height: 20),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.table_chart_outlined),
+                title: const Text('توزيع العقارات حسب المحافظة'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () {
+                  final scope = ref.read(accountRequestScopeProvider);
+                  Navigator.of(context).push<void>(MaterialPageRoute(
+                    builder: (_) => ActorBoundPage(
+                      title: 'توزيع العقارات',
+                      requestScope: scope,
+                      builder: (_) => GeneralManagerPropertyDistributionScreen(
+                          initialInsights: data),
+                    ),
+                  ));
+                },
+              ),
+            ),
+            const SizedBox(height: 20),
+            const _SectionTitle('المنشور حسب نوع العقار'),
+            const SizedBox(height: 8),
+            if (types.isEmpty)
+              const _EmptyPanel('لا توجد عقارات منشورة.')
+            else
+              _DataList(
+                rows: types.map((row) => _DataRow(
+                    _propertyTypeLabel(row['type']?.toString() ?? ''),
+                    _asInt(row['total']))).toList(growable: false),
+              ),
+            const SizedBox(height: 20),
             _SectionTitle('الدلالون والمكاتب',
                 actionLabel: 'تفاصيل',
                 onAction: () => _openProfessionals(context, data)),
@@ -209,45 +212,6 @@ class GeneralManagerMarketScreen extends ConsumerWidget {
                   Icons.hourglass_top_outlined,
                   onTap: () => openExecutiveRecords(context, 'التحقق المهني المعلّق', 'verifications')),
             ]),
-            const SizedBox(height: 22),
-            const _SectionTitle('حسب نوع العقار'),
-            const SizedBox(height: 8),
-            if (types.isEmpty)
-              const _EmptyPanel(
-                  'لا توجد عقارات منشورة كافية للتقسيم حسب النوع.')
-            else
-              _DataList(
-                rows: types
-                    .map((row) => _DataRow(
-                          _propertyTypeLabel(row['type']?.toString() ?? ''),
-                          _asInt(row['total']),
-                          onTap: () => openExecutiveRecords(context, _propertyTypeLabel(row['type'].toString()), 'market_properties', type: row['type'].toString()),
-                        ))
-                    .toList(growable: false),
-              ),
-            const SizedBox(height: 22),
-            const _SectionTitle('حسب المحافظة'),
-            const SizedBox(height: 8),
-            if (governorates.isEmpty)
-              _ActionPanel(
-                icon: Icons.location_off_outlined,
-                title: 'لا توجد عقارات مرتبطة بحدود المحافظات بعد',
-                subtitle:
-                    'استخدم الخريطة الآن لرؤية مواقع العقارات الفعلية، بينما نربط الحدود الإدارية تدريجيًا.',
-                actionLabel: 'فتح الخريطة',
-                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) =>
-                      GeneralManagerMapScreen(initialInsights: data),
-                )),
-              )
-            else
-              ...governorates.map((row) => _GovernorateCard(
-                    name: row['name']?.toString() ?? 'محافظة',
-                    total: _asInt(row['total']),
-                    sale: _asInt(row['sale']),
-                    rent: _asInt(row['rent']),
-                    onTap: () => _openGovernorate(context, row),
-                  )),
           ],
         );
       },
@@ -296,11 +260,10 @@ class GeneralManagerAdministrationScreen extends StatelessWidget {
             const SizedBox(height: 8),
             _AdminTile(
               icon: Icons.map_outlined,
-              title: 'الخريطة والمحافظات',
-              subtitle:
-                  'بحث جغرافي سريع ومواقع العقارات المنشورة، مع تجهيز المحافظات للنطاقات الإدارية القادمة.',
+              title: 'توزيع العقارات حسب المحافظة',
+              subtitle: 'إجمالي العقارات المنشورة حسب المحافظة والغرض.',
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => const GeneralManagerMapScreen())),
+                  builder: (_) => const GeneralManagerPropertyDistributionScreen())),
             ),
             const SizedBox(height: 18),
             const _SectionTitle('الهيكل الإداري'),
@@ -541,332 +504,107 @@ class _GeneralManagerTeamScreenState
   }
 }
 
-class GeneralManagerMapScreen extends ConsumerStatefulWidget {
-  const GeneralManagerMapScreen({super.key, this.initialInsights});
+class GeneralManagerPropertyDistributionScreen extends StatefulWidget {
+  const GeneralManagerPropertyDistributionScreen({super.key, this.initialInsights});
+
   final GeneralManagerInsights? initialInsights;
 
   @override
-  ConsumerState<GeneralManagerMapScreen> createState() =>
-      _GeneralManagerMapScreenState();
+  State<GeneralManagerPropertyDistributionScreen> createState() =>
+      _GeneralManagerPropertyDistributionScreenState();
 }
 
-class _GeneralManagerMapScreenState
-    extends ConsumerState<GeneralManagerMapScreen> {
-  static const _style = 'https://tiles.openfreemap.org/styles/liberty';
-  static const _yemen = LatLng(15.5527, 48.5164);
-  final _search = TextEditingController();
-  Timer? _debounce;
-  Timer? _mapTimeout;
-  int _mapAttempt = 0;
-  bool _mapDelayed = false;
-  MapLibreMapController? _map;
-  bool _styleLoaded = false;
-  bool _mapReady = false;
-  bool _searching = false;
-  String? _searchError;
-  List<GeneralManagerPlaceResult> _results = const [];
-  List<GovernorateModel> _governorates = const [];
-  int? _governorateId;
-  GeneralManagerInsights? _insights;
+class _GeneralManagerPropertyDistributionScreenState
+    extends State<GeneralManagerPropertyDistributionScreen> {
+  static const _all = 0;
+  static const _unknown = -1;
+  int _selection = _all;
 
   @override
-  void initState() {
-    super.initState();
-    _insights = widget.initialInsights;
-    _startMapTimeout();
-    Future.microtask(_load);
-  }
+  Widget build(BuildContext context) => _ExecutiveDataPage(
+    title: 'توزيع العقارات',
+    marketOnly: true,
+    initialInsights: widget.initialInsights,
+    builder: (context, data, refresh) {
+      final regions = data.marketList('by_governorate');
+      final options = {
+        _all: 'كل المحافظات',
+        for (final region in regions)
+          (region['id'] as num?)?.toInt() ?? _unknown: region['name'].toString(),
+      };
+      final value = options.containsKey(_selection) ? _selection : _all;
+      final visible = regions.where((region) {
+        final id = (region['id'] as num?)?.toInt() ?? _unknown;
+        return value == _all || value == id;
+      }).toList(growable: false);
+      final count = visible.fold<int>(0, (sum, region) => sum + _asInt(region['total']));
 
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    _mapTimeout?.cancel();
-    _search.dispose();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    try {
-      final futures = await Future.wait<dynamic>([
-        if (_insights == null)
-          ref.read(generalManagerRepositoryProvider).insights(),
-        ref.read(regionRepositoryProvider).governorates(),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        var index = 0;
-        _insights ??= futures[index++] as GeneralManagerInsights;
-        _governorates = futures[index] as List<GovernorateModel>;
-      });
-      await _syncProperties();
-    } catch (_) {
-      if (mounted) setState(() {});
-    }
-  }
-
-  void _onMapCreated(MapLibreMapController controller) {
-    _map = controller;
-  }
-
-  Future<void> _onStyleLoaded() async {
-    _mapTimeout?.cancel();
-    _styleLoaded = true;
-    if (mounted) setState(() => _mapReady = true);
-    await _syncProperties();
-  }
-
-  void _startMapTimeout() {
-    _mapTimeout?.cancel();
-    _mapTimeout = Timer(const Duration(seconds: 12), () {
-      if (mounted && !_mapReady) setState(() => _mapDelayed = true);
-    });
-  }
-
-  void _retryMap() {
-    setState(() {
-      _mapAttempt++;
-      _map = null;
-      _styleLoaded = false;
-      _mapReady = false;
-      _mapDelayed = false;
-    });
-    _startMapTimeout();
-    if (_insights == null || _governorates.isEmpty) unawaited(_load());
-  }
-
-  Future<void> _markerUpdate = Future<void>.value();
-
-  Iterable<Map<String, dynamic>> get _visibleProperties =>
-      (_insights?.marketList('map_properties') ?? const <Map<String, dynamic>>[])
-          .where((row) => _governorateId == null ||
-              int.tryParse('${row['governorate_id']}') == _governorateId);
-
-  Future<void> _syncProperties() {
-    final province = _governorateId;
-    final map = _map;
-    return _markerUpdate = _markerUpdate.then((_) async {
-      if (!mounted || map == null || _map != map || !_styleLoaded || province != _governorateId) return;
-      try {
-        await map.clearCircles();
-        if (!mounted || _map != map || province != _governorateId) return;
-        final circles = <CircleOptions>[];
-        for (final row in _visibleProperties) {
-          final lat = _asDouble(row['latitude']);
-          final lng = _asDouble(row['longitude']);
-          if (lat == null || lng == null) continue;
-          circles.add(CircleOptions(
-            geometry: LatLng(lat, lng), circleRadius: 7,
-            circleColor: '#0B8A55', circleStrokeColor: '#FFFFFF', circleStrokeWidth: 2,
-          ));
-        }
-        if (circles.isNotEmpty) await map.addCircles(circles);
-      } catch (_) {
-        // The native view can be disposed while a marker update is in flight.
-      }
-    });
-  }
-
-  void _onSearchChanged(String value) {
-    _debounce?.cancel();
-    final query = value.trim();
-    if (query.length < 2) {
-      setState(() {
-        _results = const [];
-        _searching = false;
-        _searchError = null;
-      });
-      return;
-    }
-    _debounce =
-        Timer(const Duration(milliseconds: 450), () => _searchPlaces(query));
-  }
-
-  Future<void> _searchPlaces(String query) async {
-    setState(() {
-      _searching = true;
-      _searchError = null;
-    });
-    try {
-      final rows =
-          await ref.read(generalManagerRepositoryProvider).searchPlaces(query);
-      if (!mounted || _search.text.trim() != query) return;
-      setState(() {
-        _results = rows;
-        _searching = false;
-      });
-    } catch (error) {
-      if (!mounted || _search.text.trim() != query) return;
-      setState(() {
-        _results = const [];
-        _searching = false;
-        _searchError = friendlyApiError(error);
-      });
-    }
-  }
-
-  Future<void> _focusPlace(GeneralManagerPlaceResult place) async {
-    FocusScope.of(context).unfocus();
-    setState(() => _results = const []);
-    final map = _map;
-    if (map == null) return;
-    await map.animateCamera(CameraUpdate.newLatLngZoom(
-        LatLng(place.latitude, place.longitude), 11.5));
-  }
-
-  Future<void> _focusGovernorate(GovernorateModel gov) async {
-    setState(() => _governorateId = gov.id);
-    await _syncProperties();
-    if (!mounted || _governorateId != gov.id) return;
-    _search.text = gov.nameAr;
-    await _searchPlaces(gov.nameAr);
-    if (mounted && _governorateId == gov.id && _results.isNotEmpty) {
-      await _focusPlace(_results.first);
-    }
-  }
-
-  Future<void> _showYemen() async {
-    setState(() {
-      _governorateId = null;
-      _results = const [];
-      _search.clear();
-    });
-    await _syncProperties();
-    if (mounted && _governorateId == null) {
-      await _map?.animateCamera(CameraUpdate.newLatLngZoom(_yemen, 5.2));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final markers = _visibleProperties.length;
-    final attempt = _mapAttempt;
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        appBar: AppBar(title: const Text('الخريطة الإدارية')),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
-          children: [
-            TextField(
-              controller: _search,
-              onChanged: _onSearchChanged,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                labelText: 'ابحث عن محافظة أو مديرية أو منطقة',
-                prefixIcon: const EbrokerIcon(Icons.search),
-                suffixIcon: _searching
-                    ? const Padding(
-                        padding: EdgeInsets.all(14),
-                        child: SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2)))
-                    : null,
-              ),
-            ),
-            if (_searchError != null)
-              Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(_searchError!,
-                      style: TextStyle(
-                          color: Theme.of(context).colorScheme.error))),
-            if (_results.isNotEmpty)
-              Card(
-                margin: const EdgeInsets.only(top: 6),
-                child: Column(
-                  children: _results
-                      .take(6)
-                      .map((place) => ListTile(
-                            leading: const EbrokerIcon(Icons.place_outlined),
-                            title: Text(place.label,
-                                maxLines: 2, overflow: TextOverflow.ellipsis),
-                            onTap: () => _focusPlace(place),
-                          ))
-                      .toList(growable: false),
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          DropdownButton<int>(
+            isExpanded: true,
+            value: value,
+            onChanged: (next) => setState(() => _selection = next ?? _all),
+            items: [
+              for (final option in options.entries)
+                DropdownMenuItem(
+                  value: option.key,
+                  child: Text(option.value, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('إجمالي العقارات المنشورة'),
+            trailing: Text('$count', style: Theme.of(context).textTheme.titleLarge),
+          ),
+          if (visible.isEmpty)
+            const _EmptyPanel('لا توجد عقارات منشورة في النطاق المحدد.')
+          else
+            Card(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  headingRowHeight: 52,
+                  dataRowMaxHeight: double.infinity,
+                  columnSpacing: 16,
+                  columns: const [
+                    DataColumn(label: Text('المحافظة')),
+                    DataColumn(label: Text('الإجمالي'), numeric: true),
+                    DataColumn(label: Text('بيع'), numeric: true),
+                    DataColumn(label: Text('إيجار'), numeric: true),
+                  ],
+                  rows: [
+                    for (final region in visible)
+                      DataRow(cells: [
+                        DataCell(Text(region['name'].toString())),
+                        for (final field in ['total', 'sale', 'rent'])
+                          DataCell(Text('${_asInt(region[field])}')),
+                      ]),
+                  ],
                 ),
               ),
-            const SizedBox(height: 10),
-            Row(children: [
-              Expanded(
-                child: DropdownButtonFormField<int>(
-                  value: _governorateId,
-                  decoration: const InputDecoration(
-                      labelText: 'المحافظة',
-                      prefixIcon: EbrokerIcon(Icons.location_city_outlined)),
-                  hint: const Text('كل اليمن'),
-                  items: _governorates
-                      .map((gov) => DropdownMenuItem(
-                          value: gov.id, child: Text(gov.nameAr)))
-                      .toList(growable: false),
-                  onChanged: (value) {
-                    if (value == null) return;
-                    final gov = _governorates.firstWhere((e) => e.id == value);
-                    _focusGovernorate(gov);
-                  },
-                ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.filledTonal(
-                  onPressed: _showYemen,
-                  tooltip: 'عرض اليمن بالكامل',
-                  icon: const EbrokerIcon(Icons.public)),
-            ]),
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: SizedBox(
-                height: 390,
-                child: Stack(children: [
-                  MapLibreMap(
-                    key: ValueKey(attempt),
-                    styleString: _style,
-                    initialCameraPosition:
-                        const CameraPosition(target: _yemen, zoom: 5.2),
-                    onMapCreated: (map) {
-                      if (mounted && attempt == _mapAttempt) _onMapCreated(map);
-                    },
-                    onStyleLoadedCallback: () {
-                      if (mounted && attempt == _mapAttempt) unawaited(_onStyleLoaded());
-                    },
-                    myLocationEnabled: false,
-                    compassEnabled: true,
-                    rotateGesturesEnabled: true,
-                  ),
-                  if (!_mapReady)
-                    Positioned.fill(
-                        child: ColoredBox(
-                            color: Theme.of(context).colorScheme.surface.withValues(alpha: .85),
-                            child: Center(
-                                child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                  if (!_mapDelayed) const CircularProgressIndicator(),
-                                  const SizedBox(height: 10),
-                                  Text(_mapDelayed ? 'تأخر تحميل الخريطة' : 'جارٍ تحميل الخريطة…'),
-                                  if (_mapDelayed)
-                                    TextButton(onPressed: _retryMap, child: const Text('إعادة المحاولة')),
-                                ])))),
-                ]),
-              ),
             ),
-            const SizedBox(height: 12),
-            _InfoPanel(
-              icon: Icons.home_work_outlined,
-              title: '$markers عقارات منشورة بمواقع جغرافية',
-              subtitle:
-                  'النقاط الخضراء تعرض مواقع العقارات المنشورة ضمن النطاق المختار.',
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+        ],
+      );
+    },
+  );
 }
 
 class _ExecutiveDataPage extends ConsumerStatefulWidget {
-  const _ExecutiveDataPage({required this.title, required this.builder, this.onRefresh});
+  const _ExecutiveDataPage({
+    required this.title,
+    required this.builder,
+    this.onRefresh,
+    this.marketOnly = false,
+    this.initialInsights,
+  });
   final String title;
   final VoidCallback? onRefresh;
+  final bool marketOnly;
+  final GeneralManagerInsights? initialInsights;
   final Widget Function(
       BuildContext, GeneralManagerInsights, Future<void> Function()) builder;
 
@@ -880,13 +618,21 @@ class _ExecutiveDataPageState extends ConsumerState<_ExecutiveDataPage> {
   @override
   void initState() {
     super.initState();
-    _future = ref.read(generalManagerRepositoryProvider).insights(); _future.ignore();
+    _future = widget.initialInsights == null
+        ? _request()
+        : Future.value(widget.initialInsights!);
+    _future.ignore();
     ref.listenManual(propertyDataRevisionProvider, (_, __) { if (mounted) _refresh(); });
+  }
+
+  Future<GeneralManagerInsights> _request() {
+    final repository = ref.read(generalManagerRepositoryProvider);
+    return widget.marketOnly ? repository.market() : repository.insights();
   }
 
   Future<void> _refresh() async {
     widget.onRefresh?.call();
-    setState(() { _future = ref.read(generalManagerRepositoryProvider).insights(); _future.ignore(); });
+    setState(() { _future = _request(); _future.ignore(); });
     try { await _future; } catch (_) { /* The view renders failure and retry. */ }
   }
 
@@ -1035,47 +781,6 @@ class _InfoPanel extends StatelessWidget {
           ])));
 }
 
-class _ActionPanel extends StatelessWidget {
-  const _ActionPanel(
-      {required this.icon,
-      required this.title,
-      required this.subtitle,
-      required this.actionLabel,
-      required this.onTap});
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final String actionLabel;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => Card(
-      child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(children: [
-                EbrokerIcon(icon, size: 30),
-                const SizedBox(width: 12),
-                Expanded(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                      Text(title,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w600, fontSize: 16)),
-                      const SizedBox(height: 4),
-                      Text(subtitle)
-                    ])),
-                const SizedBox(width: 8),
-                Flexible(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const EbrokerIcon(Icons.chevron_left),
-                  Text(actionLabel, textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.labelSmall)
-                ])),
-              ]))));
-}
-
 class _Metric {
   const _Metric(this.label, this.value, this.icon, {this.onTap});
   final String label;
@@ -1187,7 +892,7 @@ class _TeamMemberCard extends StatelessWidget {
                 _MiniChip('مفتوحة', member.openTasks),
                 _MiniChip('مغلقة', member.closedTasks),
                 _MiniChip('عاجلة', member.urgentTasks),
-                _MiniChip('تذاكر', member.tickets),
+                _MiniChip('محادثات الدعم', member.tickets),
                 _MiniChip('تحقق', member.verifications),
                 _MiniChip('إعلانات', member.listingReviews),
                 _MiniChip('بلاغات', member.reports)
@@ -1201,39 +906,8 @@ class _TeamMemberCard extends StatelessWidget {
       );
 }
 
-class _GovernorateCard extends StatelessWidget {
-  const _GovernorateCard(
-      {required this.name,
-      required this.total,
-      required this.sale,
-      required this.rent,
-      required this.onTap});
-  final String name;
-  final int total;
-  final int sale;
-  final int rent;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        onTap: onTap,
-        leading: const CircleAvatar(child: EbrokerIcon(Icons.location_city_outlined)),
-        title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Wrap(spacing: 6, children: [
-              _MiniChip('الكل', total),
-              _MiniChip('بيع', sale),
-              _MiniChip('إيجار', rent)
-            ])),
-        trailing: const EbrokerIcon(Icons.chevron_left),
-      ));
-}
-
 class _DataRow {
-  const _DataRow(this.label, this.value, {this.onTap});
-  final VoidCallback? onTap;
+  const _DataRow(this.label, this.value);
   final String label;
   final Object value;
 }
@@ -1249,7 +923,6 @@ class _DataList extends StatelessWidget {
         return Column(children: [
           ListTile(
               title: Text(row.label),
-              onTap: row.onTap,
               trailing: Text('${row.value}',
                   style: const TextStyle(
                       fontWeight: FontWeight.w600, fontSize: 17))),
@@ -1321,9 +994,6 @@ void _openOperations(BuildContext context, GeneralManagerInsights data) =>
                   _DataRow('طلبات تحقق معلقة',
                       data.overviewCount('pending_verifications'))
                 ])));
-void _openGovernorate(BuildContext context, Map<String, dynamic> row) =>
-    openExecutiveRecords(context, row['name']?.toString() ?? 'المحافظة', 'market_properties', province: _asInt(row['id']));
-
 class _ExecutiveDetailScreen extends StatelessWidget {
   const _ExecutiveDetailScreen(
       {required this.title, required this.icon, required this.rows});
@@ -1349,11 +1019,6 @@ class _ExecutiveDetailScreen extends StatelessWidget {
 int _asInt(dynamic value) {
   if (value is num) return value.toInt();
   return int.tryParse(value?.toString() ?? '') ?? 0;
-}
-
-double? _asDouble(dynamic value) {
-  if (value is num) return value.toDouble();
-  return double.tryParse(value?.toString() ?? '');
 }
 
 String _formatMoney(double value, String currency) =>
