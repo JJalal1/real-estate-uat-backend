@@ -17,11 +17,20 @@ class DiscoveryPlaceResolver
             return null;
         }
         $places = [];
-        $cities = Governorate::query()->where('is_active', true)->orderBy('id')->get(['id', 'name_ar', 'name_en']);
+        $cities = Governorate::query()->where('is_active', true)->orderBy('id')->get(['id', 'code', 'name_ar', 'name_en']);
         $cityNames = $cities->pluck('name_ar', 'id');
+        $hasCanonicalSanaa = $cities->contains('code', SanaaRegion::CODE);
         foreach ($cities as $city) {
-            $places[] = ['kind' => 'governorate', 'id' => $city->id, 'name' => $city->name_ar,
-                'governorate' => $city->name_ar, 'names' => [$city->name_ar, $city->name_en]];
+            if ($hasCanonicalSanaa && $city->code === SanaaRegion::LEGACY_CODE) {
+                continue;
+            }
+            $code = SanaaRegion::code($city->code);
+            $names = [$city->name_ar, $city->name_en];
+            if ($code === SanaaRegion::CODE) {
+                array_push($names, 'صنعاء', 'أمانة العاصمة', 'Sanaa', 'Amanat Al Asimah', SanaaRegion::LEGACY_CODE);
+            }
+            $places[] = ['kind' => 'governorate', 'id' => $city->id, 'code' => $code, 'name' => $city->name_ar,
+                'governorate' => $city->name_ar, 'names' => $names];
         }
         $cells = GeoCell::query()->where('is_active', true)
             ->whereHas('governorate', fn ($q) => $q->where('is_active', true))

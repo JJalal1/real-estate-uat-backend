@@ -4,7 +4,15 @@ namespace App\Services;
 
 final class SanaaRegion
 {
+    public const CODE = 'SANAA';
     public const LEGACY_CODE = 'AMANAT_AL_ASIMAH';
+
+    public static function matchesGovernorateName(string $value): bool
+    {
+        $name = preg_replace('/^(?:محافظ[ةه]|مدين[ةه])\s+/u', '', trim(self::text($value)));
+
+        return preg_match('/\A(?:صنعاء|صنعا|Sana[’\'ʿ]?a|AMANAT_AL_ASIMAH)\z/iu', $name ?? '') === 1;
+    }
 
     public static function text(string $value): string
     {
@@ -13,7 +21,7 @@ final class SanaaRegion
 
     public static function code(string $value): string
     {
-        return strtoupper(trim($value)) === self::LEGACY_CODE ? 'SANAA' : $value;
+        return strtoupper(trim($value)) === self::LEGACY_CODE ? self::CODE : $value;
     }
 
     public static function fields(array $data): array

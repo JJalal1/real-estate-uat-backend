@@ -47,7 +47,9 @@ class UatSupportTeamAdministrationApiTest extends TestCase
                 $listing = Property::query()->create([
                     'user_id' => $staff->id, 'title' => 'إعلان منشور للمحافظة', 'type' => 'house',
                     'description' => 'إعلان للاختبار', 'address' => 'عنوان الاختبار', 'purpose' => 'sale',
-                    'price' => 900000, 'currency' => 'YER', 'latitude' => 15.37, 'longitude' => 44.19,
+                    'price' => 900000, 'currency' => 'YER',
+                    'latitude' => $staff->is($other) ? 13.9667 : 14.55,
+                    'longitude' => $staff->is($other) ? 44.1833 : 44.4,
                     'status' => 'published', 'review_status' => 'approved', 'published_at' => '2026-11-27 22:15:00',
                 ]);
                 SupportTask::query()->create([

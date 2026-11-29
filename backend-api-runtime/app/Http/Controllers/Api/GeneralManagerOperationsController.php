@@ -127,9 +127,12 @@ class GeneralManagerOperationsController extends Controller
         if (isset(self::JOURNEY[$metric])) {
             $query = $this->journey($metric, $start, $end, $province, $statistics)->select('id','created_at as happened_at');
         } elseif (in_array($metric, ['published','all_properties','market_properties'], true)) {
-            $properties = $metric === 'published' || $province !== null
-                ? $statistics->provinceProperties((clone $teams)->whereNotNull('governorate_id')->pluck('governorate_id')->all())
-                : Property::query();
+            $properties = match (true) {
+                isset($filters['team_id']), $metric === 'published' && $province === null =>
+                    $statistics->provinceProperties((clone $teams)->whereNotNull('governorate_id')->pluck('governorate_id')->all()),
+                $province !== null => $statistics->provinceProperties([$province]),
+                default => Property::query(),
+            };
             if ($metric === 'published') $properties->where('published_at','>=',$from)->where('published_at','<',$until);
             if ($metric === 'market_properties') $properties->publiclyVisible();
             $query = $properties->when(isset($filters['type']), fn ($q) => $q->where('type',$filters['type']))

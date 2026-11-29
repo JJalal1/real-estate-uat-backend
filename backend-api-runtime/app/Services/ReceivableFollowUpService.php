@@ -21,6 +21,7 @@ final class ReceivableFollowUpService
         private readonly SupportTeamRoutingService $routing,
         private readonly AuditLogService $audit,
         private readonly UserNotificationService $notifications,
+        private readonly PropertyGovernorates $governorates,
     ) {}
 
     public function overview(?int $governorateId = null): array
@@ -100,9 +101,7 @@ final class ReceivableFollowUpService
             $payments->where('term.advertiser_type', $filters['advertiser_type']);
         }
         if (isset($filters['governorate_id'])) {
-            $payments->join('properties as p', 'p.id', '=', 'pay.property_id')
-                ->join('geo_cells as gc', 'gc.id', '=', 'p.geo_cell_id')
-                ->where('gc.governorate_id', $filters['governorate_id']);
+            $payments->whereIn('pay.property_id', $this->governorates->ids([(int) $filters['governorate_id']]));
         }
 
         $period = $filters['period'] ?? '30d';
@@ -256,9 +255,7 @@ final class ReceivableFollowUpService
     private function outstanding(?int $governorateId): Builder
     {
         return PropertyPlatformReceivable::query()->outstanding()->when($governorateId !== null,
-            fn (Builder $query) => $query->whereIn('property_id', DB::table('properties as p')
-                ->join('geo_cells as gc', 'gc.id', '=', 'p.geo_cell_id')
-                ->where('gc.governorate_id', $governorateId)->select('p.id')));
+            fn (Builder $query) => $query->whereIn('property_id', $this->governorates->ids([$governorateId])));
     }
 
     private function isOutstanding(PropertyPlatformReceivable $receivable): bool

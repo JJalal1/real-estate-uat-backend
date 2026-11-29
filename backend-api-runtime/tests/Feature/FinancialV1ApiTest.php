@@ -495,10 +495,91 @@ class FinancialV1ApiTest extends TestCase
             ->assertJsonPath('data.gross_transaction_value', 90000000);
     }
 
-    private function acceptedSaleDeal(string $payer, string $currency = 'YER', ?array $advertiserAccount = null): array
+    public function test_finance_reports_both_parts_of_sanaa_once_using_the_property_location(): void
+    {
+        $sanaa = (int) DB::table('governorates')->where('code', 'SANAA')->value('id');
+        $team = DB::table('support_teams')->where('governorate_id', $sanaa)->where('is_active', true)->value('id');
+        [$agent] = $this->user('finance-sanaa-agent@example.test', '+967772001101', ['support_agent']);
+        [, $executiveHeaders] = $this->user('finance-sanaa-executive@example.test', '+967772001102', ['super_admin']);
+        DB::table('support_team_members')->insert([
+            'support_team_id' => $team, 'user_id' => $agent->id, 'member_role' => 'agent',
+            'is_available' => true, 'capacity' => 10, 'joined_at' => now(),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        // Former Amanat city, surrounding Sana'a governorate, and neighboring Dhamar.
+        $properties = [
+            'city' => [15.3694, 44.191, 'YER', 200_000, '1103', '1104'],
+            'province' => [15.501, 44.1, 'USD', 100_000, '1105', '1106'],
+            'outside' => [14.55, 44.4, 'YER', 300_000, '1107', '1108'],
+        ];
+        $dues = [];
+        foreach ($properties as $area => [$latitude, $longitude, $currency, $paid, $sellerPhone, $buyerPhone]) {
+            $seller = $this->user("finance-sanaa-$area-seller@example.test", '+96777200'.$sellerPhone);
+            $buyer = $this->user("finance-sanaa-$area-buyer@example.test", '+96777200'.$buyerPhone);
+            [$agreement, $property, $advertiser, , $advertiserHeaders, $buyerHeaders] = $this->acceptedSaleDeal('seller', $currency, $seller, $buyer);
+            $property->forceFill(['latitude' => $latitude, 'longitude' => $longitude, 'geo_cell_id' => null])->saveQuietly();
+
+            $confirm = "/api/finance/agreements/$agreement/direct-confirmation";
+            $this->withHeaders($buyerHeaders)->postJson($confirm, ['decision' => 'confirmed'])->assertOk();
+            $dueId = $this->withHeaders($advertiserHeaders)->postJson($confirm, ['decision' => 'confirmed'])
+                ->assertOk()->json('data.receivable.id');
+            $dues[$area] = $dueId;
+            DB::table('property_platform_receivables')->where('id', $dueId)->update(['amount_paid' => $paid]);
+            $term = DB::table('property_platform_receivables')->where('id', $dueId)->value('deal_financial_term_id');
+            $payment = [
+                'deal_financial_term_id' => $term, 'property_id' => $property->id,
+                'payer_user_id' => $advertiser->id, 'advertiser_user_id' => $advertiser->id,
+                'mode' => 'platform_receivable', 'required_amount' => $paid, 'currency' => $currency,
+            ];
+            PropertyPayment::query()->create($payment + [
+                'reference' => 'PAY-SANAA-'.$area, 'status' => 'confirmed', 'confirmed_at' => now(),
+            ]);
+            if ($area === 'city') {
+                PropertyPayment::query()->create($payment + [
+                    'reference' => 'PAY-SANAA-PENDING', 'status' => 'proof_submitted', 'submitted_at' => now(),
+                ]);
+            }
+        }
+
+        $workspace = '/api/admin/finance/workspace?period=all';
+        $this->withHeaders($executiveHeaders)->getJson($workspace.'&governorate_id='.$sanaa)->assertOk()
+            ->assertJsonCount(2, 'data.deals')
+            ->assertJsonPath('data.deals.0.governorate_name', 'صنعاء')
+            ->assertJsonPath('data.deals.1.governorate_name', 'صنعاء')
+            ->assertJsonCount(3, 'data.payments')
+            ->assertJsonCount(2, 'data.collection.receivables')
+            ->assertJsonPath('data.collection.receivables.0.id', $dues['city'])
+            ->assertJsonPath('data.collection.receivables.1.id', $dues['province'])
+            ->assertJsonPath('data.collection.outstanding_amounts.YER', 700_000)
+            ->assertJsonPath('data.collection.outstanding_amounts.USD', 800_000)
+            ->assertJsonPath('data.collection.confirmed_amounts.YER', 200_000)
+            ->assertJsonPath('data.collection.confirmed_amounts.USD', 100_000)
+            ->assertJsonPath('data.summary.amounts_by_currency.open_receivables_amount.YER', 700_000);
+        $this->getJson($workspace)->assertOk()
+            ->assertJsonCount(3, 'data.deals')
+            ->assertJsonCount(4, 'data.payments')
+            ->assertJsonCount(3, 'data.collection.receivables')
+            ->assertJsonPath('data.collection.outstanding_amounts.YER', 1_300_000)
+            ->assertJsonPath('data.collection.outstanding_amounts.USD', 800_000)
+            ->assertJsonPath('data.collection.confirmed_amounts.YER', 500_000)
+            ->assertJsonPath('data.collection.confirmed_amounts.USD', 100_000);
+
+        $this->getJson('/api/admin/workspace/general-manager/operations?period=day&governorate_id='.$sanaa)->assertOk()
+            ->assertJsonPath('data.finance_follow_up.outstanding_amounts.YER', 700_000)
+            ->assertJsonPath('data.finance_follow_up.unassigned_receivable_id', $dues['city']);
+        $taskId = $this->postJson('/api/admin/finance/receivables/'.$dues['city'].'/follow-up/assign', ['employee_id' => $agent->id])
+            ->assertOk()->json('data.task_id');
+        $this->assertDatabaseHas('support_tasks', [
+            'id' => $taskId, 'source_id' => $dues['city'], 'source_type' => 'receivable_followup',
+            'support_team_id' => $team, 'governorate_id' => $sanaa, 'assigned_to_user_id' => $agent->id,
+        ]);
+    }
+
+    private function acceptedSaleDeal(string $payer, string $currency = 'YER', ?array $advertiserAccount = null, ?array $buyerAccount = null): array
     {
         [$advertiser, $advertiserHeaders] = $advertiserAccount ?? $this->user('financial-deal-owner-'.$payer.'@example.test', '+96777200'.($payer === 'buyer' ? '0021' : '0031'));
-        [$buyer, $buyerHeaders] = $this->user('financial-deal-buyer-'.$payer.'@example.test', '+96777200'.($payer === 'buyer' ? '0022' : '0032'));
+        [$buyer, $buyerHeaders] = $buyerAccount ?? $this->user('financial-deal-buyer-'.$payer.'@example.test', '+96777200'.($payer === 'buyer' ? '0022' : '0032'));
         $property = $this->property($advertiser, 100_000_000, 'Financial deal '.$payer);
         $term = $this->term($property, $payer);
         $property->forceFill(['currency'=>$currency, 'current_sai_term_id'=>$term->id, 'price_display_mode'=>$payer === 'buyer' ? 'excludes_sai' : null])->save();

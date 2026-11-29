@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\RegionService;
 use App\Services\SanaaRegion;
+use App\Services\YemenGovernorateCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Database\QueryException;
@@ -117,14 +118,21 @@ class RegionsController extends Controller
             $cell->loadMissing('governorate');
         }
 
-        $include=$request->boolean('include_landmarks');
-        $data=app(PropertyAddressContext::class)->resolve($latitude,$longitude,
-            $cell?->governorate?->name_ar ?: $cell?->governorate?->name_en,$cell?->name_ar ?: $cell?->name_en,$include);
+        $catalog = app(YemenGovernorateCatalog::class);
+        $sanaa = $catalog->feature(SanaaRegion::CODE);
+        $inSanaa = $sanaa !== null && $catalog->covers($sanaa['geometry'], $longitude, $latitude);
+        $governorateName = $inSanaa ? 'صنعاء' : ($cell?->governorate?->name_ar ?: $cell?->governorate?->name_en);
+        $governorateId = $inSanaa
+            ? Governorate::query()->where('is_active', true)->where('code', SanaaRegion::CODE)->value('id')
+            : $cell?->governorate?->id;
+
+        $data = app(PropertyAddressContext::class)->resolve($latitude, $longitude, $governorateName,
+            $cell?->name_ar ?: $cell?->name_en, $request->boolean('include_landmarks'));
         // The old GET field remains compatible. New POST callers receive the
         // actual hierarchy; a neighborhood is never relabeled as a street.
         if ($request->isMethod('GET')) $data['district'] ??= $data['neighborhood'];
         return response()->json(['data'=>$data+['latitude'=>$latitude,'longitude'=>$longitude,
-            'cell_id'=>$cell?->id,'governorate_id'=>$cell?->governorate?->id]])
+            'cell_id'=>$cell?->id,'governorate_id'=>$governorateId]])
             ->header('Cache-Control','private, no-store');
     }
 

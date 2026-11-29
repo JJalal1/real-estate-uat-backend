@@ -82,12 +82,17 @@ class PropertyDiscoveryFilterService
     {
         $validated=app(DynamicPropertySchema::class)->filters($validated);
         if (isset($validated['advertiser_id'])) $query->where('user_id', $validated['advertiser_id']);
-        if (! empty($validated['governorate_code'])) {
+        $governorate = $validated['governorate'] ?? '';
+        $governorateCode = $validated['governorate_code'] ?? '';
+        $sanaaLocationTerm = $this->isSanaaLocationTerm($validated);
+        if ($governorateCode === '' && ($sanaaLocationTerm || SanaaRegion::matchesGovernorateName($governorate))) {
+            $governorateCode = SanaaRegion::CODE;
+        }
+        if ($governorateCode !== '') {
             // Picker, GPS and historical city codes share the current market boundary.
-            app(YemenGovernorateCatalog::class)->apply($query, $validated['governorate_code']);
-        } elseif (! empty($validated['governorate'])) {
-            $name = $validated['governorate'];
-            $aliases = $this->governorateAliases($name);
+            app(YemenGovernorateCatalog::class)->apply($query, $governorateCode);
+        } elseif ($governorate !== '') {
+            $aliases = $this->governorateAliases($governorate);
             $query->where(function (Builder $regional) use ($aliases): void {
                 $regional->whereHas('geoCell.governorate', fn ($g) => $g->where('is_active', true)->whereIn('name_ar', $aliases))
                     ->orWhere(function (Builder $legacy) use ($aliases): void {
@@ -113,7 +118,7 @@ class PropertyDiscoveryFilterService
             $query->where('purpose', 'rent')->where('monthly_rent', '<=', $validated['max_monthly_rent']);
         }
         if (isset($validated['min_monthly_rent'])) $query->where('purpose', 'rent')->where('monthly_rent', '>=', $validated['min_monthly_rent']);
-        $search = $this->normalizeArabicSearch((string) ($validated['search'] ?? ''));
+        $search = $sanaaLocationTerm ? '' : $this->normalizeArabicSearch((string) ($validated['search'] ?? ''));
         if ($search !== '') {
             $tokens = preg_split('/\\s+/u', $search, -1, PREG_SPLIT_NO_EMPTY) ?: [];
             foreach ($tokens as $token) {
@@ -165,7 +170,7 @@ class PropertyDiscoveryFilterService
 
     public function applySearchOrdering(Builder $query, array $validated, string $sort): void
     {
-        if ($sort !== 'latest') return;
+        if ($sort !== 'latest' || $this->isSanaaLocationTerm($validated)) return;
         $search = $this->normalizeArabicSearch((string) ($validated['search'] ?? ''));
         if ($search === '') return;
 
@@ -189,7 +194,20 @@ class PropertyDiscoveryFilterService
 
     public function governorateAliases(string $name): array
     {
-        return in_array($name, ['صنعاء', 'أمانة العاصمة'], true) ? ['صنعاء', 'أمانة العاصمة'] : [$name];
+        return SanaaRegion::matchesGovernorateName($name) ? ['صنعاء', 'أمانة العاصمة'] : [$name];
+    }
+
+    private function isSanaaLocationTerm(array $filters): bool
+    {
+        if (! SanaaRegion::matchesGovernorateName($filters['search'] ?? '')) {
+            return false;
+        }
+
+        $code = $filters['governorate_code'] ?? '';
+        $name = $filters['governorate'] ?? '';
+
+        return $code !== '' ? SanaaRegion::code($code) === SanaaRegion::CODE
+            : $name === '' || SanaaRegion::matchesGovernorateName($name);
     }
 
     public function normalizeArabicSearch(string $value): string

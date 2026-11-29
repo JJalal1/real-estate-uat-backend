@@ -5,17 +5,18 @@ namespace App\Services;
 use App\Models\Property;
 use App\Models\User;
 use Carbon\CarbonImmutable;
-use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class ExecutiveMarketStatistics
 {
+    public function __construct(private readonly PropertyGovernorates $propertyGovernorates) {}
+
     public function market(): array
     {
         $public = Property::query()->publiclyVisible()->select('properties.id', 'purpose', 'type');
         $counts = DB::query()->fromSub($public, 'listing')
-            ->leftJoinSub($this->propertyProvinces(), 'region', 'region.id', '=', 'listing.id')
+            ->leftJoinSub($this->propertyGovernorates->query(), 'region', 'region.id', '=', 'listing.id')
             ->groupBy('region.governorate_id', 'listing.type', 'listing.purpose')
             ->get(['region.governorate_id', 'listing.type', 'listing.purpose', DB::raw('count(*) AS total')]);
         $profiles = DB::table('account_verification_profiles');
@@ -49,7 +50,7 @@ class ExecutiveMarketStatistics
             ->selectRaw('MAX(created_at) AS last_activity')->groupBy('thread_id');
         $eligible = DB::table('message_threads as thread')
             ->joinSub($activity, 'activity', 'activity.thread_id', '=', 'thread.id')
-            ->leftJoinSub($this->propertyProvinces(), 'region', 'region.id', '=', 'thread.property_id')
+            ->leftJoinSub($this->propertyGovernorates->query(), 'region', 'region.id', '=', 'thread.property_id')
             ->leftJoin('property_sai_terms as sai', 'sai.id', '=', 'thread.sai_term_id')
             ->where(fn ($query) => $query->where('thread.conversation_key', 'like', 'listing:%')
                 ->orWhere('thread.conversation_key', 'like', 'broker:%'))
@@ -74,7 +75,7 @@ class ExecutiveMarketStatistics
             ->get(['governorate_id', DB::raw('count(*) AS conversations')]);
 
         $deals = DB::table('broker_deal_outcomes as deal')
-            ->leftJoinSub($this->propertyProvinces(), 'region', 'region.id', '=', 'deal.property_id')
+            ->leftJoinSub($this->propertyGovernorates->query(), 'region', 'region.id', '=', 'deal.property_id')
             ->where('deal.status', 'confirmed')
             ->where('deal.confirmed_at', '>=', $start)->where('deal.confirmed_at', '<', $end)
             ->groupBy('region.governorate_id')
@@ -109,23 +110,6 @@ class ExecutiveMarketStatistics
                 'id' => (int) $region->id,
                 'name' => SanaaRegion::code($region->code) === 'SANAA' ? 'صنعاء' : $region->name_ar,
             ])->values()->all();
-    }
-
-    private function propertyProvinces(): Builder
-    {
-        $sanaa = DB::table('governorates')->where('is_active', true)
-            ->whereIn('code', ['SANAA', SanaaRegion::LEGACY_CODE])
-            ->orderByRaw("CASE WHEN code = 'SANAA' THEN 0 ELSE 1 END")->value('id');
-
-        return DB::table('properties as property')
-            ->leftJoin('geo_cells as cell', 'cell.id', '=', 'property.geo_cell_id')
-            ->leftJoin('support_tasks as review', fn ($join) => $join
-                ->on('review.source_id', '=', 'property.id')->where('review.source_type', 'listing_review'))
-            ->leftJoin('governorates as province', 'province.id', '=', DB::raw('COALESCE(cell.governorate_id, review.governorate_id)'))
-            ->select('property.id')
-            ->selectRaw('CASE WHEN province.code IN (?, ?) THEN ?
-                WHEN province.is_active THEN province.id ELSE NULL END AS governorate_id',
-                ['SANAA', SanaaRegion::LEGACY_CODE, $sanaa === null ? null : (int) $sanaa]);
     }
 
     private function provinceRows(Collection $counts, callable $totals): array

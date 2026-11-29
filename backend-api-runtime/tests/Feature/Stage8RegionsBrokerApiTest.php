@@ -172,10 +172,10 @@ class Stage8RegionsBrokerApiTest extends TestCase
 
         $this->getJson('/api/regions/reverse-address?latitude=15.3694&longitude=44.1910')
             ->assertOk()
-            ->assertJsonPath('data.governorate', 'أمانة العاصمة')
+            ->assertJsonPath('data.governorate', 'صنعاء')
             ->assertJsonPath('data.district', 'حي الاختبار')
             ->assertJsonPath('data.street', 'شارع الاختبار')
-            ->assertJsonPath('data.provider_status', 'nominatim');
+            ->assertJsonPath('data.provider_status', 'nominatim+internal');
 
         Http::assertSent(fn ($request) => str_contains($request->url(), 'nominatim.openstreetmap.org/reverse'));
         Http::assertNotSent(fn ($request) => str_contains($request->url(), 'photon.komoot.io/reverse'));
@@ -202,10 +202,10 @@ class Stage8RegionsBrokerApiTest extends TestCase
 
         $this->getJson('/api/regions/reverse-address?latitude=15.3694&longitude=44.1910')
             ->assertOk()
-            ->assertJsonPath('data.governorate', 'أمانة العاصمة')
+            ->assertJsonPath('data.governorate', 'صنعاء')
             ->assertJsonPath('data.district', 'حدة')
             ->assertJsonPath('data.street', 'شارع حدة')
-            ->assertJsonPath('data.provider_status', 'photon')
+            ->assertJsonPath('data.provider_status', 'photon+internal')
             ->assertJsonPath('data.provider_attempts.nominatim', 'http_429')
             ->assertJsonPath('data.provider_attempts.photon', 'ok');
 
