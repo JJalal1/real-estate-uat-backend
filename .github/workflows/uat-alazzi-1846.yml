@@ -533,8 +533,8 @@ jobs:
             tested_source="$(git rev-parse --verify 'refs/remotes/origin/work/alazzi-experience-1862^{commit}')"
             test "$tested_source" = "$AQER_SOURCE_SHA"
             test "$GITHUB_SHA" = "$AQER_SOURCE_SHA"
-            test "$(git rev-parse HEAD:mobile_app)" = e9ed1de518352d5146905016fec66aba5027bf6f
-            test "$(git rev-parse HEAD:backend-api-runtime)" = dec81d65968cf2788c7390d8dfee5bc4d1cd8b71
+            test "$(git rev-parse HEAD:mobile_app)" = d19a4704b46d71e9e78ba57b5afd787d2f5981db
+            test "$(git rev-parse HEAD:backend-api-runtime)" = b1922690d9e183f129f3bfc01c8d46d7c070dc99
             governorates="mobile_app/$AQER_GOVERNORATES_ASSET_PATH"
             cmp "backend-api-runtime/resources/regions/yemen-adm1.geojson" "$governorates"
             printf '%s  %s\n' "$AQER_GOVERNORATES_ASSET_SHA256" "$governorates" | sha256sum --check --strict

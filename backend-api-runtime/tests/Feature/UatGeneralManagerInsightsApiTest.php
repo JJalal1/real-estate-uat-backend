@@ -111,12 +111,12 @@ class UatGeneralManagerInsightsApiTest extends TestCase
 
     public function test_executive_reports_attribute_a_unified_broker_conversation_once_before_filtering(): void
     {
+        $this->travelTo(now('Asia/Aden')->setTime(14, 0));
         [, $headers] = $this->user('gm-reports@example.test', '+967733301022', ['super_admin']);
         [$buyer] = $this->user('gm-report-buyer@example.test', '+967733301023');
         [$broker] = $this->user('gm-report-broker@example.test', '+967733301024');
         [$tenant] = $this->user('gm-report-tenant@example.test', '+967733301026');
         $broker->forceFill(['broker_enrolled_at' => now()])->save();
-        $this->travelTo(now('Asia/Aden')->setTime(14, 0));
         $sanaa = $this->province('SANAA', 'صنعاء');
         $dhamar = $this->province('DHAMAR', 'ذمار');
         $sale = $this->listing($broker, 'sale', [15.46, 44.36]);
