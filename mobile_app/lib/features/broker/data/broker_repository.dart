@@ -13,6 +13,10 @@ final brokerGovernorateProvider = StateProvider<String?>((ref) => 'صنعاء');
 final brokerDirectoryProvider = FutureProvider.autoDispose<List<BrokerProfile>>((ref) async =>
   (await ref.watch(brokerRepositoryProvider).directory(governorate: ref.watch(brokerGovernorateProvider), perPage: 5)).items);
 final brokerProfileProvider = FutureProvider.autoDispose.family<BrokerProfile, int>((ref, id) => ref.watch(brokerRepositoryProvider).profile(id));
+typedef ConversationParticipantProfile = ({BrokerProfile profile, bool hasPublicAdvertiserProfile});
+
+final conversationParticipantProfileProvider = FutureProvider.autoDispose.family<ConversationParticipantProfile, int>((ref, threadId) =>
+  ref.watch(brokerRepositoryProvider).conversationParticipantProfile(threadId));
 final brokerWorkspaceProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) {
   ref.watch(authControllerProvider.select((state) => state.asData?.value?.id));
   return ref.watch(brokerRepositoryProvider).workspace();
@@ -88,6 +92,12 @@ class BrokerRepository {
       if (search?.trim().isNotEmpty == true) 'search': search!.trim(),
       if (accountType != null) 'account_type': accountType, if (minRating != null) 'min_rating': minRating}), BrokerProfile.fromJson);
   Future<BrokerProfile> profile(int id) async => BrokerProfile.fromJson(brokerMap((await _get('/advertisers/$id/profile', public: true))['data']));
+  Future<ConversationParticipantProfile> conversationParticipantProfile(int threadId) async {
+    final body = await _get('/messages/threads/$threadId/profile');
+    final profile = BrokerProfile.fromJson(brokerMap(body['data']));
+    if (profile.id <= 0) throw const FormatException('Invalid conversation participant profile.');
+    return (profile: profile, hasPublicAdvertiserProfile: brokerMap(body['meta'])['has_public_advertiser_profile'] == true);
+  }
   Future<Map<String, dynamic>> workspace() async => brokerMap((await _get('/broker/workspace'))['data']);
   Future<BrokerPage<BrokerCustomer>> customers({String? stage, int? propertyId, int page = 1, String? filter,
       bool includeOtherThreads = false}) async =>

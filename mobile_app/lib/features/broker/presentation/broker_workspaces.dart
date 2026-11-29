@@ -15,6 +15,7 @@ import 'broker_activity.dart';
 import '../../account/data/auth_controller.dart';
 import '../../messages/data/message_repository.dart';
 import '../../messages/presentation/message_thread_card.dart';
+import '../../messages/presentation/conversation_profile_navigation.dart';
 import '../../messages/presentation/inbox_activity.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import '../../messages/presentation/unread_inbox_badge.dart';
@@ -692,6 +693,9 @@ class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody> {
                       lastMessageIsMine: item.lastMessageIsMine,
                       lastMessageAt: item.lastMessageAt,
                       unreadCount: item.unreadCount,
+                      onProfileTap: item.customerId > 0
+                          ? () => openConversationParticipantProfile(context, ref, item.threadId)
+                          : null,
                       onTap: () => _openConversation(item),
                     ),
             ),

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AdvertiserRating;
 use App\Models\BrokerDealOutcome;
 use App\Models\MessageThread;
+use App\Models\MessageThreadParticipant;
 use App\Models\PrivateMessage;
 use App\Models\Property;
 use App\Models\PropertyDealFinancialTerm;
@@ -77,6 +78,38 @@ class BrokerExperienceController extends Controller
     {
         $profile=$this->ranking->query(null, false, true)->where('users.id',$advertiser->id)->firstOrFail();
         return response()->json(['data'=>$this->ranking->publicData($profile)]);
+    }
+
+    public function conversationProfile(Request $request, string $thread): JsonResponse
+    {
+        $threadId = filter_var($thread, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        abort_if($threadId === false, 404);
+        $actorId = (int) $request->user()->id;
+        $participantIds = MessageThreadParticipant::query()->where('thread_id', $threadId)
+            ->limit(3)->pluck('user_id')->map(fn ($id) => (int) $id);
+        abort_unless($participantIds->count() === 2 && $participantIds->containsStrict($actorId), 404);
+
+        $peerId = $participantIds->first(fn (int $id) => $id !== $actorId);
+        $profile = $this->ranking->query(null, false, true)->whereKey($peerId)->first();
+        if ($profile !== null) {
+            $data = $this->ranking->publicData($profile);
+        } else {
+            $peer = User::query()->findOrFail($peerId);
+            abort_unless($peer->isActive(), 404);
+            $data = [
+                'id' => (int) $peer->id,
+                'name' => $peer->name,
+                'account_type' => 'individual',
+                'verified' => false,
+                'bio' => $peer->public_professional_bio,
+                'photo_url' => $peer->publicAvatarUrl(),
+            ];
+        }
+
+        return response()->json([
+            'data' => $data,
+            'meta' => ['has_public_advertiser_profile' => $profile !== null],
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function updateProfile(Request $request): JsonResponse

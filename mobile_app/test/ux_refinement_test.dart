@@ -61,12 +61,17 @@ class _Properties implements PropertyRepository {
   String? payer, choiceBasis;
   double? rate;
   bool deferred = false;
+  bool modernPolicy = true;
+  void Function()? onCanonicalDraftWrite;
   String? amountType;
   double? fixedAmount;
   @override
-  Future<PropertySaiManagement> saiPolicy(String purpose) async => purpose == 'sale' ? _policy :
-    const PropertySaiManagement(configured: false, advertiserType: 'broker', fixedRatePercent: 20,
+  Future<PropertySaiManagement> saiPolicy(String purpose) async {
+    if (!modernPolicy) throw PropertySaiIssue.unsupportedPolicy;
+    return purpose == 'sale' ? _policy : const PropertySaiManagement(
+      configured: false, advertiserType: 'broker', fixedRatePercent: 20,
       brokerMaxRatePercent: 100, fallbackPlatformSharePercent: 100, professionalPlatformSharePercent: 10);
+  }
   @override
   Future<(List<PropertySummary>, bool)> searchListings(Map<String, dynamic> filters, {int page = 1, CancelToken? cancelToken, bool refresh = false}) async {
     lastQuery = filters;
@@ -87,6 +92,7 @@ class _Properties implements PropertyRepository {
   dynamic noSuchMethod(Invocation invocation) {
     if (invocation.memberName == #createListing || invocation.memberName == #updateListing) {
       writes.add('draft');
+      onCanonicalDraftWrite?.call();
       final input = invocation.positionalArguments.last as PropertyListingInput;
       lastInput = input.toMap();
       return Future<PropertyDetails>.value(PropertyDetails.fromJson({'id': 500, ...lastInput!, 'status': 'draft', 'review_status': 'draft', 'images': [],
@@ -351,6 +357,71 @@ void main() {
     expect(find.text('saved listing'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final assistant in [false, true]) {
+    testWidgets('a rolled-back SAI server preserves the ${assistant ? 'assisted' : 'manual'} draft for a safe retry', (tester) async {
+      const navigation = MethodChannel('real_estate/listing_preview_navigation');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(navigation, (_) async => null);
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(navigation, null));
+      final repository = _Properties();
+      final payload = _snapshot(step: 3)
+        ..['editor_version'] = 11
+        ..['type_confirmed'] = true
+        ..['purpose_confirmed'] = true
+        ..['completion_only'] = assistant
+        ..['sai_amount_type'] = assistant ? 'fixed' : 'percentage';
+      (payload['fields'] as Map)['fixed_sai_amount'] = '0';
+      (payload['fields'] as Map)['broker_sai_rate_percent'] = '4';
+      final draft = ListingAccountDraft(key: newListingDraftKey(), revision: 1,
+        payload: payload, images: const {'photo-test': 'https://fixture.invalid/photo-test.jpg'});
+      final drafts = Wave6Drafts()..drafts[draft.key] = draft;
+      int? checkpointCountAtPromotion;
+      repository.onCanonicalDraftWrite = () => checkpointCountAtPromotion = drafts.saves.length;
+      final router = GoRouter(routes: [
+        GoRoute(path: '/', builder: (_, __) => ListingEditorScreen(accountDraft: draft,
+          startWithAssistant: assistant, resumeSavedProgress: true)),
+        GoRoute(path: '/my-listings', builder: (_, __) => const Scaffold(body: Text('saved listing'))),
+      ]);
+      addTearDown(router.dispose);
+      await _pump(tester, const SizedBox(), properties: repository, router: router, drafts: drafts);
+
+      Future<void> submit() async {
+        if (assistant) {
+          await tester.tap(find.text('معاينة الإعلان'));
+          await tester.pumpAndSettle();
+          final send = find.byKey(const ValueKey('listing-preview-submit'));
+          await tester.ensureVisible(send);
+          await tester.tap(send);
+        } else {
+          await tester.tap(find.text('نشر الإعلان'));
+        }
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('أقسم بذلك'));
+        await tester.pumpAndSettle();
+      }
+
+      repository.modernPolicy = false;
+      await submit();
+      expect(repository.writes, isEmpty);
+      expect(find.textContaining('خدمة السعي على الخادم تحتاج إلى تحديث'), findsWidgets);
+
+      repository.modernPolicy = true;
+      final retry = find.text('إعادة تحميل سياسة السعي');
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      await submit();
+      expect(repository.writes, ['draft', 'sai', 'submit']);
+      expect(drafts.saves, hasLength(checkpointCountAtPromotion!));
+      expect(repository.deferred, !assistant);
+      expect(repository.fixedAmount, assistant ? 0 : null);
+      expect(repository.rate, assistant ? null : 4);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(find.text('saved listing'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   for (final currency in ['YER_NEW', 'USD']) {
   testWidgets('explicit draft save carries the $currency basis and advertiser commission without submission', (tester) async {

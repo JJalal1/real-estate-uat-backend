@@ -27,6 +27,7 @@ import '../features/broker/presentation/broker_activity.dart';
 import '../features/broker/presentation/broker_directory.dart';
 import '../features/messages/presentation/conversation_reports_screen.dart';
 import '../features/messages/presentation/conversation_screen.dart';
+import '../features/messages/presentation/conversation_profile_navigation.dart';
 import '../features/messages/presentation/messages_screen.dart';
 import '../features/messages/presentation/notifications_screen.dart';
 import '../features/properties/domain/property_details.dart';
@@ -194,6 +195,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/messages',
         builder: (context, state) =>
             const Stage6AuthGate(child: MessagesScreen()),
+      ),
+      GoRoute(
+        path: '/messages/:id/profile',
+        builder: (context, state) {
+          final threadId = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+          if (threadId <= 0) return const _RouteErrorScreen();
+          final extra = state.extra;
+          final origin = extra is ConversationProfileOrigin ? extra : null;
+          return Stage6AuthGate(child: ActorBoundPage(
+            title: 'الملف العام',
+            actorId: origin?.actorId,
+            sessionEpoch: origin?.sessionEpoch,
+            builder: (_) => ConversationParticipantProfileScreen(threadId: threadId),
+          ));
+        },
       ),
       GoRoute(
         path: '/messages/:id',

@@ -14,6 +14,7 @@ import '../../../core/network/api_error_message.dart';
 import '../../../core/theme/messaging_system_navigation.dart';
 import '../../../core/widgets/app_components.dart';
 import 'message_thread_card.dart';
+import 'conversation_profile_navigation.dart';
 import '../../broker/presentation/broker_activity.dart';
 import '../data/message_repository.dart';
 import '../data/message_typing_repository.dart';
@@ -63,6 +64,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
   bool _routeCurrent = false;
   bool _peerTyping = false;
   bool _closing = false;
+  int _presencePollsWithoutCursor = 0;
 
   void _chooseQuickReply(String text) {
     if (_sending) return;
@@ -87,17 +89,24 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
         try {
           activity = await typingRepository.read(threadId);
         } on DioException catch (error) {
-          if ({401, 403, 404}.contains(error.response?.statusCode) && mounted &&
-              !_closing && _routeCurrent && _foreground && _scope.isCurrent && !_refreshingMessages) {
+          if ({401, 403, 404}.contains(error.response?.statusCode) &&
+              _canRefreshVisible) {
             await _load(quiet: true);
           }
           rethrow;
         }
         final latest = activity.lastMessageId;
-        if (mounted && !_closing && _routeCurrent && _foreground && _scope.isCurrent &&
-            latest != null && (_details?.messages.lastOrNull?.id ?? 0) < latest &&
-            !_refreshingMessages && !_loading) {
-          await _load(quiet: true);
+        if (_canRefreshVisible) {
+          if (latest != null) {
+            _presencePollsWithoutCursor = 0;
+            if ((_details?.messages.lastOrNull?.id ?? 0) < latest) {
+              await _load(quiet: true);
+            }
+          } else if (++_presencePollsWithoutCursor >= 4) {
+            // Older servers report typing without a message cursor.
+            _presencePollsWithoutCursor = 0;
+            await _load(quiet: true);
+          }
         }
         return activity.typing;
       },
@@ -141,15 +150,16 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     if (_foreground) _refreshVisible();
   }
 
+  bool get _canRefreshVisible => mounted && !_closing && _routeCurrent &&
+      _foreground && _scope.isCurrent && !_refreshingMessages && !_loading &&
+      _details != null &&
+      ref.read(offlineConnectionProvider) == OfflineConnection.online;
+
   void _refreshVisible() {
-    if (_details != null && !_refreshingMessages && _foreground && _routeCurrent && _scope.isCurrent &&
-        ref.read(offlineConnectionProvider) == OfflineConnection.online) {
-      Future.microtask(() {
-        if (mounted && !_closing && _foreground && _routeCurrent && !_refreshingMessages) {
-          _load(quiet: true);
-        }
-      });
-    }
+    if (!_canRefreshVisible) return;
+    Future.microtask(() {
+      if (_canRefreshVisible) _load(quiet: true);
+    });
   }
 
   void _syncTypingAvailability() {
@@ -359,20 +369,28 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     final thread = _details?.thread;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final title = Row(mainAxisSize: MainAxisSize.min, children: [
+      if (thread != null) ...[
+        MessageParticipantAvatar(userId: thread.otherUserId, imageUrl: thread.otherUserAvatarUrl, radius: 17),
+        const SizedBox(width: 6),
+      ],
+      Flexible(child: Text(thread?.otherUserName ?? 'محادثة', maxLines: 1,
+        overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall)),
+    ]);
     final page = Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: scheme.surfaceContainerLow,
         appBar: AppBar(
             titleSpacing: 0,
-            title: Row(children: [
-              if (thread != null) ...[
-                MessageParticipantAvatar(userId: thread.otherUserId, imageUrl: thread.otherUserAvatarUrl, radius: 17),
-                const SizedBox(width: 6),
-              ],
-              Flexible(child: Text(thread?.otherUserName ?? 'محادثة', maxLines: 1,
-                overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall)),
-            ]),
+            title: thread != null && thread.otherUserId > 0
+                ? MessageProfileLink(
+                    key: const ValueKey('conversation-profile-header'),
+                    name: thread.otherUserName,
+                    onTap: () => openConversationParticipantProfile(context, ref, widget.threadId),
+                    child: SizedBox(height: 48, child: title),
+                  )
+                : title,
             actions: [
               if (thread?.canCallAdvertiser == true)
                 IconButton(
@@ -615,6 +633,10 @@ class _ConversationListingPreview extends StatelessWidget {
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(color: color.onSurface)),
               if (listing.excerpt case final excerpt?) Text(excerpt, maxLines: 2,
                 overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 4),
+              Text('عرض الإعلان', style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: color.primary, decoration: TextDecoration.underline,
+              )),
             ])),
           ]))));
   }

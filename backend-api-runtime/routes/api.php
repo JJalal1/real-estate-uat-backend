@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\AdminWorkspaceController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BookingController;
 use App\Http\Controllers\Api\BrokerAccountVerificationController;
+use App\Http\Controllers\Api\BrokerExperienceController;
 use App\Http\Controllers\Api\CommunityController;
 use App\Http\Controllers\Api\DevelopmentController;
 use App\Http\Controllers\Api\FreeServicesHubController;
@@ -204,6 +205,7 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::get('/messages/threads', [MessagingController::class, 'threads']);
     Route::post('/properties/{property}/conversation', [MessagingController::class, 'startForProperty']);
     Route::get('/messages/threads/{thread}', [MessagingController::class, 'show']);
+    Route::get('/messages/threads/{thread}/profile', [BrokerExperienceController::class, 'conversationProfile'])->whereNumber('thread');
     Route::match(['get', 'post'], '/messages/threads/{thread}/typing', [MessagingController::class, 'typing'])
         ->middleware('throttle:120,1,message-typing');
     Route::post('/messages/threads/{thread}/messages', [MessagingController::class, 'send'])->middleware('throttle:60,1,message-send');

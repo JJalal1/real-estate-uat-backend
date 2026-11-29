@@ -1,5 +1,15 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
+import 'package:real_estate_mobile/features/properties/data/property_repository.dart';
 import 'package:real_estate_mobile/features/properties/domain/property_sai.dart';
+
+class _FixtureAuth extends AuthRepository {
+  _FixtureAuth(super.dio);
+
+  @override
+  Future<Options> requiredAuthOptions() async => Options();
+}
 
 void main() {
   const policy = PropertySaiManagement(
@@ -48,6 +58,49 @@ void main() {
     expect(PropertySaiManagement.fromJson({...terms,'sai_policy_version':1}).confirmedFor('sale','YER_NEW',100000),isFalse);
     expect(PropertySaiManagement.fromJson({...terms,'selection_amount_type':'percentage','requested_broker_rate_percent':0.1})
         .confirmedFor('sale','YER_NEW',100000),isFalse);
+  });
+
+  test('the SAI configuration checks server capability before writing and validates the receipt', () async {
+    final dio = Dio();
+    addTearDown(() => dio.close(force: true));
+    final repo = PropertyRepository(dio, _FixtureAuth(dio));
+    final requests = <String>[];
+    final saved = <String, dynamic>{
+      'configured': true, 'sai_policy_version': 2, 'purpose': 'sale',
+      'selection_amount_type': 'fixed', 'selection_currency': 'YER_NEW',
+      'selection_basis_amount': 100000, 'source_mode': 'platform_fallback',
+      'sai_rate_percent': 0.5, 'requested_broker_rate_percent': 0,
+    };
+    var modernPolicy = false;
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      requests.add('${request.method} ${request.path}');
+      final Map<String, dynamic> data;
+      if (request.method == 'GET') {
+        expect(request.queryParameters, {'purpose': 'sale', 'sai_policy_version': 2});
+        data = {'purpose': 'sale', 'configured': false,
+          if (modernPolicy) 'sai_policy_version': 2};
+      } else {
+        expect(request.data['sai_choice_basis'], 'sale|YER_NEW|100000.00');
+        expect(request.data['fixed_sai_amount'], 0);
+        data = {'sai_management': saved};
+      }
+      handler.resolve(Response(requestOptions: request, data: {'data': data}));
+    }));
+    Future<PropertySaiEnvelope> configure() => repo.configureSai(9, payer: 'buyer',
+      amountType: 'fixed', fixedAmount: 0, choiceBasis: 'sale|YER_NEW|100000.00');
+
+    await expectLater(configure(), throwsA(PropertySaiIssue.unsupportedPolicy));
+    expect(requests, ['GET /listing-sai-policy']);
+    modernPolicy = true;
+    saved['sai_policy_version'] = 1;
+    await expectLater(configure(), throwsA(PropertySaiIssue.unsupportedPolicy));
+    saved['sai_policy_version'] = 2;
+    saved['selection_currency'] = 'YER';
+    await expectLater(configure(), throwsA(PropertySaiIssue.confirmationMismatch));
+    saved['selection_currency'] = 'YER_NEW';
+    final receipt = await configure();
+    expect(receipt.management!.selectedValue, 0);
+    expect(requests.where((request) => request.startsWith('PUT')), hasLength(3));
   });
 
   test('percentage uses the lower of the business cap and server policy', () {

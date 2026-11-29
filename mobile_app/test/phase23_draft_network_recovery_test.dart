@@ -77,7 +77,7 @@ void main() {
         await tester.ensureVisible(find.text('إعادة محاولة الحفظ'));
         await tester.tap(find.text('إعادة محاولة الحفظ'));
         await tester.pumpAndSettle();
-        const conflict = 'تغيرت المسودة على جهاز آخر. افتح أحدث نسخة قبل المتابعة.';
+        const conflict = 'تعارضت المسودة مع النسخة المحفوظة على الحساب. افتح أحدث نسخة قبل المتابعة.';
         if (failure == _Failure.otherWriter) {
           expect(find.text(conflict), findsOneWidget);
           expect(drafts.drafts[key]!.revision, before.revision + 1);

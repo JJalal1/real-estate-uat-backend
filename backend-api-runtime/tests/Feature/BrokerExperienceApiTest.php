@@ -1117,6 +1117,30 @@ class BrokerExperienceApiTest extends TestCase
 
     }
 
+    public function test_messaging_from_a_listing_keeps_the_existing_broker_profile_conversation(): void
+    {
+        [$broker, $brokerHeaders] = $this->actor('existing-profile-thread', true);
+        [, $customerHeaders] = $this->actor('existing-profile-customer');
+        $threadId = $this->withHeaders($customerHeaders)
+            ->postJson("/api/brokers/{$broker->id}/conversation?unified=1")
+            ->assertCreated()->json('data.id');
+        $messages = "/api/messages/threads/$threadId/messages";
+        $this->withHeaders($customerHeaders)->postJson($messages, ['body'=>'رسالة من ملف الدلال', 'property_id'=>null])
+            ->assertCreated()->assertJsonPath('data.listing_preview', null);
+
+        $listing = $this->listing($broker);
+        $this->withHeaders($customerHeaders)->postJson("/api/properties/{$listing->id}/conversation?unified=1")
+            ->assertOk()->assertJsonPath('data.id', $threadId);
+        $this->withHeaders($customerHeaders)->postJson($messages, ['body'=>'استفسار عن العقار', 'property_id'=>$listing->id])
+            ->assertCreated()->assertJsonPath('data.listing_preview.id', $listing->id);
+
+        $this->withHeaders($brokerHeaders)->getJson("/api/messages/threads/$threadId?unified=1")->assertOk()
+            ->assertJsonCount(2, 'data.messages')
+            ->assertJsonPath('data.messages.0.body', 'رسالة من ملف الدلال')
+            ->assertJsonPath('data.messages.0.listing_preview', null)
+            ->assertJsonPath('data.messages.1.listing_preview.id', $listing->id);
+    }
+
     private function legacyPendingPrice(int $threadId, float $amount): BrokerDealOutcome
     {
         $thread = MessageThread::query()->findOrFail($threadId);

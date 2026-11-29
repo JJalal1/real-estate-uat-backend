@@ -310,7 +310,7 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(friendlyApiError(error))),
+          SnackBar(content: Text(propertySaiErrorMessage(error))),
         );
       }
     }

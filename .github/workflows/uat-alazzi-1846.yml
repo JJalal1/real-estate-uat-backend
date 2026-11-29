@@ -20,6 +20,7 @@ on:
       - release/alazzi-1856-sai
       - release/alazzi-1857-support-sanaa
       - release/alazzi-1858-listing-chat
+      - release/alazzi-1859-chat-and-publish
 
 permissions:
   contents: read
@@ -30,7 +31,8 @@ concurrency:
 
 env:
   AQER_BUILD: >-
-    ${{ github.ref_name == 'release/alazzi-1858-listing-chat' && '1858'
+    ${{ github.ref_name == 'release/alazzi-1859-chat-and-publish' && '1859'
+      || github.ref_name == 'release/alazzi-1858-listing-chat' && '1858'
       || github.ref_name == 'release/alazzi-1857-support-sanaa' && '1857'
       || github.ref_name == 'release/alazzi-1856-sai' && '1856'
       || github.ref_name == 'release/alazzi-1855-listing' && '1855'
@@ -46,7 +48,8 @@ env:
   AQER_PUBSPEC_BLOB: >-
     ${{ (github.ref_name == 'release/alazzi-1854-manager' || github.ref_name == 'release/alazzi-1855-listing' ||
          github.ref_name == 'release/alazzi-1856-sai' || github.ref_name == 'release/alazzi-1857-support-sanaa' ||
-         github.ref_name == 'release/alazzi-1858-listing-chat') && '60410c09da10a147c646a06716d2f44fee4a3443'
+         github.ref_name == 'release/alazzi-1858-listing-chat' || github.ref_name == 'release/alazzi-1859-chat-and-publish') &&
+        '60410c09da10a147c646a06716d2f44fee4a3443'
       || (github.ref_name == 'release/alazzi-1848-account-search' || github.ref_name == 'release/alazzi-1849-ui-parity' ||
          github.ref_name == 'work/alazzi-support-1850' || github.ref_name == 'release/alazzi-1850-support' ||
          github.ref_name == 'release/alazzi-1851-category-filters' || github.ref_name == 'work/alazzi-support-1851' || github.ref_name == 'release/alazzi-1851-support' ||
@@ -68,7 +71,8 @@ jobs:
              github.ref_name == 'work/alazzi-unified-1852' || github.ref_name == 'release/alazzi-1852-unified' ||
              github.ref_name == 'release/alazzi-1853-polish' || github.ref_name == 'release/alazzi-1854-manager' ||
              github.ref_name == 'release/alazzi-1855-listing' || github.ref_name == 'release/alazzi-1856-sai' ||
-             github.ref_name == 'release/alazzi-1857-support-sanaa' || github.ref_name == 'release/alazzi-1858-listing-chat'))) }}
+             github.ref_name == 'release/alazzi-1857-support-sanaa' || github.ref_name == 'release/alazzi-1858-listing-chat' ||
+             github.ref_name == 'release/alazzi-1859-chat-and-publish'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 27
     services:
@@ -181,8 +185,11 @@ jobs:
               tests/Feature/Wave5ListingRefinementTest.php
             )
           fi
-          if [ "$AQER_BUILD" = 1856 ] || [ "$AQER_BUILD" = 1858 ]; then
+          if [ "$AQER_BUILD" = 1856 ] || [ "$AQER_BUILD" -ge 1858 ]; then
             support_tests+=(tests/Feature/Wave6EditorDiscoveryTest.php)
+          fi
+          if [ "$AQER_BUILD" = 1859 ]; then
+            support_tests+=(tests/Feature/MessageParticipantProfileTest.php)
           fi
           php artisan test "${support_tests[@]}" --display-warnings --fail-on-warning --fail-on-risky
           APP_ENV=testing DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=5432 \
@@ -211,7 +218,8 @@ jobs:
              github.ref_name == 'work/alazzi-unified-1852' || github.ref_name == 'release/alazzi-1852-unified' ||
              github.ref_name == 'release/alazzi-1853-polish' || github.ref_name == 'release/alazzi-1854-manager' ||
              github.ref_name == 'release/alazzi-1855-listing' || github.ref_name == 'release/alazzi-1856-sai' ||
-             github.ref_name == 'release/alazzi-1857-support-sanaa' || github.ref_name == 'release/alazzi-1858-listing-chat'))) }}
+             github.ref_name == 'release/alazzi-1857-support-sanaa' || github.ref_name == 'release/alazzi-1858-listing-chat' ||
+             github.ref_name == 'release/alazzi-1859-chat-and-publish'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 28
     steps:
@@ -355,14 +363,14 @@ jobs:
           test/current_wave_ui_test.dart
           test/ux_refinement_test.dart
       - name: Check listing commission limits for sales and first-month rent
-        if: env.AQER_BUILD == '1856' || env.AQER_BUILD == '1858'
+        if: env.AQER_BUILD == '1856' || fromJSON(env.AQER_BUILD) >= 1858
         working-directory: mobile_app
         run: >-
           flutter test --no-pub --reporter expanded
           test/listing_commission_cap_acceptance_test.dart
           test/property_sai_cap_test.dart
       - name: Verify unified messaging, location controls and offline continuity
-        if: env.AQER_BUILD == '1858'
+        if: fromJSON(env.AQER_BUILD) >= 1858
         working-directory: mobile_app
         run: >-
           flutter test --no-pub --reporter expanded
@@ -371,6 +379,13 @@ jobs:
           test/offline_conversation_loading_test.dart
           test/phase23_location_picker_controls_layout_test.dart
           test/uat1822_ranked_map_entry_test.dart
+      - name: Verify the counterpart profile and listing recovery
+        if: env.AQER_BUILD == '1859'
+        working-directory: mobile_app
+        run: >-
+          flutter test --no-pub --reporter expanded
+          test/message_participant_profile_test.dart
+          test/phase23_draft_network_recovery_test.dart
       - name: Test support visibility of dues
         working-directory: mobile_app
         run: >-
@@ -394,7 +409,8 @@ jobs:
              github.ref_name == 'release/alazzi-1851-category-filters' || github.ref_name == 'release/alazzi-1851-support' ||
              github.ref_name == 'release/alazzi-1852-unified' || github.ref_name == 'release/alazzi-1853-polish' || github.ref_name == 'release/alazzi-1854-manager' ||
              github.ref_name == 'release/alazzi-1855-listing' || github.ref_name == 'release/alazzi-1856-sai' ||
-             github.ref_name == 'release/alazzi-1857-support-sanaa' || github.ref_name == 'release/alazzi-1858-listing-chat'))) }}
+             github.ref_name == 'release/alazzi-1857-support-sanaa' || github.ref_name == 'release/alazzi-1858-listing-chat' ||
+             github.ref_name == 'release/alazzi-1859-chat-and-publish'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -406,7 +422,8 @@ jobs:
       AQER_HOME_ASSISTANT_ASSET_SHA256: '0fd0d4726de99e45609a1ed94f76756f7abdb2616c683b97d52dbedd7117617a'
       AQER_GOVERNORATES_ASSET_PATH: assets/regions/yemen-adm1.geojson
       AQER_GOVERNORATES_ASSET_SHA256: >-
-        ${{ (github.ref_name == 'release/alazzi-1857-support-sanaa' || github.ref_name == 'release/alazzi-1858-listing-chat') &&
+        ${{ (github.ref_name == 'release/alazzi-1857-support-sanaa' || github.ref_name == 'release/alazzi-1858-listing-chat' ||
+             github.ref_name == 'release/alazzi-1859-chat-and-publish') &&
             '6cd02dfadf870654b5697ee55d5dddda11edad045e610f7922b7635b5c51c80d'
           || 'f8a7f28f8fe73a5263ea43bb868cc7eeb7a01c7faf419f2155cffd9fef4ea253' }}
       AQER_SIGNING_ENVIRONMENT: uat
@@ -474,6 +491,14 @@ jobs:
             baseline=8e4e3fc954d0db88e3143bba49a3b902e20ca993
             tested_source="$(git rev-parse --verify 'refs/remotes/origin/work/alazzi-polish-1853^{commit}')"
             test "$tested_source" = "$AQER_SOURCE_SHA"
+          elif [ "$AQER_BUILD" = 1859 ]; then
+            baseline=7dc03b17942369d65167e3905c6cab653d7c455a
+            tested_source="$(git rev-parse --verify 'refs/remotes/origin/work/alazzi-chat-and-publish-1859^{commit}')"
+            test "$tested_source" = "$AQER_SOURCE_SHA"
+            test "$GITHUB_SHA" = "$AQER_SOURCE_SHA"
+            governorates="mobile_app/$AQER_GOVERNORATES_ASSET_PATH"
+            cmp "backend-api-runtime/resources/regions/yemen-adm1.geojson" "$governorates"
+            printf '%s  %s\n' "$AQER_GOVERNORATES_ASSET_SHA256" "$governorates" | sha256sum --check --strict
           elif [ "$AQER_BUILD" = 1858 ]; then
             baseline=8244739d43b2a1e1d375f3f1be7a008dcec2355f
             tested_source="$(git rev-parse --verify 'refs/remotes/origin/work/alazzi-listing-chat-1858^{commit}')"
@@ -529,6 +554,8 @@ jobs:
             signing_importer_sha256='cd9aad3c2a5e8fad5156a7e656508c8abc533d22f34de7f52a274730615ae183'
           elif [ "$AQER_BUILD" = 1853 ]; then
             signing_importer_sha256='1744c2f5cc4729472c00f735541a0b5de0ec26981d1e9eb7c4f14cd1dcd8911a'
+          elif [ "$AQER_BUILD" = 1859 ]; then
+            signing_importer_sha256='3c9ad79ceff5a444f6e255a2da805d29d6614452a55a6d57ab6389d078713189'
           elif [ "$AQER_BUILD" = 1858 ]; then
             signing_importer_sha256='905003c92f9c90653a33e9eded59df7a448806775cde11de9445eec7b28e8f7a'
           elif [ "$AQER_BUILD" = 1857 ]; then
@@ -702,7 +729,7 @@ jobs:
               bundled_assistant = contents.read("assets/flutter_assets/" + assistant_asset)
               assert hashlib.sha256(bundled_assistant).hexdigest() == assistant_digest
               assert bundled_assistant == Path("mobile_app", assistant_asset).read_bytes()
-              if 1848 <= build <= 1858:
+              if 1848 <= build <= 1859:
                   governorates_asset = os.environ["AQER_GOVERNORATES_ASSET_PATH"]
                   bundled_governorates = contents.read("assets/flutter_assets/" + governorates_asset)
                   governorates_digest = hashlib.sha256(bundled_governorates).hexdigest()
@@ -741,6 +768,7 @@ jobs:
               1856: (1855, 26470370),
               1857: (1856, 26488690),
               1858: (1857, 26495579),
+              1859: (1858, 26523461),
           }.get(build, (1845, 25938100))
           receipt = {
               "branch": os.environ["GITHUB_REF_NAME"],
@@ -761,7 +789,7 @@ jobs:
               "google_maps_android_configured": True,
               "firebase": firebase,
           }
-          if 1848 <= build <= 1858:
+          if 1848 <= build <= 1859:
               receipt["governorates_asset"] = {
                   "path": governorates_asset, "sha256": governorates_digest, "bundled_verified": True,
               }
@@ -787,7 +815,7 @@ jobs:
             '.source == $source and .build == $build and .package == "com.aqer.yemen.uat.offline" and .abis == ["arm64-v8a"]' APK_VERIFICATION.json >/dev/null
           printf '%s  %s\n' "$(jq -r .sha256 APK_VERIFICATION.json)" "$apk" | sha256sum --check --strict
       - name: Seal the installer for the approved recipient
-        if: github.event.repository.private == false || (fromJSON(env.AQER_BUILD) >= 1848 && fromJSON(env.AQER_BUILD) <= 1858)
+        if: github.event.repository.private == false || (fromJSON(env.AQER_BUILD) >= 1848 && fromJSON(env.AQER_BUILD) <= 1859)
         run: |
           python3 -B - <<'PYTHON'
           import hashlib
@@ -814,7 +842,7 @@ jobs:
           (sealed / "APK_VERIFICATION.json").write_text(json.dumps(receipt, indent=2))
           PYTHON
       - name: Upload recipient-encrypted installer and receipt
-        if: github.event.repository.private == false || (fromJSON(env.AQER_BUILD) >= 1848 && fromJSON(env.AQER_BUILD) <= 1858)
+        if: github.event.repository.private == false || (fromJSON(env.AQER_BUILD) >= 1848 && fromJSON(env.AQER_BUILD) <= 1859)
         uses: actions/upload-artifact@v4
         with:
           name: AQER-UAT-${{ env.AQER_BUILD }}-sealed-${{ github.run_attempt }}
@@ -825,7 +853,7 @@ jobs:
           compression-level: 0
           retention-days: 30
       - name: Seal the installer for its build-specific one-time chat recipient
-        if: env.AQER_BUILD == '1848' || env.AQER_BUILD == '1849' || env.AQER_BUILD == '1850' || env.AQER_BUILD == '1851' || env.AQER_BUILD == '1852' || env.AQER_BUILD == '1854' || env.AQER_BUILD == '1855' || env.AQER_BUILD == '1856' || env.AQER_BUILD == '1857' || env.AQER_BUILD == '1858'
+        if: env.AQER_BUILD == '1848' || env.AQER_BUILD == '1849' || env.AQER_BUILD == '1850' || env.AQER_BUILD == '1851' || env.AQER_BUILD == '1852' || env.AQER_BUILD == '1854' || env.AQER_BUILD == '1855' || env.AQER_BUILD == '1856' || env.AQER_BUILD == '1857' || env.AQER_BUILD == '1858' || env.AQER_BUILD == '1859'
         env:
           AQER_CHAT_PUBLIC_CERTIFICATE_1848_B64: >-
             LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVURENDQXJTZ0F3SUJBZ0lVTi9zWEZua25W
@@ -1164,6 +1192,36 @@ jobs:
             dlBuUGc0RWFUQ2hHcTJNT3NYei9YRkMKdktYSmNIZ3UzdE9leURjS2N3PT0KLS0tLS1FTkQgQ0VS
             VElGSUNBVEUtLS0tLQo=
           AQER_CHAT_PUBLIC_CERTIFICATE_1858_SHA256: '6d222c2b78d331eaa132cbf75fb14c89acef60ec593c219d47afe86fd4e29979'
+          AQER_CHAT_PUBLIC_CERTIFICATE_1859_B64: >-
+            LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVXakNDQXNLZ0F3SUJBZ0lVTHduRnUvZUl6
+            QVJYTkxnK1IzQkQ2SFh3anZvd0RRWUpLb1pJaHZjTkFRRUwKQlFBd05qRTBNRElHQTFVRUF3d3JR
+            VkZGVWlCVlFWUWdNVGcxT1NCdmQyNWxjaUJqYUdGMElHbHVjM1JoYkd4bApjaUJrWld4cGRtVnll
+            VEFlRncweU5qRXhNamt3TXpVM05EUmFGdzB5TmpFeU1EWXdNelUzTkRSYU1EWXhOREF5CkJnTlZC
+            QU1NSzBGUlJWSWdWVUZVSURFNE5Ua2diM2R1WlhJZ1kyaGhkQ0JwYm5OMFlXeHNaWElnWkdWc2FY
+            WmwKY25rd2dnR2lNQTBHQ1NxR1NJYjNEUUVCQVFVQUE0SUJqd0F3Z2dHS0FvSUJnUURWT3gxVy93
+            dmsrY1c3Q2czMQpLTWNJeVY0U1lzUGNhUWQ3VmNFL0cvdENONmJPUVlTZTJhVkJjbDloOHVOZlc5
+            eGFUS1VGNC90QkVsZWxkOC8xCk9ucFJWY2tXUHdQbHRwcW85eWV1R2hWRnh6YXJ6anU4aUR2R09n
+            NjdScGdVVUd5bFVkM2ExYVh6OFZQT0Z0UC8KUGpzY3ExQnBoTUw5S1VMaFIyNTNzaW9NTm1RbCs5
+            RW4vTUN3emhiejhmWU5sNDBQMDAycmtKbUtIOWdaY3VVRwo3Z3hJQTdNOFBPMFdTT3lGczJhc0l0
+            K0RhRjRRdkdDWEF3Q3M4em44dENDQVhNM25oZmVFZm90bHNtVUtKWFpWClFtcUdkdkNheC9GZ1dI
+            MVJZZkhrRTlzbnpieGVCT1IzdGxXM24rMWFWT2xHVW1vRDA1cUg0ZWdYUjlqcnlLeHcKUUsrUm5u
+            Y2JRVnI3NUt0MVRsK1A1cTRDY0ZLTnFDeXJHR2FqbTBlZmRIbUZLV2dIWlgrVW0wc0srTFI0eWlO
+            WQplcURqRVJWNXh5QWFFSGd2UGVuSFdYVEFBM0NpMWdtdXhtSEticVpJbFRFeURGKzd5UHk2SzdI
+            VWFWMG5GblJjCjRwcHp2RERnQ0VadzQvMS91MkFlZWhITEZseWpUcjhucmdES1NBWU9RLzJKMnhV
+            Q0F3RUFBYU5nTUY0d0hRWUQKVlIwT0JCWUVGRnJ4a3FFaitwUUdFalA5RGNNVHc4djIrc1ZxTUI4
+            R0ExVWRJd1FZTUJhQUZGcnhrcUVqK3BRRwpFalA5RGNNVHc4djIrc1ZxTUF3R0ExVWRFd0VCL3dR
+            Q01BQXdEZ1lEVlIwUEFRSC9CQVFEQWdVZ01BMEdDU3FHClNJYjNEUUVCQ3dVQUE0SUJnUUFtMmFC
+            anBiSldNNzIxd1hpbW9nNUtzMnhqNUs3dEtObzlVc2xpOEZpZ1IwcVgKZnBsQjF5azVBTmd6NjN3
+            WTRTQm54WDBqeFpZWUEvVnk1cC91cmdncy9kZFYxVHQ3RGxwTGc5STRZK29pamRCNApoL0ZsSS8v
+            VEJ4cGdpRU1IczFFcS9QbmNxMzFxemJqYytDNFlLUjYzZTVHUmdvMmRxZlNNUVlTUDlIdWNiTDZo
+            CnplVWJ2QkJOL0NIRjVrdXc2ZUNYZzFudDB4YUloNHY1aFNEcnlSbGhLU09EY0ZBS2pGRkU2MVdQ
+            b2pON1Y1cmMKVVJGNWoyTXoybWQzY1RzOEZuTE1NelR5L0p2RElzdWo0eVI4dDFaa3NLQnRtbGJl
+            M0puSmphVS9SaXA1U25LTApaNU85MnpaUksyckprRVlwOUJOZ3oyNngvcjMwWS9xcVY1ZThMZjdX
+            ckZmRmNKd1Q1SnoxdDQ4UnRZKzJVL2lSCnNlWjUzdFVHVVpFWlhLVWkyaXdDQmM0TTRzNmh1b3Ns
+            ZnE3ZlZTa3V3dkV0TWlIMldzQjFpNVpuNUwvQ0t2YVcKaUtEbWxNUFFkSEw1cTkzekwrSTNuM3Z2
+            aHkyUW9NQkw5WHVxTldFS2NmWHEwT01hS0pSZlplZ0tHa3NKQy9tTgpiM1E1bGh6eVJZWlVhdkNl
+            ZCtRPQotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0tCg==
+          AQER_CHAT_PUBLIC_CERTIFICATE_1859_SHA256: 'db5c926ea3d934c493ac31092a3b9a02bd749d5605cd0d3b763b339d025e090a'
         run: |
           python3 -B - <<'PYTHON'
           import base64
@@ -1183,13 +1241,16 @@ jobs:
           assert receipt["source"] == os.environ["AQER_SOURCE_SHA"]
           assert receipt["run_id"] == os.environ["GITHUB_RUN_ID"]
           build = int(os.environ["AQER_BUILD"])
-          assert build in (1848, 1849, 1850, 1851, 1852, 1854, 1855, 1856, 1857, 1858) and receipt["build"] == build and receipt["abis"] == ["arm64-v8a"]
+          assert build in (1848, 1849, 1850, 1851, 1852, 1854, 1855, 1856, 1857, 1858, 1859) and receipt["build"] == build and receipt["abis"] == ["arm64-v8a"]
           assert receipt["package"] == identity["package"] == "com.aqer.yemen.uat.offline"
           assert receipt["certificate_sha256"] == identity["certificate_sha256"]
           apk = original / f"AQER-UAT-{build}-Alazzi-ARM64.apk"
           assert not apk.is_symlink() and apk.stat().st_size == receipt["bytes"]
           assert hashlib.sha256(apk.read_bytes()).hexdigest() == receipt["sha256"]
 
+          if build == 1859:
+              assert receipt["branch"] == "release/alazzi-1859-chat-and-publish"
+              assert receipt["source"] == os.environ["GITHUB_SHA"]
           if build == 1858:
               assert receipt["branch"] == "release/alazzi-1858-listing-chat"
               assert receipt["source"] == os.environ["GITHUB_SHA"]
@@ -1217,7 +1278,7 @@ jobs:
           (output / "APK_VERIFICATION.json").write_text(json.dumps(receipt, indent=2) + "\n")
           PYTHON
       - name: Upload the temporary encrypted owner delivery
-        if: env.AQER_BUILD == '1848' || env.AQER_BUILD == '1849' || env.AQER_BUILD == '1850' || env.AQER_BUILD == '1851' || env.AQER_BUILD == '1852' || env.AQER_BUILD == '1854' || env.AQER_BUILD == '1855' || env.AQER_BUILD == '1856' || env.AQER_BUILD == '1857' || env.AQER_BUILD == '1858'
+        if: env.AQER_BUILD == '1848' || env.AQER_BUILD == '1849' || env.AQER_BUILD == '1850' || env.AQER_BUILD == '1851' || env.AQER_BUILD == '1852' || env.AQER_BUILD == '1854' || env.AQER_BUILD == '1855' || env.AQER_BUILD == '1856' || env.AQER_BUILD == '1857' || env.AQER_BUILD == '1858' || env.AQER_BUILD == '1859'
         uses: actions/upload-artifact@v4
         with:
           name: AQER-UAT-${{ env.AQER_BUILD }}-private-chat-${{ github.run_attempt }}
