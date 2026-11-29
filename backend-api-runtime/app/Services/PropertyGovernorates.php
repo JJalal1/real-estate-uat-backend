@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 
 class PropertyGovernorates
 {
-    private const SANAA_CODES = ['SANAA', SanaaRegion::LEGACY_CODE];
+    private const SANAA_CODES = [SanaaRegion::CODE, SanaaRegion::LEGACY_CODE];
 
     public function __construct(private readonly YemenGovernorateCatalog $catalog) {}
 
@@ -18,12 +18,12 @@ class PropertyGovernorates
         $sanaaCoordinates = Property::withoutGlobalScopes()->select('properties.id')
             ->whereBetween('properties.latitude', [-90, 90])
             ->whereBetween('properties.longitude', [-180, 180]);
-        $this->catalog->apply($sanaaCoordinates, 'SANAA');
+        $this->catalog->apply($sanaaCoordinates, SanaaRegion::CODE);
 
         return DB::table('properties')
             ->leftJoinSub($sanaaCoordinates, 'sanaa_coordinates', 'sanaa_coordinates.id', '=', 'properties.id')
             ->leftJoin('governorates as sanaa', fn ($join) => $join
-                ->where('sanaa.code', 'SANAA')->where('sanaa.is_active', true))
+                ->where('sanaa.code', SanaaRegion::CODE)->where('sanaa.is_active', true))
             ->leftJoin('geo_cells as cell', 'cell.id', '=', 'properties.geo_cell_id')
             ->leftJoin('governorates as cell_region', 'cell_region.id', '=', 'cell.governorate_id')
             ->leftJoin('support_tasks as review', fn ($join) => $join
@@ -61,7 +61,7 @@ class PropertyGovernorates
         $regions = DB::table('governorates')->whereIn('code', self::SANAA_CODES)
             ->get(['id', 'code', 'is_active'])->keyBy('code');
         $legacy = $regions->get(SanaaRegion::LEGACY_CODE);
-        $sanaa = $regions->get('SANAA');
+        $sanaa = $regions->get(SanaaRegion::CODE);
 
         return $legacy && $sanaa?->is_active ? [(int) $legacy->id => (int) $sanaa->id] : [];
     }

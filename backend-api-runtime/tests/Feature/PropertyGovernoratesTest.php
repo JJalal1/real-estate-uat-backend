@@ -19,7 +19,7 @@ class PropertyGovernoratesTest extends TestCase
 
     public function test_sanaa_boundaries_and_historical_links_resolve_to_one_governorate(): void
     {
-        $sanaa = $this->governorate('SANAA');
+        $sanaa = $this->governorate(SanaaRegion::CODE);
         $legacy = $this->governorate(SanaaRegion::LEGACY_CODE, false);
         $dhamar = $this->governorate('DHAMAR');
         $ibb = $this->governorate('IBB');
@@ -61,8 +61,11 @@ class PropertyGovernoratesTest extends TestCase
         $this->assertSame($expected, $rows->mapWithKeys(fn ($row) => [
             (int) $row->id => $row->governorate_id === null ? null : (int) $row->governorate_id,
         ])->all());
-        $this->assertSame(array_slice(array_keys($expected), 0, 5), $service->ids([$legacy, $sanaa])
-            ->orderBy('property_region.id')->pluck('id')->map(fn ($id) => (int) $id)->all());
+        $sanaaListings = array_slice(array_keys($expected), 0, 5);
+        foreach ([[$legacy], [$sanaa], [$legacy, $sanaa]] as $filter) {
+            $this->assertSame($sanaaListings, $service->ids($filter)
+                ->orderBy('property_region.id')->pluck('id')->map(fn ($id) => (int) $id)->all());
+        }
         $this->assertSame($sanaa, $service->canonicalId($legacy));
         $this->assertSame($dhamar, $service->canonicalId($dhamar));
         $this->assertNull($service->canonicalId(null));
