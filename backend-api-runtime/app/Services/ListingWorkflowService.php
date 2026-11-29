@@ -320,10 +320,30 @@ class ListingWorkflowService
         });
     }
 
-    public function returnForCorrection(User $actor, Property $listing, string $reason, Request $request, ?int $candidateId = null): Property
-    {
-        return DB::transaction(function () use ($actor, $listing, $reason, $request, $candidateId) {
+    public function returnForCorrection(
+        User $actor,
+        Property $listing,
+        string $reason,
+        Request $request,
+        ?int $candidateId = null,
+        ?int $submissionReviewId = null,
+    ): Property {
+        return DB::transaction(function () use ($actor, $listing, $reason, $request, $candidateId, $submissionReviewId) {
             $locked = Property::query()->whereKey($listing->id)->lockForUpdate()->firstOrFail();
+            if ($submissionReviewId !== null) {
+                $latestSubmission = (int) $locked->reviews()->where('action', 'submitted')->max('id');
+                if ($submissionReviewId !== $latestSubmission) {
+                    throw new ConflictHttpException('أعاد المعلن إرسال الإعلان. حدّث التحقيق للاطلاع على التعديلات قبل اتخاذ القرار.');
+                }
+            }
+            if ($locked->review_status === 'returned_for_correction') {
+                $prior = $locked->reviews()->where('action', 'returned_for_correction')->reorder('id', 'desc')->first();
+                if ($prior && (int) $prior->actor_user_id === (int) $actor->id && $prior->reason === $reason
+                    && ($prior->metadata['previous_property_id'] ?? null) === $candidateId) {
+                    $this->assertReviewAssignment($locked, $actor);
+                    return $locked;
+                }
+            }
             $this->assertReviewable($locked, $actor);
             $details = [];
             if ($candidateId !== null) {
@@ -707,7 +727,12 @@ class ListingWorkflowService
         if (! in_array($listing->review_status, ['submitted', 'under_review'], true)) {
             throw new ConflictHttpException('Listing is not reviewable in its current state.');
         }
-        if ($actor !== null && $this->isSupportWorker($actor)) {
+        if ($actor !== null) $this->assertReviewAssignment($listing, $actor);
+    }
+
+    private function assertReviewAssignment(Property $listing, User $actor): void
+    {
+        if ($this->isSupportWorker($actor)) {
             $assignedTo = (int) ($listing->review_assigned_to_user_id ?? 0);
             if ($assignedTo === 0) {
                 throw new ConflictHttpException('استلم طلب تحقيق الإعلان أولاً قبل تنفيذ قرار المراجعة.');

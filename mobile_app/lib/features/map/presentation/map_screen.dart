@@ -385,7 +385,7 @@ class MapSearchActions {
 class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({this.initialLatitude, this.initialLongitude, this.initialType, this.initialFilters, this.sharedSearchJourney=false, this.searchToolbar, this.onShowList,
     this.searchSessionProvider, this.enforceViewport = false, this.resultsMaxExtent = .84,
-    this.collapseResults = false, this.onMapInteraction, this.searchToolbarBuilder, this.onSmartSearch, this.toolbarAboveMap = false, this.isJourneyCurrent, this.cameraCenterHint, this.lockedGovernorateCode, super.key});
+    this.collapseResults = false, this.onMapInteraction, this.searchToolbarBuilder, this.onSmartSearch, this.toolbarAboveMap = false, this.isJourneyCurrent, this.cameraCenterHint, this.lockedGovernorateCode, this.allowListingCreation = true, super.key});
   final double? initialLatitude, initialLongitude;
   final String? initialType;
   final SmartSearchFilters? initialFilters;
@@ -396,6 +396,7 @@ class MapScreen extends ConsumerStatefulWidget {
   final bool Function()? isJourneyCurrent;
   final LatLng? cameraCenterHint;
   final String? lockedGovernorateCode;
+  final bool allowListingCreation;
   final VoidCallback? onShowList;
   final StateNotifierProvider<SmartSearchSession, SmartSearchState>? searchSessionProvider;
   final bool enforceViewport, collapseResults, toolbarAboveMap;
@@ -1580,7 +1581,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
 
   void _openAddProperty() {
-    if (ref.read(authControllerProvider).asData?.value?.canCreateListing != true) return;
+    if (!widget.allowListingCreation ||
+        ref.read(authControllerProvider).asData?.value?.canCreateListing != true) {
+      return;
+    }
     context.push('/add-property');
   }
 
@@ -2045,7 +2049,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             child: SizedBox(height: sheetHeight, child: PropertyMapResultsSheet(
             items: rows, total: state.total, selectedId: _selected?.id, markerSelection: _markerSelection, loading: state.loading,
             hasDrawnArea: _selectedAreaGeometry != null, onMarkerDetails: _openDetails, onDismissMarker: _dismissMarker,
-            onAdd: user?.canCreateListing == true ? _openAddProperty : null,
+            onAdd: widget.allowListingCreation && user?.canCreateListing == true ? _openAddProperty : null,
             staleResults: state.resultsError != null && rows.isNotEmpty,
             maxExtent: sheetMaximum, collapsed: widget.collapseResults,
             filterPanel: widget.toolbarAboveMap ? null : toolbar,

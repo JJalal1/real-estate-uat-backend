@@ -11,6 +11,7 @@ import '../../account/data/auth_controller.dart';
 import '../../regions/presentation/platform_regions_screen.dart';
 import '../data/support_workspace_repository.dart';
 import '../domain/support_workspace_models.dart';
+import 'support_map_screen.dart';
 import 'support_tasks_screen.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 
@@ -63,6 +64,20 @@ class SupportManagerHomeScreen extends ConsumerWidget {
       title: 'لوحة الفريق',
       load: () => ref.read(supportWorkspaceRepositoryProvider).dashboard(),
       showHero: false,
+      topAction: EbrokerOutlinedButton.icon(
+        onPressed: () {
+          final scope = ref.read(accountRequestScopeProvider);
+          Navigator.of(context).push<void>(MaterialPageRoute(
+            builder: (_) => ActorBoundPage(
+              title: 'خريطة العقارات',
+              requestScope: scope,
+              builder: (_) => const SupportMapScreen(embedded: false),
+            ),
+          ));
+        },
+        icon: const EbrokerIcon(Icons.map_outlined),
+        label: const Text('خريطة العقارات'),
+      ),
       intro: Card(child: ListTile(leading: const EbrokerIcon(Icons.groups_outlined),
         title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: teams.isEmpty ? null : Text(

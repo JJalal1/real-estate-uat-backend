@@ -10,6 +10,7 @@ import '../../../core/widgets/app_components.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/data/auth_controller.dart';
 import '../../account/presentation/actor_scoped_page.dart';
+import '../../messages/presentation/message_thread_card.dart';
 import '../data/support_repository.dart';
 import '../domain/support_models.dart';
 import 'support_help_screen.dart';
@@ -118,7 +119,8 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
       setState(() {
         _cases = <int, SupportCaseSummary>{
           if (append) for (final item in _cases) item.id: item,
-          for (final item in result.items) item.id: item,
+          for (final item in result.items)
+            if (item.channel != 'assistant') item.id: item,
         }.values.toList(growable: false);
         _page = result.currentPage;
         _hasMore = result.hasMore;
@@ -160,11 +162,6 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: widget.embedded ? null : AppBar(title: const Text('محادثات الدعم')),
-        floatingActionButton: EbrokerButton(
-          onPressed: _openConversation,
-          icon: const EbrokerIcon(Icons.add_comment_outlined),
-          child: const Text('محادثة جديدة'),
-        ),
         body: RefreshIndicator(
           onRefresh: _load,
           child: ListView(
@@ -172,6 +169,13 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
             children: [
+              AppButton(
+                label: 'محادثة جديدة',
+                icon: Icons.add_comment_outlined,
+                onPressed: _openConversation,
+                expand: true,
+              ),
+              const SizedBox(height: 12),
               if (_cases.isNotEmpty && (_loading || _error != null))
                 AppRefreshStatus(loading: _loading, error: _error, onRetry: _load),
               if (_loading && _cases.isEmpty)
@@ -189,30 +193,19 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
                   ),
                 )
               else
-                ..._cases.map(
-                  (item) => Card(
+                for (final item in _cases) ...[
+                  MessageThreadCard(
                     key: ValueKey('support-case-${item.id}'),
-                    child: ListTile(
-                      leading: EbrokerIcon(
-                        item.kind == 'report'
-                            ? Icons.flag_outlined
-                            : Icons.support_agent_outlined,
-                      ),
-                      title: Text(
-                        item.subject,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text(
-                        '${item.lastMessagePreview?.isNotEmpty == true ? '${item.lastMessagePreview}\n' : ''}${item.reference} • ${_statusLabel(item.status)}'
-                        '${item.isEscalated ? ' • مصعّدة' : ''}',
-                      ),
-                      trailing: item.unreadCount > 0 ? Badge(label: Text('${item.unreadCount}')) : const EbrokerIcon(Icons.chevron_left),
-                      onTap: () => _openDetails(item.id),
-                    ),
+                    threadId: item.id,
+                    otherUserName: item.subject == 'محادثة مع الدعم' ? 'الدعم' : item.subject,
+                    lastMessagePreview: item.lastMessagePreview,
+                    lastMessageIsMine: item.lastMessageActorRole == 'requester',
+                    lastMessageAt: item.lastActivityAt,
+                    unreadCount: item.unreadCount,
+                    onTap: () => _openDetails(item.id),
                   ),
-                ),
+                  const SizedBox(height: 8),
+                ],
               if (_hasMore)
                 _loadingMore || _pageError != null
                   ? AppRefreshStatus(loading: _loadingMore, error: _pageError,
@@ -220,7 +213,7 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
                   : Center(child: TextButton(
                       key: const ValueKey('support-cases-more'),
                       onPressed: _loading ? null : _loadMore,
-                      child: const Text('المزيد من الحالات'))),
+                      child: const Text('المزيد من المحادثات'))),
             ],
           ),
         ),
@@ -288,15 +281,4 @@ class _ErrorCard extends StatelessWidget {
       ),
     );
   }
-}
-
-String _statusLabel(String status) {
-  return switch (status) {
-    'open' => 'مفتوحة',
-    'in_progress' => 'قيد المعالجة',
-    'waiting_requester' => 'بانتظار ردك',
-    'resolved' => 'تم الحل',
-    'dismissed' => 'مغلقة',
-    _ => status,
-  };
 }

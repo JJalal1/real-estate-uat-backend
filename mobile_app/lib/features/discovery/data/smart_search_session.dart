@@ -9,6 +9,7 @@ import '../../account/data/auth_controller.dart';
 import '../../properties/data/property_repository.dart';
 import '../../map/domain/map_area_geometry.dart';
 import '../../properties/domain/property_details.dart';
+import '../../regions/domain/sanaa_region.dart';
 import '../domain/smart_search_filters.dart';
 import '../domain/governorate_search.dart';
 import 'discovery_location.dart';
@@ -42,8 +43,10 @@ class SmartSearchState {
 
 class SmartSearchSession extends StateNotifier<SmartSearchState> {
   SmartSearchSession(this._ai, this._properties, {this.defaultLocation, this.refreshLocation,
+    String? lockedGovernorateCode,
     this.traceMapResults = false, this.retainMapRowsOnUnknownFailure = false})
-    : super(const SmartSearchState());
+    : lockedGovernorateCode = SanaaRegion.code(lockedGovernorateCode),
+      super(const SmartSearchState());
   final AiRepository _ai;
   final PropertyRepository _properties;
   SmartSearchState get snapshot => state;
@@ -51,6 +54,7 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
   final Future<HomeLocation>? Function()? refreshLocation;
   final bool traceMapResults;
   final bool retainMapRowsOnUnknownFailure;
+  final String? lockedGovernorateCode;
   Map<String, dynamic> _defaultContext = {};
   static const _mapViewportFields = {'south', 'west', 'north', 'east'};
   static const _drawnAreaLocationFields = {
@@ -63,6 +67,16 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
   UatMapRequestTiming? get resultTiming => UatMapRequestTiming.of(_resultTransfer);
   bool _failedMore = false;
   bool get isLoadingMore => _failedMore;
+
+  SmartSearchFilters constrainFilters(SmartSearchFilters filters) {
+    final code = lockedGovernorateCode;
+    if (code == null) return filters;
+    return SmartSearchFilters.fromMap({
+      ...filters.values,
+      'governorate': GovernorateSearch.nameForCode(code),
+      'governorate_code': code,
+    });
+  }
 
   int _journey = 0;
   bool _journeyActive = false;
@@ -89,8 +103,8 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     final inheritProvince = savedFilters == null && defaultLocation != null &&
         !incoming.hasMapArea && !incoming.values.containsKey('governorate') &&
         !incoming.values.containsKey('governorate_code') && !incoming.values.containsKey('search');
-    final filters = inheritProvince
-        ? SmartSearchFilters.fromMap({..._defaultContext, ...incoming.values}) : incoming;
+    final filters = constrainFilters(inheritProvince
+        ? SmartSearchFilters.fromMap({..._defaultContext, ...incoming.values}) : incoming);
     if (initialResults != null && initialResults.started && !initialResults.loading &&
         initialResults.resultsError == null && initialResults.page > 0 && initialResults.filters.sameAs(filters)) {
       _usingDefaultLocation = false;
@@ -144,7 +158,8 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     if (values.remove('area_polygon') == null) return Future.value();
     final location = _locationBeforeDrawing;
     final hasOtherLocation = values.keys.any((key) =>
-      _drawnAreaLocationFields.contains(key) && !_mapViewportFields.contains(key));
+      _drawnAreaLocationFields.contains(key) && !_mapViewportFields.contains(key) &&
+      !(lockedGovernorateCode != null && const ['governorate', 'governorate_code'].contains(key)));
     if (location != null && !hasOtherLocation &&
         _mapViewportFields.every((key) => values[key] == location[key])) {
       values.addAll(location);
@@ -157,7 +172,7 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
       south < -90 || north > 90 || west < -180 || east > 180) { return; }
     final values = Map<String,dynamic>.from(state.filters.values)..remove('latitude')..remove('longitude')..remove('radius_km')..remove('governorate')..remove('governorate_code');
     values.addAll({'south':south,'west':west,'north':north,'east':east});
-    final next = SmartSearchFilters.fromMap(values);
+    final next = constrainFilters(SmartSearchFilters.fromMap(values));
     if (next.sameAs(state.filters)) return;
     final retained = state.rows.where((row) => row.latitude >= south && row.latitude <= north &&
       (west <= east ? row.longitude >= west && row.longitude <= east : row.longitude >= west || row.longitude <= east)).toList(growable: false);
@@ -181,13 +196,17 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
       if (_usingDefaultLocation) { for (final key in _defaultContext.keys) { input.remove(key); } }
       final homeAtStart = _usingDefaultLocation ? defaultLocation?.call() : null;
       final place = GovernorateSearch.inRequest(text);
-      if (place != null && filters.hasMapArea) {
+      if (place != null && filters.hasMapArea &&
+          (lockedGovernorateCode == null || place.code == lockedGovernorateCode)) {
         final matching = await GovernorateMapScope.reconcile(SmartSearchFilters.fromMap(input), place.code);
         if (!_acceptInferenceDelivery(request, revision, epoch)) return;
         input = Map.of(matching.values);
       }
       final location = _usingDefaultLocation && place == null
           ? refreshLocation?.call() : null;
+      if (lockedGovernorateCode != null) {
+        input = Map.of(constrainFilters(SmartSearchFilters.fromMap(input)).values);
+      }
       final result = await _ai.refine(text, input, revision);
       if (!_acceptInferenceDelivery(request, revision, epoch)) return;
       if (result['revision'] != revision || result['filters'] is! Map) throw StateError('Invalid search session response.');
@@ -243,7 +262,8 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     _inference++; _results++;
     _resultTransfer?.cancel('Search criteria changed');
     if (!filters.values.containsKey('area_polygon')) _locationBeforeDrawing = null;
-    state = SmartSearchState(filters: filters, rows: _insideDrawnArea(filters, retainedRows), revision: state.revision + 1,
+    final scoped = constrainFilters(filters);
+    state = SmartSearchState(filters: scoped, rows: _insideDrawnArea(scoped, retainedRows), revision: state.revision + 1,
       message: message, lastRequest: state.lastRequest, draftText: draftText ?? state.draftText);
   }
 
@@ -262,7 +282,7 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     _locationBeforeDrawing = null;
     _defaultContext = useLocation ? Map.of(defaultLocation?.call().values ?? const <String,dynamic>{}) : {};
     _usingDefaultLocation = useLocation && defaultLocation != null;
-    state = SmartSearchState(revision: state.revision + 1, filters: SmartSearchFilters.fromMap(_defaultContext));
+    state = SmartSearchState(revision: state.revision + 1, filters: constrainFilters(SmartSearchFilters.fromMap(_defaultContext)));
   }
 
   Future<void> search({bool more = false, bool revalidate = false}) async {
@@ -271,7 +291,7 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final request = ++_results, revision = state.revision;
     final page = more ? state.page + 1 : 1;
-    final filters = state.filters;
+    final filters = constrainFilters(state.filters);
     _resultTransfer?.cancel('Search superseded');
     final transfer = _resultTransfer = CancelToken();
     final timing = traceMapResults ? UatMapRequestTiming.start(transfer, page) : null;
@@ -334,4 +354,13 @@ final smartSearchSessionProvider = StateNotifierProvider<SmartSearchSession, Sma
   return SmartSearchSession(ref.watch(aiRepositoryProvider), ref.watch(propertyRepositoryProvider),
     defaultLocation: () => SmartSearchFilters.fromMap(ref.read(homeLocationProvider).provinceSearchContext),
     refreshLocation: () => ref.read(discoveryLocationCoordinatorProvider).refreshForSearch());
+});
+
+/// A scoped assistant owns a separate journey from the scoped marketplace map.
+final scopedSmartSearchSessionProvider =
+    StateNotifierProvider.family<SmartSearchSession, SmartSearchState, String>((ref, code) {
+  ref.watch(authControllerProvider.select((value) =>
+      (value.asData?.value?.id, Stage6SecureSessionStore.instance.sessionEpoch)));
+  return SmartSearchSession(ref.watch(aiRepositoryProvider), ref.watch(propertyRepositoryProvider),
+    lockedGovernorateCode: code);
 });

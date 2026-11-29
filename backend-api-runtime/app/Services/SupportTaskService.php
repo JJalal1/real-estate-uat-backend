@@ -79,6 +79,10 @@ class SupportTaskService
             }
         }
 
+        if ($scope === 'inbox') {
+            $query->addSelect(['last_message_preview' => $this->latestCustomerMessage()->select('message.body')]);
+        }
+
         return $query
             ->orderByRaw("CASE priority WHEN 'urgent' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END")
             ->orderByRaw('CASE WHEN sla_due_at IS NULL THEN 1 ELSE 0 END')
@@ -181,11 +185,9 @@ class SupportTaskService
 
     public function messagesFor(User $actor, bool $actingAsAgent): Builder
     {
+        $message = $this->latestCustomerMessage();
         return $this->visibleTaskQuery($actor, $actingAsAgent)
-            ->where(fn (Builder $chat) => $chat->whereIn('source_type',['support_ticket','report'])
-                ->orWhere(fn ($review) => $review->where('source_type','listing_review')->whereExists(fn ($c) =>
-                    $c->selectRaw('1')->from('support_cases')->whereColumn('support_cases.review_task_id','support_tasks.id'))))
-            ->whereIn('status', self::ACTIVE_STATUSES)
+            ->whereExists((clone $message)->selectRaw('1'))
             ->where(function (Builder $cases) use ($actor, $actingAsAgent): void {
                 $cases->where(fn (Builder $mine) => $mine->where('assigned_to_user_id', $actor->id)
                     ->whereNotNull('claimed_at'));
@@ -194,14 +196,32 @@ class SupportTaskService
             ->addSelect(['unread_replies' => DB::table('user_notifications as n')->selectRaw('count(*)')
                 ->whereColumn('n.entity_id','support_tasks.id')->where('n.entity_type','support_task')
                 ->where('n.user_id',$actor->id)->where('n.type','support_requester_reply')->whereNull('n.read_at')])
-            ->addSelect(['last_message_preview' => DB::table('support_case_messages')->select('body')
-                ->join('support_cases as sc','sc.id','=','support_case_messages.support_case_id')
-                ->where(function ($link): void {
-                    $link->where(fn ($normal) => $normal->whereIn('support_tasks.source_type',['report','support_ticket'])->whereColumn('sc.id','support_tasks.source_id'))
-                        ->orWhere(fn ($listing) => $listing->where('support_tasks.source_type','listing_review')->whereColumn('sc.review_task_id','support_tasks.id'));
-                })
-                ->where('is_internal', false)->latest('support_case_messages.id')->limit(1)])
+            ->addSelect([
+                'last_message_preview' => (clone $message)->select('message.body'),
+                'last_message_at' => (clone $message)->select('message.created_at'),
+                'last_message_actor_id' => (clone $message)->select('message.actor_user_id'),
+                'customer_case_id' => (clone $message)->select('conversation.id'),
+            ])
             ->orderByDesc('last_activity_at')->orderByDesc('id');
+    }
+
+    private function latestCustomerMessage(): QueryBuilder
+    {
+        return DB::table('support_case_messages as message')
+            ->join('support_cases as conversation', 'conversation.id', '=', 'message.support_case_id')
+            ->where('conversation.kind', 'support_ticket')
+            ->where(fn ($chat) => $chat->whereNull('conversation.channel')->orWhere('conversation.channel', 'human'))
+            ->where(fn ($targets) => $targets->whereNull('conversation.target_type')
+                ->orWhere('conversation.target_type', '!=', 'broker_deal_outcome'))
+            ->where(function ($link): void {
+                $link->where(fn ($normal) => $normal
+                    ->whereIn('support_tasks.source_type', ['support_ticket', 'support_question'])
+                    ->whereColumn('conversation.id', 'support_tasks.source_id'))
+                    ->orWhere(fn ($listing) => $listing->where('support_tasks.source_type', 'listing_review')
+                        ->whereColumn('conversation.review_task_id', 'support_tasks.id'));
+            })
+            ->where('message.is_internal', false)
+            ->latest('message.id')->limit(1);
     }
 
     public function reviewListingsFor(User $actor): Builder
@@ -271,6 +291,8 @@ class SupportTaskService
             $this->assertClaimCapacity($actor,$locked,$actingAsAgent);
             $this->claimSource($actor,$locked);
             $from=$locked->status;
+            $waitingForCorrection = $locked->source_type === 'listing_review' && $from === 'waiting_user';
+            $next = $waitingForCorrection ? 'waiting_user' : 'in_progress';
             $metadata=$locked->metadata??[];
             if ($actingAsAgent && $this->isManager($actor)) $metadata['manager_agent_mode']=true;
             $metadata['assignment_source'] ??= 'received';
@@ -278,10 +300,10 @@ class SupportTaskService
                 'assigned_to_user_id'=>$actor->id,
                 'assigned_to_name_snapshot'=>$actor->name,
                 'claimed_at'=>$locked->claimed_at?:now(),
-                'status'=>'in_progress','waiting_since'=>null,
+                'status'=>$next,'waiting_since'=>$waitingForCorrection ? $locked->waiting_since : null,
                 'last_activity_at'=>now(),'metadata'=>$metadata,
             ])->save();
-            $this->event($locked,$actor,'claimed',$from,'in_progress',['acting_as_agent'=>$actingAsAgent]);
+            $this->event($locked,$actor,'claimed',$from,$next,['acting_as_agent'=>$actingAsAgent]);
             $this->audit->record($actor,'support_task.claimed',$locked,[
                 'source_type'=>$locked->source_type,'source_id'=>$locked->source_id,'acting_as_agent'=>$actingAsAgent,
             ],$request,$locked->requester_user_id);
@@ -657,6 +679,8 @@ class SupportTaskService
         $mine = (int)($task->assigned_to_user_id ?? 0) === (int)$actor->id;
         $pickupDue = !$task->claimed_at && in_array($task->status, [...self::INBOX_STATUSES, 'in_progress'], true)
             ? $task->created_at?->copy()->addHour() : null;
+        $canReceiveCorrection = $mine && $task->source_type === 'listing_review' &&
+            $task->status === 'waiting_user' && $task->isAwaitingAssignedReception();
         $assignmentSource = null;
         if ($task->assigned_to_user_id) {
             $assignmentSource = $task->metadata['assignment_source'] ?? null;
@@ -678,9 +702,12 @@ class SupportTaskService
             'last_activity_at'=>$task->last_activity_at?->toIso8601String(),'sla_due_at'=>$task->sla_due_at?->toIso8601String(),
             'unread_replies' => (int)$task->unread_replies,
             'last_message_preview' => $task->last_message_preview === null ? null : mb_substr($task->last_message_preview, 0, 150),
+            'last_message_at' => $task->last_message_at ? Carbon::parse($task->last_message_at)->toIso8601String() : null,
+            'last_message_mine' => (int) $task->last_message_actor_id === (int) $actor->id,
+            'customer_case_id' => $task->customer_case_id ? (int) $task->customer_case_id : null,
             'remaining_minutes'=>$remaining,'is_overdue'=>$remaining!==null&&$remaining<0,'is_mine'=>$mine,
             'pickup_due_at'=>$pickupDue?->toIso8601String(), 'is_unreceived_overdue'=>$pickupDue?->lte(now()) ?? false,
-            'can_claim'=>$pickupDue !== null && (!$task->assigned_to_user_id || $mine),
+            'can_claim'=>$canReceiveCorrection || ($pickupDue !== null && (!$task->assigned_to_user_id || $mine)),
             'escalated_at'=>$task->escalated_at?->toIso8601String(),'escalation_reason'=>$task->escalation_reason,
             'metadata'=>($task->metadata??[]) + ['routing_reason'=>!$task->governorate_id ? 'unknown_governorate' : ($task->team?->is_fallback ? 'no_eligible_member' : 'governorate_team')],
         ];
@@ -904,6 +931,14 @@ class SupportTaskService
             $property=Property::query()->lockForUpdate()->findOrFail($task->source_id);
             $assigned=(int)($property->review_assigned_to_user_id??0);
             if($assigned>0&&$assigned!==(int)$actor->id)throw new ConflictHttpException('تم استلام الإعلان بواسطة موظف آخر.');
+            if ($property->review_status === 'returned_for_correction' && $task->status === 'waiting_user'
+                && (int) $task->assigned_to_user_id === (int) $actor->id) {
+                $property->forceFill([
+                    'review_assigned_to_user_id' => $actor->id,
+                    'review_assigned_at' => $property->review_assigned_at ?: now(),
+                ])->save();
+                return;
+            }
             if(!in_array($property->review_status,['submitted','under_review'],true))throw new ConflictHttpException('الإعلان لم يعد في قائمة التحقيق.');
             $from=$property->review_status;
             $property->forceFill([
@@ -946,12 +981,15 @@ class SupportTaskService
             PropertyPayment::query()->whereKey($task->source_id)->whereIn('status',['proof_submitted','under_review'])->update(['status'=>'under_review','updated_at'=>now()]);
             return;
         }
-        if($task->source_type==='listing_review'){
-
-            Property::query()->whereKey($task->source_id)->update([
-                'review_status'=>'under_review','status'=>'pending',
-                'review_assigned_to_user_id'=>$assignee->id,'review_assigned_at'=>now(),'updated_at'=>now(),
-            ]);return;
+        if ($task->source_type === 'listing_review') {
+            $listing = Property::query()->lockForUpdate()->find($task->source_id);
+            if (!$listing) return;
+            $changes = ['review_assigned_to_user_id' => $assignee->id, 'review_assigned_at' => now(), 'updated_at' => now()];
+            if ($listing->review_status !== 'returned_for_correction') {
+                $changes += ['review_status' => 'under_review', 'status' => 'pending'];
+            }
+            Property::query()->whereKey($listing->id)->update($changes);
+            return;
         }
         if(in_array($task->source_type,['support_ticket','report'],true)){
             $case=SupportCase::query()->find($task->source_id);
@@ -1100,6 +1138,7 @@ class SupportTaskService
         };
         $closed=in_array($status,self::CLOSED_STATUSES,true);
         $submitted=$property->submitted_at?:$property->updated_at?:now();
+        $sla = $closed || $status === 'waiting_user' ? null : $submitted->copy()->addHours(24);
         $assigneeId=$property->review_assigned_to_user_id ?: $existing?->assigned_to_user_id;
         $assigneeName=$assigneeId?($existing?->assigned_to_user_id===$assigneeId?$existing?->assigned_to_name_snapshot:User::query()->whereKey($assigneeId)->value('name')):null;
         $govId=$this->listingGovernorateId($property);
@@ -1111,7 +1150,7 @@ class SupportTaskService
                 'duplicate_detection_signals' => [],
             ];
         }
-        $task=$this->upsertTask('listing_review',$property->id,'LIST-'.$property->id,'تحقق نشر إعلان: '.$property->title,$property->user,$status,'normal',null,$assigneeId,$assigneeName,$closed?null:$submitted->copy()->addHours(24),$property->updated_at,[
+        $task=$this->upsertTask('listing_review',$property->id,'LIST-'.$property->id,'تحقق نشر إعلان: '.$property->title,$property->user,$status,'normal',null,$assigneeId,$assigneeName,$sla,$property->updated_at,[
             'review_status'=>$property->review_status,'resolution'=>$resolution,'review_reason'=>$property->last_review_reason,
             'price'=>$property->price,'purpose'=>$property->purpose,'property_type'=>$property->type,'governorate_id'=>$govId,
         ] + $duplicateEvidence,false);
@@ -1465,7 +1504,16 @@ class SupportTaskService
     private function releaseSource(SupportTask $task): void
     {
         if($task->source_type==='payment_review'){PropertyPayment::query()->whereKey($task->source_id)->where('status','under_review')->update(['status'=>'proof_submitted','updated_at'=>now()]);return;}
-        if($task->source_type==='listing_review'){Property::query()->whereKey($task->source_id)->where('review_status','under_review')->update(['review_status'=>'submitted','status'=>'pending','review_assigned_to_user_id'=>null,'review_assigned_at'=>null,'updated_at'=>now()]);return;}
+        if ($task->source_type === 'listing_review') {
+            $listing = Property::query()->lockForUpdate()->find($task->source_id);
+            if (!$listing || !in_array($listing->review_status, ['submitted', 'under_review', 'returned_for_correction'], true)) return;
+            $changes = ['review_assigned_to_user_id' => null, 'review_assigned_at' => null, 'updated_at' => now()];
+            if ($listing->review_status === 'under_review') {
+                $changes += ['review_status' => 'submitted', 'status' => 'pending'];
+            }
+            Property::query()->whereKey($listing->id)->update($changes);
+            return;
+        }
         if(in_array($task->source_type,['support_ticket','report'],true)){$case=SupportCase::query()->find($task->source_id);if(!$case)return;$status=$case->status==='in_progress'?'open':$case->status;$case->forceFill(['status'=>$status,'assigned_to_user_id'=>null,'assigned_to_name_snapshot'=>null,'last_activity_at'=>now()])->save();}
     }
 

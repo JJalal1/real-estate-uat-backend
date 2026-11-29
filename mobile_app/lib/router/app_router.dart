@@ -324,7 +324,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               key: ValueKey(taskId),
               initialTaskId: taskId,
               actingAsAgent: state.uri.queryParameters['manager'] != '1',
-              title: 'طلب الدعم',
+              openConversationFirst: state.uri.queryParameters['conversation'] == '1',
+              title: 'تفاصيل المهمة',
             ),
           );
         },

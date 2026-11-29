@@ -147,9 +147,11 @@ Future<T?> showActorDialog<T>({required BuildContext context, required WidgetRef
           actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إغلاق'))]))));
 
 Future<T?> showActorModalBottomSheet<T>({required BuildContext context, required WidgetRef ref,
-  required WidgetBuilder builder, bool isScrollControlled = false, bool useSafeArea = false}) =>
+  required WidgetBuilder builder, bool isScrollControlled = false, bool useSafeArea = false,
+  bool isDismissible = true, bool enableDrag = true}) =>
     _showAccountOverlay<T>(context, ref, (actor, epoch) => showModalBottomSheet<T>(context: context,
       isScrollControlled: isScrollControlled, useSafeArea: useSafeArea,
+      isDismissible: isDismissible, enableDrag: enableDrag,
       builder: (_) => _accountOverlay(actor: actor, epoch: epoch, builder: builder,
         changed: (sheet) => SafeArea(child: Padding(padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [

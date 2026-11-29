@@ -26,6 +26,7 @@ import 'account_verification_support_screen.dart';
 import 'support_payment_review_screen.dart';
 import 'support_report_task_screen.dart';
 import 'support_evidence.dart';
+import 'support_customer_chat_screen.dart';
 
 class SupportTasksScreen extends ConsumerStatefulWidget {
   const SupportTasksScreen({
@@ -39,6 +40,7 @@ class SupportTasksScreen extends ConsumerStatefulWidget {
     this.messagesOnly = false,
     this.initialTaskId,
     this.initialAssigneeId,
+    this.openConversationFirst = false,
     this.title,
   });
 
@@ -51,6 +53,7 @@ class SupportTasksScreen extends ConsumerStatefulWidget {
   final bool messagesOnly;
   final int? initialTaskId;
   final int? initialAssigneeId;
+  final bool openConversationFirst;
   final String? title;
 
   @override
@@ -77,6 +80,8 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
   String? _query;
   bool _initialTaskOpened = false;
   int? _claimingTaskId;
+  bool _openingChat = false;
+  Timer? _inboxPoll;
 
   @override
   void initState() {
@@ -112,6 +117,18 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
       if (_actor != null) Future<void>.microtask(_load);
     });
     Future<void>.microtask(_load);
+    if (widget.initialScope == 'inbox' && widget.initialTaskId == null) {
+      _inboxPoll = Timer.periodic(const Duration(seconds: 10), (_) {
+        final lifecycle = WidgetsBinding.instance.lifecycleState;
+        if (!mounted || _loading || _loadingMore || _page > 1 ||
+            _claimingTaskId != null || _openingChat || _scope != 'inbox' ||
+            !TickerMode.of(context) || ModalRoute.of(context)?.isCurrent != true ||
+            lifecycle != null && lifecycle != AppLifecycleState.resumed) {
+          return;
+        }
+        unawaited(_fetchPage(1, silent: true));
+      });
+    }
   }
 
   Future<void> _load() {
@@ -146,11 +163,19 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
       });
       if (!_initialTaskOpened) {
         _initialTaskOpened = true;
-        final manager = !widget.actingAsAgent;
+        final user = ref.read(authControllerProvider).asData?.value;
+        final manager = !widget.actingAsAgent && (user?.isPlatformOwner == true ||
+            user?.hasRole('super_admin') == true || user?.hasRole('support_manager') == true ||
+            user?.hasPermission('support.manage') == true);
         final managerDetail = manager && (item.status == 'escalated' ||
             item.sourceType == 'receivable_followup' && !item.canClaim);
+        if (widget.openConversationFirst && !item.canClaim &&
+            item.conversationCaseId != null && (item.isMine || managerDetail)) {
+          await _openChat(item);
+          return;
+        }
         if ((!item.isClosed && (managerDetail || item.isMine && !item.canClaim))
-            || item.isClosed && item.isMine && const {'report', 'support_ticket'}.contains(item.sourceType)) {
+            || item.isClosed && item.isMine && (item.conversationCaseId != null || item.sourceType == 'report')) {
           await _open(item, manager);
         }
       }
@@ -169,7 +194,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
     await _fetchPage(_page + 1, append: true);
   }
 
-  Future<void> _fetchPage(int page, {bool append = false}) async {
+  Future<void> _fetchPage(int page, {bool append = false, bool silent = false}) async {
     if (!mounted) return;
     final actor = ref.read(authControllerProvider).asData?.value?.id;
     if (actor == null) return;
@@ -193,8 +218,10 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
       } else {
         _loading = true;
         _loadingMore = false;
-        _page = 0;
-        _hasMore = false;
+        if (!silent) {
+          _page = 0;
+          _hasMore = false;
+        }
         _error = null;
       }
     });
@@ -238,6 +265,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
       setState(() {
         _loading = false;
         _loadingMore = false;
+        if (silent && _items.isNotEmpty && isTransientApiFailure(error)) return;
         if (append && isTransientApiFailure(error)) {
           _pageError = friendlyApiError(error);
         } else {
@@ -251,7 +279,11 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
   }
 
   @override
-  void dispose() { _request++; super.dispose(); }
+  void dispose() {
+    _inboxPoll?.cancel();
+    _request++;
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -363,7 +395,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
   }
 
   Widget _body(bool manager) {
-    if (_loading && _items.isEmpty) return const AppLoadingState(label: 'جارٍ تحميل طلبات الدعم…');
+    if (_loading && _items.isEmpty) return const AppLoadingState(label: 'جارٍ تحميل المهام…');
     if (_error != null && _items.isEmpty) {
       return AppErrorState(message: _error!, onRetry: _load);
     }
@@ -412,7 +444,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
             key: ValueKey('support-task-${task.id}'),
             task: task,
             manager: manager,
-            actionPending: _claimingTaskId != null,
+            actionPending: _claimingTaskId != null || _openingChat,
             claiming: _claimingTaskId == task.id,
             onAssign: () => _assign(task),
             onClaim: () => _claim(task),
@@ -506,7 +538,11 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
         break;
       case 'support_ticket':
       case 'support_question':
-        await _supportCaseDialog(task);
+        if (task.conversationCaseId != null) {
+          await _openChat(task);
+        } else {
+          await _supportCaseDialog(task);
+        }
         break;
       case 'payment_review':
         await _paymentReviewDialog(task);
@@ -533,6 +569,37 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
     }
   }
 
+  Future<void> _openChat(SupportTaskItem task) async {
+    final caseId = task.conversationCaseId;
+    if (caseId == null || _openingChat) return;
+    final scope = ref.read(accountRequestScopeProvider);
+    final actor = ref.read(authControllerProvider).asData?.value?.id;
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    if (!scope.isCurrent || actor == null) return;
+    setState(() => _openingChat = true);
+    try {
+      final snapshot = await ref.read(supportRepositoryProvider).adminSnapshot(caseId);
+      if (!mounted || !scope.isCurrent || snapshot == null) return;
+      final reason = snapshot.details.summary.reasonCode;
+      if (snapshot.details.summary.targetType == 'broker_deal_outcome' ||
+          reason == 'external_listing_closure' || reason == 'deal_price_confirmation') {
+        await _supportCaseDialog(task, initialSnapshot: snapshot);
+        return;
+      }
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => ActorBoundPage(
+          title: 'محادثة الدعم', actorId: actor, sessionEpoch: epoch, requestScope: scope,
+          builder: (_) => SupportCustomerChatScreen(caseId: caseId,
+            requesterName: task.requesterName, initialSnapshot: snapshot),
+        ),
+      ));
+    } catch (error) {
+      if (mounted && scope.isCurrent) _message(friendlyApiError(error));
+    } finally {
+      if (mounted) setState(() => _openingChat = false);
+    }
+  }
+
   Future<void> _paymentReviewDialog(SupportTaskItem task) async {
     final actor = ref.read(authControllerProvider).asData?.value?.id;
     if (actor == null) return;
@@ -554,7 +621,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
     if (result != null && mounted && scope.isCurrent) _message(result);
   }
 
-  Future<void> _supportCaseDialog(SupportTaskItem task) async {
+  Future<void> _supportCaseDialog(SupportTaskItem task, {SupportCaseSnapshot? initialSnapshot}) async {
     final caseId = task.sourceType == 'listing_review' ? (task.metadata['conversation_case_id'] as num?)?.toInt() : task.sourceId;
     if (caseId == null) return;
     final keys = <String,String>{};
@@ -575,7 +642,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
 
     SupportCaseSnapshot snapshot;
     try {
-      snapshot = (await support.adminSnapshot(caseId))!;
+      snapshot = initialSnapshot ?? (await support.adminSnapshot(caseId))!;
     } catch (error) {
       if (current()) _message(friendlyApiError(error));
       return;
@@ -761,7 +828,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
           await _assign(task);
           break;
         case 'correction_chat':
-          await _supportCaseDialog(task);
+          await _openChat(task);
           break;
         case 'classify':
           await _classify(task);
@@ -1063,20 +1130,22 @@ class _TaskCard extends StatelessWidget {
     final category = task.category ?? task.sourceType;
     final type = _taskTypeLabel(task);
     final source = task.sourceType;
+    final isConversation = task.conversationCaseId != null && source != 'listing_review';
     final duplicate = source == 'listing_review' && !task.isClosed
       ? ListingDuplicateDetection.fromJson(task.metadata) : null;
     final overdue = !task.isClosed && (task.claimedAt == null ? task.isUnreceivedOverdue : task.isOverdue);
     final canAssign = source != 'receivable_followup' &&
         manager && task.assignedToUserId == null && !task.isClosed && task.status != 'escalated';
-    final subtitle = [if (!task.subject.startsWith(type)) type,
-        if ((manager ? task.assignedToName : task.requesterName) case final name?) name,
+    final subtitle = [if (!isConversation && !task.subject.startsWith(type)) type,
+        if ((manager && !isConversation ? task.assignedToName : task.requesterName) case final name?) name,
         task.governorateName ?? 'يلزم تحديد المحافظة',
         if (task.metadata['routing_reason'] == 'no_eligible_member') 'الدعم العام لعدم توفر موظف مختص بالمحافظة'].join(' · ');
     final label = task.isClosed ? 'التفاصيل' : canAssign ? 'إسناد' :
       manager && task.status == 'escalated' ? 'مراجعة' : task.canClaim && !manager ? 'استلم' : 'فتح';
     final action = canAssign ? onAssign : task.canClaim && !manager ? onClaim
       : task.isClosed && !task.isMine ? onManage ?? onOpen : onOpen;
-    final title = task.subject == 'Conversation complaint' ? 'بلاغ عن محادثة' : task.subject;
+    final title = isConversation ? 'محادثة دعم'
+        : task.subject == 'Conversation complaint' ? 'بلاغ عن محادثة' : task.subject;
     final price = task.metadata['amount'];
     final currency = task.metadata['currency'];
     final status = task.isClosed ? _taskResultLabel(task)
@@ -1095,6 +1164,9 @@ class _TaskCard extends StatelessWidget {
               style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
             if (subtitle.isNotEmpty)
               Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
+            if (isConversation && task.lastMessagePreview != null)
+              Text(task.lastMessagePreview!, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
           ])),
           if (onManage != null && !task.canClaim)

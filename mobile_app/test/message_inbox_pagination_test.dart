@@ -130,7 +130,7 @@ Future<void> _more(WidgetTester tester, String key) async {
 }
 
 void main() {
-  phase23WidgetTest('unread badges sum message counts across pages and isolate platform notices', (tester) async {
+  phase23WidgetTest('marketplace unread badge counts threads across pages without support messages', (tester) async {
     var cleared = false;
     final wire = _Wire((request) async {
       final page = request.queryParameters['page'] as int;
@@ -153,7 +153,7 @@ void main() {
     ])));
     final messages = find.byKey(const ValueKey('message-unread-total'));
     final notices = find.byKey(const ValueKey('platform-notification-unread-total'));
-    expect(find.descendant(of: messages, matching: find.text('8')), findsOneWidget);
+    expect(find.descendant(of: messages, matching: find.text('6')), findsOneWidget);
     expect(find.descendant(of: notices, matching: find.text('3')), findsOneWidget);
     cleared = true;
     wire.supportUnread = 0;

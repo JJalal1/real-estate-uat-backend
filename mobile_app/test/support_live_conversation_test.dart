@@ -12,6 +12,7 @@ import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_staff_messages.dart';
+import 'package:real_estate_mobile/features/support/presentation/support_customer_chat_screen.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_tasks_screen.dart';
 
 const _casePath = '/admin/support/cases/20';
@@ -55,12 +56,14 @@ const _task = <String, dynamic>{
 
 Map<String, dynamic> _message(int id, String body,
         {String role = 'requester'}) =>
-    {'id': id, 'body': body, 'actor_role': role, 'actor_name': role};
+    {'id': id, 'body': body, 'actor_role': role, 'actor_name': role,
+      'actor_user_id': role == 'agent' ? 6 : 9};
 
 Map<String, dynamic> _case(List<Map<String, dynamic>> messages) => {
       'data': {
         'id': 20,
         'kind': 'support_ticket',
+        'channel': 'human',
         'reference': 'SUP-TEST',
         'subject': 'محادثة اختبار',
         'status': 'in_progress',
@@ -167,7 +170,8 @@ Future<ProviderContainer> _open(WidgetTester tester, _Wire wire,
   await tester.pumpAndSettle();
   await tester.tap(fromInbox ? find.text('صاحب المحادثة') : find.text('فتح'));
   await tester.pumpAndSettle();
-  expect(find.byType(Dialog), findsOneWidget);
+  expect(find.byType(SupportCustomerChatScreen), findsOneWidget);
+  expect(find.byType(Dialog), findsNothing);
   return container;
 }
 
@@ -204,33 +208,29 @@ void main() {
     });
     await _open(tester, wire, fromInbox: true);
 
-    final viewport = find.descendant(
-      of: find.byType(Dialog),
-      matching: find.byType(Scrollable),
+    final list = find.descendant(
+      of: find.byType(SupportCustomerChatScreen),
+      matching: find.byType(ListView),
     );
-    await tester.scrollUntilVisible(find.text('رسالة سابقة رقم 18'), 400,
-        scrollable: viewport);
+    final viewport = find.descendant(of: list, matching: find.byType(Scrollable));
     final scroll = tester.state<ScrollableState>(viewport).position;
-    scroll.jumpTo(scroll.maxScrollExtent);
-    await tester.pump();
-    final before = scroll.pixels;
+    expect(scroll.pixels, 0);
     await _advancePoll(tester);
-    expect(scroll.pixels, before);
+    expect(scroll.pixels, 0);
     expect(wire.reads, hasLength(2));
 
     await _advancePoll(tester);
-    await tester.pump();
     expect(wire.reads, hasLength(3));
-    expect(scroll.pixels, greaterThan(before));
-    expect(scroll.pixels, scroll.maxScrollExtent);
+    expect(scroll.pixels, 0);
     expect(find.text('رسالة وصلت أثناء عرض آخر المحادثة'), findsOneWidget);
 
-    scroll.jumpTo(0);
+    scroll.jumpTo(scroll.maxScrollExtent);
     await tester.pump();
+    final readingPosition = scroll.pixels;
     await _advancePoll(tester);
-    expect(scroll.pixels, 0);
+    expect(scroll.pixels, closeTo(readingPosition, 1.5));
     expect(wire.reads, hasLength(4));
-    await tester.tap(find.byTooltip('إغلاق المحادثة'));
+    Navigator.of(tester.element(find.byType(SupportCustomerChatScreen))).pop();
     await tester.pumpAndSettle();
     await _advancePoll(tester);
     expect(wire.reads, hasLength(4));
@@ -267,19 +267,19 @@ void main() {
     await _advancePoll(tester);
     expect(wire.reads, hasLength(2));
 
-    await tester.tap(find.text('رد'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField), 'رد كتبه الموظف');
-    await tester.tap(find.text('إرسال'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('رد'));
+    const sendKey = ValueKey('staff-customer-chat-send');
+    await tester.enterText(find.byType(TextField), 'رد كتبه الموظف');
+    await tester.tap(find.byKey(sendKey));
     await tester.pumpAndSettle();
     expect(find.text('رد كتبه الموظف'), findsOneWidget);
-    await tester.tap(find.text('إرسال'));
+    await tester.tap(find.byKey(sendKey));
     await tester.pumpAndSettle();
     expect(replies, 2);
+    final attempts = wire.requests
+        .where((request) => request.path == '$_casePath/reply').toList();
+    expect(attempts.first.data['client_key'], attempts.last.data['client_key']);
     expect(find.text('رد كتبه الموظف'), findsOneWidget);
-    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byType(SupportCustomerChatScreen), findsOneWidget);
 
     stale.complete();
     await tester.pumpAndSettle();

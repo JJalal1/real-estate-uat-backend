@@ -8,6 +8,7 @@ import '../../../core/network/api_error_message.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 import '../../../core/widgets/app_components.dart';
+import '../../discovery/presentation/marketplace_search_panel.dart';
 import 'general_manager_accounts_screen.dart';
 import 'general_manager_operations_screen.dart' show openExecutiveRecords;
 import '../../financial/data/financial_repository.dart';
@@ -165,6 +166,23 @@ class GeneralManagerMarketScreen extends ConsumerWidget {
                   Icons.key_outlined),
             ]),
             const SizedBox(height: 20),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.map_outlined),
+                title: const Text('خريطة العقارات'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () {
+                  final scope = ref.read(accountRequestScopeProvider);
+                  Navigator.of(context).push<void>(MaterialPageRoute(
+                    builder: (_) => ActorBoundPage(
+                      title: 'خريطة العقارات',
+                      requestScope: scope,
+                      builder: (_) => const MarketplaceSearchMapScreen(allowListingCreation: false),
+                    ),
+                  ));
+                },
+              ),
+            ),
             Card(
               child: ListTile(
                 leading: const Icon(Icons.table_chart_outlined),

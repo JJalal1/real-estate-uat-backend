@@ -26,6 +26,9 @@ class SupportStaffMessageController extends Controller
     public function contacts(Request $request): JsonResponse
     {
         $actor = $request->user();
+        if ($request->boolean('directory')) {
+            return response()->json(['data' => $this->directory($actor)]);
+        }
         abort_unless($actor->isActive() && $actor->hasRole('support_agent'), 403);
         $contacts = DB::table('support_teams as t')->join('users as u','u.id','=','t.manager_user_id')
             ->whereIn('t.id',$this->routing->memberTeamIds($actor,true))->where('t.is_active',true)
@@ -34,6 +37,73 @@ class SupportStaffMessageController extends Controller
                 ->whereColumn('ur.user_id','u.id')->where('r.key','support_manager'))
             ->orderBy('t.name_ar')->get(['t.id as team_id','t.name_ar as team_name','u.id as manager_id','u.name']);
         return response()->json(['data'=>$contacts]);
+    }
+
+    private function directory(User $actor): array
+    {
+        $executive = $this->isExecutive($actor);
+        $manager = $actor->hasRole('support_manager');
+        $agent = $actor->hasRole('support_agent');
+        abort_unless($actor->isActive() && ($executive || $manager || $agent), 403);
+        $managed = $executive || $manager ? $this->routing->managedTeamIds($actor) : [];
+        $memberships = $agent ? $this->routing->memberTeamIds($actor, true) : [];
+        $teams = DB::table('support_teams')->whereIn('id', array_unique([...$managed, ...$memberships]))
+            ->where('is_active', true)->orderBy('id')->get()->keyBy('id');
+        $members = DB::table('support_team_members')->whereIn('support_team_id', $teams->keys())
+            ->where('member_role', 'agent')->get()->groupBy('support_team_id');
+        $ids = $teams->pluck('manager_user_id')->merge($members->flatten(1)->pluck('user_id'))
+            ->filter()->unique()->values();
+        $people = User::query()->with('roles')->whereIntegerInRaw('id', $ids->all())
+            ->get()->keyBy('id');
+        $director = $executive ? null : $this->director($actor);
+        $directory = [];
+        $priority = ['executive' => 0, 'team' => 1, 'executive_direct' => 2, 'peer' => 3];
+        $add = function (User $person, object $team, string $channel, ?string $name = null) use ($actor, $priority, &$directory): void {
+            if (!$person->isActive() || $person->is($actor)) return;
+            $existing = $directory[$person->id]['channel'] ?? null;
+            if ($existing !== null && $priority[$existing] <= $priority[$channel]) return;
+            $directory[$person->id] = [
+                'user_id' => (int) $person->id,
+                'team_id' => (int) $team->id,
+                'team_name' => $team->name_ar,
+                'channel' => $channel,
+                'name' => $name ?? $person->name,
+                'avatar_url' => $person->publicAvatarUrl(),
+            ];
+        };
+
+        foreach ($teams as $team) {
+            $teamId = (int) $team->id;
+            $manages = !$executive && in_array($teamId, $managed, true);
+            $teamManager = $people->get($team->manager_user_id);
+            if (($executive || !$manages) && $teamManager?->hasRole('support_manager')) {
+                $add($teamManager, $team, $executive ? 'executive' : 'team');
+            }
+            foreach ($members->get($teamId, []) as $member) {
+                $person = $people->get($member->user_id);
+                if (!$person?->hasRole('support_agent') || $teamManager?->is($person)) continue;
+                $add($person, $team, $executive ? 'executive_direct' : ($manages ? 'team' : 'peer'));
+            }
+            if ($director !== null) {
+                $add($director, $team, $manages ? 'executive' : 'executive_direct', 'المدير العام');
+            }
+        }
+
+        return array_values($directory);
+    }
+
+    private function isExecutive(User $actor): bool
+    {
+        return $actor->is_platform_owner || $actor->hasRole('super_admin');
+    }
+
+    private function director(User $actor): ?User
+    {
+        return User::query()->where('account_status', User::STATUS_ACTIVE)->whereNotNull('phone_verified_at')
+            ->where('id', '!=', $actor->id)
+            ->where(fn ($query) => $query->where('is_platform_owner', true)
+                ->orWhereHas('roles', fn ($roles) => $roles->where('key', 'super_admin')))
+            ->orderByDesc('is_platform_owner')->orderBy('id')->first();
     }
 
     public function index(Request $request): JsonResponse
@@ -55,13 +125,29 @@ class SupportStaffMessageController extends Controller
     public function open(Request $request): JsonResponse
     {
         $actor = $request->user();
-        $executive = $actor->is_platform_owner || $actor->hasRole('super_admin');
+        $executive = $this->isExecutive($actor);
         abort_unless($actor->isActive() && ($executive || $actor->hasRole('support_manager') || $actor->hasRole('support_agent')), 403);
         $v = $request->validate([
-            'channel' => ['required', Rule::in(['team', 'executive'])],
-            'member_id' => ['required_if:channel,team', 'integer', 'min:1'],
+            'channel' => ['required', Rule::in(['team', 'executive', 'peer', 'executive_direct'])],
+            'member_id' => ['required_if:channel,team,peer,executive_direct', 'integer', 'min:1'],
             'team_id' => ['nullable', 'integer', 'min:1'],
         ]);
+        if (in_array($v['channel'], ['peer', 'executive_direct'], true)) {
+            $recipient = User::query()->findOrFail($v['member_id']);
+            abort_unless($recipient->isActive() && !$recipient->is($actor), 404);
+            $teams = $this->directTeamIds($actor, $recipient, $v['channel']);
+            $thread = DB::table('support_staff_threads')
+                ->where('channel', $v['channel'])
+                ->where('manager_user_id', min($actor->id, $recipient->id))
+                ->where('recipient_user_id', max($actor->id, $recipient->id))
+                ->whereIn('support_team_id', $teams)->orderBy('id')->first();
+            if (isset($v['team_id'])) abort_unless(in_array((int) $v['team_id'], $teams, true), 404);
+            sort($teams);
+            $teamId = $thread ? (int) $thread->support_team_id : ($teams[0] ?? null);
+            abort_unless($teamId, 404);
+            return $this->openThread($actor, $teamId, min($actor->id, $recipient->id),
+                max($actor->id, $recipient->id), $v['channel']);
+        }
         if ($executive) {
             abort_unless($v['channel'] === 'executive' && isset($v['team_id']), 422);
             $teamId = (int) $v['team_id'];
@@ -92,15 +178,26 @@ class SupportStaffMessageController extends Controller
             $teams->whereIn('id', DB::table('support_team_members')->select('support_team_id')
                 ->where('user_id', $recipient->id)->where('member_role', 'agent'));
         } else {
-            $recipient = User::query()->where('account_status', User::STATUS_ACTIVE)
-                ->where('id', '!=', $actor->id)
-                ->where(fn ($query) => $query->where('is_platform_owner', true)
-                    ->orWhereHas('roles', fn ($roles) => $roles->where('key', 'super_admin')))
-                ->orderByDesc('is_platform_owner')->orderBy('id')->firstOrFail();
+            $recipient = $this->director($actor);
         }
         $teamId = $teams->orderBy('id')->value('id');
-        abort_unless($teamId && $recipient->isActive() && !$recipient->is($actor), 404);
+        abort_unless($teamId && $recipient?->isActive() && !$recipient->is($actor), 404);
         return $this->openThread($actor, (int) $teamId, (int) $actor->id, (int) $recipient->id, $v['channel']);
+    }
+
+    private function directTeamIds(User $first, User $second, string $channel): array
+    {
+        if ($channel === 'peer') {
+            if (!$first->hasRole('support_agent') || !$second->hasRole('support_agent')) return [];
+            return array_values(array_intersect(
+                $this->routing->memberTeamIds($first, true),
+                $this->routing->memberTeamIds($second, true),
+            ));
+        }
+        $executiveFirst = $this->isExecutive($first);
+        if ($executiveFirst === $this->isExecutive($second)) return [];
+        $agent = $executiveFirst ? $second : $first;
+        return $agent->hasRole('support_agent') ? $this->routing->memberTeamIds($agent, true) : [];
     }
 
     private function openThread(User $actor, int $team, int $manager, int $recipient, string $channel): JsonResponse
@@ -165,6 +262,9 @@ class SupportStaffMessageController extends Controller
         if ($thread->channel === 'collection') {
             return $tasks->where('source_type', 'receivable_followup')
                 ->where('assigned_to_user_id', $thread->recipient_user_id);
+        }
+        if (in_array($thread->channel, ['peer', 'executive_direct'], true)) {
+            return $tasks->whereRaw('1 = 0');
         }
         if ($thread->channel !== 'team') return $tasks;
         return $tasks->where('assigned_to_user_id', $thread->recipient_user_id)->whereNotNull('claimed_at')
@@ -233,6 +333,10 @@ class SupportStaffMessageController extends Controller
         $manager = User::query()->find($thread->manager_user_id);
         $recipient = User::query()->find($thread->recipient_user_id);
         if (!$manager?->isActive() || !$recipient?->isActive()) return false;
+        if (in_array($thread->channel, ['peer', 'executive_direct'], true)) {
+            return in_array((int) $thread->support_team_id,
+                $this->directTeamIds($manager, $recipient, $thread->channel), true);
+        }
         if ($thread->channel === 'collection') {
             return ($manager->is_platform_owner || $manager->hasRole('super_admin'))
                 && $this->routing->eligibleAgents('payment_review')->where('team.id', $thread->support_team_id)
@@ -280,16 +384,21 @@ class SupportStaffMessageController extends Controller
     {
         $managerSide = (int) $thread->manager_user_id === (int) $actor->id;
         $other = $managerSide ? $thread->recipient_user_id : $thread->manager_user_id;
-        $name = $managerSide && $thread->channel === 'executive'
-            ? 'المدير العام' : User::query()->whereKey($other)->value('name');
-        $last = DB::table('support_staff_messages')->where('support_staff_thread_id', $thread->id)->latest('id')->value('body');
+        $participant = User::query()->find($other);
+        $name = $participant && $this->isExecutive($participant) && in_array($thread->channel, ['executive', 'executive_direct'], true)
+            ? 'المدير العام' : $participant?->name;
+        $last = DB::table('support_staff_messages')->where('support_staff_thread_id', $thread->id)->latest('id')->first();
 
         return [
             'id' => (int) $thread->id,
             'channel' => $thread->channel,
             'name' => $name,
+            'other_user_id' => (int) $other,
+            'avatar_url' => $participant?->publicAvatarUrl(),
             'team' => DB::table('support_teams')->where('id', $thread->support_team_id)->value('name_ar'),
-            'preview' => $last === null ? null : mb_substr($last, 0, 120),
+            'preview' => $last === null ? null : mb_substr($last->body, 0, 120),
+            'last_message_at' => $last === null ? null : \Illuminate\Support\Carbon::parse($last->created_at)->toIso8601String(),
+            'last_message_mine' => $last !== null && (int) $last->sender_user_id === (int) $actor->id,
             'unread' => $this->unread($actor, (int) $thread->id)->count(),
             'can_reply' => $this->canReply($thread),
         ];

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_components.dart';
@@ -8,7 +9,7 @@ import '../domain/listing_review_models.dart';
 import 'listing_duplicate_notice.dart';
 import 'review_protected_photo.dart';
 
-enum ListingComparisonAction { link, reject, returnForCorrection, openPrevious }
+enum ListingComparisonAction { link, reject, returnedForCorrection }
 
 class ListingReviewComparisonScreen extends StatelessWidget {
   const ListingReviewComparisonScreen({
@@ -17,12 +18,14 @@ class ListingReviewComparisonScreen extends StatelessWidget {
     required this.candidate,
     required this.canDecide,
     required this.onPhoto,
+    required this.onReturnForCorrection,
   });
 
   final ReviewListingDetail listing;
   final ListingDuplicateCandidate candidate;
   final bool canDecide;
   final ValueChanged<ReviewMediaItem> onPhoto;
+  final Future<bool> Function(BuildContext) onReturnForCorrection;
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +79,8 @@ class ListingReviewComparisonScreen extends StatelessWidget {
                 children: [
                   TableRow(children: [
                     _fact(context, 'الإعلان الحالي · ${arabicDigits('${listing.id}')}', listing.title),
-                    _fact(context, 'الإعلان المشابه · ${arabicDigits('${candidate.listingId}')}', candidate.title),
+                    _fact(context, 'الإعلان المشابه · ${arabicDigits('${candidate.listingId}')}',
+                      '${candidate.title} · ${candidate.publicationLabel}'),
                   ]),
                   TableRow(children: [
                     _photo(currentPhoto),
@@ -119,13 +123,17 @@ class ListingReviewComparisonScreen extends StatelessWidget {
                   AppButton(
                     label: 'عرض الإعلان السابق',
                     style: AppButtonStyle.outlined,
-                    onPressed: () => Navigator.pop(context, ListingComparisonAction.openPrevious),
+                    onPressed: () => context.push<void>('/properties/${candidate.listingId}'),
                   ),
                   if (canDecide)
                     AppButton(
                       label: 'إرجاع بسبب التشابه',
-                      style: AppButtonStyle.outlined,
-                      onPressed: () => Navigator.pop(context, ListingComparisonAction.returnForCorrection),
+                      onPressed: () async {
+                        final returned = await onReturnForCorrection(context);
+                        if (returned && context.mounted) {
+                          Navigator.pop(context, ListingComparisonAction.returnedForCorrection);
+                        }
+                      },
                     ),
                   if (canDecide)
                     AppButton(

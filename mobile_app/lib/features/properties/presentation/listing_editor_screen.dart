@@ -575,6 +575,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   Widget _completionActions() => _FinalActionsBar(busy:_busy || _descriptionCapture.active,
     onPrevious:() => _showFullStep(_step),onPreview:_preview,
     primaryLabel: 'معاينة الإعلان',
+    primaryIcon: Icons.visibility_outlined,
+    saveLabel: _correctionSaveLabel,
     onSaveDraft:() => _persist(submit:false),onSubmit:_reviewCompletedDraft);
 
   void _reviewCompletedDraft() {
@@ -947,6 +949,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   PropertyDetails? get _existing => _workingDraft ?? widget.existingProperty;
   bool get _startedAsEditing => widget.existingProperty != null;
   bool get _isEditing => _existing != null;
+  bool get _isCorrection => _existing?.reviewStatus == 'returned_for_correction';
+  String get _submitLabel => _isCorrection ? 'إعادة الإرسال للمراجعة' : 'نشر الإعلان';
+  String? get _correctionSaveLabel => _isCorrection ? 'حفظ التعديلات' : null;
   String? get _currentSaiBasis => listingSaiBasis(_purpose, _currency, _effectivePrice);
   bool get _hasConfirmedSaiChoice => _confirmedSaiBasis != null && _confirmedSaiBasis == _currentSaiBasis;
   bool get _isSaiReady => _inlineSaiValidation == null;
@@ -1280,10 +1285,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       }
     });
     final stepError = _stepError ?? (_showSaiError ? _saiInputError : null);
-    final correctionReason =
-        _existing?.reviewStatus == 'returned_for_correction'
-            ? _existing?.lastReviewReason
-            : null;
+    final correctionReason = _isCorrection ? _existing?.lastReviewReason : null;
     String? recoveryMessage;
     if (_recoveryUserId != null) {
       if (_recoveryFailed) {
@@ -2048,6 +2050,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
 
     return _FinalActionsBar(
       busy: _busy || _descriptionCapture.active,
+      primaryLabel: _submitLabel,
+      saveLabel: _correctionSaveLabel,
       onPrevious: () => _showFullStep(_step - 1),
       onPreview: _preview,
       onSaveDraft: () => _persist(submit: false),
@@ -2576,7 +2580,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       if (submit && _recoveryUserId != null) await _recoveryStore.deleteSaved(_recoveryUserId!, _draftKey);
       _message(submit
           ? publicationMessage(draft)
-          : 'تم حفظ الإعلان كمسودة. يمكنك إكماله وإرساله لاحقاً.');
+          : draft.reviewStatus == 'returned_for_correction'
+              ? 'حُفظت التعديلات. يمكنك إكمال التصحيح وإعادة إرسال الإعلان لاحقًا.'
+              : 'تم حفظ الإعلان كمسودة. يمكنك إكماله وإرساله لاحقاً.');
       await Future<void>.delayed(const Duration(milliseconds: 500));
       if (mounted) _finish(draft);
     } catch (error) {
@@ -2760,7 +2766,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     ],
     const SizedBox(height: AppSpacing.s20),
     if (_validateForSubmit() == null) ...[
-      AppButton(key: const ValueKey('listing-preview-submit'), label: 'نشر الإعلان',
+      AppButton(key: const ValueKey('listing-preview-submit'), label: _submitLabel,
         onPressed: () => Navigator.pop(sheetContext, true), expand: true),
       const SizedBox(height: 8),
     ],
@@ -3174,33 +3180,93 @@ class _BottomBar extends StatelessWidget {
 }
 
 class _FinalActionsBar extends StatelessWidget {
-  const _FinalActionsBar({required this.busy, required this.onPrevious,
-    required this.onPreview, required this.onSaveDraft, required this.onSubmit, this.primaryLabel = 'نشر الإعلان'});
+  const _FinalActionsBar({
+    required this.busy,
+    required this.onPrevious,
+    required this.onPreview,
+    required this.onSaveDraft,
+    required this.onSubmit,
+    required this.primaryLabel,
+    this.primaryIcon = Icons.send_outlined,
+    this.saveLabel,
+  });
+
   final bool busy;
   final String primaryLabel;
+  final IconData primaryIcon;
+  final String? saveLabel;
   final VoidCallback onPrevious, onPreview, onSaveDraft, onSubmit;
+
   @override
-  Widget build(BuildContext context) => Material(color: Theme.of(context).colorScheme.surface,
-    elevation: AppElevation.floating, child: SafeArea(top: false, child: Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(18, 10, 18, 12),
-      child: Row(children: [
-        Expanded(child: EbrokerStepButton(label: 'السابق', style: AppButtonStyle.outlined,
-          onPressed: busy ? null : onPrevious, expand: true)),
-        const SizedBox(width: 8),
-        Expanded(flex: 2, child: EbrokerStepButton(label: primaryLabel, icon: primaryLabel == 'نشر الإعلان' ? Icons.send_outlined : Icons.visibility_outlined,
-          loading: busy, onPressed: busy ? null : onSubmit, expand: true)),
-        const SizedBox(width: 8),
-        PopupMenuButton<String>(tooltip: 'خيارات المسودة', enabled: !busy,
-          icon: const EbrokerIcon(Icons.more_horiz, size: 22),
-          onSelected: (value) { switch (value) {
-            case 'save': onSaveDraft(); break;
-            case 'preview': onPreview(); break;
-          } },
-          itemBuilder: (_) => [
-            PopupMenuItem(value: 'save', child: Semantics(label: 'حفظ مسودة', excludeSemantics: true, child: Text('حفظ مسودة'))),
-            PopupMenuItem(value: 'preview', child: Semantics(label: 'معاينة', excludeSemantics: true, child: Text('معاينة'))),
-          ]),
-      ]))));
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surface,
+    elevation: AppElevation.floating,
+    child: SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(18, 10, 18, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (saveLabel case final label?) ...[
+              EbrokerStepButton(
+                label: label,
+                style: AppButtonStyle.outlined,
+                onPressed: busy ? null : onSaveDraft,
+                expand: true,
+              ),
+              const SizedBox(height: AppSpacing.s8),
+            ],
+            Row(children: [
+              Expanded(child: EbrokerStepButton(
+                label: 'السابق',
+                style: AppButtonStyle.outlined,
+                onPressed: busy ? null : onPrevious,
+                expand: true,
+              )),
+              const SizedBox(width: 8),
+              Expanded(flex: 2, child: EbrokerStepButton(
+                label: primaryLabel,
+                icon: primaryIcon,
+                loading: busy,
+                onPressed: busy ? null : onSubmit,
+                expand: true,
+              )),
+              const SizedBox(width: 8),
+              PopupMenuButton<String>(
+                tooltip: 'خيارات المسودة',
+                enabled: !busy,
+                icon: const EbrokerIcon(Icons.more_horiz, size: 22),
+                onSelected: (action) {
+                  if (action == 'save') onSaveDraft();
+                  if (action == 'preview') onPreview();
+                },
+                itemBuilder: (_) => [
+                  if (saveLabel == null)
+                    PopupMenuItem(
+                      value: 'save',
+                      child: Semantics(
+                        label: 'حفظ مسودة',
+                        excludeSemantics: true,
+                        child: const Text('حفظ مسودة'),
+                      ),
+                    ),
+                  PopupMenuItem(
+                    value: 'preview',
+                    child: Semantics(
+                      label: 'معاينة',
+                      excludeSemantics: true,
+                      child: const Text('معاينة'),
+                    ),
+                  ),
+                ],
+              ),
+            ]),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _SummaryRow extends StatelessWidget {

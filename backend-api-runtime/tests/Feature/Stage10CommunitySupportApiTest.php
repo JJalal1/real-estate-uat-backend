@@ -87,6 +87,25 @@ class Stage10CommunitySupportApiTest extends TestCase
         $this->assertSame(1, SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $caseId)->count());
     }
 
+    public function test_a_followup_calculation_remains_private_until_staff_handoff(): void
+    {
+        [, $requester] = $this->user('help-follow-up@example.test', '+967720000084');
+        $caseId = $this->withHeaders($requester)->postJson('/api/support/interactions', [
+            'channel' => 'assistant', 'body' => 'كيف أنشر إعلان؟', 'client_key' => (string) Str::uuid(),
+        ])->assertCreated()->assertJsonPath('data.channel', 'assistant')->json('data.id');
+        $answer = $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/messages", [
+            'body' => 'طيب طيف احسب نسبة السعي حقي اذا كان المبلغ سته مليون ريال وانا اريد نسبة 4%',
+        ])->assertOk()->assertJsonPath('data.channel', 'assistant')->assertJsonCount(4, 'data.messages');
+        $this->assertStringContainsString('6,000,000 × 4% = 240,000', $answer->json('data.messages.3.body'));
+        $this->assertDatabaseMissing('support_tasks', ['source_type' => 'support_ticket', 'source_id' => $caseId]);
+        $this->withHeaders($requester)->getJson('/api/support/cases/mine?view=conversations')
+            ->assertOk()->assertJsonPath('meta.total', 0);
+
+        $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/handoff")->assertOk();
+        $this->withHeaders($requester)->getJson('/api/support/cases/mine?view=conversations')
+            ->assertOk()->assertJsonPath('data.0.id', $caseId)->assertJsonPath('meta.total', 1);
+    }
+
     public function test_standalone_support_ticket_intake_is_retired(): void
     {
         [, $requester] = $this->user('help-no-ticket@example.test', '+967720000036');

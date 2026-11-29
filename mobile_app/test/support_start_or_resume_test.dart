@@ -87,9 +87,26 @@ class _SupportApi {
           },
         ('GET', '/support/cases/41') => {'data': conversations[41]},
         ('GET', '/support/cases/42') => {'data': conversations[42]},
+        ('GET', '/support/cases/51') => {'data': conversations[51]},
+        ('GET', '/support/listing-decisions/91') => {
+            'data': {
+              'title': 'منزل للبيع',
+              'status': 'returned_for_correction',
+              'reason': 'أضف صورة حديثة للواجهة.',
+              'can_request_review': true,
+              'support_case_id': conversations.containsKey(51) ? 51 : null,
+            },
+          },
         ('POST', '/support/interactions') => {
             'data': conversations[42] =
                 _conversation(42, 'المحادثة الجديدة', data!['body'] as String),
+          },
+        ('POST', '/support/listing-decisions/91/review') => {
+            'data': conversations[51] = {
+              ..._conversation(51, 'مراجعة قرار إعلان', data!['body'] as String),
+              'target_type': 'listing',
+              'target_id': 91,
+            },
           },
         ('POST', '/support/cases/41/messages') => {
             'data':
@@ -113,13 +130,22 @@ class _SupportApi {
 }
 
 Future<void> _openSupport(
-    WidgetTester tester, _SupportApi api, _Drafts drafts) async {
-  final router = GoRouter(initialLocation: '/support', routes: [
+    WidgetTester tester, _SupportApi api, _Drafts drafts, {
+    String initialLocation = '/support',
+}) async {
+  final router = GoRouter(initialLocation: initialLocation, routes: [
     GoRoute(
         path: '/support',
-        builder: (_, state) => state.uri.queryParameters['view'] == 'cases'
-            ? const SupportCenterScreen()
-            : const SupportHelpScreen()),
+        builder: (_, state) {
+          final caseId = int.tryParse(state.uri.queryParameters['case'] ?? '');
+          if (caseId != null) return SupportHelpConversationScreen(caseId: caseId);
+          return state.uri.queryParameters['view'] == 'cases'
+              ? const SupportCenterScreen()
+              : const SupportHelpScreen();
+        }),
+    GoRoute(
+        path: '/support/listing-decision/91',
+        builder: (_, __) => const SupportDecisionScreen(id: 91)),
   ]);
   final container = ProviderContainer(overrides: [
     authControllerProvider.overrideWith(_Auth.new),
@@ -137,7 +163,7 @@ Future<void> _openSupport(
     container: container,
     child: MaterialApp.router(routerConfig: router),
   ));
-  await tester.tap(find.text('تحدّث مع موظف الدعم'));
+  if (initialLocation == '/support') await tester.tap(find.text('محادثات الدعم'));
   await tester.pumpAndSettle();
 }
 
@@ -148,10 +174,36 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
 
 Future<void> _send(WidgetTester tester, String body) async {
   await tester.enterText(find.byType(TextField), body);
-  await _tap(tester, find.byTooltip('إرسال'));
+  await _tap(tester, find.byTooltip('إرسال الرسالة'));
 }
 
 void main() {
+  testWidgets('correction contact opens a linked composer and resumes after send',
+      (tester) async {
+    final api = _SupportApi();
+    await _openSupport(tester, api, _Drafts(),
+        initialLocation: '/support/listing-decision/91');
+    expect(find.text('المطلوب تصحيحه'), findsOneWidget);
+    expect(find.text('تعديل الإعلان'), findsOneWidget);
+
+    await _tap(tester, find.text('تواصل مع الدعم'));
+    expect(find.text('إعلان رقم 91'), findsOneWidget);
+    expect(api.sends, isEmpty);
+    await _tap(tester, find.byTooltip('Back'));
+    expect(api.sends, isEmpty);
+
+    await _tap(tester, find.text('تواصل مع الدعم'));
+    await _send(tester, 'كيف أغيّر صورة الواجهة؟');
+    expect(api.sends.single.path, '/support/listing-decisions/91/review');
+    expect(api.sends.single.data, containsPair('body', 'كيف أغيّر صورة الواجهة؟'));
+    await _tap(tester, find.byTooltip('Back'));
+
+    await _tap(tester, find.text('تواصل مع الدعم'));
+    expect(find.text('كيف أغيّر صورة الواجهة؟'), findsOneWidget);
+    expect(api.requests.last.path, '/support/cases/51');
+    expect(api.sends, hasLength(1));
+  });
+
   testWidgets('support history resumes its thread and new chat starts on send',
       (tester) async {
     final api = _SupportApi();
@@ -191,6 +243,10 @@ void main() {
     await _send(tester, 'ردّ في المحادثة الحالية');
     expect(api.sends.last.path, '/support/cases/42/messages');
     expect(drafts.rows.keys, ['support:6:42']);
+    final attempted = api.sends.last.data;
+    expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue);
+    await _tap(tester, find.byTooltip('إرسال الرسالة'));
+    expect(api.sends.last.data, attempted);
     await _tap(tester, find.byTooltip('Back'));
 
     await _tap(tester, find.text('محادثة جديدة'));
@@ -198,7 +254,7 @@ void main() {
     await _tap(tester, find.byTooltip('Back'));
     await _tap(tester, find.text('المحادثة الجديدة'));
     expect(find.text('ردّ في المحادثة الحالية'), findsOneWidget);
-    expect(api.sends, hasLength(2));
+    expect(api.sends, hasLength(3));
   });
 
   testWidgets('a pending first send cannot use a replacement session',
@@ -207,7 +263,9 @@ void main() {
     final drafts = _Drafts()..pauseWrite = Completer<void>();
     await _openSupport(tester, api, drafts);
     await _tap(tester, find.text('محادثة جديدة'));
-    await _send(tester, 'رسالة من الجلسة السابقة');
+    await tester.enterText(find.byType(TextField), 'رسالة من الجلسة السابقة');
+    await tester.tap(find.byTooltip('إرسال الرسالة'));
+    await tester.pump();
     Stage6SecureSessionStore.instance.beginSessionChange();
     drafts.pauseWrite!.complete();
     await tester.pumpAndSettle();

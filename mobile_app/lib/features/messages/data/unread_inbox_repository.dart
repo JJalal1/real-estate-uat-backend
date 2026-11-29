@@ -10,7 +10,7 @@ import 'message_repository.dart';
 final unreadInboxRevisionProvider = StateProvider<int>((ref) => 0);
 
 final messageUnreadCountProvider =
-    Provider.autoDispose<int>((ref) => _watchCount(ref, _InboxKind.messages) + ref.watch(supportUnreadCountProvider));
+    Provider.autoDispose<int>((ref) => _watchCount(ref, _InboxKind.messages));
 
 final supportUnreadCountProvider = Provider.autoDispose<int>((ref) {
   final actor = ref.watch(authControllerProvider).asData?.value?.id;

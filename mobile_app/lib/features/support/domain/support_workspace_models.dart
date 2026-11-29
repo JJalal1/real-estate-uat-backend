@@ -27,6 +27,9 @@ class SupportTaskItem {
     required this.isOverdue,
     this.sourceReference,
     this.lastMessagePreview,
+    this.lastMessageAt,
+    this.lastMessageMine = false,
+    this.customerCaseId,
     this.unreadReplies = 0,
     this.category,
     this.assignmentSource,
@@ -57,6 +60,9 @@ class SupportTaskItem {
   final int sourceId;
   final String? sourceReference;
   final String? lastMessagePreview;
+  final DateTime? lastMessageAt;
+  final bool lastMessageMine;
+  final int? customerCaseId;
   final int unreadReplies;
   final String? category;
   final String? assignmentSource;
@@ -91,6 +97,14 @@ class SupportTaskItem {
 
   bool get isClosed => status == 'completed' || status == 'rejected';
 
+  int? get conversationCaseId => customerCaseId ??
+      switch (sourceType) {
+        'listing_review' => _nullableInt(metadata['conversation_case_id']),
+        'support_ticket' || 'support_question'
+          when metadata['target_type'] != 'broker_deal_outcome' => sourceId,
+        _ => null,
+      };
+
   factory SupportTaskItem.fromJson(Map<String, dynamic> json) {
     return SupportTaskItem(
       id: _int(json['id']),
@@ -98,6 +112,9 @@ class SupportTaskItem {
       sourceId: _int(json['source_id']),
       sourceReference: _text(json['source_reference']),
       lastMessagePreview: _text(json['last_message_preview']),
+      lastMessageAt: _date(json['last_message_at']),
+      lastMessageMine: json['last_message_mine'] == true,
+      customerCaseId: _nullableInt(json['customer_case_id']),
       unreadReplies: _int(json['unread_replies']),
       category: _text(json['category']),
       assignmentSource: _text(json['assignment_source']),
@@ -424,7 +441,8 @@ DateTime? _date(dynamic value) {
 class SupportStaffThread {
   const SupportStaffThread({required this.id, required this.name, required this.channel,
     this.team, this.preview, this.unread = 0, this.messages = const [],
-    this.canReply = true});
+    this.canReply = true, this.otherUserId, this.avatarUrl,
+    this.lastMessageAt, this.lastMessageMine = false});
 
   final int id;
   final String name;
@@ -434,6 +452,10 @@ class SupportStaffThread {
   final int unread;
   final List<SupportStaffMessage> messages;
   final bool canReply;
+  final int? otherUserId;
+  final String? avatarUrl;
+  final DateTime? lastMessageAt;
+  final bool lastMessageMine;
 
   factory SupportStaffThread.fromJson(Map<String, dynamic> json) => SupportStaffThread(
     id: _int(json['id']),
@@ -442,6 +464,10 @@ class SupportStaffThread {
     team: _text(json['team']),
     preview: _text(json['preview']),
     unread: _int(json['unread']),
+    otherUserId: _nullableInt(json['other_user_id']),
+    avatarUrl: _text(json['avatar_url']),
+    lastMessageAt: _date(json['last_message_at']),
+    lastMessageMine: json['last_message_mine'] == true,
     canReply: json['can_reply'] != false,
     messages: (json['messages'] as List? ?? const [])
         .whereType<Map<String, dynamic>>().map(SupportStaffMessage.fromJson).toList(growable: false),
@@ -450,16 +476,42 @@ class SupportStaffThread {
 
 class SupportStaffMessage {
   const SupportStaffMessage(this.id, this.body, this.mine, this.taskId,
-      {this.taskSourceType});
+      {this.taskSourceType, this.createdAt});
 
   final int id;
   final String body;
   final bool mine;
   final int? taskId;
   final String? taskSourceType;
+  final DateTime? createdAt;
 
   factory SupportStaffMessage.fromJson(Map<String, dynamic> json) => SupportStaffMessage(
     _int(json['id']), json['body']?.toString() ?? '', json['mine'] == true, _nullableInt(json['task_id']),
     taskSourceType: _text(json['task_source_type']),
+    createdAt: _date(json['created_at']),
+  );
+}
+
+class SupportStaffContact {
+  const SupportStaffContact({
+    required this.userId,
+    required this.teamId,
+    required this.channel,
+    required this.name,
+    this.avatarUrl,
+  });
+
+  final int userId;
+  final int teamId;
+  final String channel;
+  final String name;
+  final String? avatarUrl;
+
+  factory SupportStaffContact.fromJson(Map<String, dynamic> json) => SupportStaffContact(
+    userId: _int(json['user_id'] ?? json['manager_id']),
+    teamId: _int(json['team_id']),
+    channel: _text(json['channel']) ?? 'team',
+    name: _text(json['name']) ?? 'عضو الفريق',
+    avatarUrl: _text(json['avatar_url']),
   );
 }

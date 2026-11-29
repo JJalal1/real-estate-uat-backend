@@ -30,7 +30,8 @@ void main() {
       expect(editor, contains("value: 'waqf'"));
       expect(editor, contains("label: 'حفظ مسودة'"));
       expect(editor, contains("label: 'معاينة'"));
-      expect(editor, contains("label: 'نشر الإعلان'"));
+      expect(editor, contains("label: _submitLabel"));
+      expect(editor, contains("'إعادة الإرسال للمراجعة' : 'نشر الإعلان'"));
       expect(editor, contains('submitForReview: false'));
       expect(editor, contains('publishListing(context, ref, draft.id)'));
       expect(editor, isNot(contains('submitForReview: true')));

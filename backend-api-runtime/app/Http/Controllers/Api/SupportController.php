@@ -44,16 +44,21 @@ class SupportController extends Controller
     public function mine(Request $request): JsonResponse
     {
         /** @var User $user */ $user=$request->user();
+        $cases = SupportCase::query()->where('requester_user_id', $user->id);
+        if ($request->query('view') === 'conversations') {
+            $cases->where(fn ($query) => $query->whereNull('channel')->orWhere('channel', '<>', 'assistant'));
+        }
         $unread = DB::table('user_notifications')->where('user_id',$user->id)->where('entity_type','support_case')
             ->where('type','support_reply')->whereNull('read_at');
         $public = SupportCaseMessage::query()->whereColumn('support_case_id','support_cases.id')->where('is_internal',false)->latest('id')->limit(1);
-        $page=SupportCase::query()->where('requester_user_id',$user->id)->select('support_cases.*')
+        $page=(clone $cases)->select('support_cases.*')
             ->addSelect(['last_message_preview'=>(clone $public)->select('body'), 'visible_activity_at'=>(clone $public)->select('created_at'),
+                'last_message_actor_role'=>(clone $public)->select('actor_role'),
                 'unread_count'=>(clone $unread)->selectRaw('count(*)')->whereColumn('entity_id','support_cases.id')])
             ->orderByDesc('visible_activity_at')->latest('id')->paginate(max(1,min((int)$request->input('per_page',30),50)));
         return response()->json([
             'data'=>collect($page->items())->map(fn(SupportCase $case)=>$this->summary($case))->values(),
-            'meta'=>['current_page'=>$page->currentPage(),'last_page'=>$page->lastPage(),'total'=>$page->total(),'unread_count'=>$unread->whereIn('entity_id', SupportCase::query()->select('id')->where('requester_user_id', $user->id))->count()],
+            'meta'=>['current_page'=>$page->currentPage(),'last_page'=>$page->lastPage(),'total'=>$page->total(),'unread_count'=>$unread->whereIn('entity_id', $cases->select('id'))->count()],
         ]);
     }
 
@@ -75,7 +80,12 @@ class SupportController extends Controller
             User::query()->lockForUpdate()->findOrFail($user->id);
             $existing = SupportCase::query()->where('requester_user_id', $user->id)
                 ->where('intake_key', $v['client_key'])->first();
-            if ($existing) return [$existing, null];
+            if ($existing) {
+                if ($existing->target_type !== null || $existing->description !== trim($v['body'])) {
+                    throw new ConflictHttpException('مفتاح الرسالة مرتبط بإرسال سابق.');
+                }
+                return [$existing, null];
+            }
 
             $case = $this->support->create($user, 'support_ticket', 'محادثة مع الدعم', trim($v['body']), null,
                 null, 'other', 'normal', $request, channel: $v['channel'], intakeKey: $v['client_key']);
@@ -183,8 +193,9 @@ class SupportController extends Controller
     public function listingDecision(Request $request, Property $property): JsonResponse
     {
         abort_unless((int) $property->user_id === (int) $request->user()->id, 404);
-        $review = in_array($property->review_status, ['returned_for_correction', 'rejected_duplicate'], true)
-            ? $property->reviews()->where('action', $property->review_status)->latest('id')->first() : null;
+        $canReview = in_array($property->review_status, ['returned_for_correction', 'rejected_duplicate'], true);
+        $review = $canReview
+            ? $property->reviews()->where('action', $property->review_status)->reorder('id', 'desc')->first() : null;
         $previous = $review ? (int) ($review->metadata['previous_property_id'] ?? 0) : 0;
 
         return response()->json(['data' => [
@@ -192,16 +203,62 @@ class SupportController extends Controller
             'status' => $property->review_status,
             'reason' => $property->last_review_reason,
             'previous_property_id' => $previous && Property::query()->publiclyAvailable()->whereKey($previous)->exists() ? $previous : null,
-            'can_request_review' => in_array($property->review_status, ['returned_for_correction', 'rejected_duplicate'], true),
+            'can_request_review' => $canReview,
+            'support_case_id' => $canReview ? $this->listingConversations($property)->latest('id')->value('id') : null,
         ]]);
     }
 
     public function reviewListingDecision(Request $request, Property $property): JsonResponse
     {
-        abort_unless((int) $property->user_id === (int) $request->user()->id, 404);
-        abort_unless(in_array($property->review_status, ['returned_for_correction', 'rejected_duplicate'], true), 409);
+        $user = $request->user();
+        abort_unless((int) $property->user_id === (int) $user->id, 404);
+        if (!$request->hasAny(['body', 'client_key'])) {
+            $existing = $this->listingConversations($property)->latest('id')->first();
+            if ($existing) return response()->json(['data' => $this->detail($existing, false)]);
+        }
+        $data = $request->validate([
+            'body' => ['required', 'string', 'min:2', 'max:5000'],
+            'client_key' => ['required', 'uuid'],
+            'attachment' => SupportCaseFiles::RULES,
+        ], [
+            'body.required' => 'أرسل رسالتك من صفحة قرار الإعلان في النسخة المحدّثة لبدء المحادثة.',
+        ]);
+        $case = $this->files->withUpload($request->file('attachment'), function () use ($request, $user, $property, $data): array {
+            User::query()->lockForUpdate()->findOrFail($user->id);
+            $listing = Property::query()->where('user_id', $user->id)->lockForUpdate()->findOrFail($property->id);
+            $body = trim($data['body']);
+            $key = $data['client_key'];
+            $prior = SupportCase::query()->where('requester_user_id', $user->id)->where('intake_key', $key)->first();
+            if ($prior) {
+                if ($prior->target_type !== 'listing' || (int) $prior->target_id !== $listing->id || $prior->description !== $body) {
+                    throw new ConflictHttpException('مفتاح الرسالة مرتبط بإرسال سابق.');
+                }
+                return [$prior, null];
+            }
+            abort_unless(in_array($listing->review_status, ['returned_for_correction', 'rejected_duplicate'], true), 409);
+            $case = $this->listingConversations($listing)->latest('id')->lockForUpdate()->first();
+            if ($case) {
+                if ($this->support->sentMessage($case, $user, $key, $body)) return [$case, null];
+                $case = $this->support->requesterReply($user, $case, $body, $request, $key);
+            } else {
+                $review = $listing->review_status === 'returned_for_correction' ? $this->tasks->projectListing($listing) : null;
+                $case = $this->support->create($user, 'support_ticket', 'مراجعة قرار إعلان', $body, 'listing',
+                    $listing->id, $review ? 'listing_correction' : 'decision_review', 'normal', $request,
+                    channel: 'human', intakeKey: $key, reviewTaskId: $review?->id);
+            }
 
-        return $this->openAppeal($request, 'listing', $property->id, 'مراجعة قرار إعلان', 'أطلب مراجعة قرار الإعلان «'.$property->title.'».');
+            return [$case, $this->files->lastMessage($case)];
+        });
+
+        return response()->json(['data' => $this->detail($case, false)]);
+    }
+
+    private function listingConversations(Property $listing): \Illuminate\Database\Eloquent\Builder
+    {
+        return SupportCase::query()->where('requester_user_id', $listing->user_id)
+            ->where('target_type', 'listing')->where('target_id', $listing->id)
+            ->whereIn('reason_code', ['decision_review', 'listing_correction'])
+            ->whereIn('status', SupportCaseService::ACTIVE_STATUSES);
     }
 
     public function reviewPublicationHold(Request $request, SupportCase $case): JsonResponse
@@ -230,19 +287,13 @@ class SupportController extends Controller
         $user = $request->user();
         $case = DB::transaction(function () use ($request, $user, $targetType, $targetId, $title, $description): SupportCase {
             User::query()->lockForUpdate()->findOrFail($user->id);
-            $review = null;
-            if ($targetType === 'listing') {
-                $property = Property::query()->where('user_id',$user->id)->lockForUpdate()->findOrFail($targetId);
-                if ($property->review_status === 'returned_for_correction') $review = $this->tasks->projectListing($property);
-            }
             $existing = SupportCase::query()->where('requester_user_id', $user->id)
                 ->where('target_type', $targetType)->where('target_id', $targetId)
-                ->when($review, fn ($query) => $query->where('review_task_id',$review->id), fn ($query) => $query->whereNull('review_task_id'))
-                ->whereIn('reason_code', ['decision_review','listing_correction'])
+                ->whereNull('review_task_id')->where('reason_code', 'decision_review')
                 ->whereIn('status', SupportCaseService::ACTIVE_STATUSES)->first();
 
             return $existing ?? $this->support->create($user, 'support_ticket', $title, $description, $targetType,
-                $targetId, $review ? 'listing_correction' : 'decision_review', 'normal', $request, channel: 'human', reviewTaskId: $review?->id);
+                $targetId, 'decision_review', 'normal', $request, channel: 'human');
         });
 
         return response()->json(['data' => $this->detail($case, false)]);
@@ -311,7 +362,7 @@ class SupportController extends Controller
         $this->assertLinkedCaseAccess($actor, $case);
 
         $revision = null;
-        if ($case->kind === 'support_ticket' && $case->target_type === null) {
+        if ($case->kind === 'support_ticket') {
             $revision = hash('sha256', json_encode([
                 $actor->id,
                 $case->getAttributes(),
@@ -537,7 +588,7 @@ class SupportController extends Controller
     {
         return [
             'id'=>$case->id,'reference'=>$case->reference,'kind'=>$case->kind,'channel'=>$case->channel,'subject'=>$case->subject === 'Conversation complaint' ? 'بلاغ عن محادثة' : $case->subject,
-            'last_message_preview'=>mb_substr((string)$case->last_message_preview,0,150),'unread_count'=>(int)$case->unread_count,
+            'last_message_preview'=>mb_substr((string)$case->last_message_preview,0,150),'last_message_actor_role'=>$case->last_message_actor_role,'unread_count'=>(int)$case->unread_count,
             'target_type'=>$case->target_type,'target_id'=>$case->target_id,'reason_code'=>$case->reason_code,
             'status'=>$case->status,'priority'=>$case->priority,'assigned_to_user_id'=>$case->assigned_to_user_id,
             'assigned_to_name'=>$case->assigned_to_name_snapshot,'sla_due_at'=>$case->sla_due_at?->toIso8601String(),

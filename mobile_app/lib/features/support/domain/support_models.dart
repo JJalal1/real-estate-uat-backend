@@ -32,6 +32,7 @@ class SupportCaseSummary {
     this.createdAt,
     this.lastActivityAt,
     this.lastMessagePreview,
+    this.lastMessageActorRole,
     this.unreadCount = 0,
   });
 
@@ -55,6 +56,7 @@ class SupportCaseSummary {
   final DateTime? createdAt;
   final DateTime? lastActivityAt;
   final String? lastMessagePreview;
+  final String? lastMessageActorRole;
   final int unreadCount;
 
   bool get isEscalated => escalatedAt != null || escalationLevel > 0;
@@ -64,6 +66,7 @@ class SupportCaseSummary {
     return SupportCaseSummary(
       id: _int(json['id']),
       lastMessagePreview: _nullable(json['last_message_preview']),
+      lastMessageActorRole: _nullable(json['last_message_actor_role']),
       unreadCount: _int(json['unread_count']),
       reference: json['reference']?.toString() ?? '',
       kind: json['kind']?.toString() ?? 'support_ticket',

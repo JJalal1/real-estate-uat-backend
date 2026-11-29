@@ -64,6 +64,10 @@ If returned:
 
 `publisher sees support reason -> edits the same returned_for_correction listing -> reason remains visible -> explicit resubmit -> review resumes`
 
+The decision page links directly to the existing listing editor and exposes the comparison listing while it is publicly available. The existing task waits without a support deadline while the advertiser corrects the listing. Resubmission restarts the deadline and puts the same task back into follow-up for its current reviewer, or the shared queue when the task is unassigned.
+
+The advertiser can send a message about the decision from the decision page. A correction conversation starts with the advertiser's first message and remains linked to the existing listing review task.
+
 If approved:
 
 `server re-checks advertiser eligibility + publication block + exact physical-property duplicate + region -> publish -> advertiser notification -> public browse/search/map -> property details -> favorite/share/contact -> conversation -> viewing -> agreement`

@@ -30,9 +30,9 @@ class SupportWorkspaceRepository {
   Future<Map<String, dynamic>> statistics(String from, String to) async =>
       (await _workspaceData('GET', '/admin/workspace/team-statistics', query: {'from': from, 'to': to})) as Map<String, dynamic>;
 
-  Future<List<Map<String, dynamic>>> staffContacts() async {
-    final rows = await _workspaceData('GET', '/admin/workspace/staff-contacts');
-    return (rows as List).whereType<Map<String, dynamic>>().toList(growable: false);
+  Future<List<SupportStaffContact>> staffContacts() async {
+    final rows = await _workspaceData('GET', '/admin/workspace/staff-contacts', query: {'directory': 1});
+    return (rows as List).whereType<Map<String, dynamic>>().map(SupportStaffContact.fromJson).toList(growable: false);
   }
 
   Future<List<SupportStaffThread>> staffThreads() async {
@@ -41,9 +41,9 @@ class SupportWorkspaceRepository {
         .map(SupportStaffThread.fromJson).toList(growable: false);
   }
 
-  Future<SupportStaffThread> openStaffThread({int? memberId, int? teamId}) async =>
+  Future<SupportStaffThread> openStaffThread({int? memberId, int? teamId, String? channel}) async =>
       SupportStaffThread.fromJson(await _workspaceData('POST', '/admin/workspace/staff-messages', body: {
-        'channel': memberId == null ? 'executive' : 'team',
+        'channel': channel ?? (memberId == null ? 'executive' : 'team'),
         if (memberId != null) 'member_id': memberId,
         if (teamId != null) 'team_id': teamId,
       }) as Map<String, dynamic>);

@@ -317,6 +317,13 @@ class ReviewListingDetail {
   final List<ReviewMediaItem> images;
   final List<ReviewMediaItem> proofDocuments;
   final List<ReviewHistoryItem> reviewHistory;
+
+  int? get latestSubmissionReviewId {
+    for (final entry in reviewHistory.reversed) {
+      if (entry.action == 'submitted') return entry.id;
+    }
+    return null;
+  }
   final BrokerVerificationState brokerVerification;
   final String? reason;
   final String? duplicateCheckStatus;
@@ -398,11 +405,13 @@ class ReviewListingDetail {
 class ReviewHistoryItem {
   const ReviewHistoryItem(
       {required this.action,
+      this.id,
       this.fromStatus,
       this.toStatus,
       this.reason,
       this.actorName,
       this.createdAt});
+  final int? id;
   final String action;
   String get actionLabel => switch (action) {
     'submitted' => 'أُرسل للمراجعة',
@@ -432,6 +441,7 @@ class ReviewHistoryItem {
   final DateTime? createdAt;
   factory ReviewHistoryItem.fromJson(Map<String, dynamic> json) =>
       ReviewHistoryItem(
+        id: _nullableInt(json['id']),
         action: json['action']?.toString() ?? '',
         fromStatus: _nullable(json['from']),
         toStatus: _nullable(json['to']),

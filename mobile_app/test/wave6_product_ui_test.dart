@@ -128,6 +128,7 @@ void main(){
     final existing = PropertyDetails.fromJson({
       'id': 11, 'title': 'منزل قيد التصحيح', 'type': 'house', 'purpose': 'sale',
       'status': 'draft', 'review_status': 'returned_for_correction', 'is_owner': true,
+      'last_review_reason': 'راجع موقع العقار المحدد.',
       'ownership_document_type': 'purchase_deed', 'document_owner_name': 'اسم تاريخي مختلف',
       'owner_relationship_type': 'owner', 'ownership_proof_present': false,
     });
@@ -135,12 +136,14 @@ void main(){
       ...editorSnapshot(), 'step': 1, 'proof_needs_reselection': true,
     }), auth: _HistoricalAdvertiserAuth.new);
     expect(find.text('موقع العقار'), findsOneWidget);
+    expect(find.text('راجع موقع العقار المحدد.'), findsOneWidget);
     expect(find.text('إثبات علاقتك بهذا العقار'), findsNothing);
     expect(find.text('اسم صاحب الحق كما في المستند'), findsNothing);
     expect(find.textContaining('إثبات الملكية'), findsNothing);
     await tester.tap(find.text('التالي'));
     await tester.pumpAndSettle();
     expect(find.text('المواصفات'), findsOneWidget);
+    expect(find.text('راجع موقع العقار المحدد.'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await finishWave6(tester);
   });

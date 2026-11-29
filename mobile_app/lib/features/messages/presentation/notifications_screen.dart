@@ -438,10 +438,11 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
                         item: item,
                         pending: _actionPending,
                         onTap: () => _open(item),
-                        onOpenPrevious: item.previousPropertyId == null ? null : () => _open(
+                        onOpenPrevious: item.type != 'listing_duplicate_rejected' ||
+                            item.previousPropertyId == null ? null : () => _open(
                           item, destination: '/properties/${item.previousPropertyId}',
                         ),
-                        onReviewSupport: item.isListingReviewDecision ? () => _open(
+                        onOpenDecision: item.isListingReviewDecision ? () => _open(
                           item, destination: '/support/listing-decision/${item.entityId}',
                         ) : null,
                       );
@@ -540,7 +541,7 @@ class _NotificationCard extends StatelessWidget {
     required this.pending,
     required this.onTap,
     this.onOpenPrevious,
-    this.onReviewSupport,
+    this.onOpenDecision,
     super.key,
   });
 
@@ -548,7 +549,7 @@ class _NotificationCard extends StatelessWidget {
   final bool pending;
   final VoidCallback onTap;
   final VoidCallback? onOpenPrevious;
-  final VoidCallback? onReviewSupport;
+  final VoidCallback? onOpenDecision;
 
   @override
   Widget build(BuildContext context) {
@@ -603,14 +604,14 @@ class _NotificationCard extends StatelessWidget {
                     overflow: reviewDecision ? null : TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
                 ],
-                if (onOpenPrevious != null || onReviewSupport != null)
+                if (onOpenPrevious != null || onOpenDecision != null)
                   Wrap(children: [
                     if (onOpenPrevious != null)
                       TextButton(onPressed: pending ? null : onOpenPrevious,
                         child: const Text('عرض الإعلان المشابه')),
-                    if (onReviewSupport != null)
-                      TextButton(onPressed: pending ? null : onReviewSupport,
-                        child: const Text('مراجعة الدعم')),
+                    if (onOpenDecision != null)
+                      TextButton(onPressed: pending ? null : onOpenDecision,
+                        child: const Text('عرض القرار')),
                   ]),
                 if (largeText && time != null) Align(alignment: AlignmentDirectional.centerEnd, child: time),
               ])),

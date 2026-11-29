@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../financial/presentation/financial_account_screen.dart';
+import '../../messages/data/unread_inbox_repository.dart';
 import '../../messages/presentation/notification_preferences_screen.dart';
 import '../../properties/presentation/favorites_screen.dart';
 import '../data/auth_controller.dart';
@@ -50,6 +51,9 @@ class AccountScreen extends ConsumerWidget {
             final hasBrokerTab = user != null &&
                 user.isBroker && user.hasMarketplaceProfessionalProfile;
             final supportWorkspace = administrativeRole;
+            final supportUnread = user != null && !supportWorkspace
+                ? ref.watch(supportUnreadCountProvider)
+                : 0;
             final appearance = _AccountRow(
               'المظهر',
               Icons.contrast_outlined,
@@ -184,6 +188,9 @@ class AccountScreen extends ConsumerWidget {
                           'المساعدة والدعم',
                           Icons.help_outline,
                           () => context.push('/support'),
+                          subtitle: supportUnread > 0
+                              ? 'رسائل دعم غير مقروءة ($supportUnread)'
+                              : null,
                         ),
                     ],
                   ),

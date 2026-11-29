@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/widgets/app_components.dart';
+import '../../account/data/account_request_scope.dart';
 import '../../account/data/auth_controller.dart';
+import '../../account/presentation/actor_scoped_page.dart';
 import '../../map/presentation/map_discovery_toolbar.dart';
 import '../../map/presentation/map_screen.dart';
 import '../../properties/domain/property_details.dart';
@@ -13,6 +15,7 @@ import '../../properties/presentation/adaptive_property_photo.dart';
 import '../data/marketplace_search_session.dart';
 import '../data/marketplace_repository.dart';
 import '../data/published_listing_suggestions.dart';
+import '../data/smart_search_session.dart';
 import '../domain/smart_search_filters.dart';
 import 'smart_search_filter_editor.dart';
 import 'assisted_search_screen.dart';
@@ -29,6 +32,7 @@ class MarketplaceSearchPanel extends ConsumerStatefulWidget {
     this.mapActions,
     this.onMapBack,
     this.mapSearchEditor = false,
+    this.lockedGovernorateCode,
     super.key,
   });
   final bool onMap;
@@ -37,11 +41,17 @@ class MarketplaceSearchPanel extends ConsumerStatefulWidget {
   final MapSearchActions? mapActions;
   final VoidCallback? onMapBack;
   final bool mapSearchEditor;
+  final String? lockedGovernorateCode;
   @override
   ConsumerState<MarketplaceSearchPanel> createState() => _MarketplaceSearchPanelState();
 }
 
 class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel> {
+  StateNotifierProvider<MarketplaceSearchController, MarketplaceSearchUi> get _controllerProvider {
+    final code = widget.lockedGovernorateCode;
+    return code == null ? marketplaceSearchControllerProvider : scopedMarketplaceSearchControllerProvider(code);
+  }
+
   final _text = TextEditingController();
   final _focus = FocusNode();
   final _minPrice = TextEditingController(), _maxPrice = TextEditingController();
@@ -56,7 +66,7 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
   @override
   void dispose() { _text.dispose(); _focus.dispose(); _minPrice.dispose(); _maxPrice.dispose(); super.dispose(); }
   Future<void> _submit() async {
-    final controller = ref.read(marketplaceSearchControllerProvider.notifier);
+    final controller = ref.read(_controllerProvider.notifier);
     final text = controller.suggestionFilters(onMap: widget.onMap).values['search']?.toString() ?? '';
     if (text.length > 120) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اختصر البحث أو استخدام الأرض إلى ١٢٠ حرفًا.')));
@@ -70,7 +80,7 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
     await submission;
   }
   Future<void> _editFilters([String? focus]) async {
-    final controller = ref.read(marketplaceSearchControllerProvider.notifier);
+    final controller = ref.read(_controllerProvider.notifier);
     final ui = controller.uiFor(onMap: widget.onMap);
     final token = controller.mapJourneyToken;
     final actor = ref.read(authControllerProvider).asData?.value?.id;
@@ -100,7 +110,7 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
         ),
       ]) : null));
     if (!mounted || value == null || actor != ref.read(authControllerProvider).asData?.value?.id ||
-        !identical(controller, ref.read(marketplaceSearchControllerProvider.notifier)) ||
+        !identical(controller, ref.read(_controllerProvider.notifier)) ||
         (widget.onMap && !controller.isMapJourneyCurrent(token))) { return; }
     switch (value) {
       case SmartSearchFilters():
@@ -115,24 +125,25 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
     }
   }
   Future<void> _landUse() async {
-    final controller = ref.read(marketplaceSearchControllerProvider.notifier);
+    final controller = ref.read(_controllerProvider.notifier);
     final token = controller.mapJourneyToken;
     final actor = ref.read(authControllerProvider).asData?.value?.id;
     FocusScope.of(context).unfocus();
     final value = await AppBottomSheet.show<String>(context, builder: (_) => _LandUseChoice(
       initial: controller.uiFor(onMap: widget.onMap).landUse));
     if (!mounted || value == null || actor != ref.read(authControllerProvider).asData?.value?.id ||
-        !identical(controller, ref.read(marketplaceSearchControllerProvider.notifier)) ||
+        !identical(controller, ref.read(_controllerProvider.notifier)) ||
         (widget.onMap && !controller.isMapJourneyCurrent(token))) { return; }
     controller.setLandUse(value, onMap: widget.onMap);
   }
 
   Future<void> _showMapSearch() async {
-    final controller = ref.read(marketplaceSearchControllerProvider.notifier);
+    final controller = ref.read(_controllerProvider.notifier);
     final token = controller.mapJourneyToken;
     final selection = await AppBottomSheet.show<_MapSearchAction>(context, builder: (context) =>
-      MarketplaceSearchPanel(onMap: true, mapSearchEditor: true, mapActions: widget.mapActions));
-    if (!mounted || !identical(controller, ref.read(marketplaceSearchControllerProvider.notifier)) ||
+      MarketplaceSearchPanel(onMap: true, mapSearchEditor: true, mapActions: widget.mapActions,
+        lockedGovernorateCode: widget.lockedGovernorateCode));
+    if (!mounted || !identical(controller, ref.read(_controllerProvider.notifier)) ||
         !controller.isMapJourneyCurrent(token)) {
       return;
     }
@@ -149,8 +160,8 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(marketplaceSearchControllerProvider);
-    final controller = ref.read(marketplaceSearchControllerProvider.notifier);
+    ref.watch(_controllerProvider);
+    final controller = ref.read(_controllerProvider.notifier);
     final ui = controller.uiFor(onMap: widget.onMap);
     if (widget.onMap && !widget.mapSearchEditor) {
       return MapDiscoveryToolbar(
@@ -309,7 +320,7 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
     key == 'budget';
 
   Widget _quickFilter(String field, String label, IconData icon, double width) {
-    final filters = ref.read(marketplaceSearchControllerProvider.notifier).uiFor(onMap: widget.onMap).criteria;
+    final filters = ref.read(_controllerProvider.notifier).uiFor(onMap: widget.onMap).criteria;
     final selected = filters.values[field] != null;
     final summary = selected ? filters.chips.firstWhere((chip) => chip.$1 == field).$2 : label;
     final noun = field == 'min_bedrooms' ? 'غرف' : 'حمام';
@@ -344,7 +355,7 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
   }
 
   Map<String, dynamic>? _validatedPriceValues() {
-    final next = Map<String, dynamic>.from(ref.read(marketplaceSearchControllerProvider.notifier)
+    final next = Map<String, dynamic>.from(ref.read(_controllerProvider.notifier)
       .uiFor(onMap: widget.onMap).criteria.values);
     for (final field in {'min_price': _minPrice, 'max_price': _maxPrice}.entries) {
       if (field.value.text.trim().isEmpty) { next.remove(field.key); continue; }
@@ -368,7 +379,7 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
     final next = _validatedPriceValues();
     if (next == null) return false;
     setState(() { _priceDirty = false; _priceError = null; });
-    ref.read(marketplaceSearchControllerProvider.notifier)
+    ref.read(_controllerProvider.notifier)
       .applyFilters(SmartSearchFilters.fromMap(next), onMap: widget.onMap);
     return true;
   }
@@ -517,12 +528,31 @@ class _LandUseChoiceState extends State<_LandUseChoice> {
 }
 
 class MarketplaceSearchMapScreen extends ConsumerStatefulWidget {
-  const MarketplaceSearchMapScreen({this.embedded = false, this.active = true, super.key});
-  final bool embedded, active;
+  const MarketplaceSearchMapScreen({
+    this.embedded = false,
+    this.active = true,
+    this.allowListingCreation = true,
+    this.lockedGovernorateCode,
+    this.scopeControl,
+    super.key,
+  });
+  final bool embedded, active, allowListingCreation;
+  final String? lockedGovernorateCode;
+  final Widget? scopeControl;
   @override
   ConsumerState<MarketplaceSearchMapScreen> createState() => _MarketplaceSearchMapScreenState();
 }
 class _MarketplaceSearchMapScreenState extends ConsumerState<MarketplaceSearchMapScreen> {
+  StateNotifierProvider<MarketplaceSearchController, MarketplaceSearchUi> get _controllerProvider {
+    final code = widget.lockedGovernorateCode;
+    return code == null ? marketplaceSearchControllerProvider : scopedMarketplaceSearchControllerProvider(code);
+  }
+
+  StateNotifierProvider<SmartSearchSession, SmartSearchState> get _resultsProvider {
+    final code = widget.lockedGovernorateCode;
+    return code == null ? marketplaceMapResultsProvider : scopedMarketplaceMapResultsProvider(code);
+  }
+
   bool _openingSmartSearch = false, _entryQueued = false, _routeExited = false;
   MarketplaceSearchController? _mapJourney;
   int? _mapToken;
@@ -532,7 +562,7 @@ class _MarketplaceSearchMapScreenState extends ConsumerState<MarketplaceSearchMa
     super.initState();
     // Home can seed the map before pushing its route. Own that token even if
     // navigation removes this page before its first post-frame callback.
-    final journey = ref.read(marketplaceSearchControllerProvider.notifier);
+    final journey = ref.read(_controllerProvider.notifier);
     final token = journey.mapJourneyToken;
     if (journey.isMapJourneyCurrent(token)) { _mapJourney = journey; _mapToken = token; }
   }
@@ -550,13 +580,17 @@ class _MarketplaceSearchMapScreenState extends ConsumerState<MarketplaceSearchMa
     if (_openingSmartSearch) return;
     _openingSmartSearch = true;
     FocusScope.of(context).unfocus();
-    ref.read(marketplaceSearchControllerProvider.notifier).stopEditing(onMap: true);
+    ref.read(_controllerProvider.notifier).stopEditing(onMap: true);
     final initial = SmartSearchFilters.fromMap(Map<String, dynamic>.from(
-      ref.read(marketplaceMapResultsProvider).filters.values));
+      ref.read(_resultsProvider).filters.values));
+    final scope = widget.allowListingCreation ? null : ref.read(accountRequestScopeProvider);
+    final assistant = AssistedSearchScreen(initialMapMode: true, entryFilters: initial,
+      lockedGovernorateCode: widget.lockedGovernorateCode, allowListingCreation: widget.allowListingCreation);
     try {
       await Navigator.of(context).push<void>(MaterialPageRoute(
         settings: const RouteSettings(name: 'map-smart-search'),
-        builder: (_) => AssistedSearchScreen(initialMapMode: true, entryFilters: initial)));
+        builder: (_) => scope == null ? assistant : ActorBoundPage(
+          title: 'البحث الذكي', requestScope: scope, builder: (_) => assistant)));
       // The assistant owns its copied criteria. Returning restores this map.
     } finally {
       _openingSmartSearch = false;
@@ -564,8 +598,8 @@ class _MarketplaceSearchMapScreenState extends ConsumerState<MarketplaceSearchMa
   }
   @override
   Widget build(BuildContext context) {
-    ref.watch(marketplaceSearchControllerProvider);
-    final journey = ref.read(marketplaceSearchControllerProvider.notifier);
+    ref.watch(_controllerProvider);
+    final journey = ref.read(_controllerProvider.notifier);
     final actor = ref.watch(authControllerProvider.select((value) => value.asData?.value?.id));
     final visible = widget.active;
     final routeCurrent = ModalRoute.of(context)?.isCurrent != false;
@@ -576,17 +610,19 @@ class _MarketplaceSearchMapScreenState extends ConsumerState<MarketplaceSearchMa
         _entryQueued = false;
         if (!mounted || _routeExited || actor != ref.read(authControllerProvider).asData?.value?.id ||
             !widget.active) { return; }
-        if (!identical(journey, ref.read(marketplaceSearchControllerProvider.notifier))) {
+        if (!identical(journey, ref.read(_controllerProvider.notifier))) {
           setState(() {});
           return;
         }
         if (ModalRoute.of(context)?.isCurrent == false) return;
         _releaseMap();
         _mapJourney = journey;
-        _mapToken = journey.enterMap();
+        final code = widget.lockedGovernorateCode;
+        _mapToken = journey.enterMap(filters: code == null ? null
+            : SmartSearchFilters.fromMap({'governorate_code': code}));
       });
     }
-    final filters = ref.watch(marketplaceMapResultsProvider.select((state) => state.filters));
+    final filters = ref.watch(_resultsProvider.select((state) => state.filters));
     final homeLocation = ref.watch(homeLocationProvider);
     final needsProvinceHint = !filters.hasMapArea &&
       !(filters.values['latitude'] is num && filters.values['longitude'] is num) &&
@@ -601,13 +637,19 @@ class _MarketplaceSearchMapScreenState extends ConsumerState<MarketplaceSearchMa
         resizeToAvoidBottomInset: true,
         body: !visible || !hasJourney ? const SizedBox.shrink()
           : SafeArea(bottom: false, child: MapScreen(key: ValueKey('marketplace-map-$actor-$mapToken'), sharedSearchJourney: true,
-          searchSessionProvider: marketplaceMapResultsProvider, enforceViewport: true,
-          toolbarAboveMap: true, collapseResults: true, cameraCenterHint: cameraHint, onSmartSearch: _openSmartSearch,
+          searchSessionProvider: _resultsProvider, enforceViewport: true,
+          toolbarAboveMap: true, collapseResults: true, cameraCenterHint: cameraHint,
+          onSmartSearch: _openSmartSearch, allowListingCreation: widget.allowListingCreation,
+          lockedGovernorateCode: widget.lockedGovernorateCode,
           isJourneyCurrent: () => mounted && !_routeExited && widget.active && _mapToken == mapToken &&
             identical(_mapJourney, journey) && journey.isMapJourneyCurrent(mapToken),
           onMapInteraction: () { FocusScope.of(context).unfocus(); journey.stopEditing(onMap: true); },
           searchToolbarBuilder: (_, actions) => SizedBox(key: const ValueKey('marketplace-search-toolbar'),
-            child: MarketplaceSearchPanel(onMap: true, mapActions: actions,
-              onMapBack: widget.embedded ? null : () => Navigator.of(context).maybePop()))))));
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              MarketplaceSearchPanel(onMap: true, mapActions: actions,
+                lockedGovernorateCode: widget.lockedGovernorateCode,
+                onMapBack: widget.embedded ? null : () => Navigator.of(context).maybePop()),
+              if (widget.scopeControl case final control?) control,
+            ]))))));
   }
 }

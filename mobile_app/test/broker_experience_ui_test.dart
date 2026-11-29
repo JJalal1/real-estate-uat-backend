@@ -344,7 +344,7 @@ void main() {
     expect(auth.savedPrivateProfile, {'name': 'محمد أحمد علي صالح'});
   });
 
-  testWidgets('verified broker opens work and separate general and support message tabs', (tester) async {
+  testWidgets('verified broker keeps support under Account and opens ordinary messages directly', (tester) async {
     await _pump(tester, const AppShellScreen(), BrokerTestRepository(), overrides: [
       supportRepositoryProvider.overrideWithValue(_BrokerSupportInbox()),
       offlineConnectionProvider.overrideWith((_) => OfflineConnectionController()..online()),
@@ -373,31 +373,27 @@ void main() {
     expect(find.descendant(of: account, matching: find.text('تصفّح العقارات')), findsOneWidget);
     expect(find.descendant(of: account, matching: find.text('لوحة العمل')), findsNothing);
     expect(find.descendant(of: account, matching: find.text('إدارة العملاء')), findsNothing);
+    final supportEntry = find.text('المساعدة والدعم');
+    await tester.scrollUntilVisible(supportEntry, 140,
+        scrollable: find.descendant(of: account, matching: find.byType(Scrollable)).first);
+    await Scrollable.ensureVisible(tester.element(supportEntry), alignment: 0.6);
+    await tester.pumpAndSettle();
+    expect(supportEntry.hitTestable(), findsOneWidget);
+    expect(find.text('رسائل دعم غير مقروءة (2)'), findsOneWidget);
     await openTab('الرسائل');
-    final tabs = find.byType(TabBar);
-    expect(tabs, findsOneWidget);
+    expect(find.byType(TabBar), findsNothing);
     expect(find.text('كل الحالات'), findsOneWidget);
     expect(find.text('عميل تجريبي'), findsOneWidget);
     expect(find.text('إدارة العملاء'), findsNothing);
-    final supportTab = find.descendant(of: tabs, matching: find.text('محادثات الدعم'));
-    expect(supportTab, findsOneWidget);
-    expect(find.descendant(of: tabs, matching: find.text('2')), findsOneWidget);
-    final supportConversation = find.text('محادثة سابقة مع الدعم');
-    expect(supportConversation.hitTestable(), findsNothing);
+    expect(find.text('محادثات الدعم'), findsNothing);
+    expect(find.text('محادثة سابقة مع الدعم'), findsNothing);
 
     final filter = find.byKey(const ValueKey('broker-message-filter-appointment_set'));
     await tester.tap(filter);
     await tester.pumpAndSettle();
     expect(tester.widget<ChoiceChip>(filter).selected, isTrue);
-    await tester.tap(supportTab);
-    await tester.pumpAndSettle();
-    expect(supportConversation.hitTestable(), findsOneWidget);
-    expect(find.text('عميل تجريبي').hitTestable(), findsNothing);
-
-    await tester.tap(find.descendant(of: tabs, matching: find.text('المحادثات')));
-    await tester.pumpAndSettle();
-    expect(find.text('عميل تجريبي').hitTestable(), findsOneWidget);
-    expect(supportConversation.hitTestable(), findsNothing);
+    await openTab('حسابي');
+    await openTab('الرسائل');
     expect(tester.widget<ChoiceChip>(filter).selected, isTrue);
     expect(tester.takeException(), isNull);
   });
@@ -411,6 +407,10 @@ void main() {
     expect(find.text('للإيجار'), findsOneWidget);
     expect(find.text('للبيع'), findsOneWidget);
     expect(find.text('عقارات للإيجار'), findsOneWidget);
+    nav.onSelected(2);
+    await tester.pumpAndSettle();
+    expect(find.byType(TabBar), findsNothing);
+    expect(find.text('محادثات الدعم'), findsNothing);
   });
   testWidgets('availability starts empty and confirms only chosen listing IDs', (tester) async {
     final repo = BrokerTestRepository();

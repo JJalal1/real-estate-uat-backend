@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 use Tests\Concerns\ConfirmsListingImages;
@@ -163,17 +164,42 @@ class Stage9ListingReviewApiTest extends TestCase
         $this->withHeaders($agent)->postJson("$activity/return", [
             'reason' => $note, 'candidate_property_id' => $new,
         ])->assertConflict();
-        $this->withHeaders($agent)->postJson("$activity/return", [
-            'reason' => $note, 'candidate_property_id' => $previous,
-        ])->assertOk()->assertJsonPath('data.review_status', 'returned_for_correction');
+        $payload = ['reason' => $note, 'candidate_property_id' => $previous];
+        $this->withHeaders($agent)->postJson("$activity/return", $payload)
+            ->assertOk()->assertJsonPath('data.review_status', 'returned_for_correction');
+        $this->withHeaders($agent)->postJson("$activity/return", $payload)
+            ->assertOk()->assertJsonPath('data.review_status', 'returned_for_correction');
+        $this->withHeaders($agent)->postJson("$activity/return", ['reason' => $note])->assertConflict();
         $this->withHeaders($advertiser)->getJson('/api/notifications')->assertOk()
             ->assertJsonPath('data.0.body', $note)->assertJsonPath('data.0.data.previous_property_id', $previous);
         $decision = "/api/support/listing-decisions/$new";
         $this->withHeaders($originalOwner)->getJson($decision)->assertNotFound();
+        $this->withHeaders($advertiser)->postJson("/api/properties/$new", [
+            'description' => 'تم توضيح رقم الوحدة في الإعلان.',
+        ])->assertOk()->assertJsonPath('data.review_status', 'returned_for_correction');
         $this->withHeaders($advertiser)->getJson($decision)->assertOk()
-            ->assertJsonPath('data.reason', $note)->assertJsonPath('data.previous_property_id', $previous);
-        $appeal = $this->withHeaders($advertiser)->postJson("$decision/review")->assertOk()->json('data.id');
-        $this->withHeaders($advertiser)->postJson("$decision/review")->assertOk()->assertJsonPath('data.id', $appeal);
+            ->assertJsonPath('data.reason', $note)->assertJsonPath('data.previous_property_id', $previous)
+            ->assertJsonPath('data.support_case_id', null);
+        $this->withHeaders($advertiser)->postJson("$decision/review")->assertUnprocessable();
+        $this->assertDatabaseCount('support_cases', 0);
+        $message = ['body' => 'هل يمكنني إرفاق صورة لتوضيح رقم الوحدة؟', 'client_key' => (string) Str::uuid()];
+        $appeal = $this->withHeaders($advertiser)->postJson("$decision/review", $message)->assertOk()->json('data.id');
+        $this->withHeaders($advertiser)->postJson("$decision/review", $message)->assertOk()
+            ->assertJsonPath('data.id', $appeal);
+        $this->assertDatabaseCount('support_cases', 1);
+        $this->assertDatabaseCount('support_case_messages', 1);
+        $this->assertDatabaseHas('support_case_messages', ['support_case_id' => $appeal, 'body' => $message['body']]);
+        $this->withHeaders($advertiser)->getJson($decision)->assertOk()->assertJsonPath('data.support_case_id', $appeal);
+        Property::query()->whereKey($previous)->update(['availability_status' => 'sold']);
+        $this->withHeaders($advertiser)->getJson($decision)->assertOk()
+            ->assertJsonPath('data.reason', $note)->assertJsonPath('data.previous_property_id', null);
+        Property::query()->whereKey($previous)->update(['availability_status' => 'available']);
+        $this->withHeaders($advertiser)->postJson("/api/properties/$new/submit")->assertOk();
+        $newNote = 'أضف صورة واضحة للواجهة.';
+        $this->withHeaders($agent)->postJson("$activity/return", ['reason' => $newNote])->assertOk();
+        $this->withHeaders($advertiser)->getJson($decision)->assertOk()
+            ->assertJsonPath('data.reason', $newNote)->assertJsonPath('data.previous_property_id', null)
+            ->assertJsonPath('data.support_case_id', $appeal);
     }
 
     #[DataProvider('duplicateAdvertisers')]

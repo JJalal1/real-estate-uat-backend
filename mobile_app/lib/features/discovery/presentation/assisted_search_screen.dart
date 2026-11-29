@@ -20,10 +20,19 @@ import '../../map/presentation/map_screen.dart';
 import '../../properties/domain/saved_property_search.dart';
 
 class AssistedSearchScreen extends ConsumerStatefulWidget {
-  const AssistedSearchScreen({this.savedSearch, this.initialMapMode = false, this.entryFilters, super.key});
+  const AssistedSearchScreen({
+    this.savedSearch,
+    this.initialMapMode = false,
+    this.entryFilters,
+    this.lockedGovernorateCode,
+    this.allowListingCreation = true,
+    super.key,
+  });
   final SavedPropertySearch? savedSearch;
   final bool initialMapMode;
   final SmartSearchFilters? entryFilters;
+  final String? lockedGovernorateCode;
+  final bool allowListingCreation;
   @override
   ConsumerState<AssistedSearchScreen> createState() => _AssistedSearchState();
 }
@@ -37,7 +46,12 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
   late final VoiceCaptureController _capture;
   String _voiceDraft = '', _voiceRestoration = '', _voiceVisibleText = '';
   int _voiceTurn = 0;
-  SmartSearchSession get _session => ref.read(smartSearchSessionProvider.notifier);
+  StateNotifierProvider<SmartSearchSession, SmartSearchState> get _sessionProvider {
+    final code = widget.lockedGovernorateCode;
+    return code == null ? smartSearchSessionProvider : scopedSmartSearchSessionProvider(code);
+  }
+
+  SmartSearchSession get _session => ref.read(_sessionProvider.notifier);
   late SmartSearchSession _journeySession;
   late final int? _entryActor;
   late final int _entryEpoch;
@@ -101,28 +115,28 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
 
   Future<void> _send() async {
     final text = _description.text.trim();
-    final state = ref.read(smartSearchSessionProvider);
+    final state = ref.read(_sessionProvider);
     if (_journeyEnded || !_journeySession.isCurrentJourney(_journey) || text.isEmpty || _capture.active || state.interpreting ||
       (state.started && state.aiError == null && state.draftText.isEmpty && text == state.lastRequest)) { return; }
     if (text.length > 5000) { setState(() => _capture.error = 'النص أطول من 5000 حرف. اختصره قبل البحث.'); return; }
     FocusScope.of(context).unfocus();
     _capture.clearError();
     _session.setDraftText(text);
-    await ref.read(smartSearchSessionProvider.notifier).interpret(text);
+    await ref.read(_sessionProvider.notifier).interpret(text);
   }
 
   String get _pendingComposerText {
-    final state = ref.read(smartSearchSessionProvider);
+    final state = ref.read(_sessionProvider);
     final text = _description.text;
     // The accepted request stays visible until the user writes a new draft.
     return state.started && state.draftText.isEmpty && text.trim() == state.lastRequest ? '' : text;
   }
 
   Future<void> _voice({bool retry = false}) async {
-    if (_journeyEnded || !_journeySession.isCurrentJourney(_journey) || _capture.active || ref.read(smartSearchSessionProvider).interpreting) return;
+    if (_journeyEnded || !_journeySession.isCurrentJourney(_journey) || _capture.active || ref.read(_sessionProvider).interpreting) return;
     if (retry && !_capture.canRetry) return;
     FocusScope.of(context).unfocus();
-    final revision = ref.read(smartSearchSessionProvider).revision;
+    final revision = ref.read(_sessionProvider).revision;
     _voiceRestoration = _description.text;
     _voiceDraft = _pendingComposerText;
     if (_description.text != _voiceDraft) _description.text = _voiceDraft;
@@ -140,7 +154,7 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
         ? appendDictation(_voiceDraft, _capture.stablePreview)
         : _capture.error != null && _capture.preview.trim().isNotEmpty
           ? appendDictation(_voiceDraft, _capture.preview) : _voiceRestoration;
-    } else if (revision == ref.read(smartSearchSessionProvider).revision && ModalRoute.of(context)?.isCurrent != false) {
+    } else if (revision == ref.read(_sessionProvider).revision && ModalRoute.of(context)?.isCurrent != false) {
       final combined = appendDictation(_voiceDraft, text);
       _description.text = combined; _session.setDraftText(combined);
       if (combined.length > 5000) {
@@ -177,7 +191,7 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
     final owner = _session, journey = _journey, epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final next = await AppBottomSheet.show<Object>(context,
       builder: (sheetContext) => SmartSearchFilterEditor(
-         initial: ref.read(smartSearchSessionProvider).filters,
+         initial: ref.read(_sessionProvider).filters,
         rangesFirst: mapActions != null,
         extraActions: mapActions == null ? null : Wrap(spacing: 8, children: [
           TextButton.icon(key: const ValueKey('map-filter-draw-area'),
@@ -292,7 +306,7 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
 
   Widget _contents(BuildContext context) {
     if (!_ready) return const Scaffold(body:Center(child:CircularProgressIndicator()));
-    final state = ref.watch(smartSearchSessionProvider), theme = Theme.of(context);
+    final state = ref.watch(_sessionProvider), theme = Theme.of(context);
     final location = ref.watch(homeLocationProvider);
     final regions = ref.watch(homeLocationsProvider).asData?.value ?? const <HomeLocation>[];
     ref.listen(authControllerProvider, (previous, next) {
@@ -310,7 +324,7 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
         });
       }
     });
-    ref.listen<SmartSearchState>(smartSearchSessionProvider, (before, after) {
+    ref.listen<SmartSearchState>(_sessionProvider, (before, after) {
       if (_journeyEnded) return;
       if (_capture.active && before?.revision != after.revision) _cancelVoice();
       // Only consume the exact draft that was accepted. Manual changes and
@@ -332,14 +346,16 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
       return Directionality(textDirection:TextDirection.rtl,child:Scaffold(
       body:SafeArea(bottom: false, child: MapScreen(key: ValueKey(('assisted-search-map', mapActor, mapEpoch, mapJourney)),
         sharedSearchJourney:true, toolbarAboveMap:true, collapseResults: true,
+        searchSessionProvider: _sessionProvider, allowListingCreation: widget.allowListingCreation,
+        lockedGovernorateCode: widget.lockedGovernorateCode,
         cameraCenterHint: mapSearchInitialCamera(state.filters, location, regions),
         searchToolbarBuilder: (_, actions) => _mapToolbar(state, actions),
         onShowList:_showList, onSmartSearch:_focusAssistant,
         onMapInteraction: _closeMapEditor,
         isJourneyCurrent: () => mounted && !_journeyEnded && mapJourney != 0 &&
           _journey == mapJourney && mapOwner.isCurrentJourney(mapJourney) && _visibleActor == mapActor && _visibleEpoch == mapEpoch &&
-          identical(mapOwner, _journeySession) && identical(mapOwner, ref.read(smartSearchSessionProvider.notifier)))))); }
-    final controller = ref.read(smartSearchSessionProvider.notifier);
+          identical(mapOwner, _journeySession) && identical(mapOwner, ref.read(_sessionProvider.notifier)))))); }
+    final controller = ref.read(_sessionProvider.notifier);
     return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
       appBar: AppAppBar(title: 'البحث الذكي', actions: [
         IconButton(key: const ValueKey('smart-search-reset'), tooltip: 'بدء بحث جديد', onPressed: () {

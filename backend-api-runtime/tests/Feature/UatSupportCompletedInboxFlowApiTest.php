@@ -73,6 +73,9 @@ class UatSupportCompletedInboxFlowApiTest extends TestCase
         ])->assertCreated()->json('data.id');
         $task = SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $caseId)->sole();
         $task->forceFill(['created_at' => now()->subMinutes(59)])->save();
+        $this->withHeaders($worker)->getJson('/api/admin/workspace/tasks?scope=inbox')
+            ->assertOk()->assertJsonPath('data.0.id', $task->id)
+            ->assertJsonPath('data.0.last_message_preview', 'أحتاج مساعدة بخصوص الإعلان.');
         SupportTask::query()->create([
             'source_type' => 'account_verification', 'source_id' => 987,
             'subject' => 'طلب تحقق قديم', 'status' => 'new', 'priority' => 'normal', 'support_team_id' => $team,
@@ -118,6 +121,16 @@ class UatSupportCompletedInboxFlowApiTest extends TestCase
             ->assertJsonPath('data.open_tickets', 1);
         $this->withHeaders($worker)->getJson($scope.'&scope=open_tickets')
             ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $task->id);
+
+        $this->withHeaders($worker)->patchJson("/api/admin/support/cases/$caseId/status", [
+            'status' => 'resolved',
+        ])->assertOk();
+        $this->withHeaders($worker)->getJson('/api/admin/workspace/support-messages')
+            ->assertOk()->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.customer_case_id', $caseId)
+            ->assertJsonPath('data.0.status', 'completed');
+        $this->withHeaders($otherWorker)->getJson('/api/admin/workspace/support-messages')
+            ->assertOk()->assertJsonPath('meta.total', 0);
     }
 
     private function putAgentInFallback(User $agent): int

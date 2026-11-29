@@ -40,7 +40,8 @@ class SupportRepository {
   }
 
   Future<SupportCasePage> mine({int page = 1, int perPage = 30}) =>
-      _casePage('/support/cases/mine', page: page, perPage: perPage, maxPerPage: 50);
+      _casePage('/support/cases/mine', page: page, perPage: perPage, maxPerPage: 50,
+          filters: const {'view': 'conversations'});
 
   Future<SupportCaseDetails> details(int caseId) async {
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
@@ -67,8 +68,10 @@ class SupportRepository {
       _casePost('/admin/support/cases/$caseId/report-decision',
           data: {'decision': decision, 'reason': reason.trim()});
 
-  Future<SupportCaseDetails> reviewListingDecision(int listingId) =>
-      _casePost('/support/listing-decisions/$listingId/review');
+  Future<SupportCaseDetails> reviewListingDecision(
+    int listingId, String body, String clientKey, {String? attachment}
+  ) => _casePost('/support/listing-decisions/$listingId/review',
+      data: {'body': body.trim(), 'client_key': clientKey}, attachment: attachment);
 
   Future<SupportCaseDetails> reviewPublicationHold(int caseId) =>
       _casePost('/support/publication-holds/$caseId/review');

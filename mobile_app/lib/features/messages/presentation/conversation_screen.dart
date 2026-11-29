@@ -15,6 +15,7 @@ import '../../../core/theme/messaging_system_navigation.dart';
 import '../../../core/widgets/app_components.dart';
 import 'message_thread_card.dart';
 import 'conversation_profile_navigation.dart';
+import 'conversation_widgets.dart';
 import '../../broker/presentation/broker_activity.dart';
 import '../data/message_repository.dart';
 import '../data/message_typing_repository.dart';
@@ -436,12 +437,16 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
           ),
           if (_peerTyping && thread?.canSend == true)
             const Align(alignment: Alignment.centerRight, child: _TypingIndicator()),
-          SafeArea(
-              top: false,
-              child: Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Row(children: [
-                    PopupMenuButton<String>(tooltip: 'ردود سريعة', enabled: !_sending && !_loading && _error == null && thread?.canSend == true,
+          ConversationComposer(
+            controller: _controller,
+            focusNode: _composerFocus,
+            enabled: thread?.canSend == true && !_blocking,
+            sending: _sending,
+            maxLength: 2000,
+            onChanged: (text) => _typing.edited(text.trim().isNotEmpty),
+            onSend: _error == null ? _send : null,
+            sendKey: const ValueKey('broker-conversation-send'),
+            leading: PopupMenuButton<String>(tooltip: 'ردود سريعة', enabled: !_sending && !_loading && _error == null && thread?.canSend == true,
                       icon: const EbrokerIcon(Icons.quickreply_outlined, size: 22),
                       onSelected: _chooseQuickReply,
                       itemBuilder: (_) => [
@@ -450,35 +455,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                         const PopupMenuItem(value: 'شكرًا لتواصلك. سأراجع التفاصيل وأرد عليك.', child: Text('سأرد عليك')),
                         const PopupMenuItem(value: 'شكرًا لك. هل ما زلت مهتمًا بهذا العقار؟', child: Text('متابعة الاهتمام')),
                       ]),
-                    Expanded(
-                        child: TextField(
-                            controller: _controller,
-                            focusNode: _composerFocus,
-                            enabled: thread?.canSend == true && !_sending && !_blocking,
-                            minLines: 1,
-                            maxLines: 4,
-                            maxLength: 2000,
-                            decoration:
-                                const InputDecoration(hintText: 'اكتب رسالة...'),
-                            onChanged: (text) => _typing.edited(text.trim().isNotEmpty),
-                            onSubmitted: (_) => _send())),
-                    const SizedBox(width: 8),
-                    IconButton.filled(
-                        key: const ValueKey('broker-conversation-send'),
-                        tooltip: 'إرسال الرسالة',
-                        style: IconButton.styleFrom(fixedSize: const Size(46, 46),
-                          backgroundColor: scheme.primary,
-                          foregroundColor: scheme.onPrimary,
-                          shape: const CircleBorder()),
-                        onPressed: _sending || _blocking || _error != null || thread?.canSend != true ? null : _send,
-                        icon: _sending
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2))
-                            : const Icon(Icons.send_rounded, textDirection: TextDirection.rtl)),
-                  ]))),
+          ),
         ]),
       ),
     );
@@ -487,8 +464,6 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
 
   Widget _messageList() {
     final details = _details;
-    final scheme = Theme.of(context).colorScheme;
-    final darkMode = scheme.brightness == Brightness.dark;
     final messages = details?.messages ?? const <PrivateMessageItem>[];
     final actor = ref.watch(authControllerProvider).asData?.value?.id;
     final threadIds = {widget.threadId, if (details != null) details.thread.id};
@@ -571,37 +546,13 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
             ),
           );
         }
-        final fill = item.isMine
-            ? darkMode ? scheme.primaryContainer : scheme.primary
-            : scheme.surface;
-        final textColor = item.isMine
-            ? darkMode ? scheme.onPrimaryContainer : scheme.onPrimary
-            : scheme.onSurface;
-        return Align(
-          alignment: item.isMine
-              ? AlignmentDirectional.centerEnd
-              : AlignmentDirectional.centerStart,
-          child: Container(
-            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.74),
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-                color: fill,
-                border: Border.all(color: scheme.outlineVariant, width: .5),
-                borderRadius: BorderRadius.circular(8)),
-            child:
-                Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (item.listingPreview case final listing?) ...[
-                _ConversationListingPreview(listing: listing),
-                if (item.body.isNotEmpty) const SizedBox(height: 8),
-              ],
-              if (item.body.isNotEmpty) Text(item.body, style: TextStyle(fontSize: 14, height: 1.3, color: textColor)),
-              if (time != null) ...[
-                const SizedBox(height: 4),
-                Text(time, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: item.isMine ? textColor : scheme.onSurfaceVariant)),
-              ],
-            ]),
-          ),
+        return ConversationMessageBubble(
+          body: item.body,
+          mine: item.isMine,
+          createdAt: item.createdAt,
+          beforeBody: item.listingPreview == null
+              ? null
+              : _ConversationListingPreview(listing: item.listingPreview!),
         );
       },
     );

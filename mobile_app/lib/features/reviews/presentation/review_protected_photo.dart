@@ -19,15 +19,17 @@ final _reviewPhotoCacheProvider = Provider<ListingPhotoCache>((ref) {
 });
 
 class ReviewProtectedPhoto extends StatelessWidget {
-  const ReviewProtectedPhoto({required this.url, super.key});
+  const ReviewProtectedPhoto({required this.url, this.thumbnail = false, super.key});
   final String url;
+  final bool thumbnail;
   @override
-  Widget build(BuildContext context) => ViewportMedia(builder: (_) => _VisibleEvidence(url: url));
+  Widget build(BuildContext context) => ViewportMedia(builder: (_) => _VisibleEvidence(url: url, thumbnail: thumbnail));
 }
 
 class _VisibleEvidence extends ConsumerStatefulWidget {
-  const _VisibleEvidence({required this.url});
+  const _VisibleEvidence({required this.url, required this.thumbnail});
   final String url;
+  final bool thumbnail;
   @override
   ConsumerState<_VisibleEvidence> createState() => _VisibleEvidenceState();
 }
@@ -45,7 +47,8 @@ class _VisibleEvidenceState extends ConsumerState<_VisibleEvidence> {
     final actor = ref.watch(authControllerProvider).asData?.value;
     if (actor == null) {
       _lease?.close(); _lease = null; _cache = null; _future = null;
-      return const Center(child: Text('سجّل الدخول لعرض الصورة.'));
+      return Center(child: widget.thumbnail
+          ? const Icon(Icons.lock_outline) : const Text('سجّل الدخول لعرض الصورة.'));
     }
     final cache = ref.watch(_reviewPhotoCacheProvider);
     if (_lease == null || !identical(_cache, cache) || _url != widget.url) {
@@ -54,14 +57,23 @@ class _VisibleEvidenceState extends ConsumerState<_VisibleEvidence> {
       _future = _lease!.future;
     }
     return FutureBuilder<Uint8List>(future: _future, builder: (_, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-      Widget retry() => Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      if (snapshot.connectionState != ConnectionState.done) {
+        return Center(child: widget.thumbnail
+            ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
+            : const CircularProgressIndicator());
+      }
+      Widget retry() => widget.thumbnail
+          ? const Center(child: Icon(Icons.broken_image_outlined))
+          : Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
         const Text('تعذر تحميل الصورة.'),
         TextButton(onPressed: _reload, child: const Text('إعادة تحميل الصورة')),
       ]));
       if (snapshot.hasError || snapshot.data == null) return retry();
       return ClipRRect(borderRadius: BorderRadius.circular(AppRadii.control), child: Image.memory(snapshot.data!,
-        fit: BoxFit.contain, cacheWidth: 1200, errorBuilder: (_, __, ___) => retry()));
+        width: widget.thumbnail ? double.infinity : null,
+        height: widget.thumbnail ? double.infinity : null,
+        fit: widget.thumbnail ? BoxFit.cover : BoxFit.contain,
+        cacheWidth: widget.thumbnail ? 160 : 1200, errorBuilder: (_, __, ___) => retry()));
     });
   }
 }

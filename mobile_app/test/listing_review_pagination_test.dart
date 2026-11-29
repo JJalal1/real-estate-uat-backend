@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:real_estate_mobile/core/local/stage6_secure_session_store.dart';
 import 'package:real_estate_mobile/core/network/api_client.dart';
@@ -154,7 +155,7 @@ void main() {
     final reviewPage = find.byType(ListingReviewCaseScreen);
     expect(reviewPage, findsOneWidget);
     final caseList = find.descendant(of: reviewPage, matching: _verticalList);
-    final compare = find.text('قارن الإعلانين');
+    final compare = find.text('إعلان منشور للمقارنة · ١٠٦');
     await tester.scrollUntilVisible(compare, 180, scrollable: caseList);
     final aiBadge = find.widgetWithText(AppStatusBadge, 'تشابه رصده المساعد');
     expect(tester.widget<AppStatusBadge>(aiBadge).tone, AppStatusTone.info);
@@ -176,6 +177,106 @@ void main() {
     final request = wire.requests.singleWhere((request) => request.method == 'POST');
     expect(request.path, '/admin/listing-review/listings/107/reject-duplicate');
     expect(request.data, {'candidate_property_id': 106, 'reason': reason});
+    expect(tester.takeException(), isNull);
+  });
+
+  phase23WidgetTest('similarity correction retains comparison and typed reason through a failed confirmation', (tester) async {
+    final firstAttempt = Completer<void>();
+    var returnCount = 0;
+    final listing = {..._listing(107), 'review_status': 'under_review'};
+    final wire = _Wire((request) async {
+      if (request.path.endsWith('/queue')) return _page(1, [listing]);
+      if (request.path.endsWith('/return')) {
+        if (++returnCount == 1) {
+          await firstAttempt.future;
+          throw _failure(request, 503);
+        }
+        return {'data': <String, dynamic>{}};
+      }
+      return {
+        'data': {
+          ...listing,
+          'review_history': [
+            {'id': 50, 'action': 'submitted'},
+            {'id': 61, 'action': 'returned_for_correction', 'reason': 'ملاحظة من الدورة السابقة'},
+            {'id': 70, 'action': 'submitted'},
+          ],
+          'likely_duplicate_candidates': [
+            {'listing_id': 106, 'title': 'منزل للبيع', 'published': true, 'distance_m': 24},
+            {'listing_id': 105, 'title': 'منزل للبيع', 'review_status': 'submitted', 'distance_m': 24},
+          ],
+        },
+      };
+    });
+    final container = await _container(wire);
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, __) => const ListingReviewWorkspaceScreen()),
+      GoRoute(path: '/properties/:id', builder: (_, state) => Scaffold(
+        body: Text('details-${state.pathParameters['id']}'),
+      )),
+    ]);
+    addTearDown(router.dispose);
+    addTearDown(() async {
+      if (!firstAttempt.isCompleted) firstAttempt.complete();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+    await tester.pumpWidget(UncontrolledProviderScope(container: container,
+      child: MaterialApp.router(theme: AppTheme.light, routerConfig: router)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('متابعة التحقيق'));
+    await tester.pumpAndSettle();
+    final comparison = find.text('منزل للبيع · ١٠٦');
+    await tester.scrollUntilVisible(comparison, 180, scrollable: _verticalList.first);
+    expect(find.text('منزل للبيع · ١٠٥'), findsOneWidget);
+    expect(find.text('قيد المراجعة · ٢٤ متر'), findsOneWidget);
+    await tester.tap(comparison.hitTestable());
+    await tester.pumpAndSettle();
+    final previous = find.widgetWithText(AppButton, 'عرض الإعلان السابق');
+    await tester.scrollUntilVisible(previous, 150, scrollable: _verticalList.first);
+    await tester.pumpAndSettle();
+    await tester.tap(previous.hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('details-106'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('مقارنة الإعلانين'), findsOneWidget);
+
+    final correction = find.widgetWithText(AppButton, 'إرجاع بسبب التشابه');
+    await tester.ensureVisible(correction);
+    await tester.tap(correction.hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('مقارنة الإعلانين'), findsOneWidget);
+    final reason = find.byType(TextFormField);
+    const message = 'راجع موقع العقار وأضف صورة واضحة للواجهة.';
+    await tester.enterText(reason, message);
+    final confirm = find.byWidgetPredicate((widget) =>
+      widget is AppButton && widget.label == 'تأكيد الإرجاع');
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await pumpPhase23Request(tester);
+    expect(tester.widget<AppButton>(confirm).loading, isTrue);
+    expect(tester.widget<AppButton>(confirm).onPressed, isNull);
+    expect(returnCount, 1);
+
+    firstAttempt.complete();
+    await tester.pumpAndSettle();
+    expect(find.text(message), findsOneWidget);
+    expect(tester.widget<AppButton>(confirm).loading, isFalse);
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(find.byType(ListingReviewCaseScreen), findsNothing);
+    expect(find.text('مقارنة الإعلانين'), findsNothing);
+    final actions = wire.requests.where((request) => request.path.endsWith('/return')).toList();
+    expect(actions, hasLength(2));
+    for (final action in actions) {
+      expect(action.path, '/admin/listing-review/listings/107/return');
+      expect(action.data, {
+        'reason': message,
+        'candidate_property_id': 106,
+        'submission_review_id': 70,
+      });
+    }
     expect(tester.takeException(), isNull);
   });
 

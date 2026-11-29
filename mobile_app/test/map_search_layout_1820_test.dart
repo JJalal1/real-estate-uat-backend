@@ -4,14 +4,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:real_estate_mobile/core/theme/ebroker_design.dart';
+import 'package:real_estate_mobile/features/discovery/data/ai_repository.dart';
 import 'package:real_estate_mobile/features/discovery/data/marketplace_search_session.dart';
 import 'package:real_estate_mobile/features/discovery/data/marketplace_repository.dart';
+import 'package:real_estate_mobile/features/discovery/data/smart_search_session.dart';
 import 'package:real_estate_mobile/features/discovery/domain/smart_search_filters.dart';
 import 'package:real_estate_mobile/features/discovery/presentation/marketplace_search_panel.dart';
 import 'package:real_estate_mobile/features/map/presentation/map_screen.dart';
 import 'package:real_estate_mobile/features/properties/data/property_repository.dart';
 import 'package:real_estate_mobile/features/properties/domain/property_details.dart';
+import 'package:real_estate_mobile/features/support/data/support_workspace_repository.dart';
+import 'package:real_estate_mobile/features/support/domain/support_workspace_models.dart';
+import 'package:real_estate_mobile/features/support/presentation/support_map_screen.dart';
 import 'support/owner_ux_fixtures.dart';
+import 'support/wave3_fakes.dart' show Wave3AiFake;
 import 'wave2_home_search_test.dart' show Listings, PageResult;
 
 Future<void> _tap(WidgetTester tester, String key) async {
@@ -37,8 +43,89 @@ class _MapLifetimeCanvasState extends State<_MapLifetimeCanvas> {
   Widget build(BuildContext context) => const ColoredBox(color: Colors.teal);
 }
 
+class _DhamarTeam extends Fake implements SupportWorkspaceRepository {
+  @override
+  Future<SupportWorkspaceDashboard> dashboard() async =>
+      const SupportWorkspaceDashboard({'governorate_codes': ['DHAMAR']});
+}
+
 void main() {
   setUpAll(loadUxFixtures);
+
+  testWidgets('support map uses the marketplace layout with one governorate across tools and results', (tester) async {
+    PropertySummary listing(int id, String purpose) => PropertySummary(
+      id: id, title: 'عقار ذمار $id', type: 'house', purpose: purpose, price: 190000,
+      currency: 'YER', latitude: 14.55, longitude: 44.4,
+    );
+    final rows = [listing(12, 'rent'), listing(13, 'sale')];
+    final listings = Listings()..respond = (filters, _) async {
+      expect(filters['governorate_code'], 'DHAMAR');
+      return (rows.where((row) => filters['purpose'] == null ||
+        filters['purpose'] == row.purpose).toList(), false);
+    };
+    final ai = Wave3AiFake()..onRefine = (_, filters, revision) async => {
+      'revision': revision, 'filters': {...filters, 'governorate': 'تعز', 'governorate_code': 'TAIZ'},
+    };
+    late void Function(double, double, double, double) viewport;
+    List<int> pins = [];
+    final scope = uxContainer(user: uxUser(roles: ['support_agent']), extra: [
+      supportWorkspaceRepositoryProvider.overrideWithValue(_DhamarTeam()),
+      homeLocationsProvider.overrideWith((_) async => const [
+        HomeLocation(label: 'ذمار', governorate: 'ذمار', governorateCode: 'DHAMAR',
+          latitude: 14.5428, longitude: 44.4051),
+        HomeLocation(label: 'تعز', governorate: 'تعز', governorateCode: 'TAIZ',
+          latitude: 13.58, longitude: 44.02),
+      ]),
+      propertyRepositoryProvider.overrideWithValue(listings),
+      aiRepositoryProvider.overrideWithValue(ai),
+      sharedSearchMapBuilderProvider.overrideWithValue((_, markers, __, update) {
+        viewport = update;
+        pins = markers.map((row) => row.id).toList();
+        return const SizedBox.expand();
+      }),
+    ]);
+    await pumpUx(tester, scope, const SupportMapScreen());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('map-top-search-region')), findsOneWidget);
+    expect(find.byKey(const ValueKey('map-broker-add')), findsNothing);
+    expect(tester.widget<MapScreen>(find.byType(MapScreen)).cameraCenterHint?.latitude, 14.5428);
+    expect(pins, [12, 13]);
+    expect(find.text('٢ نتيجة'), findsOneWidget);
+
+    await _tap(tester, 'published-purpose-rent');
+    viewport(14.5, 44.35, 14.6, 44.45);
+    await tester.pumpAndSettle();
+    await scope.read(scopedMarketplaceMapResultsProvider('DHAMAR').notifier)
+      .applyDrawnArea('[[44.35,14.5],[44.45,14.5],[44.4,14.6],[44.35,14.5]]');
+    await tester.pumpAndSettle();
+    expect(listings.calls.last['purpose'], 'rent');
+    expect(pins, [12]);
+    expect(find.text('١ نتيجة'), findsOneWidget);
+    await _tap(tester, 'map-show-list');
+    expect(find.byKey(const ValueKey('map-full-result-12')), findsOneWidget);
+    expect(find.byKey(const ValueKey('map-full-result-13')), findsNothing);
+    expect(find.byKey(const ValueKey('map-full-list-return')), findsOneWidget);
+
+    await _tap(tester, 'map-full-list-return');
+    await _tap(tester, 'map-open-search');
+    await tester.enterText(find.byKey(const ValueKey('map-published-search-input')), 'تعز');
+    await _tap(tester, 'published-search-submit');
+    expect(listings.calls.last['governorate_code'], 'DHAMAR');
+    await _tap(tester, 'map-smart-search');
+    expect(find.byKey(const ValueKey('map-broker-add')), findsNothing);
+    await _tap(tester, 'map-open-search');
+    await tester.enterText(find.byKey(const ValueKey('smart-search-description')), 'أريد منزلاً في تعز');
+    await _tap(tester, 'smart-search-send');
+    expect(ai.requests.single.filters['governorate_code'], 'DHAMAR');
+    expect(listings.calls.last['governorate_code'], 'DHAMAR');
+    expect(scope.read(smartSearchSessionProvider).started, isFalse);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(listings.calls.last['governorate_code'], 'DHAMAR');
+    expect(scope.read(marketplaceMapResultsProvider).started, isFalse);
+    expect(tester.takeException(), isNull);
+    await closeUx(tester);
+  });
 
   testWidgets('fresh map shows both purposes without selecting either and keeps the property type', (tester) async {
     PropertySummary row(int id, String purpose, String type) => PropertySummary(

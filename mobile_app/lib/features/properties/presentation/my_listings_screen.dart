@@ -575,16 +575,17 @@ class _ListingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final state = showStatus ? _listingState(property) : null;
     final correction = _needsCorrection(property);
+    final state = showStatus || correction ? _listingState(property) : null;
     final reviewIssue = correction || _rejected(property);
     final inlineEdit = reviewIssue && onEdit != null;
     final reason = reviewIssue ? property.lastReviewReason?.trim() : null;
     final actions = _actions(inlineEdit: inlineEdit);
+    void openDecision() => context.push('/support/listing-decision/${property.id}');
     return ListingPropertyCard(
       property: property.toSummary(),
       price: property.price.toString(),
-      onTap: onOpen,
+      onTap: correction ? openDecision : onOpen,
       authenticatedImages: property.status != 'published',
       actionsMenu: actions.isEmpty ? null : ListingCardActionsMenu(actions: actions),
       badge: state == null ? null : AppStatusBadge(label: state.$1, tone: state.$2),
@@ -593,7 +594,7 @@ class _ListingCard extends StatelessWidget {
               reason: reason,
               correction: correction,
               onEdit: inlineEdit ? onEdit : null,
-              onReviewDecision: () => context.push('/support/listing-decision/${property.id}'),
+              onReviewDecision: openDecision,
             )
           : null,
     );
@@ -727,7 +728,7 @@ bool _published(PropertyDetails item) =>
     item.availabilityStatus == 'available';
 
 (String, AppStatusTone)? _listingState(PropertyDetails property) {
-  if (_needsCorrection(property)) return ('يحتاج تصحيح', AppStatusTone.warning);
+  if (_needsCorrection(property)) return ('أُعيد للتصحيح', AppStatusTone.warning);
   if (_rejected(property)) return ('مرفوض', AppStatusTone.error);
   if (_inReview(property)) return ('قيد المراجعة', AppStatusTone.info);
   return listingStatus(property.status, property.availabilityStatus, published: _published(property));

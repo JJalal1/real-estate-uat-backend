@@ -92,4 +92,18 @@ void main() {
 
     expect(notificationDestination(item), '/support/workspace/tasks/52');
   });
+
+  test('support reply opens the conversation from its scoped task', () {
+    const item = AppNotificationItem(
+      id: 5,
+      type: 'support_requester_reply',
+      title: 'رسالة جديدة إلى الدعم',
+      isRead: false,
+      entityType: 'support_task',
+      entityId: 53,
+      data: {'case_id': 114},
+    );
+
+    expect(notificationDestination(item), '/support/workspace/tasks/53?conversation=1');
+  });
 }

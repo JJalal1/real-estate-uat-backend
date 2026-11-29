@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
@@ -422,6 +421,9 @@ class _ListingReviewCaseScreenState
   Widget _body(_ReviewBundle bundle) {
     final item = bundle.detail;
     final isClaimed = item.reviewStatus == 'under_review';
+    final priorCorrections = item.reviewHistory
+        .where((entry) => entry.action == 'returned_for_correction' && entry.reason != null)
+        .toList(growable: false);
     final rejectedPhotos = item.images.where((image) => image.relevance == 'unrelated').length;
     final needsDuplicateReason = item.duplicateCheckStatus == 'needs_support' ||
         item.duplicateDetection != null || bundle.duplicates.isNotEmpty;
@@ -439,6 +441,16 @@ class _ListingReviewCaseScreenState
             ),
             children: [
               _listingSummary(item, isClaimed, hasCandidates: bundle.duplicates.isNotEmpty),
+              if (priorCorrections.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.s8),
+                _section('ملاحظات الإرجاع السابقة', [
+                  for (final entry in priorCorrections)
+                    ListTile(
+                      title: Text(entry.reason!),
+                      subtitle: entry.actorName == null ? null : Text(entry.actorName!),
+                    ),
+                ]),
+              ],
               if (bundle.duplicates.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.s12),
                 _duplicateSection(bundle, isClaimed),
@@ -496,7 +508,7 @@ class _ListingReviewCaseScreenState
                     ),
                 ]),
               ],
-              if (!isClaimed) ...[
+              if (item.reviewStatus == 'submitted') ...[
                 const SizedBox(height: AppSpacing.s12),
                 const AppInlineMessage(
                   title: 'استلم الطلب أولًا',
@@ -571,6 +583,7 @@ class _ListingReviewCaseScreenState
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(item.title, style: Theme.of(context).textTheme.titleLarge),
+              Text('إعلان ${arabicDigits('${item.id}')}'),
               AppStatusBadge(
                 label: isClaimed ? 'قيد التحقيق' : _reviewStatus(item.reviewStatus),
                 tone: isClaimed ? AppStatusTone.info : AppStatusTone.neutral,
@@ -582,6 +595,8 @@ class _ListingReviewCaseScreenState
               padding: const EdgeInsets.only(top: AppSpacing.s4),
               child: Text(identityHint, style: Theme.of(context).textTheme.bodySmall),
             ),
+          if (item.reason case final reason? when item.reviewStatus == 'returned_for_correction')
+            AppInlineMessage(title: 'بانتظار التصحيح', message: reason, tone: AppStatusTone.warning),
           const SizedBox(height: AppSpacing.s8),
           Wrap(
             spacing: AppSpacing.s8,
@@ -677,11 +692,16 @@ class _ListingReviewCaseScreenState
           for (final candidate in candidates)
             ListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(candidates.length == 1 ? 'قارن الإعلانين' : candidate.title),
-              subtitle: Text(candidates.length == 1
-                  ? '${candidate.title} · ${arabicDigits('${candidate.distanceM}')} متر'
-                  : '${arabicDigits('${candidate.distanceM}')} متر'),
-              trailing: const Icon(Icons.compare_arrows),
+              leading: SizedBox.square(
+                dimension: 52,
+                child: switch (candidate.imageUrl) {
+                  final String url => ReviewProtectedPhoto(url: url, thumbnail: true),
+                  null => const Icon(Icons.home_outlined),
+                },
+              ),
+              title: Text('${candidate.title} · ${arabicDigits('${candidate.listingId}')}'),
+              subtitle: Text('${candidate.publicationLabel} · ${arabicDigits('${candidate.distanceM}')} متر'),
+              trailing: const Icon(Icons.compare_arrows, semanticLabel: 'قارن الإعلانين'),
               onTap: _busy ? null : () => _openComparison(bundle.detail, candidate, isClaimed),
             ),
         ],
@@ -726,6 +746,8 @@ class _ListingReviewCaseScreenState
         candidate: candidate,
         canDecide: isClaimed,
         onPhoto: (photo) => _openGallery([photo], 0),
+        onReturnForCorrection: (comparisonContext) =>
+            _returnForCorrection(comparisonContext, listing, candidate: candidate),
       ));
     if (!mounted || !scope.isCurrent) return;
 
@@ -734,10 +756,8 @@ class _ListingReviewCaseScreenState
         await _linkCandidate(candidate);
       case ListingComparisonAction.reject:
         await _rejectDuplicate(candidate);
-      case ListingComparisonAction.returnForCorrection:
-        await _returnForCorrection(candidate: candidate);
-      case ListingComparisonAction.openPrevious:
-        await context.push('/properties/${candidate.listingId}');
+      case ListingComparisonAction.returnedForCorrection:
+        _finishDecision();
       case null:
         break;
     }
@@ -816,7 +836,7 @@ class _ListingReviewCaseScreenState
   Future<void> _chooseCorrection(_ReviewBundle bundle) async {
     final candidates = bundle.duplicates.where((item) => item.canRejectAsDuplicate).toList();
     if (candidates.isEmpty) {
-      await _returnForCorrection();
+      if (await _returnForCorrection(context, bundle.detail) && mounted) _finishDecision();
       return;
     }
     final scope = ref.read(accountRequestScopeProvider);
@@ -840,28 +860,45 @@ class _ListingReviewCaseScreenState
     );
     if (!mounted || !scope.isCurrent || selected == null) return;
     if (selected == 0) {
-      await _returnForCorrection();
+      if (await _returnForCorrection(context, bundle.detail) && mounted) _finishDecision();
       return;
     }
     await _openComparison(bundle.detail,
       candidates.firstWhere((item) => item.listingId == selected), true);
   }
 
-  Future<void> _returnForCorrection({ListingDuplicateCandidate? candidate}) async {
-    final reason = await _askReason(
-      title: 'إرجاع الإعلان للتصحيح',
-      hint: candidate == null
-          ? 'اكتب للمعلن تحديداً ما الذي يجب تعديله.'
-          : 'وضّح للمعلن وجه التشابه مع الإعلان رقم ${candidate.listingId} وما الذي يمكن توضيحه أو تصحيحه.',
-      minLength: 5,
+  Future<bool> _returnForCorrection(
+    BuildContext source,
+    ReviewListingDetail listing, {
+    ListingDuplicateCandidate? candidate,
+  }) async {
+    final scope = ref.read(accountRequestScopeProvider);
+    final repository = ref.read(listingReviewRepositoryProvider);
+    final listingId = listing.id;
+    final submissionReviewId = listing.latestSubmissionReviewId;
+    final returned = await showActorModalBottomSheet<bool>(
+      context: source,
+      ref: ref,
+      isScrollControlled: true,
+      useSafeArea: true,
+      isDismissible: false,
+      enableDrag: false,
+      builder: (_) => _CorrectionReasonSheet(
+        listingId: listingId,
+        candidateId: candidate?.listingId,
+        onConfirm: (reason) async {
+          scope.verify();
+          if (candidate == null) {
+            await repository.returnForCorrection(listingId, reason, submissionReviewId: submissionReviewId);
+          } else {
+            await repository.returnForCorrectionAgainst(listingId, candidate.listingId, reason,
+                submissionReviewId: submissionReviewId);
+          }
+          scope.verify();
+        },
+      ),
     );
-    if (reason == null || !mounted) return;
-    await _runDecision(() {
-      final repository = ref.read(listingReviewRepositoryProvider);
-      return candidate == null
-          ? repository.returnForCorrection(widget.listingId, reason)
-          : repository.returnForCorrectionAgainst(widget.listingId, candidate.listingId, reason);
-    });
+    return mounted && scope.isCurrent && returned == true;
   }
 
   Future<void> _reject() async {
@@ -988,9 +1025,7 @@ class _ListingReviewCaseScreenState
     setState(() => _busy = true);
     try {
       await action();
-      ref.invalidate(reviewQueueProvider);
-      ref.invalidate(publicationBlocksProvider);
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) _finishDecision();
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1001,6 +1036,125 @@ class _ListingReviewCaseScreenState
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  void _finishDecision() {
+    ref.invalidate(reviewQueueProvider);
+    ref.invalidate(publicationBlocksProvider);
+    Navigator.pop(context, true);
+  }
+}
+
+class _CorrectionReasonSheet extends StatefulWidget {
+  const _CorrectionReasonSheet({
+    required this.listingId,
+    required this.candidateId,
+    required this.onConfirm,
+  });
+
+  final int listingId;
+  final int? candidateId;
+  final Future<void> Function(String) onConfirm;
+
+  @override
+  State<_CorrectionReasonSheet> createState() => _CorrectionReasonSheetState();
+}
+
+class _CorrectionReasonSheetState extends State<_CorrectionReasonSheet> {
+  final _form = GlobalKey<FormState>();
+  final _reason = TextEditingController();
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirm() async {
+    if (_saving || !_form.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.onConfirm(_reason.text.trim());
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, true);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = friendlyApiError(error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+    textDirection: TextDirection.rtl,
+    child: PopScope(
+      canPop: !_saving,
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            16, 20, 16, 16 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Form(
+            key: _form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('إرجاع الإعلان للتصحيح', style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: AppSpacing.s8),
+                Text([
+                  'الإعلان ${arabicDigits('${widget.listingId}')}',
+                  if (widget.candidateId case final candidateId?)
+                    'الإعلان المشابه ${arabicDigits('$candidateId')}',
+                ].join(' · ')),
+                const SizedBox(height: AppSpacing.s12),
+                TextFormField(
+                  controller: _reason,
+                  enabled: !_saving,
+                  minLines: 3,
+                  maxLines: 5,
+                  maxLength: 2000,
+                  decoration: InputDecoration(
+                    labelText: 'ملاحظة للمعلن',
+                    hintText: widget.candidateId == null
+                        ? 'وضّح ما الذي يحتاج إلى تعديل.'
+                        : 'وضّح وجه التشابه وما الذي يحتاج إلى توضيح أو تصحيح.',
+                    counterText: '',
+                  ),
+                  validator: (value) => (value?.trim().length ?? 0) < 5
+                      ? 'اكتب سببًا واضحًا من 5 أحرف على الأقل.'
+                      : null,
+                ),
+                if (_error case final error?) ...[
+                  const SizedBox(height: AppSpacing.s8),
+                  AppInlineMessage(message: error, tone: AppStatusTone.error),
+                ],
+                const SizedBox(height: AppSpacing.s12),
+                AppButton(
+                  label: 'تأكيد الإرجاع',
+                  loading: _saving,
+                  onPressed: _saving ? null : _confirm,
+                ),
+                TextButton(
+                  onPressed: _saving ? null : () => Navigator.pop(context),
+                  child: const Text('إلغاء'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _PublicationBlocks extends ConsumerWidget {

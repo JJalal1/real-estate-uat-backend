@@ -4,6 +4,7 @@ namespace App\Services;
 use App\Models\SupportCase;
 use App\Models\SupportCaseEvent;
 use App\Models\SupportCaseMessage;
+use App\Models\SupportTask;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -57,14 +58,18 @@ class SupportCaseService
                 'last_activity_at'=>now(),
             ]);
             $actor = $initiator ?? $requester;
-            $this->message($case,$initiator ? null : $requester,$initiator ? 'system' : 'requester',false,$description);
+            $message = $this->message($case, $initiator ? null : $requester, $initiator ? 'system' : 'requester', false, $description, $intakeKey);
             $this->event($case,$actor,'created',null,'open',[
                 'kind'=>$kind,'target_type'=>$targetType,'target_id'=>$targetId,'reason_code'=>$reasonCode,
             ]);
             $this->audit->record($actor,'support.case_created',$case,[
                 'reference'=>$case->reference,'kind'=>$kind,'target_type'=>$targetType,'target_id'=>$targetId,
             ],$request,$requester->id);
-            return $this->projected($case->fresh());
+            $result = $this->projected($case->fresh());
+            if ($reviewTaskId !== null && $initiator === null) {
+                $this->notifyRequesterMessage($result, $requester, $message);
+            }
+            return $result;
         });
     }
 
@@ -89,30 +94,41 @@ class SupportCaseService
             $this->event($locked,$requester,'requester_replied',$from,$locked->status,['sla_due_at'=>$locked->sla_due_at?->toIso8601String()]);
             $this->audit->record($requester,'support.requester_replied',$locked,['reference'=>$locked->reference],$request,$requester->id);
             $result = $this->projected($locked->fresh());
-            if ($locked->channel !== 'assistant') {
-                $task = $locked->review_task_id
-                    ? \App\Models\SupportTask::find($locked->review_task_id)
-                    : \App\Models\SupportTask::where('source_type', $locked->kind === 'report' ? 'report' : 'support_ticket')->where('source_id',$locked->id)->first();
-                if ($task?->support_team_id) {
-                    $eligible = app(SupportTeamRoutingService::class)->eligibleAgents($task->source_type)
-                        ->where('team.id',$task->support_team_id);
-                    if ($task->assigned_to_user_id) $eligible->where('member.user_id',$task->assigned_to_user_id);
-                    else $eligible->where('member.is_available', true);
-                    $recipients = $eligible->pluck('member.user_id');
-                    $manager = DB::table('support_teams as t')->join('users as u','u.id','=','t.manager_user_id')
-                        ->where('t.id',$task->support_team_id)->where('t.is_active',true)->where('u.account_status','active')
-                        ->whereNotNull('u.phone_verified_at')->value('u.id');
-                    if ($manager && ($recipients->isEmpty() || (int)$manager === (int)$task->assigned_to_user_id)) $recipients->push($manager);
-                    foreach ($recipients->unique() as $recipient) {
-                        if ((int)$recipient === (int)$requester->id) continue;
-                        $this->notifications->create((int)$recipient, 'support_requester_reply','رد جديد من صاحب الطلب',
-                            'افتح المهمة للاطلاع على الرد.', 'support_task',$task->id,
-                            ['case_id'=>$locked->id,'task_id'=>$task->id,'message_id'=>$message->id]);
-                    }
-                }
-            }
+            $this->notifyRequesterMessage($result, $requester, $message);
             return $result;
         });
+    }
+
+    private function notifyRequesterMessage(SupportCase $case, User $requester, SupportCaseMessage $message): void
+    {
+        if ($case->channel === 'assistant') return;
+
+        $task = $case->review_task_id
+            ? SupportTask::find($case->review_task_id)
+            : SupportTask::query()->where('source_type', $case->kind === 'report' ? 'report' : 'support_ticket')
+                ->where('source_id', $case->id)->first();
+        if (!$task?->support_team_id) return;
+
+        $eligible = app(SupportTeamRoutingService::class)->eligibleAgents($task->source_type)
+            ->where('team.id', $task->support_team_id);
+        if ($task->assigned_to_user_id) {
+            $eligible->where('member.user_id', $task->assigned_to_user_id);
+        } else {
+            $eligible->where('member.is_available', true);
+        }
+        $recipients = $eligible->pluck('member.user_id');
+        $manager = DB::table('support_teams as t')->join('users as u', 'u.id', '=', 't.manager_user_id')
+            ->where('t.id', $task->support_team_id)->where('t.is_active', true)->where('u.account_status', 'active')
+            ->whereNotNull('u.phone_verified_at')->value('u.id');
+        if ($manager && ($recipients->isEmpty() || (int) $manager === (int) $task->assigned_to_user_id)) {
+            $recipients->push($manager);
+        }
+        foreach ($recipients->unique() as $recipient) {
+            if ((int) $recipient === (int) $requester->id) continue;
+            $this->notifications->create((int) $recipient, 'support_requester_reply', 'رسالة جديدة إلى الدعم',
+                'افتح المهمة للاطلاع على الرسالة.', 'support_task', $task->id,
+                ['case_id' => $case->id, 'task_id' => $task->id, 'message_id' => $message->id]);
+        }
     }
 
     public function start(User $actor, SupportCase $case, Request $request): SupportCase
@@ -193,7 +209,7 @@ class SupportCaseService
             $locked->forceFill($changes)->save();
             $this->event($locked,$actor,'status_changed',$from,$status);
             $this->audit->record($actor,'support.status_changed',$locked,['from'=>$from,'to'=>$status,'reference'=>$locked->reference],$request,$locked->requester_user_id);
-            if($locked->requester_user_id){$this->notifications->create((int)$locked->requester_user_id,'support_status','تم تحديث حالة الدعم',$decisionNote ?? 'تم تحديث حالة طلب الدعم الخاص بك.','support_case',$locked->id,['status'=>$status,'reference'=>$locked->reference]);}
+            if($locked->requester_user_id){$this->notifications->create((int)$locked->requester_user_id,'support_status','تم تحديث حالة الدعم',$decisionNote ?? 'تم تحديث حالة الدعم.','support_case',$locked->id,['status'=>$status,'reference'=>$locked->reference]);}
             return $this->projected($locked->fresh());
         });
     }

@@ -284,6 +284,7 @@ void main() {
         corrections: true, textScale: 2.1);
     expect(_card(1), findsOneWidget);
     expect(_card(2), findsNothing);
+    expect(find.text('أُعيد للتصحيح'), findsOneWidget);
     expect(find.text('ملاحظة المراجعة: وضّح موقع العقار'), findsOneWidget);
     await tester.tap(find.byTooltip('خيارات البطاقة'));
     await tester.pumpAndSettle();

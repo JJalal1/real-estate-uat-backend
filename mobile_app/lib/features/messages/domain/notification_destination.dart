@@ -30,9 +30,9 @@ String? notificationDestination(AppNotificationItem item) {
   if (item.entityType == 'property_platform_receivable') return '/broker/finance';
   if (item.entityType == 'support_task') {
     final taskId = item.entityId ?? item.supportTaskId;
-    return taskId != null && taskId > 0
-        ? '/support/workspace/tasks/$taskId'
-        : '/support/workspace';
+    if (taskId == null || taskId <= 0) return '/support/workspace';
+    final route = '/support/workspace/tasks/$taskId';
+    return item.type == 'support_requester_reply' ? '$route?conversation=1' : route;
   }
   final agreementId = item.agreementId ??
       (item.entityType == 'property_agreement' ? item.entityId : null);

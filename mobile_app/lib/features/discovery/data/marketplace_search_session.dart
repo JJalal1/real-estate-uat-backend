@@ -11,15 +11,19 @@ import 'governorate_map_scope.dart';
 import 'marketplace_repository.dart';
 import 'smart_search_session.dart';
 
-SmartSearchSession _results(Ref ref, {bool forMap = false}) {
+SmartSearchSession _results(Ref ref, {bool forMap = false, String? lockedGovernorateCode}) {
   ref.watch(authControllerProvider.select((value) =>
     (value.asData?.value?.id, Stage6SecureSessionStore.instance.sessionEpoch)));
   return SmartSearchSession(ref.watch(aiRepositoryProvider), ref.watch(propertyRepositoryProvider),
-    traceMapResults: forMap, retainMapRowsOnUnknownFailure: forMap);
+    traceMapResults: forMap, retainMapRowsOnUnknownFailure: forMap,
+    lockedGovernorateCode: lockedGovernorateCode);
 }
 final homeSearchResultsProvider = StateNotifierProvider<SmartSearchSession, SmartSearchState>(_results);
 final marketplaceMapResultsProvider = StateNotifierProvider<SmartSearchSession, SmartSearchState>(
   (ref) => _results(ref, forMap: true));
+final scopedMarketplaceMapResultsProvider =
+    StateNotifierProvider.family<SmartSearchSession, SmartSearchState, String>(
+  (ref, code) => _results(ref, forMap: true, lockedGovernorateCode: code));
 
 /// Home owns these fields. The optional map editor is a temporary child copy,
 /// never an alternative value for Home's query, criteria, or offline snapshot.
@@ -84,7 +88,7 @@ class MarketplaceSearchController extends StateNotifier<MarketplaceSearchUi> {
     if (onMap && map.snapshot.filters.hasMapArea) {
       criteria.remove('governorate'); criteria.remove('governorate_code');
     }
-    final place = GovernorateSearch.inRequest(text);
+    final place = _requestedProvince(text, onMap: onMap);
     final query = GovernorateSearch.listingFilters(text, place);
     if (preferMapScope) { query.remove('governorate'); query.remove('governorate_code'); }
     // The editor's explicit type/purpose applies to the ordinary keyword
@@ -94,8 +98,16 @@ class MarketplaceSearchController extends StateNotifier<MarketplaceSearchUi> {
     final filters = {...spatial, ...query, ...criteria};
     if (!preferMapScope) place?.applyTo(filters);
     if (words.isNotEmpty) filters['search'] = words;
-    return SmartSearchFilters.fromMap(filters);
+    final result = SmartSearchFilters.fromMap(filters);
+    return onMap ? map.constrainFilters(result) : result;
   }
+
+  GovernorateSearch? _requestedProvince(String text, {required bool onMap}) {
+    final place = GovernorateSearch.inRequest(text);
+    final locked = onMap ? map.lockedGovernorateCode : null;
+    return locked == null || place?.code == locked ? place : null;
+  }
+
   SmartSearchFilters suggestionFilters({bool onMap = false}) => _filters(text: uiFor(onMap: onMap).draftQuery, onMap: onMap);
   void restoreOfflineHomeCriteria(SmartSearchFilters filters) {
     if (state.active || state.criteria.values.isNotEmpty) return;
@@ -218,7 +230,7 @@ class MarketplaceSearchController extends StateNotifier<MarketplaceSearchUi> {
     final preferMapScope = onMap && criteriaChange && map.snapshot.filters.hasMapArea &&
         editor.draftQuery.trim() == editor.submittedQuery;
     var filters = _filters(text: editor.draftQuery, onMap: onMap, preferMapScope: preferMapScope);
-    final place = GovernorateSearch.inRequest(editor.draftQuery);
+    final place = _requestedProvince(editor.draftQuery, onMap: onMap);
     if (place != null && !preferMapScope && filters.hasMapArea) {
       filters = await GovernorateMapScope.reconcile(filters, place.code);
       if (!stillCurrent()) return;
@@ -284,15 +296,16 @@ class MarketplaceSearchController extends StateNotifier<MarketplaceSearchUi> {
     if (_mapActive) return _mapJourney;
     _mapActive = true;
     final token = ++_mapJourney;
-    final initial = filters == null ? _filters(text: state.draftQuery)
-      : SmartSearchFilters.fromMap(Map<String, dynamic>.from(filters.values));
+    final initial = map.constrainFilters(filters ?? _filters(text: state.draftQuery));
     final editor = filters == null
       ? MarketplaceSearchUi(draftQuery: state.draftQuery, submittedQuery: state.draftQuery.trim(),
           criteria: state.criteria, landUse: state.landUse, active: true)
       : MarketplaceSearchUi(draftQuery: initial.values['search']?.toString() ?? '',
           submittedQuery: initial.values['search']?.toString() ?? '', active: true,
           criteria: SmartSearchFilters.fromMap(Map<String, dynamic>.from(initial.values)
-            ..removeWhere((key, _) => SmartSearchFilters.mapFields.contains(key) || key == 'search')));
+            ..removeWhere((key, _) => SmartSearchFilters.mapFields.contains(key) ||
+                key == 'search' || (map.lockedGovernorateCode != null &&
+                    const ['governorate', 'governorate_code'].contains(key)))));
     state = state.copyWith(mapOpen: true, mapEditor: editor);
     _lastMapSubmit = initial.signature;
     // A settled Home result with exactly these criteria is already the first
@@ -338,6 +351,19 @@ final marketplaceSearchControllerProvider = StateNotifierProvider<MarketplaceSea
     refreshLocation: () => ref.read(discoveryLocationCoordinatorProvider).refreshForSearch());
   ref.listen(propertyDataRevisionProvider, (_, __) {
     if (controller.active) unawaited(controller.refreshActiveScopes());
+  });
+  return controller;
+});
+
+final scopedMarketplaceSearchControllerProvider =
+    StateNotifierProvider.family<MarketplaceSearchController, MarketplaceSearchUi, String>((ref, code) {
+  final map = ref.watch(scopedMarketplaceMapResultsProvider(code).notifier);
+  final controller = MarketplaceSearchController(
+    ref.watch(homeSearchResultsProvider.notifier), map, () => ref.read(homeLocationProvider));
+  ref.listen(propertyDataRevisionProvider, (_, __) {
+    if (controller.isMapJourneyCurrent(controller.mapJourneyToken)) {
+      unawaited(map.search(revalidate: true));
+    }
   });
   return controller;
 });

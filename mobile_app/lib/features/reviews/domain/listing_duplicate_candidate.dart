@@ -68,6 +68,13 @@ class ListingDuplicateCandidate {
   bool get canRejectAsDuplicate =>
       listingId > 0 && (published ?? (status == 'published'));
 
+  String get publicationLabel => canRejectAsDuplicate ? 'منشور' :
+      switch (reviewStatus) {
+        'submitted' || 'under_review' => 'قيد المراجعة',
+        'returned_for_correction' => 'أُعيد للتصحيح',
+        _ => 'غير منشور',
+      };
+
   factory ListingDuplicateCandidate.fromJson(Map<String, dynamic> json) {
     final rawSignals = json['signals'];
     return ListingDuplicateCandidate(

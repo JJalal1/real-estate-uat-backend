@@ -323,6 +323,76 @@ class UatSupportTeamAdministrationApiTest extends TestCase
         $this->withHeaders($agentHeaders)->getJson("$messages/$thread")->assertNotFound();
     }
 
+    public function test_team_directory_lists_contacts_before_messages_and_scopes_new_channels(): void
+    {
+        [$director, $owner] = $this->account('Director', '+967740520031', true);
+        [$manager, $managerHeaders] = $this->account('Team manager', '+967740520032');
+        [$agent, $agentHeaders] = $this->account('First agent', '+967740520033');
+        [$peer, $peerHeaders] = $this->account('Second agent', '+967740520034');
+        [$other, $otherHeaders] = $this->account('Other team', '+967740520035');
+        $base = '/api/admin/workspace';
+        $teams = [];
+        foreach (['DIRECTORY_ONE', 'DIRECTORY_TWO'] as $code) {
+            $province = Governorate::query()->create(['code' => $code, 'name_ar' => $code]);
+            $teams[] = $this->withHeaders($owner)->postJson("$base/teams", [
+                'governorate_id' => $province->id, 'name' => $code,
+            ])->assertCreated()->json('data.id');
+        }
+        foreach ([[$manager, $teams[0], true], [$agent, $teams[0], false],
+                    [$peer, $teams[0], false], [$other, $teams[1], false],
+                    [$manager, $teams[1], false]] as [$person, $team, $manages]) {
+            $this->withHeaders($owner)->putJson("$base/teams/$team/membership/{$person->id}", [
+                'manager' => $manages, 'agent' => !$manages,
+            ])->assertOk();
+        }
+
+        $contacts = "$base/staff-contacts?directory=1";
+        $messages = "$base/staff-messages";
+        $this->withHeaders($agentHeaders)->getJson($messages)->assertOk()->assertJsonCount(0, 'data');
+        $directory = collect($this->withHeaders($agentHeaders)->getJson($contacts)->assertOk()->json('data'))
+            ->pluck('channel', 'user_id');
+        $this->assertSame('team', $directory[$manager->id]);
+        $this->assertSame('peer', $directory[$peer->id]);
+        $this->assertSame('executive_direct', $directory[$director->id]);
+        $this->assertArrayNotHasKey($other->id, $directory->all());
+        $managerContacts = collect($this->withHeaders($managerHeaders)->getJson($contacts)->assertOk()
+            ->assertJsonFragment(['user_id' => $peer->id, 'channel' => 'team'])->json('data'));
+        $directorRows = $managerContacts->where('user_id', $director->id)->values();
+        $this->assertCount(1, $directorRows);
+        $this->assertSame('executive', $directorRows->first()['channel']);
+        $this->assertSame($teams[0], $directorRows->first()['team_id']);
+        $this->withHeaders($owner)->getJson($contacts)->assertOk()
+            ->assertJsonFragment(['user_id' => $manager->id, 'channel' => 'executive']);
+
+        $chat = $this->withHeaders($agentHeaders)->postJson($messages, [
+            'channel' => 'peer', 'team_id' => $teams[0], 'member_id' => $peer->id,
+        ])->assertOk()->assertJsonPath('data.other_user_id', $peer->id)->json('data.id');
+        $this->withHeaders($peerHeaders)->postJson($messages, [
+            'channel' => 'peer', 'member_id' => $agent->id,
+        ])->assertOk()->assertJsonPath('data.id', $chat);
+        $this->withHeaders($otherHeaders)->postJson($messages, [
+            'channel' => 'peer', 'member_id' => $agent->id,
+        ])->assertNotFound();
+        $this->withHeaders($otherHeaders)->getJson("$messages/$chat")->assertNotFound();
+        $this->withHeaders($agentHeaders)->postJson("$messages/$chat", [
+            'body' => 'متابعة مهام الفريق', 'client_key' => (string) Str::uuid(),
+        ])->assertOk()->assertJsonPath('data.last_message_mine', true);
+        $this->withHeaders($peerHeaders)->getJson($messages)->assertOk()
+            ->assertJsonPath('data.0.preview', 'متابعة مهام الفريق')
+            ->assertJsonPath('data.0.unread', 1);
+
+        $direct = $this->withHeaders($agentHeaders)->postJson($messages, [
+            'channel' => 'executive_direct', 'member_id' => $director->id,
+        ])->assertOk()->assertJsonPath('data.name', 'المدير العام')->json('data.id');
+        $this->withHeaders($owner)->postJson($messages, [
+            'channel' => 'executive_direct', 'member_id' => $agent->id,
+        ])->assertOk()->assertJsonPath('data.id', $direct);
+        $this->withHeaders($managerHeaders)->getJson("$messages/$direct")->assertNotFound();
+        DB::table('support_team_members')->where('support_team_id', $teams[0])
+            ->where('user_id', $peer->id)->delete();
+        $this->withHeaders($agentHeaders)->getJson("$messages/$chat")->assertNotFound();
+    }
+
     private function account(string $name, string $phone, bool $platformOwner = false): array
     {
         $user = User::factory()->create([

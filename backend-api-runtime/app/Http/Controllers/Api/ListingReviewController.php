@@ -156,12 +156,19 @@ class ListingReviewController extends Controller
         $v = $request->validate([
             'reason' => ['required', 'string', 'min:5', 'max:2000'],
             'candidate_property_id' => ['nullable', 'integer', 'min:1'],
+            'submission_review_id' => ['nullable', 'integer', 'min:1'],
         ]);
         return response()->json([
             'message' => 'Listing returned for correction.',
             'data' => $this->data(
-                $this->workflow->returnForCorrection($request->user(), $property, trim($v['reason']), $request,
-                    isset($v['candidate_property_id']) ? (int) $v['candidate_property_id'] : null),
+                $this->workflow->returnForCorrection(
+                    $request->user(),
+                    $property,
+                    trim($v['reason']),
+                    $request,
+                    isset($v['candidate_property_id']) ? (int) $v['candidate_property_id'] : null,
+                    isset($v['submission_review_id']) ? (int) $v['submission_review_id'] : null,
+                ),
                 false,
             ),
         ]);

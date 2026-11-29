@@ -12,6 +12,7 @@ import 'package:real_estate_mobile/core/widgets/app_components.dart';
 import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
+import 'package:real_estate_mobile/features/messages/data/unread_inbox_repository.dart';
 import 'package:real_estate_mobile/features/support/data/support_repository.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_admin_screen.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_center_screen.dart';
@@ -108,10 +109,14 @@ Future<void> _next(WidgetTester tester) async {
 
 void main() {
   testWidgets('help presents the FAQ, assistant and staff chat', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: SupportHelpScreen()));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [supportUnreadCountProvider.overrideWithValue(2)],
+      child: const MaterialApp(home: SupportHelpScreen()),
+    ));
     expect(find.text('الأسئلة الشائعة'), findsOneWidget);
     expect(find.text('اسأل المساعد الذكي'), findsOneWidget);
-    expect(find.text('تحدّث مع موظف الدعم'), findsOneWidget);
+    expect(find.text('محادثات الدعم'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
     expect(find.text('أرسل طلب للدعم'), findsNothing);
     expect(find.text('طلباتي'), findsNothing);
     expect(find.byType(ListTile), findsNWidgets(3));
@@ -123,7 +128,7 @@ void main() {
     final repository = container.read(supportRepositoryProvider);
     final mine = await repository.mine(page: 2);
     expect(wire.requests.last.path, '/support/cases/mine');
-    expect(wire.requests.last.queryParameters, {'page': 2, 'per_page': 30});
+    expect(wire.requests.last.queryParameters, {'view': 'conversations', 'page': 2, 'per_page': 30});
     expect(mine.currentPage, 2);
     expect(mine.total, 70);
     expect(mine.hasMore, isTrue);
