@@ -151,7 +151,7 @@ void main() {
     final claim = find.text('استلم');
     await tester.tap(claim);
     await tester.tap(claim);
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
 
     final label = find.text('جارٍ الاستلام…');
     expect(label, findsOneWidget);
@@ -165,7 +165,7 @@ void main() {
     expect(claim, findsOneWidget);
     await tester.tap(claim);
     await tester.tap(claim);
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
     expect(wire.requests.where((r) => r.path.endsWith('/claim')), hasLength(2));
 
     delayedClaim.complete();
@@ -202,14 +202,13 @@ void main() {
       container: container,
       child: MaterialApp(theme: AppTheme.light, home: const SupportMessagesScreen()),
     ));
-    await tester.pump();
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('تعذّر تحميل قائمة مديري الفريق'), findsOneWidget);
     expect(find.text('لا توجد محادثات مفتوحة.'), findsOneWidget);
 
     container.read(supportWorkspaceRevisionProvider.notifier).state++;
-    await tester.pump();
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
     expect(requestCount, 2);
     expect(find.textContaining('محادثة مستلمة'), findsWidgets);
 

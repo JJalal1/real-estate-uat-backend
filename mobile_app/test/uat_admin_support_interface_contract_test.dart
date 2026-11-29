@@ -62,7 +62,7 @@ void main() {
     expect(privateReports.contains('فتح وتسجيل الوصول'), isTrue);
     expect(supportUsers.contains('/admin/support?case='), isTrue);
     expect(
-      supportUsers.contains('فتح إجراءات الدعم المسموحة لك'),
+      supportUsers.contains('افتح محادثة الدعم أو البلاغ للاطلاع على الإجراءات المسموحة لك.'),
       isTrue,
     );
   });

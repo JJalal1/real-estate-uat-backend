@@ -714,8 +714,9 @@ class _ReceivableFollowUpScreenState
 
   Widget _body() {
     if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_error case final error?)
+    if (_error case final error?) {
       return _FinanceError(message: error, retry: _load);
+    }
     final details = _details;
     if (details == null) return const SizedBox.shrink();
     final taskId = details['task_id'];
