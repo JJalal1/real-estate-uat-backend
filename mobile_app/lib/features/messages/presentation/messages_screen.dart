@@ -17,6 +17,7 @@ import '../data/message_repository.dart';
 import '../data/unread_inbox_repository.dart';
 import '../domain/message_models.dart';
 import 'conversation_screen.dart';
+import 'conversation_profile_navigation.dart';
 import '../../support/presentation/support_center_screen.dart';
 
 class MessagesScreen extends ConsumerWidget {
@@ -334,6 +335,9 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
                         lastMessageIsMine: item.lastMessageIsMine,
                         lastMessageAt: item.lastMessageAt,
                         unreadCount: item.unreadCount,
+                        onProfileTap: item.otherUserId > 0
+                            ? () => openConversationParticipantProfile(context, ref, item.id)
+                            : null,
                         onTap: () async {
                           await Navigator.of(context).push<void>(
                             MaterialPageRoute<void>(

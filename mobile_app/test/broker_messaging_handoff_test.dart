@@ -251,6 +251,7 @@ void main() {
           await _mount(tester, broker, dark: dark, width: 320, scale: 2.4);
       expect(_classification, findsNothing);
       expect(_property, findsOneWidget);
+      expect(find.text('عرض الإعلان'), findsOneWidget);
       expect(find.text('قريب من الحديقة'), findsOneWidget);
       expect(find.text('عنوان الإعلان القديم'), findsNothing);
       expect(find.text('غير متاح'), findsNothing);
@@ -267,7 +268,7 @@ void main() {
       final icon = send.icon as Icon;
       expect(icon.icon, Icons.send_rounded);
       expect(icon.textDirection, TextDirection.rtl);
-      await tester.tap(_property);
+      await tester.tap(find.text('عرض الإعلان'));
       await tester.pumpAndSettle();
       expect(find.text('property-$_propertyId'), findsOneWidget);
       router.pop();
@@ -378,6 +379,33 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
   });
 
+  testWidgets('an older typing response still refreshes the open conversation', (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final broker = _Broker();
+    final typing = _Typing()..peer = true;
+    final messages = _Messages(broker);
+    await _mount(tester, broker, typing: typing, messages: messages);
+    final before = messages.detailLoads;
+    await tester.enterText(find.byType(TextField), 'نص قيد الكتابة');
+    await tester.pump(const Duration(milliseconds: 1250));
+    await tester.pump();
+    expect(_indicator, findsOneWidget);
+    messages.incoming.add({'id': 9, 'body': 'رسالة من الخادم السابق', 'sender_user_id': 2});
+    typing.peer = false;
+
+    for (var poll = 0; poll < 3; poll++) {
+      await tester.pump(const Duration(milliseconds: 1250));
+      await tester.pump();
+    }
+    expect(_indicator, findsNothing);
+    expect(find.text('رسالة من الخادم السابق'), findsOneWidget);
+    expect(find.text('هل يتاح الموقع؟'), findsOneWidget);
+    expect(find.text('نص قيد الكتابة'), findsOneWidget);
+    expect(messages.detailLoads, before + 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+  });
+
   testWidgets(
       'peer typing animates above the composer and clears on idle, send and route loss',
       (tester) async {
@@ -427,8 +455,13 @@ void main() {
     await tester.enterText(field, 'لم أرسل هذه الرسالة');
     await tester.pump(const Duration(milliseconds: 1900));
     expect(typing.writes.last, isTrue);
-    await tester.tap(_property);
+    final secondListingAction = find.descendant(
+      of: find.byKey(const ValueKey('conversation-property-88')),
+      matching: find.text('عرض الإعلان'),
+    );
+    await tester.tap(secondListingAction);
     await tester.pumpAndSettle();
+    expect(find.text('property-88'), findsOneWidget);
     expect(typing.writes.last, isFalse);
     final polls = typing.polls;
     await tester.pump(const Duration(seconds: 5));

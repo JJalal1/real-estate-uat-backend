@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_error_message.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/data/auth_repository.dart';
@@ -27,6 +28,9 @@ final propertyRepositoryProvider = Provider<PropertyRepository>((ref) {
 /// Incremented after a successful listing mutation so every dependent screen
 /// refreshes without retaining stale family-provider results.
 final propertyDataRevisionProvider = StateProvider<int>((ref) => 0);
+
+String propertySaiErrorMessage(Object error) =>
+    error is PropertySaiIssue ? error.message : friendlyApiError(error);
 
 const _categorySpecificFilters = {
   'min_parking_spaces', 'has_separate_majlis', 'has_majlis_bathroom',
@@ -204,8 +208,11 @@ class PropertyRepository {
     final response = await _dio.get<Map<String, dynamic>>('/listing-sai-policy',
       queryParameters: {'purpose': purpose, 'sai_policy_version': 2}, options: await _auth.requiredAuthOptions());
     final data = response.data?['data'];
-    if (data is! Map<String, dynamic>) throw StateError('Invalid listing policy.');
-    return PropertySaiManagement.fromJson(data);
+    if (data is! Map<String, dynamic>) throw PropertySaiIssue.invalidPolicy;
+    final policy = PropertySaiManagement.fromJson(data);
+    if (policy.policyVersion != 2) throw PropertySaiIssue.unsupportedPolicy;
+    if (policy.purpose != purpose) throw PropertySaiIssue.invalidPolicy;
+    return policy;
   }
 
   Future<(List<PropertySummary>, bool)> searchListings(Map<String, dynamic> filters, {int page = 1, CancelToken? cancelToken, bool refresh = false}) async {
@@ -291,7 +298,19 @@ class PropertyRepository {
     String? choiceBasis,
   }) async {
     final basis = choiceBasis?.split('|');
-    if (basis == null || basis.length != 3) throw StateError('راجع سعر الإعلان وعملته ثم اختر السعي.');
+    if (basis == null || basis.length != 3) throw PropertySaiIssue.invalidBasis;
+    final amount = double.tryParse(basis[2]);
+    if (listingSaiBasis(basis[0], basis[1], amount) != choiceBasis) {
+      throw PropertySaiIssue.invalidBasis;
+    }
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    // Earlier servers accept the PUT but ignore the version and selection fields.
+    // Verify the current server's capability before it can store older terms.
+    await saiPolicy(basis[0]);
+    final options = await _auth.requiredAuthOptions();
+    if (Stage6SecureSessionStore.instance.sessionEpoch != epoch) {
+      throw StateError('ACCOUNT_CHANGED');
+    }
     final response = await _dio.put<Map<String, dynamic>>(
       '/properties/$propertyId/sai',
       data: <String, dynamic>{
@@ -306,14 +325,18 @@ class PropertyRepository {
         if (platformTermsDecision != null)
           'platform_terms_decision': platformTermsDecision,
       },
-      options: await _auth.requiredAuthOptions(),
+      options: options,
     );
+    if (Stage6SecureSessionStore.instance.sessionEpoch != epoch) {
+      throw StateError('ACCOUNT_CHANGED');
+    }
     final result = PropertySaiEnvelope.fromResponse(response.data);
     final saved = result.management;
     final value = amountType == 'fixed' ? fixedAmount : brokerRatePercent;
-    if (saved == null || !saved.confirmedFor(basis[0], basis[1], double.tryParse(basis[2])) ||
+    if (saved != null && saved.policyVersion != 2) throw PropertySaiIssue.unsupportedPolicy;
+    if (saved == null || !saved.confirmedFor(basis[0], basis[1], amount) ||
         saved.selectionAmountType != amountType || saved.selectedValue != value) {
-      throw StateError('لم يؤكد الخادم اختيار السعي الحالي. راجع السعر وأعد المحاولة.');
+      throw PropertySaiIssue.confirmationMismatch;
     }
     return result;
   }

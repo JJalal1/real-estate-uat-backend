@@ -43,7 +43,13 @@ class MessageTypingRepository {
       throw StateError('ACCOUNT_CHANGED');
     }
     final data = response.data?['data'];
+    int? lastMessageId;
+    if (data is Map && data.containsKey('last_message_id')) {
+      final cursor = data['last_message_id'];
+      // An empty conversation on a compatible server has a null cursor.
+      lastMessageId = cursor == null ? 0 : int.tryParse('$cursor');
+    }
     return (typing: data is Map && data['other_typing'] == true,
-      lastMessageId: data is Map ? int.tryParse('${data['last_message_id']}') : null);
+      lastMessageId: lastMessageId);
   }
 }

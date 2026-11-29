@@ -178,6 +178,16 @@ class PropertySaiEnvelope {
   }
 }
 
+enum PropertySaiIssue implements Exception {
+  unsupportedPolicy('خدمة السعي على الخادم تحتاج إلى تحديث. أعد المحاولة بعد تحديث الخدمة.'),
+  invalidPolicy('تعذر التحقق من سياسة السعي الحالية. أعد تحميلها قبل المتابعة.'),
+  invalidBasis('راجع سعر الإعلان وعملته ثم اختر السعي مرة أخرى.'),
+  confirmationMismatch('لم يؤكد الخادم اختيار السعي الحالي. راجع السعر والسعي، ثم أعد المحاولة.');
+
+  const PropertySaiIssue(this.message);
+  final String message;
+}
+
 double _asDouble(dynamic value) => _asDoubleOrNull(value) ?? 0;
 
 double? _asDoubleOrNull(dynamic value) {

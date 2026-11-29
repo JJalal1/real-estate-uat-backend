@@ -11,6 +11,7 @@ import '../../account/data/account_request_scope.dart';
 import '../../account/data/auth_controller.dart';
 import '../../community/data/community_repository.dart';
 import '../../community/presentation/community_dialogs.dart';
+import '../../messages/presentation/message_thread_card.dart';
 import '../../properties/data/property_repository.dart';
 import '../../properties/domain/property_details.dart';
 import '../data/broker_repository.dart';
@@ -91,8 +92,11 @@ class _BrokerDirectoryScreenState extends ConsumerState<BrokerDirectoryScreen> {
 }
 
 class BrokerPublicProfileScreen extends ConsumerStatefulWidget {
-  const BrokerPublicProfileScreen({required this.id, super.key});
+  const BrokerPublicProfileScreen({required this.id, super.key}) : _participant = null;
+  BrokerPublicProfileScreen.forConversation(BrokerProfile profile, {super.key})
+      : id = profile.id, _participant = profile;
   final int id;
+  final BrokerProfile? _participant;
   @override
   ConsumerState<BrokerPublicProfileScreen> createState() => _BrokerPublicProfileScreenState();
 }
@@ -154,9 +158,22 @@ class _BrokerPublicProfileScreenState extends ConsumerState<BrokerPublicProfileS
     }
   }
   @override
-  Widget build(BuildContext context) => BrokerScaffold(appBar: const AppAppBar(title: 'الملف العام'), body: ref.watch(brokerProfileProvider(widget.id)).when(
-    loading: () => const AppLoadingState(), error: (e, _) => AppErrorState(message: friendlyApiError(e), onRetry: () => ref.invalidate(brokerProfileProvider(widget.id))),
-    data: (profile) => ListView(padding: const EdgeInsets.all(16), children: [
+  Widget build(BuildContext context) {
+    final participant = widget._participant;
+    return BrokerScaffold(
+      appBar: const AppAppBar(title: 'الملف العام'),
+      body: participant != null
+          ? _content(context, participant)
+          : ref.watch(brokerProfileProvider(widget.id)).when(
+              loading: () => const AppLoadingState(),
+              error: (e, _) => AppErrorState(message: friendlyApiError(e),
+                onRetry: () => ref.invalidate(brokerProfileProvider(widget.id))),
+              data: (profile) => _content(context, profile),
+            ),
+    );
+  }
+
+  Widget _content(BuildContext context, BrokerProfile profile) => ListView(padding: const EdgeInsets.all(16), children: [
       BrokerPublicProfileSummary(
         profile: profile,
         contact: const ['broker', 'office'].contains(profile.type)
@@ -183,6 +200,66 @@ class _BrokerPublicProfileScreenState extends ConsumerState<BrokerPublicProfileS
       if (_error != null) AppErrorState(message: _error!, onRetry: () => _loadProperties()),
       if (!_loading && _error == null && _properties.isEmpty) const Text('لا توجد عقارات متاحة لهذا المعلن حاليًا.'),
       if (_more && !_loading) AppButton(label: 'عرض المزيد من العقارات', onPressed: () => _loadProperties(next: true)),
-    ]),
-  ));
+  ]);
+}
+
+class ConversationParticipantProfileScreen extends ConsumerWidget {
+  const ConversationParticipantProfileScreen({required this.threadId, super.key});
+
+  final int threadId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = conversationParticipantProfileProvider(threadId);
+    return ref.watch(provider).when(
+      loading: () => const BrokerScaffold(
+        appBar: AppAppBar(title: 'الملف العام'),
+        body: AppLoadingState(),
+      ),
+      error: (error, _) => BrokerScaffold(
+        appBar: const AppAppBar(title: 'الملف العام'),
+        body: AppErrorState(
+          message: friendlyApiError(error),
+          onRetry: () => ref.invalidate(provider),
+        ),
+      ),
+      data: (participant) => participant.hasPublicAdvertiserProfile
+          ? BrokerPublicProfileScreen.forConversation(participant.profile)
+          : _ConversationContactProfile(profile: participant.profile),
+    );
+  }
+}
+
+class _ConversationContactProfile extends StatelessWidget {
+  const _ConversationContactProfile({required this.profile});
+
+  final BrokerProfile profile;
+
+  @override
+  Widget build(BuildContext context) {
+    final bio = profile.bio?.trim() ?? '';
+    return BrokerScaffold(
+      appBar: const AppAppBar(title: 'الملف العام'),
+      body: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          Center(child: MessageParticipantAvatar(
+            userId: profile.id,
+            imageUrl: profile.photoUrl,
+            radius: 38,
+          )),
+          const SizedBox(height: 14),
+          Text(
+            profile.name,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          if (bio.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(bio, style: Theme.of(context).textTheme.bodyMedium),
+          ],
+        ],
+      ),
+    );
+  }
 }

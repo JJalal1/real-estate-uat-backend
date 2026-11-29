@@ -49,7 +49,7 @@ class ListingEditorDraftService
     public function assertRevision(ListingEditorDraft $draft, int $expected): void
     {
         if ($draft->revision !== $expected) throw new HttpResponseException(response()->json([
-            'code'=>'draft_revision_conflict','message'=>'هذه المسودة تغيرت على جهاز آخر. افتح أحدث نسخة قبل المتابعة.',
+            'code'=>'draft_revision_conflict','message'=>'تعارضت المسودة مع النسخة المحفوظة على الحساب. افتح أحدث نسخة قبل المتابعة.',
         ],409));
     }
 

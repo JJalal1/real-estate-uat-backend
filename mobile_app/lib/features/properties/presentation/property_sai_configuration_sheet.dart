@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/network/api_error_message.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_components.dart';
 import '../data/property_repository.dart';
@@ -244,7 +243,7 @@ class _SaiConfigurationBodyState extends State<_SaiConfigurationBody> {
       Navigator.pop(context, !rejected);
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = friendlyApiError(error));
+      setState(() => _error = propertySaiErrorMessage(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

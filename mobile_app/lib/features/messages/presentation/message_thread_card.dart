@@ -11,6 +11,7 @@ class MessageThreadCard extends StatelessWidget {
     required this.lastMessageAt,
     required this.unreadCount,
     required this.onTap,
+    this.onProfileTap,
     super.key,
   });
 
@@ -23,6 +24,7 @@ class MessageThreadCard extends StatelessWidget {
   final DateTime? lastMessageAt;
   final int unreadCount;
   final VoidCallback onTap;
+  final VoidCallback? onProfileTap;
 
   static final _spaces = RegExp(r'\s+');
 
@@ -36,6 +38,11 @@ class MessageThreadCard extends StatelessWidget {
     final lastMessage = lastMessageAt;
     final secondary =
         theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
+    final avatar = MessageParticipantAvatar(
+      userId: otherUserId ?? threadId,
+      imageUrl: avatarUrl,
+      radius: 25,
+    );
     return Material(
       color: theme.brightness == Brightness.dark
           ? scheme.surfaceContainerLow
@@ -51,10 +58,16 @@ class MessageThreadCard extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 76),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(children: [
-            MessageParticipantAvatar(
-                userId: otherUserId ?? threadId,
-                imageUrl: avatarUrl,
-                radius: 25),
+            if (onProfileTap case final openProfile?)
+              MessageProfileLink(
+                key: ValueKey('message-profile-$threadId'),
+                name: otherUserName,
+                onTap: openProfile,
+                circular: true,
+                child: avatar,
+              )
+            else
+              avatar,
             const SizedBox(width: 12),
             Expanded(
                 child: Column(
@@ -96,6 +109,36 @@ class MessageThreadCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class MessageProfileLink extends StatelessWidget {
+  const MessageProfileLink({
+    required this.name,
+    required this.onTap,
+    required this.child,
+    this.circular = false,
+    super.key,
+  });
+
+  final String name;
+  final VoidCallback onTap;
+  final Widget child;
+  final bool circular;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        container: true,
+        button: true,
+        label: 'فتح الملف العام لـ $name',
+        onTap: onTap,
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: circular ? const CircleBorder() : null,
+          borderRadius: circular ? null : BorderRadius.circular(8),
+          child: child,
+        ),
+      );
 }
 
 String messageDateLabel(DateTime sentAt, {required DateTime now}) {

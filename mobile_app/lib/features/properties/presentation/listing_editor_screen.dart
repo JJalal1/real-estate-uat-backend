@@ -153,6 +153,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   PropertySaiManagement? _saiPolicy;
   PropertySaiManagement? _historicalSai;
   String? _saiPolicyError;
+  bool _saiServerNeedsUpdate = false;
   bool _saiAccepted = false, _saiTouched = false, _hasRecoveredSai = false;
   bool _wholeFloor = false; // Read-only identity for existing legacy whole-floor listings.
   List<Map<String, dynamic>> _rentalConditions = [];
@@ -177,7 +178,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   // This does not change the application's distinct connectivity banners.
   bool _offlineState = false;
   bool get _offline => _offlineState;
-  bool get _localOnly => _offline || (_offlinePrepared && !_persistStarting);
+  bool get _localOnly => _offline || _saiServerNeedsUpdate || (_offlinePrepared && !_persistStarting);
   bool _accountSaved = false, _accountSyncing = false, _accountConflict = false;
   String? _accountError, _descriptionError;
   String? _stepError, _locationError;
@@ -287,7 +288,11 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
               final ownCheckpoint = _checkpointKey != null &&
                   latest.payload['checkpoint_key'] == _checkpointKey;
               if (!unchanged && !ownCheckpoint) {
-                throw DioException(requestOptions:RequestOptions(),response:Response(requestOptions:RequestOptions(),statusCode:409),type:DioExceptionType.badResponse);
+                final request = RequestOptions();
+                throw DioException(requestOptions: request,
+                  response: Response(requestOptions: request, statusCode: 409,
+                    data: const {'code': 'draft_revision_conflict'}),
+                  type: DioExceptionType.badResponse);
               }
               _adoptAccountDraft(latest);
               if (latest.payload['promoted_image_keys'] is Map && (latest.payload['promoted_image_keys'] as Map).isNotEmpty) {
@@ -380,7 +385,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       } catch (e) {
         _needsReconcile=true;
         _accountSaved = false; _accountError = friendlyApiError(e);
-        _accountConflict = e is DioException && e.response?.statusCode == 409;
+        final data = e is DioException && e.response?.statusCode == 409 ? e.response?.data : null;
+        _accountConflict = data is Map && data['code'] == 'draft_revision_conflict';
       } finally {
         _accountSyncing = false;
         if (mounted && !_disposed) super.setState(() {});
@@ -727,6 +733,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
 
   Future<void> _saveRecovery({bool retryFailed = false, bool manual = false}) async {
     if (!_recoveryReady || _recoveryFinished || !_sessionValid || _disposed || _recoveryUserId==null || _descriptionCapture.active) return;
+    if (!manual && _savingListing) return;
     // Saving explicitly confirms the text the advertiser can see and edit.
     if (manual) _unconfirmedVoiceDescription = null;
     // A scheduled timer may fire after fields were removed. Every automatic
@@ -783,7 +790,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         try { await _saveRecovery(retryFailed:true,manual:true); }
         finally { _persistStarting = false; }
         if (!mounted) return;
-        if ((_accountSaved || _offline && _recoverySaved) && !_recoveryFailed) { _leaveEditor(); }
+        if ((_accountSaved || (_offline || _saiServerNeedsUpdate) && _recoverySaved) && !_recoveryFailed) { _leaveEditor(); }
         else { setState(()=>_stepError='لم يكتمل حفظ المسودة. بياناتك باقية هنا؛ أعد المحاولة أو تابع التعديل.'); }
       }
     } catch (_) { _recoveryFinished=false;if (mounted) setState(()=>_stepError='تعذر إتمام الخروج. بياناتك باقية هنا.'); }
@@ -947,7 +954,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       _historicalSai!.purpose == _purpose && !_saiTouched && !_hasRecoveredSai &&
       _existing != null && _currentSaiBasis != null &&
       _currentSaiBasis == listingSaiBasis(_existing!.purpose, _existing!.currency, _existing!.saiCalculationBasis);
-  PropertySaiManagement? get _displayedSaiPolicy => _preservesHistoricalSai ? _historicalSai : _saiPolicy;
+  PropertySaiManagement? get _displayedSaiPolicy {
+    if (_saiServerNeedsUpdate) return null;
+    return _preservesHistoricalSai ? _historicalSai : _saiPolicy;
+  }
   double get _enteredSaiRate => parseSaiNumber(_saiRate.text) ?? double.nan;
   double get _enteredSaiAmount => parseSaiNumber(_saiAmount.text) ?? double.nan;
   bool get _fixedSai => _saiAmountType == 'fixed' && _displayedSaiPolicy?.hasHistoricalFixedTerms != true;
@@ -971,7 +981,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     );
   }
   String? get _inlineSaiValidation {
-    if (_displayedSaiPolicy == null) return 'تعذر تحميل سياسة السعي. أعد تحميلها قبل الإرسال.';
+    if (_saiServerNeedsUpdate || _displayedSaiPolicy == null) {
+      return _saiPolicyError ?? 'تعذر تحميل سياسة السعي. أعد تحميلها قبل الإرسال.';
+    }
     if (_isEditing && !_existingSaiLoaded && !_saiTouched && !_hasRecoveredSai) return 'انتظر تحميل السعي الحالي أو حدد النسبة بنفسك.';
     return _saiInputError;
   }
@@ -1277,7 +1289,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       if (_recoveryFailed) {
         recoveryMessage = 'تعذر حفظ نسخة الجهاز. مدخلاتك باقية هنا؛ أعد المحاولة قبل الخروج.';
       } else if (_accountConflict) {
-        recoveryMessage = 'تغيرت المسودة على جهاز آخر. افتح أحدث نسخة قبل المتابعة.';
+        recoveryMessage = 'تعارضت المسودة مع النسخة المحفوظة على الحساب. افتح أحدث نسخة قبل المتابعة.';
       } else if (_localOnly) {
         recoveryMessage = _recoverySaved
             ? 'مدخلاتك وصورك محفوظة على الجهاز. عند توفر الخدمة اضغط الحفظ أو الإرسال لرفعها.'
@@ -2393,7 +2405,12 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   }
 
   Future<void> _persistOnce({required bool submit}) async {
-    if (!_recoveryReady || !_offline && !await _resolveRecoveredDraft()) return;
+    if (!_recoveryReady) return;
+    if (_saiServerNeedsUpdate) {
+      await _saveForSaiMaintenance();
+      return;
+    }
+    if (!_offline && !await _resolveRecoveredDraft()) return;
     if (!mounted || !_sessionValid || _rejectInvalidEnteredSai(requireChoice: submit)) return;
     if (!submit) _draftSavedExplicitly = true;
     if (_offline) {
@@ -2444,15 +2461,28 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     _recoveryTimer?.cancel();
     late PropertyDetails draft;
     try {
+      final repository = ref.read(propertyRepositoryProvider);
+      try {
+        // The server can be rolled back after the editor has loaded its policy.
+        // Check again before changing an existing advertisement or promoting a draft.
+        await repository.saiPolicy(_purpose);
+      } on PropertySaiIssue catch (issue) {
+        if (issue != PropertySaiIssue.unsupportedPolicy) rethrow;
+        await _saveForSaiMaintenance();
+        return;
+      }
+      if (!mounted || !_sessionValid) return;
       await _saveRecovery(retryFailed:true,manual:true);
       if (!mounted || !_sessionValid) return;
-      if (!_accountSaved || _accountConflict) throw StateError('تعذر حفظ المسودة على الحساب.');
+      if (!_accountSaved || _accountConflict) {
+        if (!_accountConflict) setState(() => _stepError = _accountError ?? 'تعذر حفظ المسودة على الحساب.');
+        return;
+      }
       if (!await _resolveRecoveredDraft()) return;
       if (!mounted || !_sessionValid) return;
       if (submit && _rejectInvalidEnteredSai()) return;
       final preserveSai = _preservesHistoricalSai;
       final acceptedBasis = _currentSaiBasis;
-      final repository = ref.read(propertyRepositoryProvider);
       draft = _isEditing
           ? await repository.updateListing(
               _existing!.id,
@@ -2470,15 +2500,21 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
             );
 
       if (!mounted || !_sessionValid) return;
-      setState(() => _workingDraft = draft);
+      setState(() {
+        _workingDraft = draft;
+        _replaceImages = false;
+      });
       ref.read(propertyDataRevisionProvider.notifier).state++;
       final acknowledged=await _accountRepository.get(_draftKey);
       if (!mounted || !_sessionValid) return;
       await _clearUploadedTemporaryFiles();
       _adoptAccountDraft(acknowledged);
       _photoOrder.clear(); _removedPhotoKeys.clear(); _remotePhotos.clear(); _localPhotoKeys.clear();
-      _accountSaved = false;
-      await _saveRecovery(manual:true);
+      // The listing request already committed this account checkpoint and its
+      // photos. Persist the new revision and property ID on the device only.
+      _accountSaved = true;
+      _confirmedEditSignature = _editSignature;
+      await _writeLocalRecovery(manual: true);
       if (!mounted || !_sessionValid) return;
 
       // These writes follow the explicit Save/Submit action. Neither editing
@@ -2496,7 +2532,16 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           if (!mounted || !_sessionValid) return;
           ref.read(propertyDataRevisionProvider.notifier).state++;
         } catch (error) {
-          if (mounted) _message('حُفظت المسودة، لكن تعذر حفظ السعي: ${friendlyApiError(error)}');
+          if (mounted && _sessionValid) {
+            if (error == PropertySaiIssue.unsupportedPolicy) {
+              setState(() {
+                _saiPolicy = null;
+                _saiPolicyError = PropertySaiIssue.unsupportedPolicy.message;
+                _saiServerNeedsUpdate = true;
+              });
+            }
+            _message('حُفظ الإعلان كمسودة. ${propertySaiErrorMessage(error)}');
+          }
           return;
         }
       }
@@ -2536,9 +2581,27 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       if (mounted) _finish(draft);
     } catch (error) {
       _accountSaved=false;_needsReconcile=true;
-      if (mounted) setState(() => _stepError = friendlyApiError(error));
+      if (mounted && _sessionValid) setState(() => _stepError = propertySaiErrorMessage(error));
     } finally {
       if (mounted) setState(() => _savingListing = false);
+    }
+  }
+
+  Future<void> _saveForSaiMaintenance() async {
+    if (!mounted || !_sessionValid) return;
+    setState(() {
+      _saiPolicy = null;
+      _saiPolicyError = PropertySaiIssue.unsupportedPolicy.message;
+      _saiServerNeedsUpdate = true;
+      _draftSavedExplicitly = true;
+      _accountSaved = false;
+      _pendingAccount = null;
+    });
+    final saved = await _writeLocalRecovery(manual: true);
+    if (mounted && _sessionValid) {
+      _message(saved
+          ? 'حُفظ تقدمك على الجهاز. ${PropertySaiIssue.unsupportedPolicy.message}'
+          : 'تعذر حفظ نسخة الجهاز. بياناتك باقية في المحرر.');
     }
   }
 
@@ -2733,9 +2796,22 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     if (mounted) setState(() { _saiPolicy = null; _saiPolicyError = null; });
     try {
       final policy = await ref.read(propertyRepositoryProvider).saiPolicy(purpose);
-      if (mounted && request == _saiPolicyRequest && purpose == _purpose) setState(() => _saiPolicy = policy);
+      if (mounted && _sessionValid && request == _saiPolicyRequest && purpose == _purpose) {
+        setState(() {
+          _saiPolicy = policy;
+          _saiServerNeedsUpdate = false;
+        });
+      }
     } catch (error) {
-      if (mounted && request == _saiPolicyRequest) setState(() => _saiPolicyError = friendlyApiError(error));
+      if (mounted && _sessionValid && request == _saiPolicyRequest) {
+        setState(() {
+          _saiPolicyError = propertySaiErrorMessage(error);
+          if (error == PropertySaiIssue.unsupportedPolicy) {
+            _saiServerNeedsUpdate = true;
+            _pendingAccount = null;
+          }
+        });
+      }
     }
   }
 
