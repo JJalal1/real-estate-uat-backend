@@ -14,13 +14,21 @@ import 'package:real_estate_mobile/features/messages/domain/message_models.dart'
 import 'package:real_estate_mobile/features/messages/presentation/conversation_screen.dart';
 
 const _threadId = 19;
+const _operationalId = 27;
 const _propertyId = 37;
 const _otherParty = 'عميل الاختبار';
 
-final _property = find.byKey(const ValueKey('conversation-property'));
+final _property = find.byKey(const ValueKey('conversation-property-37'));
 final _classification =
     find.byKey(const ValueKey('conversation-classification'));
-final _followup = find.byKey(const ValueKey('conversation-followup'));
+final _actions = find.byKey(const ValueKey('conversation-actions'));
+final _noteAction = find.byKey(const ValueKey('conversation-note'));
+final _reminderAction = find.byKey(const ValueKey('conversation-reminder'));
+
+Future<void> openActions(WidgetTester tester) async {
+  await tester.tap(_actions);
+  await tester.pumpAndSettle();
+}
 final _send = find.byKey(const ValueKey('broker-conversation-send'));
 final _indicator = find.byKey(const ValueKey('conversation-peer-typing'));
 
@@ -44,23 +52,23 @@ class _Broker implements BrokerRepository {
 
   @override
   Future<void> updateCustomer(int threadId, String stage) async {
-    expectSync(threadId, _threadId);
+    expectSync(threadId, _operationalId);
     updated.add(threadId);
     this.stage = stage;
   }
 
   @override
   Future<Map<String, dynamic>> followup(int threadId) async {
-    expectSync(threadId, _threadId);
+    expectSync(threadId, _operationalId);
     return {'private_note': note, 'remind_at': reminder?.toIso8601String()};
   }
 
   @override
   Future<void> saveFollowup(int threadId,
-      {required String note, DateTime? remindAt}) async {
-    expectSync(threadId, _threadId);
-    this.note = note;
-    reminder = remindAt;
+      {String? note, DateTime? remindAt, bool updateReminder = true}) async {
+    expectSync(threadId, _operationalId);
+    if (note != null) this.note = note;
+    if (updateReminder) reminder = remindAt;
   }
 
   @override
@@ -68,21 +76,26 @@ class _Broker implements BrokerRepository {
 }
 
 class _Messages implements MessageRepository {
-  _Messages(this.broker, {this.propertyStatus = 'published'});
+  _Messages(this.broker, {this.propertyStatus = 'published', this.canManageCustomer = true});
   final _Broker broker;
   final String propertyStatus;
   final sent = <String>[];
+  final incoming = <Map<String, dynamic>>[];
+  final bool canManageCustomer;
+  int detailLoads = 0;
 
   @override
-  Future<MessageThreadDetails> details(int threadId, {int? beforeId}) async {
+  Future<MessageThreadDetails> details(int threadId, {int? beforeId, int? propertyId}) async {
     expectSync(threadId, _threadId);
+    detailLoads++;
     return MessageThreadDetails.fromJson({
       'thread': {
         'id': _threadId,
+        'context_thread_id': _operationalId,
         'property_id': _propertyId,
         'property_title': 'عنوان الإعلان القديم',
         'property_status': propertyStatus,
-        'can_manage_customer': true,
+        'can_manage_customer': canManageCustomer,
         'lead_stage': broker.stage,
         'customer_stage_classification_v2': true,
         'other_user': {'id': 2, 'name': _otherParty},
@@ -93,6 +106,8 @@ class _Messages implements MessageRepository {
           'sender_user_id': 2,
           'sender_name': _otherParty,
           'body': 'هل يتاح الموقع؟',
+          if (propertyStatus == 'published')
+            'listing_preview': {'id': _propertyId, 'title': 'إعلان ضمن الرسالة', 'excerpt': 'قريب من الحديقة'},
           'created_at': '2026-11-12T06:00:00Z'
         },
         {
@@ -102,13 +117,14 @@ class _Messages implements MessageRepository {
           'body': 'سأرسل التفاصيل',
           'is_mine': true
         },
+        ...incoming,
       ],
     });
   }
 
   @override
   Future<PrivateMessageItem> send(int threadId, String body,
-      {String? clientMessageId}) async {
+      {String? clientMessageId, int? propertyId}) async {
     expectSync(threadId, _threadId);
     sent.add(body);
     return PrivateMessageItem(
@@ -124,16 +140,33 @@ class _Messages implements MessageRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _PagedMessages extends _Messages {
+  _PagedMessages(super.broker);
+  bool received = false;
+
+  @override
+  Future<MessageThreadDetails> details(int threadId, {int? beforeId, int? propertyId}) async {
+    final ids = beforeId != null ? [1] : (received ? [12, 13] : [11, 12]);
+    return MessageThreadDetails(
+      thread: const MessageThreadSummary(id: _threadId, otherUserId: 2, otherUserName: _otherParty, unreadCount: 0),
+      messages: [for (final id in ids) PrivateMessageItem(id: id, senderUserId: 2,
+        senderName: _otherParty, body: 'رسالة $id', isMine: false)],
+      hasMore: beforeId == null, nextBeforeId: beforeId == null ? ids.first : null,
+    );
+  }
+}
+
 class _Typing implements MessageTypingRepository {
   bool peer = false;
   int polls = 0;
+  int? lastMessageId;
   final writes = <bool>[];
 
   @override
-  Future<bool> read(int threadId) async {
+  Future<({bool typing, int? lastMessageId})> read(int threadId) async {
     expectSync(threadId, _threadId);
     polls++;
-    return peer;
+    return (typing: peer, lastMessageId: lastMessageId);
   }
 
   @override
@@ -216,10 +249,9 @@ void main() {
       final broker = _Broker();
       final router =
           await _mount(tester, broker, dark: dark, width: 320, scale: 2.4);
-      expect(tester.getCenter(_property).dx,
-          greaterThan(tester.getCenter(_classification).dx));
-      expect(tester.getCenter(_classification).dx,
-          greaterThan(tester.getCenter(_followup).dx));
+      expect(_classification, findsNothing);
+      expect(_property, findsOneWidget);
+      expect(find.text('قريب من الحديقة'), findsOneWidget);
       expect(find.text('عنوان الإعلان القديم'), findsNothing);
       expect(find.text('غير متاح'), findsNothing);
       expect(find.text('إدارة العميل'), findsNothing);
@@ -240,15 +272,30 @@ void main() {
       expect(find.text('property-$_propertyId'), findsOneWidget);
       router.pop();
       await tester.pumpAndSettle();
+      await openActions(tester);
+      final labels = ['تسجيل نتيجة الصفقة', 'تصنيف العميل', 'ملاحظة', 'تذكير'];
+      for (var i = 1; i < labels.length; i++) {
+        expect(tester.getCenter(find.text(labels[i])).dy, greaterThan(tester.getCenter(find.text(labels[i - 1])).dy));
+      }
       await tester.tap(_classification);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('customer-stage-reserved')));
       await tester.pumpAndSettle();
       expect(broker.stage, 'reserved');
-      expect(broker.updated, [_threadId]);
+      expect(broker.updated, [_operationalId]);
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('ordinary counterpart cannot perform any broker operations', (tester) async {
+    final broker = _Broker();
+    await _mount(tester, broker, messages: _Messages(broker, canManageCustomer: false));
+    await openActions(tester);
+    final rows = tester.widgetList<PopupMenuItem<String>>(find.byType(PopupMenuItem<String>));
+    expect(rows.length, 4);
+    expect(rows.every((row) => !row.enabled), isTrue);
+    expect(broker.updated, isEmpty);
+  });
 
   testWidgets('closed broker thread keeps chat history and hides the listing action',
       (tester) async {
@@ -257,28 +304,40 @@ void main() {
     expect(_property, findsNothing);
     expect(find.text('غير متاح'), findsNothing);
     expect(find.text('سأرسل التفاصيل'), findsOneWidget);
+    await openActions(tester);
     expect(_classification, findsOneWidget);
-    expect(_followup, findsOneWidget);
+    expect(_noteAction, findsOneWidget);
   });
 
   testWidgets('private followup restores the note and both reminder choices',
       (tester) async {
     final broker = _Broker();
     await _mount(tester, broker);
-    await tester.tap(_followup);
+    await openActions(tester);
+    await tester.tap(_noteAction);
     await tester.pumpAndSettle();
     final note = find.byKey(const ValueKey('broker-private-note'));
     expect(tester.widget<TextField>(note).maxLength, 1500);
     expect(tester.widget<TextField>(note).controller!.text, 'ملاحظة محفوظة');
     await tester.enterText(note, 'موعد خاص بالدلال');
-    await tester.tap(find.text('ذكّرني غدًا'));
+    expect(find.text('ذكّرني غدًا'), findsNothing);
     await tester.tap(find.text('حفظ المتابعة'));
     await tester.pumpAndSettle();
     expect(broker.note, 'موعد خاص بالدلال');
-    expect(broker.reminder?.hour, 9);
-    await tester.tap(_followup);
+    expect(broker.reminder, isNull);
+    await openActions(tester);
+    await tester.tap(_reminderAction);
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(note).controller!.text, 'موعد خاص بالدلال');
+    expect(note, findsNothing);
+    await tester.tap(find.text('ذكّرني غدًا'));
+    await tester.tap(find.text('حفظ المتابعة'));
+    await tester.pumpAndSettle();
+    expect(broker.reminder?.hour, 9);
+    expect(broker.note, 'موعد خاص بالدلال');
+    await openActions(tester);
+    await tester.tap(_reminderAction);
+    await tester.pumpAndSettle();
+    expect(note, findsNothing);
     expect(find.textContaining('موعد المتابعة'), findsOneWidget);
     await tester.tap(find.text('اختيار موعد'));
     await tester.pumpAndSettle();
@@ -298,6 +357,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('arrival of a new message preserves previously opened history', (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final typing = _Typing();
+    final broker = _Broker();
+    final messages = _PagedMessages(broker);
+    await _mount(tester, broker, typing: typing, messages: messages);
+    await tester.tap(find.text('تحميل رسائل أقدم'));
+    await tester.pumpAndSettle();
+    expect(find.text('رسالة 1'), findsOneWidget);
+    messages.received = true;
+    typing.lastMessageId = 13;
+    await tester.pump(const Duration(milliseconds: 1250));
+    await tester.pump();
+    for (final id in [1, 11, 12, 13]) {
+      expect(find.text('رسالة $id'), findsOneWidget);
+    }
+    expect(find.text('تحميل رسائل أقدم'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+  });
+
   testWidgets(
       'peer typing animates above the composer and clears on idle, send and route loss',
       (tester) async {
@@ -307,6 +387,19 @@ void main() {
     final messages = _Messages(broker);
     await _mount(tester, broker, typing: typing, messages: messages);
     final field = find.byType(TextField);
+    final initialLoads = messages.detailLoads;
+    messages.incoming.add({'id': 9, 'body': 'وصلت الآن', 'sender_user_id': 2,
+      'listing_preview': {'id': 88, 'title': 'الإعلان الثاني', 'excerpt': 'قرب السوق'}});
+    typing.lastMessageId = 9;
+    await tester.enterText(field, 'مسودة لم أرسلها');
+    await tester.pump(const Duration(milliseconds: 1250));
+    await tester.pump();
+    expect(find.text('وصلت الآن'), findsOneWidget);
+    expect(find.text('الإعلان الثاني'), findsOneWidget);
+    expect(find.text('مسودة لم أرسلها'), findsOneWidget);
+    expect(messages.detailLoads, initialLoads + 1);
+    await tester.pump(const Duration(seconds: 2));
+    typing.writes.clear();
     typing.peer = true;
     await tester.pump(const Duration(milliseconds: 1250));
     await tester.pump();

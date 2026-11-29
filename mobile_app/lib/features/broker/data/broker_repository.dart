@@ -93,16 +93,17 @@ class BrokerRepository {
       bool includeOtherThreads = false}) async =>
     _page(await _get('/broker/customers', query: {'page': page, if (stage != null) 'stage': stage, if (propertyId != null) 'property_id': propertyId,
       if (filter != null && filter != 'all') 'filter': filter,
-      if (includeOtherThreads && propertyId == null) 'include_other_threads': 1}), BrokerCustomer.fromJson);
+      if (includeOtherThreads && propertyId == null) ...{'include_other_threads': 1, 'unified': 1}}), BrokerCustomer.fromJson);
   Future<Map<String, dynamic>> followup(int threadId) async => brokerMap((await _get('/broker/customers/$threadId/followup'))['data']);
-  Future<void> saveFollowup(int threadId, {required String note, DateTime? remindAt}) async {
+  Future<void> saveFollowup(int threadId, {String? note, DateTime? remindAt, bool updateReminder = true}) async {
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final options = await (_requestScope?.options() ?? _auth.requiredAuthOptions());
     _requestScope?.verify();
     if (epoch != Stage6SecureSessionStore.instance.sessionEpoch) {
       throw StateError('ACCOUNT_CHANGED');
     }
-    await _dio.patch<void>('/broker/customers/$threadId/followup', data: {'private_note': note.trim(), 'remind_at': remindAt?.toUtc().toIso8601String()},
+    await _dio.patch<void>('/broker/customers/$threadId/followup', data: {if (note != null) 'private_note': note.trim(),
+        if (updateReminder) 'remind_at': remindAt?.toUtc().toIso8601String()},
       options: options);
     _requestScope?.verify();
     if (epoch != Stage6SecureSessionStore.instance.sessionEpoch) {

@@ -422,7 +422,7 @@ class _LifecycleFilterBar extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final labelScale = MediaQuery.textScalerOf(context).scale(12) / 12;
-          final rowWidth = (304 * labelScale)
+          final rowWidth = (352 * labelScale)
               .clamp(constraints.maxWidth, double.infinity)
               .toDouble();
           return SingleChildScrollView(
@@ -441,7 +441,7 @@ class _LifecycleFilterBar extends StatelessWidget {
                         onTap: () => onChanged(filter),
                       ),
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 6),
                   ],
                   Expanded(
                     flex: 8,
@@ -493,6 +493,8 @@ class _ListingFilterChip extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 44),
             child: Center(
               child: Ink(
+                width: double.infinity,
+                height: MediaQuery.textScalerOf(context).scale(18) + 16,
                 decoration: BoxDecoration(
                   color: selected ? scheme.primaryContainer : scheme.surface,
                   borderRadius: BorderRadius.circular(AppRadii.pill),
@@ -500,7 +502,7 @@ class _ListingFilterChip extends StatelessWidget {
                     color: selected ? scheme.primary : scheme.outlineVariant,
                   ),
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Row(

@@ -117,7 +117,7 @@ class _MessagesFixture implements MessageRepository {
   final sentThreadIds = <int>[];
   final sentClientIds = <String?>[];
   @override
-  Future<MessageThreadDetails> details(int threadId, {int? beforeId}) async =>
+  Future<MessageThreadDetails> details(int threadId, {int? beforeId, int? propertyId}) async =>
     MessageThreadDetails.fromJson({
       'thread': {'id': threadId, 'property_id': 37, 'property_status': 'published',
         'can_manage_customer': canManageCustomer, 'property_title': _property.title, 'other_user': {'id': 2, 'name': 'المعلن'}},
@@ -132,7 +132,7 @@ class _MessagesFixture implements MessageRepository {
       ],
     });
   @override
-  Future<PrivateMessageItem> send(int threadId, String body, {String? clientMessageId}) async {
+  Future<PrivateMessageItem> send(int threadId, String body, {String? clientMessageId, int? propertyId}) async {
     sent.add(body);
     sentClientIds.add(clientMessageId);
     sentThreadIds.add(threadId);

@@ -6,12 +6,19 @@ void main() {
     final item = MessageThreadSummary.fromJson({
       'id': 7,
       'property_id': 3,
+      'context_thread_id': 10,
+      'report_thread_id': 12,
       'property_title': 'Apartment',
       'other_user': {'id': 9, 'name': 'Advertiser'},
       'unread_count': 2,
       'last_message_preview': 'Hello',
     });
     expect(item.id, 7);
+    expect(item.operationalId, 10);
+    expect(item.reportedId, 12);
+    final legacy = MessageThreadSummary.fromJson({'id': 9});
+    expect(legacy.operationalId, 9);
+    expect(legacy.reportedId, 9);
     expect(item.otherUserName, 'Advertiser');
     expect(item.unreadCount, 2);
   });

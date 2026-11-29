@@ -22,6 +22,7 @@ class MessageThread extends Model
     }
 
     protected function casts(): array { return ['last_message_at'=>'datetime','lead_updated_at'=>'datetime']; }
+    public function directId(): int { return (int) ($this->direct_thread_id ?? $this->id); }
     public function property(): BelongsTo { return $this->belongsTo(Property::class); }
     public function saiTerm(): BelongsTo { return $this->belongsTo(PropertySaiTerm::class, 'sai_term_id'); }
     public function participants(): HasMany { return $this->hasMany(MessageThreadParticipant::class,'thread_id'); }

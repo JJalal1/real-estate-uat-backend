@@ -27,7 +27,7 @@ class ListingAiService
     public function rules(): array
     {
         $r = ['title' => ['nullable', 'string', 'max:160'], 'type' => ['nullable', Rule::in(array_keys(self::TYPES))],
-            'purpose' => ['nullable', Rule::in(['sale', 'rent'])], 'currency' => ['nullable', Rule::in(['YER', 'USD', 'SAR'])],
+            'purpose' => ['nullable', Rule::in(['sale', 'rent'])], 'currency' => ['nullable', Rule::in(PropertySaiService::SALE_CURRENCIES)],
             'area_unit' => ['nullable', Rule::in(array_keys(self::UNITS))], 'building_facade' => ['nullable', Rule::in(array_keys(self::FACADES))],
             'tenure_type' => ['nullable', Rule::in(['freehold', 'waqf'])],
             'floor_number' => ['nullable', 'string', 'max:32'], 'unit_number' => ['nullable', 'string', 'max:64']];
@@ -59,7 +59,7 @@ class ListingAiService
     }
 
     /** Only propose commission that can be checked against the same listing and currency. */
-    public function reviewableSai(array $fields, array $current = []): array
+    public function reviewableSai(array $fields, array $current = [], int $version = 1): array
     {
         $terms = array_intersect_key($fields, array_flip(['sai_amount_type', 'fixed_sai_amount', 'broker_sai_rate_percent']));
         if ($terms === []) return $fields;
@@ -70,7 +70,7 @@ class ListingAiService
             || (isset($fields['purpose']) && $fields['purpose'] !== ($current['purpose'] ?? null))) {
             unset($current['price'], $current['monthly_rent']);
         }
-        $context = $fields + $current;
+        $context = ['sai_policy_version'=>$version] + $fields + $current;
         if (!in_array($mode, ['percentage', 'fixed'], true)
             || !isset($terms[$mode === 'fixed' ? 'fixed_sai_amount' : 'broker_sai_rate_percent'])
             || !app(PropertySaiService::class)->draftAmountFits($context, $mode)) {
@@ -81,7 +81,7 @@ class ListingAiService
         return $fields;
     }
 
-    public function extract(string $message, array $current, ?array $literal = null): array
+    public function extract(string $message, array $current, ?array $literal = null, int $version = 1): array
     {
         $properties = [];
         foreach (array_keys($this->rules()) as $key) if (!str_contains($key,'.') && $key !== 'has_elevator') $properties[$key] = ['type' => 'string'];
@@ -89,7 +89,7 @@ class ListingAiService
         foreach (['bedrooms','bathrooms','floors_count','shop_openings'] as $key) $properties[$key] = ['type'=>'integer', 'minimum'=>1, 'maximum'=>50];
         $properties['units_per_floor']=['type'=>'array','items'=>['type'=>'integer','minimum'=>1,'maximum'=>100],'maxItems'=>50];
         foreach (['has_parking','unit_occupies_entire_floor'] as $key) $properties[$key] = ['type'=>'boolean'];
-        foreach (['type'=>array_keys(self::TYPES), 'purpose'=>['sale','rent'], 'currency'=>['YER','USD','SAR'],
+        foreach (['type'=>array_keys(self::TYPES), 'purpose'=>['sale','rent'], 'currency'=>PropertySaiService::SALE_CURRENCIES,
             'area_unit'=>array_keys(self::UNITS), 'building_facade'=>array_keys(self::FACADES),
             'tenure_type'=>['freehold','waqf'], 'sai_amount_type'=>['percentage','fixed']] as $key=>$values) $properties[$key]['enum']=$values;
         foreach (['governorate'=>'Explicit city/governorate, e.g. اب is إب.', 'district'=>'Explicit neighborhood only.',
@@ -120,11 +120,17 @@ class ListingAiService
             $literal ??= $explicit->extract($message, $current['currency'] ?? 'YER');
             $money = array_intersect_key($literal, array_flip(['purpose', 'price', 'monthly_rent', 'currency',
                 'sai_amount_type', 'fixed_sai_amount', 'broker_sai_rate_percent']));
-            $fields = $this->facts($this->reviewableSai(array_replace($result['fields'], $money), $current));
+            $proposed = $result['fields'];
+            if ($version === 2) {
+                // Free-text suggestions can only populate money explicitly parsed from this brief.
+                $proposed = array_diff_key($proposed, array_flip(['price','monthly_rent','currency','sai_amount_type','fixed_sai_amount','broker_sai_rate_percent']));
+            }
+            $fields = $this->facts($this->reviewableSai(array_replace($proposed, $money), $current, $version));
             // A unit identifier affects property identity. Accept it only from
             // a distinct explicit unit label, never a model's floor inference.
             unset($fields['unit_number']);
-            if ($explicit->hasMixedCurrencies($message)) {
+            if ($explicit->hasMixedCurrencies($message, $current['currency'] ?? 'YER') || (($fields['currency'] ?? null) === 'YER_NEW'
+                && ($version < 2 || ($fields['purpose'] ?? $current['purpose'] ?? null) !== 'sale'))) {
                 unset($fields['price'], $fields['monthly_rent'], $fields['currency'], $fields['fixed_sai_amount']);
                 if (($fields['sai_amount_type'] ?? null) === 'fixed') unset($fields['sai_amount_type']);
             }
@@ -230,9 +236,9 @@ class ListingAiService
     }
 
     /** Copy is composed on the server from the facts the advertiser selected. */
-    public function draftCopy(array $facts): array
+    public function draftCopy(array $facts, int $version = 1): array
     {
-        $facts = $this->facts($this->reviewableSai($facts));
+        $facts = $this->facts($this->reviewableSai($facts, [], $version));
         $type = $facts['type'] ?? null;
         $purpose = $facts['purpose'] ?? null;
         $facts=app(DynamicPropertySchema::class)->facts($facts);

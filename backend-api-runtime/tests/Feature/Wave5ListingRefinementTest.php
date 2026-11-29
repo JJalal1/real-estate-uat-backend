@@ -155,13 +155,15 @@ class Wave5ListingRefinementTest extends TestCase
     public function test_foreign_sale_currency_reaches_the_advertiser_receivable_and_ledger(): void
     {
         [, $customer] = $this->actor('currency-buyer', null);
-        foreach (['USD'=>'fixed', 'SAR'=>'percentage'] as $currency=>$mode) {
+        foreach (['USD'=>'fixed', 'SAR'=>'percentage', 'YER_NEW'=>'fixed'] as $currency=>$mode) {
             [$advertiser, $headers] = $this->actor('currency-'.strtolower($currency));
             $id = $this->createListing($headers, [
                 'purpose'=>'sale', 'price'=>10000000, 'monthly_rent'=>null, 'currency'=>$currency,
                 'tenure_type'=>'freehold', 'area_value'=>140, 'area_unit'=>'sqm', 'unit_number'=>$currency,
+                ...($currency === 'YER_NEW' ? ['sai_policy_version'=>2] : []),
             ]);
             $terms = ['sai_amount_type'=>$mode, 'platform_terms_decision'=>'accept'];
+            if ($currency === 'YER_NEW') $terms += ['sai_policy_version'=>2, 'sai_choice_basis'=>'sale|YER_NEW|10000000'];
             $terms += $mode === 'fixed' ? ['fixed_sai_amount'=>200000] : ['broker_sai_rate_percent'=>2];
             $response = $this->withHeaders($headers)->putJson("/api/properties/$id/sai", $terms)->assertOk()
                 ->assertJsonPath('data.sai_management.platform_share_percent', 10);

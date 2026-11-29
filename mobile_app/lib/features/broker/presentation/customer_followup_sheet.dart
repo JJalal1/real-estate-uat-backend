@@ -67,7 +67,9 @@ String followupDateLabel(DateTime date) {
   return '${d.year}/${d.month}/${d.day} · ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 }
 
-Future<bool> editCustomerFollowup(BuildContext context, WidgetRef ref, int threadId, {BrokerCustomer? customer}) async {
+enum FollowupPart { both, note, reminder }
+
+Future<bool> editCustomerFollowup(BuildContext context, WidgetRef ref, int threadId, {BrokerCustomer? customer, FollowupPart part = FollowupPart.both}) async {
   final scope = ref.read(accountRequestScopeProvider);
   final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
   bool current() => context.mounted && scope.isCurrent &&
@@ -89,13 +91,14 @@ Future<bool> editCustomerFollowup(BuildContext context, WidgetRef ref, int threa
   }
   if (!context.mounted || !current()) return false;
   return await showActorDialog<bool>(context: context, ref: ref,
-    builder: (_) => _FollowupDialog(threadId: threadId, note: note, remindAt: remindAt)) ?? false;
+    builder: (_) => _FollowupDialog(threadId: threadId, note: note, remindAt: remindAt, part: part)) ?? false;
 }
 
 class _FollowupDialog extends ConsumerStatefulWidget {
-  const _FollowupDialog({required this.threadId, required this.note, this.remindAt});
+  const _FollowupDialog({required this.threadId, required this.note, required this.part, this.remindAt});
   final int threadId;
   final String note;
+  final FollowupPart part;
   final DateTime? remindAt;
   @override
   ConsumerState<_FollowupDialog> createState() => _FollowupDialogState();
@@ -137,7 +140,9 @@ class _FollowupDialogState extends ConsumerState<_FollowupDialog> {
     if (_busy || !_current) return;
     setState(() { _busy = true; _error = null; });
     try {
-      await ref.read(brokerRepositoryProvider).saveFollowup(widget.threadId, note: _note.text, remindAt: _date);
+      await ref.read(brokerRepositoryProvider).saveFollowup(widget.threadId,
+        note: widget.part == FollowupPart.reminder ? null : _note.text,
+        remindAt: _date, updateReminder: widget.part != FollowupPart.note);
       if (!mounted || !_current) return;
       ref.invalidate(brokerWorkspaceProvider);
       Navigator.pop(context, true);
@@ -156,12 +161,17 @@ class _FollowupDialogState extends ConsumerState<_FollowupDialog> {
     return Directionality(textDirection: TextDirection.rtl, child: AlertDialog(
     key: const ValueKey('broker-private-followup-dialog'),
     backgroundColor: dark ? const Color(0xff1d303b) : const Color(0xffe4f0f7),
-    title: Text('متابعة العميل', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+    title: Text(switch (widget.part) {
+      FollowupPart.note => 'ملاحظة', FollowupPart.reminder => 'تذكير', FollowupPart.both => 'متابعة العميل',
+    }, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
     content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('الملاحظة والتذكير خاصان بحسابك.', style: theme.textTheme.bodySmall), const SizedBox(height: 12),
-      TextField(key: const ValueKey('broker-private-note'), controller: _note,
+      if (widget.part == FollowupPart.both) ...[
+        Text('الملاحظة والتذكير خاصان بحسابك.', style: theme.textTheme.bodySmall), const SizedBox(height: 12),
+      ],
+      if (widget.part != FollowupPart.reminder) TextField(key: const ValueKey('broker-private-note'), controller: _note,
         enabled: !_busy, minLines: 2, maxLines: 5, maxLength: 1500,
         decoration: InputDecoration(hintText: 'ملاحظة خاصة بك', filled: true, fillColor: scheme.surface)),
+      if (widget.part != FollowupPart.note) ...[
       const SizedBox(height: 10),
       FilledButton.icon(style: filled, label: const Text('ذكّرني غدًا'), icon: const Icon(Icons.event_outlined, size: 16),
         onPressed: _busy ? null : () { final day = DateTime.now().add(const Duration(days: 1)); setState(() => _date = DateTime(day.year, day.month, day.day, 9)); }),
@@ -170,6 +180,7 @@ class _FollowupDialogState extends ConsumerState<_FollowupDialog> {
         onPressed: _busy ? null : _chooseDate),
       if (_date != null) ...[const SizedBox(height: 10), Text('موعد المتابعة: ${followupDateLabel(_date!)}'),
         TextButton.icon(onPressed: _busy ? null : () => setState(() => _date = null), icon: const EbrokerIcon(Icons.check_circle_outline, size: 18), label: const Text('إنهاء التذكير'))],
+      ],
       if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
     ])),
     actions: [TextButton(onPressed: _busy ? null : () => Navigator.pop(context, false), child: const Text('رجوع')),

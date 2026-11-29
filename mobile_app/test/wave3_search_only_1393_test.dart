@@ -142,7 +142,7 @@ void main() {
   }
 
   for (final scale in [1.0, 2.4]) {
-    testWidgets('Home keeps category choices, live broker details and the property feed at $scale', (tester) async {
+    testWidgets('Home keeps property results while toggling the broker rail with category choices at $scale', (tester) async {
       final boundary = GlobalKey();
       final fake = Wave3MarketplaceFake(onFeed: (query) async => MarketplaceFeed(label: 'صنعاء',
         brokers: const [BrokerProfile(id: 7, name: 'دلال اختبار 1393', type: 'broker', verified: true,
@@ -208,6 +208,15 @@ void main() {
       expect(scope.read(marketplaceSearchControllerProvider).criteria.values['purpose'], 'sale');
       final home = find.descendant(of: find.byKey(const PageStorageKey('marketplace-home')), matching: find.byType(Scrollable)).first;
       final broker = find.byKey(const ValueKey('home-broker-7'));
+      final first = find.byKey(const ValueKey('home-property-11'));
+      await tester.scrollUntilVisible(first, 200, scrollable: home);
+      expect(broker, findsNothing);
+      expect(tester.widget<PropertySummaryCard>(first).property.purpose, 'sale');
+
+      await tester.scrollUntilVisible(apartments, -200, scrollable: home);
+      await tester.tap(apartments);
+      await tester.pumpAndSettle();
+      expect(tester.widget<EbrokerCategoryCard>(apartments).selected, isFalse);
       await tester.scrollUntilVisible(broker, 200, scrollable: home);
       expect(find.descendant(of: broker, matching: find.text('دلال اختبار 1393')), findsOneWidget);
       Finder withinBroker(String label) => find.descendant(of: broker, matching: find.text(label));
@@ -222,7 +231,6 @@ void main() {
       expect(find.descendant(of: broker, matching: find.byIcon(Icons.verified_rounded)), findsOneWidget);
       expect(find.byWidgetPredicate((w) => w is Hero && w.tag == 'agent-hero-7'), findsNothing);
       await uxPreview(tester, boundary, 'w3-two-broker-$scale');
-      final first = find.byKey(const ValueKey('home-property-11'));
       await tester.scrollUntilVisible(first, 250, scrollable: home);
       final card = tester.widget<PropertySummaryCard>(first);
       expect(card.property.purpose, 'sale');

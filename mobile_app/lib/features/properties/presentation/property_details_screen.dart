@@ -595,14 +595,17 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
       return;
     }
     if (_startingConversation) return;
+    final scope = ref.read(accountRequestScopeProvider);
     setState(() => _startingConversation = true);
     try {
       final thread =
           await ref.read(messageRepositoryProvider).startForProperty(property.id);
+      if (!mounted || !scope.isCurrent) return;
       ref.read(messageDataRevisionProvider.notifier).state++;
-      if (mounted) await context.push('/messages/${thread.id}');
+      if (mounted) await context.push('/messages/${thread.id}?property_id=${property.id}');
     } catch (error) {
-      if (mounted&& offlineTransportFailure(error)) {
+      if (!mounted || !scope.isCurrent) return;
+      if (offlineTransportFailure(error)) {
         await Navigator.of(context).push<void>(MaterialPageRoute(
             builder: (_) => OfflineMessageComposer(
                 target: 'property',

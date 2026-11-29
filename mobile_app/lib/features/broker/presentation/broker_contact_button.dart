@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/network/api_error_message.dart';
 import '../../account/data/auth_controller.dart';
+import '../../account/data/account_request_scope.dart';
 import '../../messages/data/message_repository.dart';
 
 class BrokerContactButton extends ConsumerStatefulWidget {
@@ -19,13 +20,14 @@ class _BrokerContactButtonState extends ConsumerState<BrokerContactButton> {
     if(actor==null){await context.push('/auth');if(!mounted)return;actor=ref.read(authControllerProvider).asData?.value;}
     if(actor==null)return;
     if(!actor.isActive){await context.push('/verify-phone');return;}
+    final scope = ref.read(accountRequestScopeProvider);
     setState(()=>_busy=true);
     try {
       final thread=await ref.read(messageRepositoryProvider).startForBroker(widget.brokerId);
-      if(!mounted)return;
+      if(!mounted || !scope.isCurrent)return;
       ref.read(messageDataRevisionProvider.notifier).state++;
       await context.push('/messages/${thread.id}');
-    } catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(friendlyApiError(e))));}
+    } catch(e){if(mounted && scope.isCurrent)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(friendlyApiError(e))));}
     finally {if(mounted)setState(()=>_busy=false);}
   }
   @override

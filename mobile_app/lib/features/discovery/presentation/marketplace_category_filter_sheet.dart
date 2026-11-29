@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/ebroker_design.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../properties/domain/category_property_facts.dart';
 import '../../properties/domain/property_schema.dart';
@@ -177,27 +176,21 @@ class _MarketplaceCategoryFilterSheetState
           runSpacing: 8,
           children: options.entries.map((option) {
             final selected = _draft[key] == option.key;
-            return DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: selected
-                    ? EbrokerDesign.propertyTypeSelectionGradient
-                    : null,
-                borderRadius: radius,
+            return ChoiceChip(
+              key: ValueKey('section-filter-$key-${option.key ?? 'all'}'),
+              label: Text(option.value),
+              labelStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: scheme.onSurface,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
               ),
-              child: ChoiceChip(
-                key: ValueKey('section-filter-$key-${option.key ?? 'all'}'),
-                label: Text(option.value),
-                labelStyle:
-                    selected ? const TextStyle(color: Colors.white) : null,
-                selected: selected,
-                showCheckmark: false,
-                selectedColor: Colors.transparent,
-                shape: RoundedRectangleBorder(borderRadius: radius),
-                side: BorderSide(
-                  color: selected ? Colors.transparent : scheme.outlineVariant,
-                ),
-                onSelected: (_) => _update(key, option.key),
-              ),
+              selected: selected,
+              showCheckmark: false,
+              selectedColor: scheme.primaryContainer,
+              backgroundColor: scheme.surface,
+              shape: RoundedRectangleBorder(borderRadius: radius),
+              side: BorderSide(color: selected ? scheme.primary : scheme.outlineVariant),
+              materialTapTargetSize: MaterialTapTargetSize.padded,
+              onSelected: (_) => _update(key, option.key),
             );
           }).toList(),
         ));

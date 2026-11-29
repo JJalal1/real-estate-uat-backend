@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/sai_menu.dart';
 import 'package:go_router/go_router.dart';
 import 'package:real_estate_mobile/core/local/listing_recovery_store.dart';
 import 'package:real_estate_mobile/core/platform/voice_input.dart';
@@ -87,7 +88,7 @@ class Wave6SaiProperties extends Wave6Properties {
   Future<PropertySaiEnvelope> saiForEditor(int id)async=>const PropertySaiEnvelope(management:policy);
   @override
   Future<PropertySaiEnvelope> configureSai(int propertyId,{required String payer,double? brokerRatePercent,
-    String? platformTermsDecision,bool deferPlatformTerms=false,String amountType='percentage',double? fixedAmount})async{
+    String? platformTermsDecision,bool deferPlatformTerms=false,String amountType='percentage',double? fixedAmount,String? choiceBasis})async{
     writes++;savedType=amountType;savedAmount=fixedAmount;savedRate=brokerRatePercent;decision=platformTermsDecision;
     return const PropertySaiEnvelope(management:policy);
   }
@@ -153,15 +154,15 @@ void main(){
       final rate = find.byKey(const ValueKey('listing-sai-rate'));
       final percentage = find.byKey(const ValueKey('listing-sai-percentage'));
       await tester.ensureVisible(amount);
-      await tester.enterText(amount, '250000');
+      await chooseSai(tester,true,'200,000 ريال');
       await tester.pumpAndSettle();
       expect(find.text('حصة المنصة تحسب على ناشر الإعلان'), findsOneWidget);
-      expect(find.text('حصة المنصة 10% وهي 25,000 ريال من سعي المعلن الذي هو 250,000 ريال'), findsOneWidget);
+      expect(find.text('حصة المنصة 10% وهي 20,000 ريال من سعي المعلن الذي هو 200,000 ريال'), findsOneWidget);
       await tester.ensureVisible(percentage);
       await tester.tap(percentage);
       await tester.pumpAndSettle();
       await tester.ensureVisible(rate);
-      await tester.enterText(rate, '3');
+      await chooseSai(tester,false,'3%');
       await tester.pumpAndSettle();
       expect(find.text('حصة المنصة 10% وهي 30,000 ريال من سعي المعلن الذي هو 300,000 ريال'), findsOneWidget);
       expect(find.text('ترقية حسابك إلى دلال؟'), findsNothing);
@@ -182,23 +183,13 @@ void main(){
     ))));
     await tester.tap(find.text('ابدأ'));
     await tester.pumpAndSettle();
-    expect(find.text('النسبة الثابتة المسجّلة 1.5%'), findsOneWidget);
+    expect(find.text('اختر السعي'), findsOneWidget);
     final confirm = find.text('تأكيد السعي والمتابعة');
-    await tester.ensureVisible(confirm);
-    await tester.tap(confirm);
-    await tester.pumpAndSettle();
-    expect(ready, isTrue);
-    expect(repository.writes, 0);
-
-    await tester.tap(find.text('ابدأ'));
-    await tester.pumpAndSettle();
-    final edit = find.byKey(const ValueKey('listing-sai-edit-historical'));
-    await tester.ensureVisible(edit);
-    await tester.tap(edit);
-    await tester.pumpAndSettle();
+    await tester.ensureVisible(confirm); await tester.tap(confirm); await tester.pumpAndSettle();
+    expect(ready, isNull); expect(repository.writes, 0);
     final amount = find.byKey(const ValueKey('listing-sai-amount'));
     await tester.ensureVisible(amount);
-    await tester.enterText(amount, '250000');
+    await chooseSai(tester,true,'200,000 ريال');
     await tester.pumpAndSettle();
     final accept = find.text('قبول');
     await tester.ensureVisible(accept);
@@ -207,7 +198,7 @@ void main(){
     expect(ready, isTrue);
     expect(repository.writes, 1);
     expect(repository.savedType, 'fixed');
-    expect(repository.savedAmount, 250000);
+    expect(repository.savedAmount, 200000);
     expect(repository.decision, 'accept');
     expect(tester.takeException(), isNull);
   });
@@ -329,18 +320,19 @@ void main(){
   });
   testWidgets('a resumed fixed-fee account draft retains the entered amount and explicit choice after autosave',(tester)async{
     final drafts=Wave6Drafts(),key=newListingDraftKey(),snapshot=editorSnapshot(type:'shop')
-      ..['step']=3..['sai_amount_type']='fixed'..['sai_touched']=true..['sai_terms_accepted']=true;
-    (snapshot['fields'] as Map)['fixed_sai_amount']='2500';
+      ..['step']=3..['sai_amount_type']='fixed'..['sai_touched']=true..['sai_terms_accepted']=true
+      ..['sai_policy_version']=2..['sai_choice_confirmed']=true..['sai_choice_basis']='sale|YER|10000000.00';
+    (snapshot['fields'] as Map)['fixed_sai_amount']='100000';
     final draft=ListingAccountDraft(key:key,revision:2,payload:snapshot);drafts.drafts[key]=draft;
     await pumpWave6(tester,ListingEditorScreen(accountDraft:draft),drafts:drafts);
     expect(find.byKey(const ValueKey('listing-sai-rate')),findsNothing);
     final amount=find.byKey(const ValueKey('listing-sai-amount'));
-    await tester.ensureVisible(amount);expect(tester.widget<TextField>(amount).controller!.text,'2500');
+    await tester.ensureVisible(amount);expect(tester.widget<DropdownButtonFormField<double>>(amount).initialValue,100000);
     await tester.pump(const Duration(seconds:1));await tester.pumpAndSettle();
     expect(drafts.saves.last['sai_touched'],isTrue);expect(drafts.saves.last['sai_terms_accepted'],isTrue);
-    expect((drafts.saves.last['fields'] as Map)['fixed_sai_amount'],'2500');
-    await tester.enterText(amount,'3500');await tester.pump(const Duration(seconds:1));await tester.pumpAndSettle();
-    expect((drafts.saves.last['fields'] as Map)['fixed_sai_amount'],'3500');await finishWave6(tester);
+    expect((drafts.saves.last['fields'] as Map)['fixed_sai_amount'],'100000');
+    await chooseSai(tester,true,'200,000 ريال');await tester.pump(const Duration(seconds:1));await tester.pumpAndSettle();
+    expect((drafts.saves.last['fields'] as Map)['fixed_sai_amount'],'200000');await finishWave6(tester);
   });
   for(final scale in [1.0,2.4]){
     testWidgets('search and its shared map keep usable controls at scale $scale',(tester)async{
@@ -373,15 +365,13 @@ void main(){
       await pumpWave6(tester,Builder(builder:(context)=>Scaffold(body:TextButton(onPressed:()=>showPropertySaiConfigurationSheet(context,
         repository:repository,propertyId:11,purpose:'sale',basis:100000),child:const Text('ضبط السعي')))),scale:scale,boundary:boundary);
       await tester.tap(find.text('ضبط السعي'));await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byKey(const ValueKey('listing-sai-total')));
-      expect(find.textContaining('حصة المنصة 17.5%'),findsOneWidget);expect(find.textContaining('437.5 ريال'),findsOneWidget);
+      expect(find.text('اختر السعي'),findsOneWidget);
       expect(find.textContaining('صافي'),findsNothing);expect(repository.writes,0);
-      await tester.ensureVisible(find.byKey(const ValueKey('listing-sai-fixed')));await tester.tap(find.byKey(const ValueKey('listing-sai-fixed')));await tester.pumpAndSettle();
-      final amount=find.byKey(const ValueKey('listing-sai-amount'));await tester.ensureVisible(amount);await tester.enterText(amount,'1500');await tester.pumpAndSettle();
-      expect(find.text('حصة المنصة 17.5% وهي 262.5 ريال من سعي المعلن الذي هو 1,500 ريال'),findsOneWidget);
+      await chooseSai(tester,true,'2,000 ريال');
+      expect(find.text('حصة المنصة 10% وهي 200 ريال من سعي المعلن الذي هو 2,000 ريال'),findsOneWidget);
       await tester.ensureVisible(find.byKey(const ValueKey('listing-sai-total')));await previewWave6(tester,boundary,'wave6-existing-sai-$scale');
       expect(repository.writes,0);await tester.ensureVisible(find.text('قبول'));await tester.tap(find.text('قبول'));await tester.pumpAndSettle();
-      expect(repository.writes,1);expect(repository.savedType,'fixed');expect(repository.savedRate,isNull);expect(repository.savedAmount,1500);expect(repository.decision,'accept');
+      expect(repository.writes,1);expect(repository.savedType,'fixed');expect(repository.savedRate,isNull);expect(repository.savedAmount,2000);expect(repository.decision,'accept');
       expect(tester.takeException(),isNull);await finishWave6(tester);
     });
     testWidgets('professional home has a compact house-plus CTA and dynamic sections at scale $scale',(tester)async{
@@ -409,7 +399,7 @@ void main(){
       await tester.scrollUntilVisible(find.byKey(const ValueKey('listing-ai-field-type')),250,scrollable:scroll);
       expect(find.byKey(const ValueKey('listing-ai-field-type')),findsOneWidget);
       await tester.scrollUntilVisible(find.byKey(const ValueKey('listing-ai-apply-draft')),350,scrollable:scroll);await tester.tap(find.byKey(const ValueKey('listing-ai-apply-draft')));await tester.pumpAndSettle();
-      expect(find.text('أكمل الناقص فقط'),findsOneWidget);expect(find.text('تأكيد الموقع على الخريطة'),findsOneWidget);
+      expect(find.text('أكمل الناقص فقط'),findsOneWidget);expect(find.text('تحديد الموقع على الخريطة'),findsOneWidget);
       expect(find.text('الشقة في الدور'),findsNothing);expect(textField('الإيجار الشهري بالريال اليمني'),findsNothing);expect(textField('المساحة بالمتر المربع'),findsNothing);
       await tester.pump(const Duration(seconds:5));await tester.pumpAndSettle();
       // The reviewed AI result is still below the automatic-save threshold.

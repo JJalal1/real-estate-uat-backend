@@ -2717,7 +2717,7 @@ String _currencyLabel(String value) {
     case 'USD':
       return 'دولار';
     default:
-      return value;
+      return currencyLabel(value);
   }
 }
 

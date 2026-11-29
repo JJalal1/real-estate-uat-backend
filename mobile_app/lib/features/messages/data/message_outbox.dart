@@ -18,11 +18,12 @@ class PendingMessage {
       required this.createdAt,
       this.status = 'queued',
       this.threadId,
+      this.propertyId,
       this.label,
       this.error});
   final String id, target, body, status;
   final int targetId;
-  final int? threadId;
+  final int? threadId, propertyId;
   final DateTime createdAt;
   final String? error, label;
   PendingMessage copy({String? status, int? threadId, String? error}) =>
@@ -32,6 +33,7 @@ class PendingMessage {
           targetId: targetId,
           body: body,
           label: label,
+          propertyId: propertyId,
           createdAt: createdAt,
           status: status ?? this.status,
           threadId: threadId ?? this.threadId,
@@ -45,6 +47,7 @@ class PendingMessage {
         'created_at': createdAt.toIso8601String(),
         'status': status == 'sending' ? 'queued' : status,
         'thread_id': threadId,
+        'property_id': propertyId,
         'error': error
       };
   factory PendingMessage.fromJson(Map<String, dynamic> r) => PendingMessage(
@@ -58,6 +61,7 @@ class PendingMessage {
           ? r['status'] as String
           : 'queued',
       threadId: r['thread_id'] as int?,
+      propertyId: r['property_id'] as int?,
       error: r['error'] as String?);
 }
 
@@ -77,7 +81,7 @@ class MessageOutbox extends StateNotifier<List<PendingMessage>> {
   final OfflineStore store;
   final bool Function() current, connected;
   final Future<int> Function(String target, int id) resolveThread;
-  final Future<void> Function(int thread, String body, String id) sendMessage;
+  final Future<void> Function(int thread, String body, String id, int? propertyId) sendMessage;
   final void Function()? onDelivered;
   Future<void> _tail = Future.value();
   Future<void>? _initializing, _sending;
@@ -118,7 +122,7 @@ class MessageOutbox extends StateNotifier<List<PendingMessage>> {
   }
 
   Future<void> enqueue(String target, int id, String body,
-      {String? label}) async {
+      {String? label, int? propertyId}) async {
     await initialize();
     final text = body.trim();
     if (!const ['thread', 'property', 'broker'].contains(target) ||
@@ -140,6 +144,7 @@ class MessageOutbox extends StateNotifier<List<PendingMessage>> {
         body: text,
         label: label,
         createdAt: DateTime.now(),
+        propertyId: propertyId,
         threadId: target == 'thread' ? id : null);
     await _edit((rows) {
       if (rows.where((row) => row.status != 'sent').length >= 100) {
@@ -210,7 +215,8 @@ class MessageOutbox extends StateNotifier<List<PendingMessage>> {
                 ? x.copy(status: 'sending', threadId: thread)
                 : x)
             .toList());
-        await sendMessage(thread, item.body, item.id);
+        final propertyId = item.target == 'property' ? item.targetId : item.propertyId;
+        await sendMessage(thread, item.body, item.id, propertyId);
         if (_disposed || !current()) return;
         await _edit((rows) => rows
             .map((x) =>
@@ -263,8 +269,8 @@ final messageOutboxProvider = StateNotifierProvider.autoDispose
       resolveThread: (target, id) async => target == 'property'
           ? (await repository.startForProperty(id)).id
           : (await repository.startForBroker(id)).id,
-      sendMessage: (thread, body, id) async {
-        await repository.send(thread, body, clientMessageId: id);
+      sendMessage: (thread, body, id, propertyId) async {
+        await repository.send(thread, body, clientMessageId: id, propertyId: propertyId);
       },
       onDelivered: () =>
           ref.read(messageDataRevisionProvider.notifier).state++);

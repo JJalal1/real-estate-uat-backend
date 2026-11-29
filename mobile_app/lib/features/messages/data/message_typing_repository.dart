@@ -19,13 +19,13 @@ class MessageTypingRepository {
   final Dio _dio;
   final AccountRequestScope _scope;
 
-  Future<bool> read(int threadId) => _request(threadId);
+  Future<({bool typing, int? lastMessageId})> read(int threadId) => _request(threadId);
 
   Future<void> setTyping(int threadId, bool typing) async {
     await _request(threadId, typing: typing);
   }
 
-  Future<bool> _request(int threadId, {bool? typing}) async {
+  Future<({bool typing, int? lastMessageId})> _request(int threadId, {bool? typing}) async {
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final options = await _scope.options();
     _scope.verify();
@@ -34,6 +34,7 @@ class MessageTypingRepository {
     }
     final response = await _dio.request<Map<String, dynamic>>(
       '/messages/threads/$threadId/typing',
+      queryParameters: const {'unified': 1},
       data: typing == null ? null : {'typing': typing},
       options: options.copyWith(method: typing == null ? 'GET' : 'POST'),
     );
@@ -42,6 +43,7 @@ class MessageTypingRepository {
       throw StateError('ACCOUNT_CHANGED');
     }
     final data = response.data?['data'];
-    return data is Map && data['other_typing'] == true;
+    return (typing: data is Map && data['other_typing'] == true,
+      lastMessageId: data is Map ? int.tryParse('${data['last_message_id']}') : null);
   }
 }

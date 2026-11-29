@@ -203,7 +203,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             return const _RouteErrorScreen();
           }
           return Stage6AuthGate(
-            child: ConversationScreen(threadId: threadId),
+            child: ConversationScreen(threadId: threadId,
+              propertyId: int.tryParse(state.uri.queryParameters['property_id'] ?? '')),
           );
         },
       ),

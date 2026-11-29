@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:real_estate_mobile/core/local/stage6_secure_session_store.dart';
+import 'package:real_estate_mobile/core/platform/app_permission_settings.dart';
 import 'package:real_estate_mobile/core/widgets/app_components.dart';
 import 'package:real_estate_mobile/features/app_shell/presentation/app_shell_screen.dart';
 import 'package:real_estate_mobile/features/properties/domain/property_coordinates.dart';
@@ -114,18 +115,22 @@ void main() {
   });
 
   for (final code in ['LOCATION_DENIED', 'LOCATION_DENIED_FOREVER', 'LOCATION_DISABLED']) {
-    testWidgets('$code retains manual selection and shows only the applicable settings action', (tester) async {
+    testWidgets('$code opens the applicable settings immediately and retains manual selection', (tester) async {
       final recovery = Wave6Recovery(editorSnapshot()..['step'] = 1..['latitude'] = null..['longitude'] = null);
-      var manual = 0;
+      var manual = 0, appSettings = 0, systemSettings = 0;
       await pumpWave6(tester, ProviderScope(overrides: [
         propertyCurrentLocationProvider.overrideWithValue(() async => throw PlatformException(code: code, message: 'تعذّر الإذن للاختبار')),
+        appPermissionSettingsProvider.overrideWithValue(() async { appSettings++; return true; }),
+        locationServiceSettingsProvider.overrideWithValue(() async { systemSettings++; return true; }),
         propertyLocationPickerProvider.overrideWithValue((context, {initialLatitude, initialLongitude}) async { manual++; return const PropertyLocationSelection(latitude: 13.966, longitude: 44.182); }),
         propertyMapPreviewBuilderProvider.overrideWithValue((context, lat, lon) => Text('$lat,$lon')),
       ], child: const ListingEditorScreen()), recovery: recovery);
       final gps = find.byKey(const ValueKey('listing-current-location'));
-      await tester.ensureVisible(gps); await tester.tap(gps); await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('listing-location-settings')), code == 'LOCATION_DENIED_FOREVER' ? findsOneWidget : findsNothing);
-      expect(find.byKey(const ValueKey('listing-enable-location-service')), code == 'LOCATION_DISABLED' ? findsOneWidget : findsNothing);
+      await tester.ensureVisible(gps); await tester.tap(gps); await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(appSettings, code == 'LOCATION_DENIED_FOREVER' ? 1 : 0);
+      expect(systemSettings, code == 'LOCATION_DISABLED' ? 1 : 0);
+      expect(find.text('تفعيل خدمة الموقع'), findsNothing);
       final map = find.byKey(const ValueKey('listing-select-location')); await tester.ensureVisible(map); await tester.tap(map); await tester.pumpAndSettle();
       expect(manual, 1); expect(recovery.snapshot!['latitude'], 13.966); expect(recovery.snapshot!['longitude'], 44.182);
       expect(tester.takeException(), isNull); await finishWave6(tester);

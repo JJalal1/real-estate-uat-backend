@@ -126,7 +126,9 @@ Future<void> _page(WidgetTester tester, _Harness h, String kind) async {
   await tester.pumpWidget(UncontrolledProviderScope(container: h.container, child: MaterialApp(home: screen)));
   await tester.pumpAndSettle();
   if (kind == 'report') {
-    await tester.tap(find.byTooltip('بلاغ'));
+    await tester.tap(find.byTooltip('أمان المحادثة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('بلاغ'));
     await tester.pumpAndSettle();
     await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
       'Private account A report');

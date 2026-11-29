@@ -73,8 +73,23 @@ class OfflineHttpInterceptor extends Interceptor {
 
   bool _ownerBody(dynamic body) => body is Map && body['data'] is Map && body['data']['is_owner'] == true;
 
+  String? _legacyConversationCacheIdentity(RequestOptions r) {
+    final path = r.uri.path.replaceFirst(Uri.parse(r.baseUrl).path, '');
+    if (r.queryParameters['unified'] != 1 || r.queryParameters.containsKey('property_id') ||
+        !RegExp(r'^/messages/threads(?:/[1-9][0-9]*)?$').hasMatch(path)) {
+      return null;
+    }
+    final legacyQuery = Map<String, dynamic>.of(r.queryParameters)..remove('unified');
+    return identity(r.copyWith(queryParameters: legacyQuery));
+  }
+
   Future<Map<String, dynamic>?> _cached(RequestOptions r) async {
-    final exact = await store.read(space(r), identity(r), private: true);
+    var exact = await store.read(space(r), identity(r), private: true);
+    final legacyKey = _legacyConversationCacheIdentity(r);
+    if (exact == null && legacyKey != null) {
+      // Keep conversations last opened before the upgrade available offline.
+      exact = await store.read(space(r), legacyKey, private: true);
+    }
     if (_propertyDetail(r)) {
       if (exact == null || !_ownerBody(exact['body'])) return null;
       final body = Map<String, dynamic>.from(exact['body'] as Map);
@@ -189,6 +204,8 @@ class OfflineHttpInterceptor extends Interceptor {
       if (const [401, 403, 404, 410].contains(err.response?.statusCode)) {
         try {
           await store.forget(space(r), identity(r));
+          final legacyKey = _legacyConversationCacheIdentity(r);
+          if (legacyKey != null) await store.forget(space(r), legacyKey);
           if (r.uri.path.endsWith('/auth/me') &&
               const [401, 403].contains(err.response?.statusCode)) {
             await store.clear('http_snapshots');

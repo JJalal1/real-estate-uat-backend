@@ -415,6 +415,76 @@ class PropertySaiPolicyAcceptanceTest extends TestCase
         $this->assertDatabaseHas('properties', ['id'=>$listing->id, 'review_status'=>'submitted']);
     }
 
+    public function test_current_choice_policy_is_explicit_price_bound_and_idempotent(): void
+    {
+        [$owner, $headers] = $this->advertiser('broker', 'fixed-choice');
+        $property = $this->property($owner, 'sale', 100.10);
+        $url = "/api/properties/{$property->id}/sai";
+        $choice = ['sai_policy_version'=>2, 'sai_amount_type'=>'fixed', 'sai_choice_basis'=>'sale|YER|100.1', 'platform_terms_decision'=>'accept'];
+        $this->withHeaders($headers)->putJson($url, $choice + ['fixed_sai_amount'=>1.01])
+            ->assertUnprocessable()->assertJsonValidationErrors('fixed_sai_amount');
+        $this->withHeaders($headers)->putJson($url, array_replace($choice, ['sai_choice_basis'=>'sale|YER_NEW|100.10', 'fixed_sai_amount'=>5]))
+            ->assertUnprocessable()->assertJsonValidationErrors('sai_choice_basis');
+        $id = $this->withHeaders($headers)->putJson($url, $choice + ['fixed_sai_amount'=>5])->assertOk()
+            ->assertJsonPath('data.sai_management.sai_policy_version', 2)
+            ->assertJsonPath('data.sai_management.selection_currency', 'YER')
+            ->assertJsonPath('data.sai_management.selection_amount_type', 'fixed')
+            ->json('data.sai_management.term_id');
+        $this->withHeaders($headers)->putJson($url, $choice + ['fixed_sai_amount'=>5])->assertOk()
+            ->assertJsonPath('data.sai_management.term_id', $id);
+        $this->withHeaders($headers)->putJson($url, ['broker_sai_rate_percent'=>1.25, 'platform_terms_decision'=>'accept'])->assertConflict();
+        $this->withHeaders($headers)->postJson("/api/properties/{$property->id}", ['price'=>101])->assertOk();
+        $this->assertNull($property->fresh()->current_sai_term_id);
+        $this->assertDatabaseHas('property_sai_terms', ['id'=>$id, 'selection_basis_amount'=>100.10, 'fixed_sai_amount'=>5]);
+        $this->withHeaders($headers)->putJson($url, $choice + ['fixed_sai_amount'=>5])->assertUnprocessable();
+        $this->withHeaders($headers)->putJson($url, array_replace($choice, ['sai_choice_basis'=>'sale|YER|101', 'fixed_sai_amount'=>5.05]))
+            ->assertOk()->assertJsonPath('data.sai_management.version', 2);
+    }
+
+    public function test_modern_sale_and_rent_zero_choices_and_discrete_positive_rates(): void
+    {
+        [$owner, $headers] = $this->advertiser('broker', 'zero-choices');
+        $sai = app(PropertySaiService::class);
+        foreach (['sale'=>[0,1,2,3,4,5], 'rent'=>[0,5,10,20,25,50,75,100]] as $purpose=>$rates) {
+            $property = $this->property($owner, $purpose, 10000);
+            if ($purpose === 'rent') $property->update(['monthly_rent'=>10000, 'price'=>30000, 'advance_months'=>3]);
+            $url = "/api/properties/{$property->id}/sai";
+            $choice = ['sai_policy_version'=>2, 'sai_choice_basis'=>"$purpose|YER|10000", 'platform_terms_decision'=>'accept'];
+            $this->withHeaders($headers)->putJson($url, $choice + ['broker_sai_rate_percent'=>2.5])
+                ->assertUnprocessable()->assertJsonValidationErrors('broker_sai_rate_percent');
+            $this->withHeaders($headers)->putJson($url, $choice)->assertUnprocessable();
+            foreach ($rates as $rate) {
+                foreach (['percentage','fixed'] as $mode) {
+                    $field = $mode === 'fixed' ? 'fixed_sai_amount' : 'broker_sai_rate_percent';
+                    $this->withHeaders($headers)->putJson($url, $choice + ['sai_amount_type'=>$mode, $field=>$mode === 'fixed' ? $rate * 100 : $rate])
+                        ->assertOk()->assertJsonPath('data.sai_management.selection_amount_type', $mode)
+                        ->assertJsonPath('data.sai_management.platform_share_percent', $rate === 0 ? 100 : 10);
+                    $term = $sai->assertReadyForSubmission($property->fresh(), $owner);
+                    $amounts = $sai->calculateSaiAmount($term, 10000);
+                    $this->assertSame($rate === 0 ? 50.0 : $rate * 10.0, $amounts['platform_share']);
+                    $this->assertSame($rate === 0 ? 0.0 : $rate * 90.0, $amounts['broker_share']);
+                }
+            }
+        }
+    }
+
+    public function test_zero_fixed_rental_publishes_the_platform_fee_as_a_monthly_amount(): void
+    {
+        [$owner, $headers] = $this->advertiser('broker','fixed-zero-rent');
+        $property = $this->property($owner,'rent',120000);
+        $property->update(['monthly_rent'=>40000,'advance_months'=>3]);
+        $url = "/api/properties/{$property->id}";
+        $this->withHeaders($headers)->putJson("$url/sai", [
+            'sai_policy_version'=>2,'sai_choice_basis'=>'rent|YER|40000.00','sai_amount_type'=>'fixed','fixed_sai_amount'=>0,
+        ])->assertOk()->assertJsonPath('data.sai_management.sai_rate_percent',0.5);
+        $property->refresh()->update(['status'=>'published','review_status'=>'approved','published_at'=>now()]);
+        foreach (["$url/sai", $url] as $endpoint) {
+            $this->getJson($endpoint)->assertOk()->assertJsonPath('data.sai.amount_type','fixed')
+                ->assertJsonPath('data.sai.fixed_amount',200)->assertJsonPath('data.sai.currency','YER')
+                ->assertJsonPath('data.sai.rate_percent',null);
+        }
+    }
+
     private function advertiser(string $type, string $key): array
     {
         [$user, $headers] = $this->user($key);

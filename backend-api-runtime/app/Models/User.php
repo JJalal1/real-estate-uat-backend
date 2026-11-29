@@ -86,6 +86,13 @@ class User extends Authenticatable
         return $this->account_status === self::STATUS_ACTIVE && $this->phone_verified_at !== null;
     }
 
+    public function publicAvatarUrl(): ?string
+    {
+        if (!$this->public_professional_photo_path || !$this->isActive()
+            || !($this->hasMarketplaceProfessionalProfile() || $this->hasApprovedVerificationProfile())) return null;
+        return url('/api/advertisers/'.$this->id.'/photo').'?v='.substr(hash('sha256', $this->public_professional_photo_path), 0, 16).'&format=jpeg-v1';
+    }
+
     public function verificationProfile(): ?AccountVerificationProfile
     {
         if ($this->relationLoaded('accountVerificationProfile')) {

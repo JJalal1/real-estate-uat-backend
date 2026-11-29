@@ -149,6 +149,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   final _saiRate = TextEditingController();
   final _saiAmount = TextEditingController();
   String _saiAmountType = 'fixed';
+  String? _confirmedSaiBasis;
   PropertySaiManagement? _saiPolicy;
   PropertySaiManagement? _historicalSai;
   String? _saiPolicyError;
@@ -181,7 +182,6 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   String? _accountError, _descriptionError;
   String? _stepError, _locationError;
   bool _selectingLocation = false;
-  bool _locationNeedsSettings = false, _locationServiceDisabled = false;
   late final VoiceCaptureController _descriptionCapture;
   String _descriptionVoiceBase = '';
   String? _unconfirmedVoiceDescription;
@@ -552,9 +552,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         if (keys.contains('photos')) ...[const SizedBox(height: 16), _listingPhotos(), const Text('ارفع صورًا حقيقية للعقار.')],
         if (keys.contains('sai')) ListingSaiSection(purpose:_purpose,policy:_displayedSaiPolicy,rateController:_saiRate,amountController:_saiAmount,
           basis:_effectivePrice,amountType:_saiAmountType,accepted:_saiAccepted,error:_saiPolicyError,enabled:!_busy,
-          currency: _currency, keepConfiguredShare: _preservesHistoricalSai, onEditHistoricalTerms: _editHistoricalSai,
-          onChanged:() => setState(() => _saiTouched = true),onAcceptanceChanged:(v) => setState(() => _saiAccepted = v),
-          onAmountTypeChanged:(v) => setState(() { _saiAmountType=v;_saiTouched=true; }),onRetry:_loadSaiPolicy),
+          currency: _currency, keepConfiguredShare: _preservesHistoricalSai, choiceConfirmed: _hasConfirmedSaiChoice, onEditHistoricalTerms: _editHistoricalSai,
+          onChanged:_confirmSaiChoice,onAcceptanceChanged:(v) => setState(() => _saiAccepted = v),
+          onAmountTypeChanged:_setSaiMode,onRetry:_loadSaiPolicy),
         if (keys.contains('contact_phone')) ...[const SizedBox(height: 12),
           AppTextField(controller: _phone, label: 'رقم الاتصال', keyboardType: TextInputType.phone, enabled: !_busy, helperText: 'رقم جوال يمني من 9 أرقام'),
           if (_contactPolicy.error(_whatsapp.text) != null) AppTextField(controller: _whatsapp, label: 'رقم اتصال آخر', keyboardType: TextInputType.phone, enabled: !_busy)],
@@ -658,6 +658,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     if (_firstSavedAt != null) 'first_saved_at': _firstSavedAt,
         'editor_version': 11, 'draft_kind': _draftSavedExplicitly ? 'saved' : 'recovery',
     'entry_method': widget.startWithAssistant ? 'assistant' : 'manual',
+    'sai_policy_version': 2, 'sai_choice_confirmed': _hasConfirmedSaiChoice,
+    if (_hasConfirmedSaiChoice) 'sai_choice_basis': _confirmedSaiBasis,
     'media_version':1, 'units_per_floor': _unitsPerFloor, 'same_floor_units': _sameFloorUnits, 'sai_amount_type': _saiAmountType, 'rental_conditions': _rentalConditions, 'unit_occupies_entire_floor': _wholeFloor, 'sai_touched': _saiTouched, 'sai_terms_accepted': _saiAccepted,
     'type_confirmed': _typeConfirmed, 'purpose_confirmed': _purposeConfirmed, 'completion_only': _completionOnly, 'completion_reviewing': _reviewingCompleted,
     'draft_key': _draftKey, 'server_revision': _draftRevision, 'image_tokens': _localPhotoKeys, 'image_order': _photoKeys,
@@ -774,7 +776,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         await _clearCurrentRecovery();
         if (mounted) _leaveEditor();
       } else if (choice=='save') {
-        if (_rejectInvalidEnteredSai()) return;
+        if (_rejectInvalidEnteredSai(requireChoice: false)) return;
         _draftSavedExplicitly = true;
         // Save on exit is explicit; connectivity alone never starts uploading.
         _persistStarting = !_offline;
@@ -842,7 +844,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       _step = (data['step'] is int ? data['step'] as int : 0).clamp(0, 3).toInt();
       if (const ['sale', 'rent'].contains(data['purpose'])) _purpose = data['purpose'] as String;
       final savedCurrency = data['currency'];
-      if (savedCurrency is String && RegExp(r'^[A-Z]{3}$').hasMatch(savedCurrency)) {
+      if (savedCurrency is String && (savedCurrency == 'YER_NEW' || RegExp(r'^[A-Z]{3}$').hasMatch(savedCurrency))) {
         _currency = savedCurrency;
       }
       if (_typeLabels.containsKey(data['type'])) _type = data['type'] as String;
@@ -875,7 +877,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       }
       final saiField = _saiAmountType == 'fixed' ? 'fixed_sai_amount' : 'broker_sai_rate_percent';
       _hasRecoveredSai = data['sai_touched'] == true && fields is Map && (fields[saiField]?.toString().trim().isNotEmpty ?? false);
-      _saiTouched = _hasRecoveredSai;
+      _saiTouched = data['sai_touched'] == true;
+      if (_saiTouched) _confirmedSaiBasis = null;
       if (_hasRecoveredSai) _saiAccepted = data['sai_terms_accepted'] == true;
 
       if (fields is Map) {
@@ -889,6 +892,14 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         }
         _readCategoryChoices(fields);
         _editedCategoryFields.addAll(CategoryPropertyFacts.keys.where(fields.containsKey));
+      }
+      if (data['sai_policy_version'] == 2 && data['sai_choice_confirmed'] == true &&
+          data['sai_choice_basis'] is String && data['sai_choice_basis'] == _currentSaiBasis) {
+        _confirmedSaiBasis = _currentSaiBasis;
+      }
+      if (_hasRecoveredSai && !_hasConfirmedSaiChoice) {
+        _saiAmount.clear();
+        _saiRate.clear();
       }
       if ((data['editor_version'] as num? ?? 0) < 11 && _neighborhood.text.isEmpty && _district.text.isNotEmpty) {
         _neighborhood.text = _district.text; _district.clear();
@@ -929,9 +940,13 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   PropertyDetails? get _existing => _workingDraft ?? widget.existingProperty;
   bool get _startedAsEditing => widget.existingProperty != null;
   bool get _isEditing => _existing != null;
+  String? get _currentSaiBasis => listingSaiBasis(_purpose, _currency, _effectivePrice);
+  bool get _hasConfirmedSaiChoice => _confirmedSaiBasis != null && _confirmedSaiBasis == _currentSaiBasis;
   bool get _isSaiReady => _inlineSaiValidation == null;
   bool get _preservesHistoricalSai => _historicalSai != null &&
-      _historicalSai!.purpose == _purpose && !_saiTouched && !_hasRecoveredSai;
+      _historicalSai!.purpose == _purpose && !_saiTouched && !_hasRecoveredSai &&
+      _existing != null && _currentSaiBasis != null &&
+      _currentSaiBasis == listingSaiBasis(_existing!.purpose, _existing!.currency, _existing!.saiCalculationBasis);
   PropertySaiManagement? get _displayedSaiPolicy => _preservesHistoricalSai ? _historicalSai : _saiPolicy;
   double get _enteredSaiRate => parseSaiNumber(_saiRate.text) ?? double.nan;
   double get _enteredSaiAmount => parseSaiNumber(_saiAmount.text) ?? double.nan;
@@ -944,28 +959,60 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     }
     return _fixedSai ? _saiAmount.text : _saiRate.text;
   }
-  String? get _saiInputError => validatePropertySaiInput(
+  String? get _saiInputError {
+    if (!_preservesHistoricalSai && (!_hasConfirmedSaiChoice ||
+        !listingSaiChoices(_purpose, _fixedSai, _effectivePrice, _displayedSaiPolicy?.brokerMaxRatePercent).contains(_activeSaiValue))) {
+      return 'اختر السعي من القائمة بناءً على السعر والعملة الحاليين.';
+    }
+    return validatePropertySaiInput(
     purpose: _purpose, fixed: _fixedSai, value: _activeSaiInput, basis: _effectivePrice,
     policyMaximumPercent: _displayedSaiPolicy?.brokerMaxRatePercent, currency: _currency,
-    zeroFallbackRate: _displayedSaiPolicy?.effectiveFixedRate,
-  );
+    zeroFallbackRate: _preservesHistoricalSai ? _displayedSaiPolicy?.effectiveFixedRate : 0.5,
+    );
+  }
   String? get _inlineSaiValidation {
     if (_displayedSaiPolicy == null) return 'تعذر تحميل سياسة السعي. أعد تحميلها قبل الإرسال.';
     if (_isEditing && !_existingSaiLoaded && !_saiTouched && !_hasRecoveredSai) return 'انتظر تحميل السعي الحالي أو حدد النسبة بنفسك.';
     return _saiInputError;
   }
 
-  // Partial drafts can omit the commission. Once entered, its value must fit
-  // the current price before it can be previewed, explicitly saved or sent.
-  String? get _enteredSaiError =>
-      _activeSaiInput.trim().isEmpty && !_preservesHistoricalSai ? null : _saiInputError;
-
-  bool _rejectInvalidEnteredSai() {
-    if (_enteredSaiError == null) return false;
+  bool _rejectInvalidEnteredSai({bool requireChoice = true}) {
+    if (!requireChoice && !_hasConfirmedSaiChoice) return false;
+    if (_saiInputError == null) return false;
     if (_completionOnly || _step != 3) _showFullStep(3);
     setState(() { _stepError = null; _showSaiError = true; });
     return true;
   }
+
+  void _setSaiMode(String mode) {
+    if (mode == _saiAmountType && !_preservesHistoricalSai) return;
+    setState(() {
+      _saiAmountType = mode;
+      _clearSaiChoice();
+    });
+  }
+
+  void _clearSaiChoice() {
+    _saiTouched = true;
+    _hasRecoveredSai = false;
+    _saiAccepted = false;
+    _confirmedSaiBasis = null;
+    _saiRate.clear();
+    _saiAmount.clear();
+    _stepError = null;
+    _showSaiError = false;
+  }
+
+  void _confirmSaiChoice() {
+    setState(() {
+      _saiTouched = true;
+      _confirmedSaiBasis = _currentSaiBasis;
+      _saiAccepted = false;
+      _stepError = null;
+      _showSaiError = false;
+    });
+  }
+
   String get _saiDisplayText {
     final policy = _displayedSaiPolicy;
     if (policy == null) return 'سياسة السعي غير محملة';
@@ -973,7 +1020,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       return 'السعي ${formatMoneyAmount(_enteredSaiAmount, englishDigits: true)} ${currencyLabel(_currency)}';
     }
     final rate = policy.hasHistoricalFixedTerms || _activeSaiValue == 0
-        ? policy.effectiveFixedRate : _enteredSaiRate;
+        ? (_preservesHistoricalSai ? policy.effectiveFixedRate : 0.5) : _enteredSaiRate;
     return 'السعي ${rate == null ? '—' : formatMoneyAmount(rate, englishDigits: true)}%';
   }
   Map<String, dynamic> get _schemaContext => {'type': _type, 'purpose': _purpose, 'unit_occupies_entire_floor': _wholeFloor, 'sai_amount_type': _saiAmountType};
@@ -1220,7 +1267,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         });
       }
     });
-    final stepError = _stepError ?? (_showSaiError ? _enteredSaiError : null);
+    final stepError = _stepError ?? (_showSaiError ? _saiInputError : null);
     final correctionReason =
         _existing?.reviewStatus == 'returned_for_correction'
             ? _existing?.lastReviewReason
@@ -1342,7 +1389,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
               ? null
               : (values) => setState(() {
                     _changePurpose(values.first); _purposeConfirmed = true;
-                    _saiAccepted = false; _saiTouched = true;
+                    _saiAccepted = false;
                     unawaited(_loadSaiPolicy());
                     if (!_requiresSaleTenure) _tenureType = null;
                   }),
@@ -1453,7 +1500,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           const Text('استخدم موقعك الحالي أو حدد النقطة يدويًا على الخريطة ثم أكدها. بعدها يمكنك تصحيح العنوان.'),
         const SizedBox(height: 12),
         AppButton(key: const ValueKey('listing-select-location'),
-          label: hasLocation ? 'تعديل الموقع على الخريطة' : 'تأكيد الموقع على الخريطة',
+          label: hasLocation ? 'تعديل الموقع على الخريطة' : 'تحديد الموقع على الخريطة',
           icon: Icons.map_outlined, style: hasLocation ? AppButtonStyle.tonal : AppButtonStyle.filled,
           onPressed: selectEnabled ? _selectOnMap : null, expand: true),
         const SizedBox(height: 8),
@@ -1462,8 +1509,6 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           icon: const Icon(Icons.my_location, size: 19), label: const Text('تحديد موقعي الحالي')),
         if (_selectingLocation) const LinearProgressIndicator(),
         if (_locationError != null) Text(_locationError!, style: Theme.of(context).textTheme.bodySmall),
-        if (_locationNeedsSettings) TextButton(key: const ValueKey('listing-location-settings'), onPressed: () => ref.read(appPermissionSettingsProvider)(), child: const Text('فتح إعدادات الإذن')),
-        if (_locationServiceDisabled) TextButton(key: const ValueKey('listing-enable-location-service'), onPressed: () => ref.read(locationServiceSettingsProvider)(), child: const Text('تفعيل خدمة الموقع')),
         if (hasLocation && _completionOnly) TextButton(onPressed: () => _showFullStep(1), child: const Text('تصحيح العنوان النصي')),
       ]),
     );
@@ -1797,13 +1842,14 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     _currency = currency;
     _price.clear();
     _monthlyRent.clear();
-    _saiAmount.clear();
-    _saiTouched = true;
-    _saiAccepted = false;
+    _clearSaiChoice();
   }
 
   void _changePurpose(String purpose) {
-    if (purpose != _purpose && purpose == 'rent') _changeCurrency('YER');
+    if (purpose != _purpose) {
+      _clearSaiChoice();
+      if (purpose == 'rent') _changeCurrency('YER');
+    }
     _purpose = purpose;
   }
 
@@ -1820,7 +1866,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
             if (!listingCurrencyPhrases.containsKey(_currency))
               DropdownMenuItem(value: _currency, enabled: false, child: Text('سعر البيع بعملة $_currency')),
             for (final entry in listingCurrencyPhrases.entries)
-              DropdownMenuItem(value: entry.key, child: Text('سعر البيع ${entry.value}')),
+              DropdownMenuItem(value: entry.key, child: Text('السعر ${entry.value}')),
           ],
           onChanged: _busy ? null : (value) {
             if (value != null) setState(() => _changeCurrency(value));
@@ -1831,7 +1877,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       AppTextField(
         key: const ValueKey('listing-price-input'),
         controller: controller,
-        label: sale ? 'المبلغ' : 'الإيجار الشهري ${listingCurrencyPhrases[_currency] ?? _currency}',
+        label: sale ? 'المبلغ' : 'الإيجار الشهري ${_currency == 'YER' ? 'بالريال اليمني' : listingCurrencyPhrases[_currency] ?? _currency}',
         hint: '0',
         helperText: arabicRiyalAmountInWords(controller.text, currency: _currency),
         inputFormatters: [latinNumberInput],
@@ -1855,12 +1901,12 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         ..._priceFields(),
         ListingSaiSection(purpose: _purpose, policy: _displayedSaiPolicy, rateController: _saiRate,
           amountController: _saiAmount, amountType: _saiAmountType,
-          currency: _currency, keepConfiguredShare: _preservesHistoricalSai, onEditHistoricalTerms: _editHistoricalSai,
-          onAmountTypeChanged: (value) => setState(() { _saiAmountType = value; _saiTouched = true; }),
+          currency: _currency, keepConfiguredShare: _preservesHistoricalSai, choiceConfirmed: _hasConfirmedSaiChoice, onEditHistoricalTerms: _editHistoricalSai,
+          onAmountTypeChanged: _setSaiMode,
           basis: _effectivePrice,
           accepted: _saiAccepted, error: _saiPolicyError, enabled: !_busy,
           onRetry: () => unawaited(_loadSaiPolicy()),
-          onChanged: () => setState(() => _saiTouched = true),
+          onChanged: _confirmSaiChoice,
           onAcceptanceChanged: (value) => setState(() { _saiAccepted = value; _saiTouched = true; })),
         const SizedBox(height: AppSpacing.s12),
         AppTextField(
@@ -2273,9 +2319,11 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       // Text corrections preserve the explicitly confirmed geographic point.
       if (_type != 'land') _landBoundaryGeoJson = null;
       if (oldPurpose != _purpose) { _saiAccepted = false; _saiTouched = true; }
-      if (const ['percentage','fixed'].contains(resultData['sai_amount_type'])) _saiAmountType = resultData['sai_amount_type'] as String;
-      if (resultData['broker_sai_rate_percent'] is num) { _saiRate.text = resultData['broker_sai_rate_percent'].toString(); _saiTouched = true; }
-      if (resultData['fixed_sai_amount'] is num) { _saiAmount.text = resultData['fixed_sai_amount'].toString(); _saiTouched = true; }
+      if (const ['percentage','fixed'].contains(resultData['sai_amount_type'])) {
+        _saiAmountType = resultData['sai_amount_type'] as String;
+        // The proposal sheet may suggest a fee; only the publisher's menu choice records it.
+        _clearSaiChoice();
+      }
       if (_purpose == 'rent' && resultData['rental_conditions'] is List) _rentalConditions = (resultData['rental_conditions'] as List).whereType<Map>().map((e) => Map<String,dynamic>.from(e)).toList();
       _clearHiddenFields();
     });
@@ -2346,7 +2394,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
 
   Future<void> _persistOnce({required bool submit}) async {
     if (!_recoveryReady || !_offline && !await _resolveRecoveredDraft()) return;
-    if (!mounted || !_sessionValid || _rejectInvalidEnteredSai()) return;
+    if (!mounted || !_sessionValid || _rejectInvalidEnteredSai(requireChoice: submit)) return;
     if (!submit) _draftSavedExplicitly = true;
     if (_offline) {
       _offlinePrepared = true;
@@ -2388,7 +2436,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
               child: const Text('أقسم بذلك')),
         ],
       );
-      if (confirmed != true || !mounted || !_sessionValid) return;
+      if (confirmed != true || !mounted || !_sessionValid || _rejectInvalidEnteredSai()) return;
       _draftSavedExplicitly = true;
     }
 
@@ -2401,6 +2449,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       if (!_accountSaved || _accountConflict) throw StateError('تعذر حفظ المسودة على الحساب.');
       if (!await _resolveRecoveredDraft()) return;
       if (!mounted || !_sessionValid) return;
+      if (submit && _rejectInvalidEnteredSai()) return;
+      final preserveSai = _preservesHistoricalSai;
+      final acceptedBasis = _currentSaiBasis;
       final repository = ref.read(propertyRepositoryProvider);
       draft = _isEditing
           ? await repository.updateListing(
@@ -2432,11 +2483,11 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
 
       // These writes follow the explicit Save/Submit action. Neither editing
       // the percentage nor displaying a preview mutates a server listing.
-      final policy = _saiPolicy;
-      if (!_preservesHistoricalSai && policy != null && _isSaiReady &&
-          (_existingSaiLoaded || _saiTouched || _hasRecoveredSai || !_startedAsEditing)) {
+      if (submit && (_currentSaiBasis != acceptedBasis || _rejectInvalidEnteredSai())) return;
+      if (!preserveSai && _hasConfirmedSaiChoice && _isSaiReady) {
         try {
           await repository.configureSai(draft.id,
+            choiceBasis: acceptedBasis,
             payer: _purpose == 'rent' ? 'tenant' : 'buyer',
             brokerRatePercent: _fixedSai ? null : _enteredSaiRate,
             amountType: _fixedSai ? 'fixed' : 'percentage',
@@ -2451,6 +2502,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       }
 
       if (submit) {
+        if ((!preserveSai && !_hasConfirmedSaiChoice) || !_isSaiReady || _currentSaiBasis != acceptedBasis) {
+          setState(() => _stepError = 'راجع اختيار السعي قبل الإرسال.');
+          return;
+        }
         try {
           final result = await publishListing(context, ref, draft.id);
           if (result == null) return;
@@ -2655,16 +2710,19 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   ];
 
   void _onPriceChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      if (_recoveryReady && ((_confirmedSaiBasis != null && !_hasConfirmedSaiChoice) ||
+          (_historicalSai != null && !_saiTouched && !_preservesHistoricalSai))) {
+        _clearSaiChoice();
+      }
+    });
   }
 
   void _editHistoricalSai() {
     setState(() {
-      _saiTouched = true;
-      _saiAccepted = false;
       _saiAmountType = 'fixed';
-      _saiAmount.clear();
-      _saiRate.clear();
+      _clearSaiChoice();
     });
     if (_saiPolicy == null) unawaited(_loadSaiPolicy());
   }
@@ -2689,9 +2747,12 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         _existingSaiLoaded = true;
         final management = envelope.management;
         if (management != null && management.purpose == _purpose && !_saiTouched && !_hasRecoveredSai) {
-          _historicalSai = management.configured ? management : null;
-          _saiAmountType = management.configured ? management.amountType : 'fixed';
-          _saiAmount.text = management.fixedAmount?.toString() ?? '';
+          final confirmed = management.confirmedFor(_purpose, _currency, _effectivePrice);
+          _historicalSai = confirmed ? management : null;
+          if (!confirmed) { _confirmedSaiBasis = null; _saiAmount.clear(); _saiRate.clear(); return; }
+          _confirmedSaiBasis = _currentSaiBasis;
+          _saiAmountType = management.configured ? management.selectionAmountType ?? management.amountType : 'fixed';
+          _saiAmount.text = (management.fixedAmount ?? (management.selectionAmountType == 'fixed' && management.sourceMode == 'platform_fallback' ? 0 : null))?.toString() ?? '';
           final recordedRate = management.requestedBrokerRatePercent ?? (management.configured ? management.saiRatePercent : null);
           _saiRate.text = recordedRate?.toString() ?? '';
           _saiAccepted = management.platformTermsStatus == 'accepted';
@@ -2872,7 +2933,6 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     setState(() {
       _selectingLocation = true; _locationError = null;
-      _locationNeedsSettings = false; _locationServiceDisabled = false;
     });
     try {
       // The explicit current-location action now accepts the real GPS fix in
@@ -2902,11 +2962,12 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       await _fillAddress(point.address, point.latitude, point.longitude, resolveMissing: useCurrent);
       if (_locationRequestCurrent(actor, epoch)) { unawaited(_saveRecovery()); }
     } on PlatformException catch (error) {
-      if (_locationRequestCurrent(actor, epoch)) { setState(() {
-        _locationNeedsSettings = error.code == 'LOCATION_DENIED_FOREVER';
-        _locationServiceDisabled = error.code == 'LOCATION_DISABLED';
-        _locationError = error.message ?? 'تعذر تحديد الموقع الحالي. اختر النقطة على الخريطة.';
-      }); }
+      if (!_locationRequestCurrent(actor, epoch)) return;
+      final opened = await ref.read(propertyLocationSettingsProvider)(error.code);
+      if (!_locationRequestCurrent(actor, epoch)) return;
+      setState(() => _locationError = opened
+        ? 'بعد تفعيل الموقع، اضغط على تحديد موقعي الحالي مجددًا.'
+        : error.message ?? 'تعذر تحديد الموقع الحالي. اختر النقطة على الخريطة.');
     } catch (_) {
       if (_locationRequestCurrent(actor, epoch)) setState(() => _locationError = 'تعذّر تحديد الموقع الحالي. اختر النقطة على الخريطة.');
     } finally { if (mounted) setState(() => _selectingLocation = false); }

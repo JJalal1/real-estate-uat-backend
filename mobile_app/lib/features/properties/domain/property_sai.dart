@@ -71,6 +71,10 @@ class PropertySaiManagement {
     this.amountType = 'percentage',
     this.fixedAmount,
     this.fixedCurrency,
+    this.selectionAmountType,
+    this.selectionBasisAmount,
+    this.selectionCurrency,
+    this.policyVersion = 1,
   });
 
   final bool configured;
@@ -95,7 +99,22 @@ class PropertySaiManagement {
   final double? professionalPlatformSharePercent, fallbackPlatformSharePercent;
   final String amountType;
   final double? fixedAmount;
-  final String? fixedCurrency;
+  final String? fixedCurrency, selectionAmountType, selectionCurrency;
+  final double? selectionBasisAmount;
+  final int policyVersion;
+
+  bool confirmedFor(String purpose, String currency, double? basis) {
+    if (!configured || policyVersion != 2 || this.purpose != purpose ||
+        selectionCurrency != currency || basis == null || basis != selectionBasisAmount) {
+      return false;
+    }
+    final mode = selectionAmountType ?? amountType;
+    if (mode != 'fixed' && mode != 'percentage') return false;
+    return listingSaiChoices(purpose, mode == 'fixed', basis, brokerMaxRatePercent).contains(selectedValue);
+  }
+
+  double? get selectedValue => (selectionAmountType ?? amountType) == 'fixed'
+      ? fixedAmount ?? (sourceMode == 'platform_fallback' ? 0.0 : null) : requestedBrokerRatePercent;
 
   bool get isOwner => advertiserType == 'owner';
   bool get isProfessional => advertiserType == 'broker' || advertiserType == 'office';
@@ -131,6 +150,10 @@ class PropertySaiManagement {
       amountType: json['sai_amount_type']?.toString() ?? 'percentage',
       fixedAmount: _asDoubleOrNull(json['fixed_sai_amount']),
       fixedCurrency: _textOrNull(json['fixed_sai_currency']),
+      selectionAmountType: _textOrNull(json['selection_amount_type']),
+      selectionCurrency: _textOrNull(json['selection_currency']),
+      selectionBasisAmount: _asDoubleOrNull(json['selection_basis_amount']),
+      policyVersion: _asIntOrNull(json['sai_policy_version']) ?? 1,
     );
   }
 }
@@ -179,21 +202,26 @@ class PropertySaiQuote {
   final double rate, total, platform, net;
   final bool fallback;
   final double platformPercent;
-  static PropertySaiQuote? calculate(PropertySaiManagement policy, double requestedRate, double basis, {double? fixedAmount, bool keepConfiguredShare = false, String? purpose}) {
+  static PropertySaiQuote? calculate(PropertySaiManagement policy, double requestedRate, double basis, {double? fixedAmount, bool keepConfiguredShare = false, String? purpose, bool menuSelection = false}) {
     final historicalFixed = policy.hasHistoricalFixedTerms;
     final fixed = fixedAmount != null && !historicalFixed;
     final amount = fixedAmount ?? 0;
     if (!basis.isFinite || basis <= 0) return null;
     if (fixed ? !amount.isFinite || amount < 0 : !requestedRate.isFinite || requestedRate < 0 || requestedRate > 100) return null;
     final fallback = historicalFixed || (fixed ? amount == 0 : requestedRate == 0);
-    final rate = fallback ? policy.effectiveFixedRate : (fixed ? 0.0 : requestedRate);
-    final policyShare = fallback ? policy.fallbackPlatformSharePercent : policy.professionalPlatformSharePercent;
+    final rate = fallback ? (menuSelection && !keepConfiguredShare ? 0.5 : policy.effectiveFixedRate) : (fixed ? 0.0 : requestedRate);
+    final policyShare = menuSelection && !keepConfiguredShare ? (fallback ? 100.0 : 10.0)
+        : fallback ? policy.fallbackPlatformSharePercent : policy.professionalPlatformSharePercent;
     final share = historicalFixed || keepConfiguredShare ? policy.platformSharePercent ?? policyShare : policyShare;
     if (rate == null || !rate.isFinite || share == null || !share.isFinite || share < 0 || share > 100) return null;
     final listingPurpose = purpose ?? policy.purpose ?? 'sale';
+    if (menuSelection && !keepConfiguredShare &&
+        !listingSaiChoices(listingPurpose, fixed, basis, policy.brokerMaxRatePercent).contains(fixed ? amount : requestedRate)) {
+      return null;
+    }
     final validation = validatePropertySaiInput(purpose: listingPurpose, fixed: fixed,
         value: (fixed ? amount : rate).toString(), basis: basis,
-        policyMaximumPercent: policy.brokerMaxRatePercent, zeroFallbackRate: policy.effectiveFixedRate);
+        policyMaximumPercent: policy.brokerMaxRatePercent, zeroFallbackRate: menuSelection && !keepConfiguredShare ? 0.5 : policy.effectiveFixedRate);
     if (validation != null) return null;
     double money(double value) => (value * 100).round() / 100;
     final total = fixed && !fallback ? money(amount) : money(basis * rate / 100);
@@ -221,7 +249,7 @@ double? maximumPropertySaiPercent(String purpose, double? policyMaximumPercent) 
   return (coefficient, scale);
 }
 
-double? maximumPropertySaiAmount(String purpose, double? basis, double? policyMaximumPercent) {
+double? maximumPropertySaiAmount(String purpose, double? basis, double? policyMaximumPercent, {bool clampToStorage = true}) {
   final percent = maximumPropertySaiPercent(purpose, policyMaximumPercent);
   if (percent == null || basis == null || !basis.isFinite || basis <= 0) return null;
   final (priceDigits, priceScale) = _decimalParts(basis);
@@ -232,7 +260,27 @@ double? maximumPropertySaiAmount(String purpose, double? basis, double? policyMa
   final ten = BigInt.from(10);
   final cents = scale < 0 ? product * ten.pow(-scale) : product ~/ ten.pow(scale);
   final storageLimitCents = BigInt.from(99999999999999);
+  if (cents > storageLimitCents && !clampToStorage) return null;
   return (cents < storageLimitCents ? cents : storageLimitCents).toDouble() / 100;
+}
+
+String? listingSaiBasis(String purpose, String currency, double? basis) {
+  if (basis == null || !basis.isFinite || basis <= 0 || basis > 9999999999999 ||
+      double.tryParse(basis.toStringAsFixed(2)) != basis) {
+    return null;
+  }
+  return '$purpose|${currency.toUpperCase()}|${basis.toStringAsFixed(2)}';
+}
+
+List<double> listingSaiChoices(String purpose, bool fixed, double? basis, double? policyMaximumPercent) {
+  final maximum = maximumPropertySaiPercent(purpose, policyMaximumPercent);
+  if (maximum == null || basis == null || !basis.isFinite || basis <= 0) return const [];
+  final rates = purpose == 'sale' ? const <double>[0, 1, 2, 3, 4, 5]
+      : const <double>[0, 5, 10, 20, 25, 50, 75, 100];
+  final allowed = rates.where((rate) => rate <= maximum);
+  if (!fixed) return allowed.toList();
+  return allowed.map((rate) => maximumPropertySaiAmount(purpose, basis, rate, clampToStorage: false))
+      .whereType<double>().toSet().toList();
 }
 
 final _saiDecimalInput = RegExp(r'^(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{0,2})?|\.\d{1,2})$');

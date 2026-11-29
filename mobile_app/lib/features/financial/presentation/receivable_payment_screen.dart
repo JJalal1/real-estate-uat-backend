@@ -1,3 +1,4 @@
+import '../../../core/formatters/money.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter/services.dart';
@@ -466,7 +467,7 @@ class _ReceivablePaymentScreenState
 
   String _amount(double value) =>
       value.toStringAsFixed(value == value.roundToDouble() ? 0 : 2);
-  String _money(double value, String currency) => '${_amount(value)} $currency';
+  String _money(double value, String currency) => '${_amount(value)} ${transactionCurrencyLabel(currency)}';
   void _message(String value) => ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text(value)));
 }

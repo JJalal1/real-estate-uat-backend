@@ -26,6 +26,9 @@ class MessageThreadSummary {
     this.canManageCustomer = false,
     this.leadStage = 'new',
     this.customerStageClassificationV2 = false,
+    this.contextThreadId,
+    this.reportThreadId,
+    this.otherUserAvatarUrl,
     this.propertyId,
     this.propertyTitle,
     this.propertyStatus,
@@ -44,6 +47,11 @@ class MessageThreadSummary {
   final bool canManageCustomer;
   final String leadStage;
   final bool customerStageClassificationV2;
+  final int? contextThreadId;
+  final int? reportThreadId;
+  int get reportedId => reportThreadId ?? operationalId;
+  int get operationalId => contextThreadId ?? id;
+  final String? otherUserAvatarUrl;
   final int? propertyId;
   final String? propertyTitle;
   final String? propertyStatus;
@@ -69,6 +77,9 @@ class MessageThreadSummary {
       canManageCustomer: json['can_manage_customer'] == true,
       leadStage: json['lead_stage']?.toString() ?? 'new',
       customerStageClassificationV2: json['customer_stage_classification_v2'] == true,
+      contextThreadId: _asInt(json['context_thread_id']),
+      reportThreadId: _asInt(json['report_thread_id']),
+      otherUserAvatarUrl: _nullable(otherMap['avatar_url']),
       propertyId: _asInt(json['property_id']),
       propertyTitle: _nullable(json['property_title']),
       propertyStatus: _nullable(json['property_status']),
@@ -79,6 +90,23 @@ class MessageThreadSummary {
   }
 }
 
+class MessageListingPreview {
+  const MessageListingPreview({required this.id, required this.title, this.excerpt, this.thumbnailUrl});
+
+  final int id;
+  final String title;
+  final String? excerpt;
+  final String? thumbnailUrl;
+
+  static MessageListingPreview? fromJson(dynamic value) {
+    if (value is! Map) return null;
+    final id = _asInt(value['id']);
+    if (id == null || id <= 0) return null;
+    return MessageListingPreview(id: id, title: _nullable(value['title']) ?? 'العقار',
+        excerpt: _nullable(value['excerpt']), thumbnailUrl: _nullable(value['thumbnail_url']));
+  }
+}
+
 class PrivateMessageItem {
   const PrivateMessageItem({
     required this.id,
@@ -86,6 +114,7 @@ class PrivateMessageItem {
     required this.senderName,
     required this.body,
     required this.isMine,
+    this.listingPreview,
     this.messageType = 'text',
     this.clientMessageId,
     this.createdAt,
@@ -97,6 +126,7 @@ class PrivateMessageItem {
   final String body;
   final bool isMine;
   final String messageType;
+  final MessageListingPreview? listingPreview;
   final String? clientMessageId;
 
   bool get isCallStarted => messageType == 'call_started';
@@ -110,6 +140,7 @@ class PrivateMessageItem {
       body: json['body']?.toString() ?? '',
       isMine: json['is_mine'] == true || json['is_mine'] == 1,
       messageType: json['message_type']?.toString() ?? 'text',
+      listingPreview: MessageListingPreview.fromJson(json['listing_preview']),
       clientMessageId: _nullable(json['client_message_id']),
       createdAt: _date(json['created_at']),
     );

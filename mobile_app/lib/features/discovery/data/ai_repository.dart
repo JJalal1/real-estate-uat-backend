@@ -65,14 +65,14 @@ class AiRepository {
   }
 
   Future<Map<String, dynamic>> listingFields(String message, Map<String, dynamic> facts, {int? propertyId, String? draftKey}) =>
-    _post('/ai/listing-fields', {'supports_sale_currencies': true, 'message': message.trim(), 'facts': _listingFacts(facts), if (propertyId != null) 'property_id': propertyId, if (draftKey != null) 'editor_draft_key': draftKey}, private: true);
+    _post('/ai/listing-fields', {'sai_policy_version': 2, 'supports_sale_currencies': true, 'message': message.trim(), 'facts': _listingFacts(facts), if (propertyId != null) 'property_id': propertyId, if (draftKey != null) 'editor_draft_key': draftKey}, private: true);
 
   Future<Map<String, dynamic>> prepareListing(String message, Map<String, dynamic> facts, {int? propertyId, String? draftKey}) =>
-    _post('/ai/listing-draft', {'supports_sale_currencies': true, 'mode': 'prepare', 'message': message.trim(), 'facts': _listingFacts(facts),
+    _post('/ai/listing-draft', {'sai_policy_version': 2, 'supports_sale_currencies': true, 'mode': 'prepare', 'message': message.trim(), 'facts': _listingFacts(facts),
       if (propertyId != null) 'property_id': propertyId, if (draftKey != null) 'editor_draft_key': draftKey}, private: true);
 
   Future<Map<String, dynamic>> listingCopy(Map<String, dynamic> facts, {int? propertyId, String? draftKey}) =>
-    _post('/ai/listing-draft', {'supports_sale_currencies': true, 'mode': 'copy', 'facts': _listingFacts(facts),
+    _post('/ai/listing-draft', {'sai_policy_version': 2, 'supports_sale_currencies': true, 'mode': 'copy', 'facts': _listingFacts(facts),
       if (propertyId != null) 'property_id': propertyId, if (draftKey != null) 'editor_draft_key': draftKey}, private: true);
 
   Future<Map<String, dynamic>> description(Map<String, dynamic> facts, {int? propertyId, String? draftKey, String sourceDescription = ''}) async {

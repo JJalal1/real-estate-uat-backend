@@ -1,3 +1,4 @@
+import '../../../core/formatters/money.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -350,7 +351,7 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
   String _money(double value, [String currency = 'YER']) {
     final amount =
         value.toStringAsFixed(value == value.roundToDouble() ? 0 : 2);
-    return '$amount $currency';
+    return '$amount ${transactionCurrencyLabel(currency)}';
   }
 }
 

@@ -91,8 +91,11 @@ const brokerLeadLabels = {...brokerEditableLeadLabels, 'completed': 'تمت ال
 class BrokerCustomer {
   const BrokerCustomer({required this.threadId, required this.customerName, required this.propertyId, required this.propertyTitle, required this.stage, this.deal,
     this.unreadCount = 0, this.privateNote = '', this.remindAt, this.followupDue = false,
-    this.lastMessageAt, this.lastMessagePreview, this.lastMessageIsMine = false});
-  final int threadId, propertyId;
+    this.lastMessageAt, this.lastMessagePreview, this.lastMessageIsMine = false,
+    this.customerId = 0, this.avatarUrl, this.contextThreadId});
+  final int threadId, propertyId, customerId;
+  final int? contextThreadId;
+  final String? avatarUrl;
   final String customerName, propertyTitle, stage;
   final BrokerDeal? deal;
   final int unreadCount;
@@ -105,6 +108,8 @@ class BrokerCustomer {
   String get followupStage => deal?.status == 'confirmed' ? 'completed' : stage;
   String? get stageLabel => brokerLeadLabels[followupStage];
   factory BrokerCustomer.fromJson(Map<String, dynamic> j) => BrokerCustomer(threadId: brokerInt(j['thread_id']), customerName: '${j['customer_name'] ?? 'العميل'}',
+    customerId: brokerInt(j['customer_id']), avatarUrl: j['customer_avatar_url'] as String?,
+    contextThreadId: int.tryParse('${j['context_thread_id'] ?? ''}'),
     propertyId: brokerInt(j['property_id']), propertyTitle: '${j['property_title'] ?? 'العقار'}', stage: '${j['stage'] ?? 'new'}',
     deal: j['deal'] is Map ? BrokerDeal.fromJson(brokerMap(j['deal'])) : null,
     unreadCount: brokerInt(j['unread_count']), privateNote: '${brokerMap(j['followup'])['private_note'] ?? ''}',

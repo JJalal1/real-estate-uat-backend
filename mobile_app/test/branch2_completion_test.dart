@@ -9,6 +9,7 @@ Map<String, dynamic> completedRental({bool pin = false}) => {
   ...editorSnapshot(type: 'apartment'), 'editor_version': 10, 'draft_kind': 'recovery',
   'completion_only': true, 'entry_method': 'assistant', 'purpose': 'rent',
   'latitude': pin ? 15.37 : null, 'longitude': pin ? 44.19 : null,
+  'sai_policy_version': 2, 'sai_choice_confirmed': true, 'sai_choice_basis': 'rent|YER|100000.00',
   'sai_touched': true, 'sai_terms_accepted': true, 'sai_amount_type': 'percentage',
   'fields': {'title': 'شقة صناعية للإيجار', 'governorate': 'ذمار', 'district': 'حي اختباري',
     'monthly_rent': '100000', 'bedrooms': '4', 'bathrooms': '2', 'floor_number': '2',
@@ -27,7 +28,7 @@ void main() {
       expect(textField('الحمامات'), findsNothing);
       expect(textField('الإيجار الشهري بالريال اليمني'), findsNothing);
       expect(find.byKey(const ValueKey('listing-floor-select')), findsNothing);
-      expect(find.text('تأكيد الموقع على الخريطة'), findsOneWidget);
+      expect(find.text('تحديد الموقع على الخريطة'), findsOneWidget);
       expect(find.text('ارفع صورًا حقيقية للعقار.'), findsOneWidget);
       expect(textField('المساحة'), findsNothing);
       await previewWave6(tester, boundary, 'branch2-missing-only-$scale');
@@ -38,7 +39,7 @@ void main() {
   testWidgets('B02 a confirmed pin is retained without asking to locate again', (tester) async {
     final recovery = Wave6Recovery(completedRental(pin: true));
     await pumpWave6(tester, const ListingEditorScreen(), recovery: recovery);
-    expect(find.text('تأكيد الموقع على الخريطة'), findsNothing);
+    expect(find.text('تحديد الموقع على الخريطة'), findsNothing);
     expect(find.text('نقطة العقار مؤكدة'), findsOneWidget);
     expect(find.text('ارفع صورًا حقيقية للعقار.'), findsOneWidget);
     await finishWave6(tester);
@@ -80,7 +81,7 @@ void main() {
     expect(find.byKey(const ValueKey('listing-shop-openings')), findsOneWidget);
     expect(textField('المساحة بالمتر المربع'), findsNothing);
     expect(textField('سعر البيع بالريال اليمني'), findsNothing);
-    expect(find.text('تأكيد الموقع على الخريطة'), findsNothing);
+    expect(find.text('تحديد الموقع على الخريطة'), findsNothing);
     expect(find.text('نشر الإعلان'), findsNothing);
     await finishWave6(tester);
   });

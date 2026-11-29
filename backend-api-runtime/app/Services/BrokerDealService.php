@@ -49,7 +49,8 @@ class BrokerDealService
             abort_if(in_array($property->availability_status, ['sold', 'rented'], true),
                 409, 'سبق إغلاق هذا الإعلان.');
             $frozenTerm = $thread->sai_term_id ? PropertySaiTerm::query()->find($thread->sai_term_id) : null;
-            if ($frozenTerm?->sai_amount_type === 'fixed' && $frozenTerm->fixed_sai_currency !== $property->currency) {
+            $currency = $frozenTerm?->selection_currency ?? $frozenTerm?->fixed_sai_currency;
+            if ($currency !== null && $currency !== $property->currency) {
                 throw new ConflictHttpException('عملة الصفقة لا تطابق عملة مبلغ السعي المحفوظ لهذه المحادثة.');
             }
             if ($frozenTerm && $frozenTerm->platform_terms_status === 'pending' && ! $this->sai->hasPlatformConsent($frozenTerm)) {

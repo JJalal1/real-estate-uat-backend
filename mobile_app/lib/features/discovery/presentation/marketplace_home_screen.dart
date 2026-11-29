@@ -247,7 +247,7 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
           loading: () => const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(18),
             child: AppSkeleton(key: ValueKey('home-feed-loading'), height: 270, radius: 8))),
           error: (error, _) => SliverToBoxAdapter(child: AppErrorState(message: friendlyApiError(error),
-            onRetry: () => ref.invalidate(marketplaceFeedProvider(query)))), data: (data) => _feedSliver(data, regional)),
+            onRetry: () => ref.invalidate(marketplaceFeedProvider(query)))), data: (data) => _feedSliver(data, regional, showBrokers: selectedTypes.isEmpty)),
         if (regionalFilters != null && regional != null && (!feed.hasError || transientError))
           SliverToBoxAdapter(child: regional.when(
           skipLoadingOnReload: false, skipLoadingOnRefresh: false, skipError: false,
@@ -316,9 +316,9 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
         : '${formatMoneyAmount((distance / 1000).toStringAsFixed(1))} كم';
   }
 
-  Widget _feedSliver(MarketplaceFeed data, AsyncValue<List<PropertySummary>>? regional) {
+  Widget _feedSliver(MarketplaceFeed data, AsyncValue<List<PropertySummary>>? regional, {required bool showBrokers}) {
     final entries = <WidgetBuilder>[];
-    if (data.brokers.isNotEmpty) {
+    if (showBrokers && data.brokers.isNotEmpty) {
       entries.add((context) {
         final viewportWidth = MediaQuery.sizeOf(context).width;
         final largeText = MediaQuery.textScalerOf(context).scale(12) > 18;

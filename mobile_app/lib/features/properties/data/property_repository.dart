@@ -202,7 +202,7 @@ class PropertyRepository {
 
   Future<PropertySaiManagement> saiPolicy(String purpose) async {
     final response = await _dio.get<Map<String, dynamic>>('/listing-sai-policy',
-      queryParameters: {'purpose': purpose}, options: await _auth.requiredAuthOptions());
+      queryParameters: {'purpose': purpose, 'sai_policy_version': 2}, options: await _auth.requiredAuthOptions());
     final data = response.data?['data'];
     if (data is! Map<String, dynamic>) throw StateError('Invalid listing policy.');
     return PropertySaiManagement.fromJson(data);
@@ -288,10 +288,15 @@ class PropertyRepository {
     bool deferPlatformTerms = false,
     String amountType = 'percentage',
     double? fixedAmount,
+    String? choiceBasis,
   }) async {
+    final basis = choiceBasis?.split('|');
+    if (basis == null || basis.length != 3) throw StateError('راجع سعر الإعلان وعملته ثم اختر السعي.');
     final response = await _dio.put<Map<String, dynamic>>(
       '/properties/$propertyId/sai',
       data: <String, dynamic>{
+        'sai_policy_version': 2,
+        'sai_choice_basis': choiceBasis,
         'sai_payer': payer,
         'sai_amount_type': amountType,
         if (amountType == 'fixed' && fixedAmount != null) 'fixed_sai_amount': fixedAmount,
@@ -303,7 +308,14 @@ class PropertyRepository {
       },
       options: await _auth.requiredAuthOptions(),
     );
-    return PropertySaiEnvelope.fromResponse(response.data);
+    final result = PropertySaiEnvelope.fromResponse(response.data);
+    final saved = result.management;
+    final value = amountType == 'fixed' ? fixedAmount : brokerRatePercent;
+    if (saved == null || !saved.confirmedFor(basis[0], basis[1], double.tryParse(basis[2])) ||
+        saved.selectionAmountType != amountType || saved.selectedValue != value) {
+      throw StateError('لم يؤكد الخادم اختيار السعي الحالي. راجع السعر وأعد المحاولة.');
+    }
+    return result;
   }
 
   /// Workspace paging is separate from the complete-list draft recovery API.

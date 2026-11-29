@@ -51,11 +51,13 @@ class AiAssistantController extends Controller
     {
         $this->advertiser($request);
         $v = $request->validate(['mode' => ['required', 'in:prepare,copy'],
+            'sai_policy_version'=>['sometimes','integer','in:2'],
             'supports_sale_currencies' => ['sometimes', 'boolean'],
             'message' => ['required_if:mode,prepare', 'nullable', 'string', 'max:5000'],
             'facts' => ['present', 'array'], 'property_id' => ['nullable', 'integer', 'min:1']]);
         $facts = $listing->facts($v['facts']);
-        $result = $v['mode'] === 'copy' ? $service->copy($facts) : $service->prepare(trim($v['message']), $facts, $request->boolean('supports_sale_currencies'));
+        $version = (int) ($v['sai_policy_version'] ?? 1);
+        $result = $v['mode'] === 'copy' ? $service->copy($facts, $version) : $service->prepare(trim($v['message']), $facts, $request->boolean('supports_sale_currencies'), $version);
         return response()->json(['data' => $result])->header('Cache-Control', 'no-store');
     }
 
@@ -64,7 +66,8 @@ class AiAssistantController extends Controller
         $this->advertiser($request);
         $v = $request->validate(['message' => ['required', 'string', 'max:5000'], 'facts' => ['present', 'array'],
             'property_id' => ['nullable', 'integer', 'min:1']]);
-        return response()->json(['data' => $service->extract($v['message'], $service->facts($v['facts']))]);
+        $request->validate(['sai_policy_version'=>['sometimes','integer','in:2']]);
+        return response()->json(['data' => $service->extract($v['message'], $service->facts($v['facts']), null, $request->integer('sai_policy_version', 1))]);
     }
 
     public function description(Request $request, ListingAiService $service): JsonResponse

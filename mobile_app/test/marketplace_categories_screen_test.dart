@@ -37,6 +37,21 @@ Finder get _filters =>
     find.byKey(const ValueKey('marketplace-category-filters'));
 Finder get _rooms =>
     find.byKey(const ValueKey('section-filter-min_bedrooms-3'));
+
+void _expectRoomChipStyles(WidgetTester tester, {required bool anySelected}) {
+  final anyRoom = find.byKey(const ValueKey('section-filter-min_bedrooms-all'));
+  final scheme = Theme.of(tester.element(anyRoom)).colorScheme;
+  for (final finder in [anyRoom, _rooms]) {
+    final chip = tester.widget<ChoiceChip>(finder);
+    expect(chip.selected, finder == anyRoom ? anySelected : !anySelected);
+    final label = find.descendant(of: finder, matching: find.byType(Text));
+    expect(DefaultTextStyle.of(tester.element(label)).style.color, scheme.onSurface);
+    expect(chip.selectedColor, scheme.primaryContainer);
+    expect(chip.backgroundColor, scheme.surface);
+    expect(chip.side!.color, chip.selected ? scheme.primary : scheme.outlineVariant);
+  }
+  expect(tester.getSize(anyRoom).height, tester.getSize(_rooms).height);
+}
 Finder get _parking => find.byKey(const ValueKey('section-filter-has_parking'));
 Finder get _majlis =>
     find.byKey(const ValueKey('section-filter-has_separate_majlis'));
@@ -284,9 +299,12 @@ void main() {
     await tester.tap(_filters);
     await tester.pumpAndSettle();
     expect(find.text('تصفية المنازل'), findsOneWidget);
+    _expectRoomChipStyles(tester, anySelected: true);
     await tester.ensureVisible(_rooms);
     await tester.pump();
     await tester.tap(_rooms);
+    await tester.pumpAndSettle();
+    _expectRoomChipStyles(tester, anySelected: false);
     expect(_majlis, findsNothing);
     await tester.ensureVisible(_parking);
     await tester.pump();
@@ -318,6 +336,7 @@ void main() {
     await tester.tap(_filters);
     await tester.pumpAndSettle();
     expect(find.text('تصفية الشقق'), findsOneWidget);
+    _expectRoomChipStyles(tester, anySelected: true);
     expect(_majlis, findsNothing);
     await tester.tap(find.byTooltip('إغلاق التصفية'));
     await tester.pumpAndSettle();

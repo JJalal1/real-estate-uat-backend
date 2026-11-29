@@ -17,6 +17,29 @@ final _mapLayerProvider = StateProvider<google.MapType>(
   (ref) => google.MapType.normal,
 );
 
+class AqerMapControlSurface extends StatelessWidget {
+  const AqerMapControlSurface({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surface,
+      elevation: 3,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: IconTheme(
+        data: IconThemeData(color: colors.primary),
+        child: SizedBox.square(dimension: 48, child: child),
+      ),
+    );
+  }
+}
+
 class AqerMapLayerButton extends ConsumerWidget {
   const AqerMapLayerButton({this.enabled = true, super.key});
 

@@ -208,6 +208,22 @@ class BrokerListingAssistantTest extends TestCase
         foreach (['المساحة', 'مصعد', 'USD', 'الدور كامل'] as $claim) $this->assertStringNotContainsString($claim, $copy);
     }
 
+    public function test_current_assistant_only_proposes_explicit_denomination_and_valid_menu_values(): void
+    {
+        [, $headers] = $this->actor('menu-denom','broker');
+        config(['gemini.enabled'=>false]);
+        $options = ['supports_sale_currencies'=>true, 'sai_policy_version'=>2];
+        $this->prepare($headers, 'بيت للبيع، السعر 10000 ريال يمني جديد، السعي 500 ريال يمني جديد', [], $options)
+            ->assertOk()->assertJsonPath('data.fields.currency','YER_NEW')
+            ->assertJsonPath('data.fields.price',10000)->assertJsonPath('data.fields.fixed_sai_amount',500);
+        $this->prepare($headers, 'بيت للبيع، السعر 10000 ريال يمني جديد، السعي 499 ريال يمني جديد', [], $options)
+            ->assertOk()->assertJsonPath('data.fields.price',10000)->assertJsonMissingPath('data.fields.fixed_sai_amount');
+        $this->prepare($headers, 'بيت للبيع، السعر 10000 ريال يمني قديم، السعي 500 ريال يمني جديد', [], $options)
+            ->assertOk()->assertJsonMissingPath('data.fields.price')->assertJsonMissingPath('data.fields.fixed_sai_amount');
+        $this->prepare($headers, 'بيت للبيع، السعر 10000 ريال يمني جديد', [], ['supports_sale_currencies'=>true])
+            ->assertOk()->assertJsonMissingPath('data.fields.price');
+    }
+
     public function test_provider_outage_retries_once_then_labels_literal_text_organization_honestly(): void
     {
         [, $headers] = $this->actor('fallback', 'broker');

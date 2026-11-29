@@ -62,7 +62,7 @@ void main() {
       ).readAsString();
 
       expect(details, contains('startForProperty(property.id)'));
-      expect(details, contains("context.push('/messages/\${thread.id}')"));
+      expect(details, contains("context.push('/messages/\${thread.id}?property_id=\${property.id}')"));
       expect(conversation, contains('BrokerConversationTools'));
       expect(conversation, isNot(contains('bookingRepositoryProvider')));
       expect(conversation, isNot(contains('طلب معاينة مرتبط بهذه المحادثة')));

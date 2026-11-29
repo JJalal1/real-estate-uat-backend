@@ -177,6 +177,14 @@ void main() {
         restarted.get<dynamic>('/messages/threads',
             queryParameters: {'unread_only': 1}, options: auth),
         throwsA(isA<DioException>()));
+    for (final path in ['/messages/threads', '/messages/threads/9']) {
+      final upgraded = await restarted.get<dynamic>(path, options: auth, queryParameters: {'unified': 1});
+      expect(upgraded.extra['offline_snapshot'], true);
+      await expectLater(restarted.get<dynamic>(path, options: Options(headers: {'Authorization': 'Bearer actor-two'}),
+        queryParameters: {'unified': 1}), throwsA(isA<DioException>()));
+      await expectLater(restarted.get<dynamic>(path, options: auth,
+        queryParameters: {'unified': 1, 'property_id': 808}), throwsA(isA<DioException>()));
+    }
     expect(restartedWire.calls, isEmpty);
     final files = await root
         .list(recursive: true)

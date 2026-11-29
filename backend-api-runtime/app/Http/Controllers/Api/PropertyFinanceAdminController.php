@@ -138,7 +138,7 @@ class PropertyFinanceAdminController extends Controller
         $validated=$request->validate([
             'name_ar'=>['sometimes','string','max:80'],'beneficiary_name'=>['sometimes','string','max:160'],
             'destination_label'=>['sometimes','string','max:80'],'destination_value'=>['sometimes','string','max:120'],
-            'currency'=>['sometimes','string','size:3'],'min_amount'=>['nullable','numeric','min:0'],'max_amount'=>['nullable','numeric','min:0'],
+            'currency'=>['sometimes','string','regex:/^(?:[A-Za-z]{3}|YER_NEW)$/D'],'min_amount'=>['nullable','numeric','min:0'],'max_amount'=>['nullable','numeric','min:0'],
             'allows_full_payment'=>['sometimes','boolean'],'allows_sai_only'=>['sometimes','boolean'],
             'instructions_ar'=>['nullable','string','max:2000'],'requires_sender_phone'=>['sometimes','boolean'],
             'requires_provider_reference'=>['sometimes','boolean'],'is_enabled'=>['sometimes','boolean'],'sort_order'=>['sometimes','integer','min:0','max:1000'],

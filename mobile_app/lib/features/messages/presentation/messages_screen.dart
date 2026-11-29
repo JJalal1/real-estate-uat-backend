@@ -4,6 +4,8 @@ import 'pending_message_card.dart';
 import 'package:flutter/material.dart';
 import '../../broker/presentation/broker_connections_screen.dart';
 import 'message_thread_card.dart';
+import 'inbox_activity.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_error_message.dart';
@@ -59,6 +61,8 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
   bool _hasMore = false;
   List<MessageThreadSummary> _items = const [];
   int _request = 0;
+  bool _quietBusy = false;
+  List<int> _firstPageIds = const [];
   int? _actor;
   int _sessionEpoch = 0;
   bool? _query;
@@ -87,6 +91,9 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
       });
       if (actor != null) Future<void>.microtask(_load);
     });
+    ref.listenManual(offlineConnectionProvider, (old, next) {
+      if (old != OfflineConnection.online && next == OfflineConnection.online) _refreshLive();
+    });
     ref.listenManual(offlineResumeRevisionProvider, (_, __) {
       if (mounted) Future.microtask(_load);
     });
@@ -94,6 +101,13 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
   }
 
   Future<void> _load() => _fetchPage(1);
+
+  void _refreshLive() {
+    if (!mounted || _loading || _loadingMore || _quietBusy || _actor == null || !isMarketplaceInboxVisible(context)) return;
+    final connection = ref.read(offlineConnectionProvider);
+    if (connection == OfflineConnection.offline || connection == OfflineConnection.unavailable) return;
+    _fetchPage(1, quiet: true);
+  }
 
   Future<void> _refresh() {
     ref.read(unreadInboxRevisionProvider.notifier).state++;
@@ -105,7 +119,7 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
     await _fetchPage(_page + 1, append: true);
   }
 
-  Future<void> _fetchPage(int page, {bool append = false}) async {
+  Future<void> _fetchPage(int page, {bool append = false, bool quiet = false}) async {
     if (!mounted) return;
     final actor = ref.read(authControllerProvider).asData?.value?.id;
     if (actor == null) return;
@@ -116,6 +130,7 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
       return;
     }
     final request = ++_request;
+    _quietBusy = quiet;
     setState(() {
       if (_query != query || _actor != actor || _sessionEpoch != epoch) {
         _items = const [];
@@ -123,10 +138,10 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
       _actor = actor;
       _sessionEpoch = epoch;
       _query = query;
-      _pageError = null;
+      if (!quiet) _pageError = null;
       if (append) {
         _loadingMore = true;
-      } else {
+      } else if (!quiet) {
         _loading = true;
         _loadingMore = false;
         _page = 0;
@@ -150,21 +165,40 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
       });
     }
     try {
-      final result = await ref.read(messageRepositoryProvider).threadsPage(
-        page: page, unreadOnly: query);
+      final repository = ref.read(messageRepositoryProvider);
+      var result = await repository.threadsPage(page: page, unreadOnly: query);
       if (!current()) { discardStaleDelivery(); return; }
+      final firstPageIds = [for (final row in result.items) row.id];
+      final rows = [...result.items];
+      final keepTail = quiet && _page > 1 && _page <= result.lastPage && result.hasMore && listEquals(_firstPageIds, firstPageIds);
+      // If an arrival moved page boundaries, rebuild the loaded window against
+      // the new order. Ordinary polls only request the first page.
+      if (quiet && !keepTail) {
+        while (result.hasMore && result.currentPage < _page) {
+          result = await repository.threadsPage(page: result.currentPage + 1, unreadOnly: query);
+          if (!current()) { discardStaleDelivery(); return; }
+          rows.addAll(result.items);
+        }
+      }
+      final previousUnread = _items.fold<int>(0, (count, row) => count + row.unreadCount);
       setState(() {
-        _items = <int, MessageThreadSummary>{
-          if (append) for (final item in _items) item.id: item,
-          for (final item in result.items) item.id: item,
-        }.values.toList(growable: false);
-        _page = result.currentPage;
-        _hasMore = result.hasMore;
+        _items = orderInboxThreads<MessageThreadSummary>(
+          [if (append || keepTail) ..._items, ...rows], threadId: (row) => row.id,
+          otherUserId: (row) => row.otherUserId, lastMessageAt: (row) => row.lastMessageAt,
+        );
+        if (!append) _firstPageIds = firstPageIds;
+        if (!keepTail) _page = result.currentPage;
+        _hasMore = _page < result.lastPage;
+        _error = null;
         _loading = false;
         _loadingMore = false;
       });
+      if (quiet && _items.fold<int>(0, (count, row) => count + row.unreadCount) != previousUnread) {
+        ref.read(unreadInboxRevisionProvider.notifier).state++;
+      }
     } catch (error) {
       if (!current()) { discardStaleDelivery(); return; }
+      if (quiet && isTransientApiFailure(error) && _items.isNotEmpty) return;
       setState(() {
         _loading = false;
         _loadingMore = false;
@@ -179,6 +213,8 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
           _error = friendlyApiError(error);
         }
       });
+    } finally {
+      if (mounted && request == _request) _quietBusy = false;
     }
   }
 
@@ -209,7 +245,7 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: widget.embedded ? null : const AppAppBar(title: 'الرسائل'),
-        body: RefreshIndicator(
+        body: InboxActivityListener(onRefresh: _refreshLive, child: RefreshIndicator(
           onRefresh: _refresh,
           child: CustomScrollView(
             key: ValueKey((_actor, _sessionEpoch, _query)),
@@ -292,6 +328,8 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
                         key: ValueKey('message-thread-${item.id}'),
                         threadId: item.id,
                         otherUserName: item.otherUserName,
+                        otherUserId: item.otherUserId > 0 ? item.otherUserId : item.id,
+                        avatarUrl: item.otherUserAvatarUrl,
                         lastMessagePreview: item.lastMessagePreview,
                         lastMessageIsMine: item.lastMessageIsMine,
                         lastMessageAt: item.lastMessageAt,
@@ -326,7 +364,7 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
                 ),
             ],
           ),
-        ),
+        )),
       ),
     );
   }

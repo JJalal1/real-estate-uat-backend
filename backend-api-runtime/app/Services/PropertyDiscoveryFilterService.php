@@ -55,7 +55,7 @@ class PropertyDiscoveryFilterService
             'east' => ['nullable', 'numeric', 'between:-180,180'],
             'advertiser_id' => ['nullable', 'integer', 'min:1'],
             'search' => ['nullable', 'string', 'max:120'],
-            'currency' => ['nullable', 'string', 'size:3'],
+            'currency' => ['nullable', 'string', 'regex:/^(?:[A-Za-z]{3}|YER_NEW)$/D'],
             'max_monthly_rent' => ['nullable', 'numeric', 'min:0'],
             'min_monthly_rent' => ['nullable', 'numeric', 'min:0'],
             'governorate' => ['nullable', 'string', 'max:120'],

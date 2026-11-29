@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
@@ -100,6 +101,50 @@ class _NativeCamera {
 
 void main() {
   setUpAll(loadUxFixtures);
+
+  testWidgets('listing picker starts in the selected governorate, then keeps a saved listing point', (tester) async {
+    final native = _NativeCamera(tester);
+    final scope = uxContainer(extra: [
+      homeLocationProvider.overrideWith((ref) => const HomeLocation(
+        latitude: 14.54, longitude: 44.4, governorate: 'ذمار', governorateCode: 'DHAMAR', manual: true,
+      )),
+      homeLocationsProvider.overrideWith((ref) async => const [
+        HomeLocation(latitude: 13.58, longitude: 44.02, governorate: 'تعز', governorateCode: 'TAIZ', label: 'تعز'),
+      ]),
+    ]);
+    await pumpUx(tester, scope, Consumer(builder: (context, ref, _) => Scaffold(body: Column(children: [
+      TextButton(onPressed: () => ref.read(propertyLocationPickerProvider)(context), child: const Text('New point')),
+      TextButton(onPressed: () => ref.read(propertyLocationPickerProvider)(context,
+        initialLatitude: 15.3, initialLongitude: 44.2), child: const Text('Saved point')),
+    ]))));
+
+    await tester.tap(find.text('New point'));
+    await tester.pumpAndSettle();
+    var map = tester.widget<MapLibreMap>(find.byType(MapLibreMap));
+    expect(map.initialCameraPosition.target.latitude, 14.54);
+    expect(map.initialCameraPosition.target.longitude, closeTo(44.4, 0.000001));
+    await native.emit('map#onStyleLoaded');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('listing-map-governorate')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تعز'));
+    await tester.pumpAndSettle();
+    final point = (native.animations.single as List)[1] as List;
+    expect(point[0], closeTo(13.58, 0.000001));
+    expect(point[1], closeTo(44.02, 0.000001));
+    expect(tester.widget<PropertyLocationPickerControls>(
+      find.byType(PropertyLocationPickerControls),
+    ).onConfirm, isNull);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Saved point'));
+    await tester.pumpAndSettle();
+    map = tester.widget<MapLibreMap>(find.byType(MapLibreMap));
+    expect(map.initialCameraPosition.target.latitude, 15.3);
+    expect(map.initialCameraPosition.target.longitude, closeTo(44.2, 0.000001));
+    await closeUx(tester);
+  });
 
   testWidgets(
       'confirming a panned pin before native idle reads its current location',
@@ -200,6 +245,8 @@ void main() {
     expect(tester.widget<PropertyLocationPickerControls>(controls).onConfirm,
         isNotNull);
 
+    await tester.tap(find.byKey(const ValueKey('listing-map-governorate')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('listing-map-find-address')));
     await tester.pumpAndSettle();
     await tester.enterText(

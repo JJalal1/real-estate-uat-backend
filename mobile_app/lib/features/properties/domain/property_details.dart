@@ -624,6 +624,7 @@ class PropertyListingInput {
       if (purpose == 'rent' && advanceMonths != null)
         'advance_months': advanceMonths,
       'listing_input_version': inputVersion,
+      'sai_policy_version': 2,
       ...?categoryFacts?.toMap(includeCleared: clearUnsetCategoryFacts),
       if (inputVersion >= 6) 'rental_conditions': jsonEncode(purpose == 'rent' ? rentalConditions : []),
       if (inputVersion >= 6 && areaValue == null && areaM2 == null) ...{'area_value': null, 'area_unit': null},

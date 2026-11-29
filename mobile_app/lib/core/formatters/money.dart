@@ -1,6 +1,10 @@
 String currencyLabel(String currency) => switch (currency.toUpperCase()) {
-  'YER' || 'ر.ي' || 'ريال يمني' => 'ريال', 'SAR' || 'ر.س' => 'ريال سعودي', 'USD' => 'دولار أمريكي', _ => currency,
+  'YER' || 'ر.ي' || 'ريال يمني' => 'ريال', 'YER_NEW' => 'ريال يمني جديد', 'SAR' || 'ر.س' => 'ريال سعودي', 'USD' => 'دولار أمريكي', _ => currency,
 };
+
+/// Older finance screens preserve their existing notation for legacy codes.
+String transactionCurrencyLabel(String currency) =>
+    currency.toUpperCase() == 'YER_NEW' ? currencyLabel(currency) : currency;
 
 String arabicDigits(String text) {
   const digits = '٠١٢٣٤٥٦٧٨٩';
@@ -26,9 +30,9 @@ String formatMoneyAmount(Object amount, {bool englishDigits = false}) {
 String moneyLabel(Object amount, String currency) => '${formatMoneyAmount(amount)} ${currencyLabel(currency)}';
 
 String localizedMoneyText(String text) {
-  var result = text.replaceAllMapped(RegExp(r'(YER|USD|SAR)\s*([0-9][0-9,.]*)'),
+  var result = text.replaceAllMapped(RegExp(r'(YER_NEW|YER|USD|SAR)\s*([0-9][0-9,.]*)'),
     (m) => moneyLabel(m[2]!, m[1]!));
-  result = result.replaceAllMapped(RegExp(r'([0-9][0-9,.]*)\s*(YER|USD|SAR)'),
+  result = result.replaceAllMapped(RegExp(r'([0-9][0-9,.]*)\s*(YER_NEW|YER|USD|SAR)'),
     (m) => moneyLabel(m[1]!, m[2]!));
-  return result.replaceAllMapped(RegExp(r'\b(YER|USD|SAR)\b'), (m) => currencyLabel(m[1]!));
+  return result.replaceAllMapped(RegExp(r'\b(YER_NEW|YER|USD|SAR)\b'), (m) => currencyLabel(m[1]!));
 }

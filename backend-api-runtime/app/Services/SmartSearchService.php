@@ -27,7 +27,7 @@ class SmartSearchService
         }
         $rules = ['type' => ['nullable', Rule::in(self::TYPES)], 'purpose' => ['nullable', Rule::in(['sale', 'rent'])],
             'types' => ['nullable', 'array', 'list', 'max:8'], 'types.*' => ['required', 'string', 'distinct', Rule::in(self::TYPES)],
-            'search' => ['nullable', 'string', 'max:120'], 'currency' => ['nullable', Rule::in(['YER', 'USD', 'SAR'])],
+            'search' => ['nullable', 'string', 'max:120'], 'currency' => ['nullable', Rule::in(PropertySaiService::SALE_CURRENCIES)],
             'floor_number' => ['nullable', 'string', 'max:32'],
             'building_facade' => ['nullable', Rule::in(['north', 'south', 'east', 'west', 'northeast', 'northwest', 'southeast', 'southwest', 'multiple'])]];
         foreach (['min_price', 'max_price', 'min_area_m2', 'max_area_m2'] as $key) $rules[$key] = ['nullable', 'numeric', 'between:0,1000000000000'];
@@ -213,7 +213,7 @@ class SmartSearchService
         $result = ['types' => ['type' => 'array', 'maxItems' => count(self::TYPES), 'items' => ['type' => 'string', 'enum' => self::TYPES]],
             'purpose' => ['type' => 'string', 'enum' => ['sale', 'rent']],
             'search' => ['type' => 'string', 'maxLength' => 120],
-            'currency' => ['type' => 'string', 'enum' => ['YER', 'USD', 'SAR']],
+            'currency' => ['type' => 'string', 'enum' => PropertySaiService::SALE_CURRENCIES],
             'floor_number' => ['type' => 'string', 'maxLength' => 32],
             'building_facade' => ['type' => 'string', 'enum' => ['north', 'south', 'east', 'west', 'northeast', 'northwest', 'southeast', 'southwest', 'multiple']]];
         foreach (['min_price', 'max_price', 'min_area_m2', 'max_area_m2'] as $key) $result[$key] = ['type' => 'number', 'minimum' => 0, 'maximum' => 1000000000000];

@@ -42,7 +42,7 @@ class _Credentials implements AuthRepository {
 class _Messages implements MessageRepository {
   int reads = 0;
   @override
-  Future<MessageThreadDetails> details(int threadId, {int? beforeId}) async {
+  Future<MessageThreadDetails> details(int threadId, {int? beforeId, int? propertyId}) async {
     reads++;
     return const MessageThreadDetails(
         thread: MessageThreadSummary(
@@ -141,14 +141,8 @@ class _Harness {
     expect(find.text(_body), findsOneWidget);
     expect(find.byType(AppLoadingState), findsNothing);
     expect(find.byType(AppErrorState), findsNothing);
-    final report = find.byTooltip('بلاغ');
-    expect(report, findsOneWidget);
-    expect(
-        find.byWidgetPredicate((widget) =>
-            widget is IconButton &&
-            widget.tooltip == 'بلاغ' &&
-            widget.onPressed != null),
-        findsOneWidget);
+    expect(find.byWidgetPredicate((widget) => widget is PopupMenuButton<String> &&
+        widget.tooltip == 'أمان المحادثة' && widget.enabled), findsOneWidget);
   }
 }
 
