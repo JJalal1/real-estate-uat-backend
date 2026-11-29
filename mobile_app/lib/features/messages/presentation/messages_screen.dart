@@ -30,16 +30,36 @@ class MessagesScreen extends ConsumerWidget {
     final user = ref.watch(authControllerProvider).asData?.value;
     final actor = user?.id;
     if (actor == null) return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
-    final market = user!.hasMarketplaceProfessionalProfile
-        ? const BrokerConnectionsScreen()
-        : _MessagesBody(key: ValueKey((actor, Stage6SecureSessionStore.instance.sessionEpoch)), embedded: true, compact: compact);
-    return DefaultTabController(length: 2, key: ValueKey((actor, Stage6SecureSessionStore.instance.sessionEpoch)),
-      child: Scaffold(appBar: AppBar(title: embedded ? null : const Text('الرسائل'),
-        toolbarHeight: embedded ? 0 : null,
-        bottom: TabBar(tabs: [const Tab(text: 'محادثات العقارات'),
-          Tab(child: Badge.count(count: ref.watch(supportUnreadCountProvider),
-            isLabelVisible: ref.watch(supportUnreadCountProvider) > 0, child: const Text('الدعم')))])),
-        body: TabBarView(children: [market, const SupportCenterScreen(embedded: true)])));
+    final professional = user!.hasMarketplaceProfessionalProfile;
+    final broker = professional && user.isBroker;
+    final supportUnread = ref.watch(supportUnreadCountProvider);
+    final identity = ValueKey((actor, Stage6SecureSessionStore.instance.sessionEpoch));
+    final market = professional
+        ? BrokerConnectionsScreen(embedded: broker)
+        : _MessagesBody(key: identity, embedded: true, compact: compact);
+    final page = DefaultTabController(
+      length: 2,
+      key: identity,
+      child: Scaffold(
+        appBar: AppBar(
+          title: embedded ? null : Text('الرسائل', style: broker ? AppTypography.screenTitle : null),
+          toolbarHeight: embedded ? 0 : broker ? AppSizes.appBarMinHeight : null,
+          bottom: TabBar(tabs: [
+            Tab(text: broker ? 'المحادثات' : 'محادثات العقارات'),
+            Tab(child: Badge.count(
+              count: supportUnread,
+              isLabelVisible: supportUnread > 0,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(broker ? 'محادثات الدعم' : 'الدعم'),
+              ),
+            )),
+          ]),
+        ),
+        body: TabBarView(children: [market, const SupportCenterScreen(embedded: true)]),
+      ),
+    );
+    return broker ? Directionality(textDirection: TextDirection.rtl, child: page) : page;
   }
 }
 

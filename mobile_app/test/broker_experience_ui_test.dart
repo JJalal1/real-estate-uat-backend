@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_estate_mobile/core/offline/offline_connection.dart';
 import 'package:real_estate_mobile/core/theme/app_theme.dart';
 import 'package:real_estate_mobile/features/discovery/data/marketplace_repository.dart';
 import 'package:real_estate_mobile/features/discovery/presentation/marketplace_categories_screen.dart';
@@ -26,6 +27,8 @@ import 'package:real_estate_mobile/features/broker/presentation/broker_public_pr
 import 'package:real_estate_mobile/features/properties/data/property_repository.dart';
 import 'package:real_estate_mobile/features/properties/domain/property_details.dart';
 import 'package:real_estate_mobile/features/account/data/private_collection.dart';
+import 'package:real_estate_mobile/features/support/data/support_repository.dart';
+import 'package:real_estate_mobile/features/support/domain/support_models.dart';
 
 // Synthetic fixtures are confined to tests; production reads authorized backend data.
 final exampleBroker = BrokerProfile.fromJson({'id': 1, 'name': 'دلال عرض تجريبي', 'account_type': 'broker', 'verified': true,
@@ -161,13 +164,38 @@ class BrokerTestProperties implements PropertyRepository {
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
 }
 
-Future<void> _pump(WidgetTester tester, Widget screen, BrokerTestRepository repo, {int userId = 1, double scale = 1, Size size = const Size(412, 915), GlobalKey? boundary}) async {
+class _BrokerSupportInbox extends Fake implements SupportRepository {
+  @override
+  Future<SupportCasePage> mine({int page = 1, int perPage = 30}) async =>
+      const SupportCasePage(
+        items: [
+          SupportCaseSummary(
+            id: 62,
+            reference: 'SUP-PREVIEW',
+            kind: 'support_ticket',
+            channel: 'chat',
+            subject: 'محادثة سابقة مع الدعم',
+            status: 'in_progress',
+            priority: 'normal',
+            escalationLevel: 0,
+            unreadCount: 2,
+          ),
+        ],
+        currentPage: 1,
+        lastPage: 1,
+        total: 1,
+        unreadCount: 2,
+      );
+}
+
+Future<void> _pump(WidgetTester tester, Widget screen, BrokerTestRepository repo, {int userId = 1, double scale = 1, Size size = const Size(412, 915), GlobalKey? boundary, List<Override> overrides = const []}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.resetPhysicalSize); addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(ProviderScope(overrides: [authControllerProvider.overrideWith(() => BrokerTestAuth(userId)), brokerRepositoryProvider.overrideWithValue(repo),
     propertyRepositoryProvider.overrideWithValue(BrokerTestProperties()),
-    marketplaceRepositoryProvider.overrideWithValue(Wave3MarketplaceFake()), homeLocationAttemptedProvider.overrideWith((_) => true)], child: MaterialApp(theme: AppTheme.light, builder: (context, child) =>
+    marketplaceRepositoryProvider.overrideWithValue(Wave3MarketplaceFake()), homeLocationAttemptedProvider.overrideWith((_) => true),
+    ...overrides], child: MaterialApp(theme: AppTheme.light, builder: (context, child) =>
       MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)), child: RepaintBoundary(key: boundary, child: child!)), home: screen)));
   await tester.pumpAndSettle();
 }
@@ -316,8 +344,11 @@ void main() {
     expect(auth.savedPrivateProfile, {'name': 'محمد أحمد علي صالح'});
   });
 
-  testWidgets('verified broker opens work and the unified message list from the marketplace', (tester) async {
-    await _pump(tester, const AppShellScreen(), BrokerTestRepository());
+  testWidgets('verified broker opens work and separate general and support message tabs', (tester) async {
+    await _pump(tester, const AppShellScreen(), BrokerTestRepository(), overrides: [
+      supportRepositoryProvider.overrideWithValue(_BrokerSupportInbox()),
+      offlineConnectionProvider.overrideWith((_) => OfflineConnectionController()..online()),
+    ]);
     final nav = tester.widget<AppNavigationBar>(find.byType(AppNavigationBar));
     expect(nav.destinations.map((d) => d.label), ['الرئيسية', 'إعلاناتي', 'الرسائل', 'حسابي']);
     expect(nav.onCreate, isNotNull);
@@ -343,10 +374,31 @@ void main() {
     expect(find.descendant(of: account, matching: find.text('لوحة العمل')), findsNothing);
     expect(find.descendant(of: account, matching: find.text('إدارة العملاء')), findsNothing);
     await openTab('الرسائل');
-    expect(find.byType(TabBar), findsNothing);
+    final tabs = find.byType(TabBar);
+    expect(tabs, findsOneWidget);
     expect(find.text('كل الحالات'), findsOneWidget);
     expect(find.text('عميل تجريبي'), findsOneWidget);
     expect(find.text('إدارة العملاء'), findsNothing);
+    final supportTab = find.descendant(of: tabs, matching: find.text('محادثات الدعم'));
+    expect(supportTab, findsOneWidget);
+    expect(find.descendant(of: tabs, matching: find.text('2')), findsOneWidget);
+    final supportConversation = find.text('محادثة سابقة مع الدعم');
+    expect(supportConversation.hitTestable(), findsNothing);
+
+    final filter = find.byKey(const ValueKey('broker-message-filter-appointment_set'));
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(filter).selected, isTrue);
+    await tester.tap(supportTab);
+    await tester.pumpAndSettle();
+    expect(supportConversation.hitTestable(), findsOneWidget);
+    expect(find.text('عميل تجريبي').hitTestable(), findsNothing);
+
+    await tester.tap(find.descendant(of: tabs, matching: find.text('المحادثات')));
+    await tester.pumpAndSettle();
+    expect(find.text('عميل تجريبي').hitTestable(), findsOneWidget);
+    expect(supportConversation.hitTestable(), findsNothing);
+    expect(tester.widget<ChoiceChip>(filter).selected, isTrue);
     expect(tester.takeException(), isNull);
   });
   testWidgets('regular account opens categories from the old messages slot', (tester) async {

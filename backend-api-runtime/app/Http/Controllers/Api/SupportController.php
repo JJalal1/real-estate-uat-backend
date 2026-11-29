@@ -304,21 +304,40 @@ class SupportController extends Controller
         ]);
     }
 
-    public function showAdmin(Request $request, SupportCase $case): JsonResponse
+    public function showAdmin(Request $request, SupportCase $case): Response
     {
         /** @var User $actor */ $actor=$request->user();
         $task = $this->tasks->assertCaseAccess($actor, $case);
         $this->assertLinkedCaseAccess($actor, $case);
+
+        $revision = null;
+        if ($case->kind === 'support_ticket' && $case->channel === 'human' && $case->target_type === null) {
+            $revision = hash('sha256', json_encode([
+                $actor->id,
+                $case->getAttributes(),
+                $case->messages()->reorder()->max('id'),
+                $case->events()->reorder()->max('id'),
+            ], JSON_THROW_ON_ERROR));
+            $conditional = response('', 200, ['Cache-Control' => 'private, no-store'])->setEtag($revision);
+            if ($conditional->isNotModified($request)) {
+                return $conditional;
+            }
+        }
+
         DB::table('user_notifications')->where('user_id',$actor->id)->where('entity_type','support_task')
             ->where('entity_id',$task->id)->where('data->case_id',$case->id)->where('type','support_requester_reply')->whereNull('read_at')->update(['read_at'=>now()]);
         $this->audit->record($actor,'support.private_case_opened',$case,['reference'=>$case->reference,'kind'=>$case->kind],$request,$case->requester_user_id);
-        return response()->json(['data'=>$this->detail($case,true)]);
+        $response = response()->json(['data' => $this->detail($case, true)])
+            ->header('Cache-Control', 'private, no-store');
+
+        return $revision === null ? $response : $response->setEtag($revision);
     }
 
     public function start(Request $request, SupportCase $case): JsonResponse
     {
         /** @var User $actor */ $actor=$request->user();
         $this->assertLinkedCaseAccess($actor, $case);
+        $this->tasks->assertCaseAccess($actor, $case);
         $case=$this->support->start($actor,$case,$request);
         return response()->json(['message'=>'Support case started.','data'=>$this->detail($case,true)]);
     }
@@ -338,6 +357,7 @@ class SupportController extends Controller
     {
         /** @var User $actor */ $actor=$request->user();
         $this->assertLinkedCaseAccess($actor, $case);
+        $this->tasks->assertCaseAccess($actor, $case);
         $validated=$request->validate(['body'=>['required','string','min:2','max:5000']]);
         $case=$this->support->internalNote($actor,$case,trim($validated['body']),$request);
         return response()->json(['message'=>'Internal note added.','data'=>$this->detail($case,true)]);
@@ -347,6 +367,7 @@ class SupportController extends Controller
     {
         /** @var User $actor */ $actor=$request->user();
         $this->assertLinkedCaseAccess($actor, $case);
+        $this->tasks->assertCaseAccess($actor, $case);
         $validated=$request->validate(['status'=>['required',Rule::in(['open','in_progress','waiting_requester','resolved','dismissed'])]]);
         $case=$this->support->setStatus($actor,$case,$validated['status'],$request);
         return response()->json(['message'=>'Support status updated.','data'=>$this->detail($case,true)]);

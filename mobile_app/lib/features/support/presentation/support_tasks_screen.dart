@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -570,9 +573,9 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
       if (!current()) throw StateError('ACCOUNT_CHANGED');
     }
 
-    SupportCaseDetails details;
+    SupportCaseSnapshot snapshot;
     try {
-      details = await support.adminDetails(caseId);
+      snapshot = (await support.adminSnapshot(caseId))!;
     } catch (error) {
       if (current()) _message(friendlyApiError(error));
       return;
@@ -582,7 +585,12 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
       context: context,
       ref: ref,
       builder: (dialogContext) => _SupportCaseDialog(
-        details: details,
+        snapshot: snapshot,
+        isAuthorized: current,
+        onRefresh: (etag) {
+          verify();
+          return support.adminSnapshot(caseId, etag: etag);
+        },
         onClassify: task.isClosed || !task.isMine ? null : () {
           verify();
           return _classify(task, categoryOnly: true);
@@ -604,7 +612,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
           verify();
           await support.setStatus(caseId, status);
         },
-        onDealResolution: details.summary.targetType == 'broker_deal_outcome'
+        onDealResolution: snapshot.details.summary.targetType == 'broker_deal_outcome'
             ? (decision, note) {
                 verify();
                 return broker.resolveSupport(task.id, decision, note,
@@ -1115,9 +1123,11 @@ class _TaskCard extends StatelessWidget {
   }
 }
 
-class _SupportCaseDialog extends StatefulWidget {
+class _SupportCaseDialog extends ConsumerStatefulWidget {
   const _SupportCaseDialog({
-    required this.details,
+    required this.snapshot,
+    required this.isAuthorized,
+    required this.onRefresh,
     required this.onReply,
     required this.onInternalNote,
     required this.onStatus,
@@ -1126,7 +1136,9 @@ class _SupportCaseDialog extends StatefulWidget {
     this.onClassify,
   });
 
-  final SupportCaseDetails details;
+  final SupportCaseSnapshot snapshot;
+  final bool Function() isAuthorized;
+  final Future<SupportCaseSnapshot?> Function(String?) onRefresh;
   final Future<SupportCaseDetails> Function(String) onReply;
   final Future<SupportCaseDetails> Function(String) onInternalNote;
   final Future<void> Function(String) onStatus;
@@ -1135,27 +1147,134 @@ class _SupportCaseDialog extends StatefulWidget {
   final Future<void> Function()? onClassify;
 
   @override
-  State<_SupportCaseDialog> createState() => _SupportCaseDialogState();
+  ConsumerState<_SupportCaseDialog> createState() => _SupportCaseDialogState();
 }
 
-class _SupportCaseDialogState extends State<_SupportCaseDialog> {
-  late SupportCaseDetails _details = widget.details;
+class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
+    with WidgetsBindingObserver {
+  static const _pollInterval = Duration(seconds: 8);
+
+  late SupportCaseDetails? _details = widget.snapshot.details;
+  late String? _etag = widget.snapshot.etag;
+  late bool _foreground = WidgetsBinding.instance.lifecycleState == null ||
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+  final _messagesScroll = ScrollController();
+  Timer? _poll;
+  String? _refreshError;
+  String _replyDraft = '';
+  String _noteDraft = '';
+  int _revision = 0;
   bool _busy = false;
+  bool _refreshing = false;
   final _statusMenuKey = GlobalKey<PopupMenuButtonState<String>>();
 
+  bool get _current => mounted && widget.isAuthorized();
+
   bool get _linkedCustomerCase =>
-      _details.summary.reasonCode == 'external_listing_closure' ||
-      _details.summary.reasonCode == 'deal_price_confirmation';
+      _details?.summary.reasonCode == 'external_listing_closure' ||
+      _details?.summary.reasonCode == 'deal_price_confirmation';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _poll = Timer.periodic(_pollInterval, (_) => _refreshIfVisible());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _messagesScroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) _refreshIfVisible();
+  }
+
+  void _refreshIfVisible() {
+    if (_current && _foreground && _etag != null &&
+        _details?.summary.isClosed == false &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      unawaited(_refresh());
+    }
+  }
+
+  Future<void> _refresh() async {
+    if (!_current || _busy || _refreshing) return;
+    final revision = _revision;
+    setState(() => _refreshing = true);
+    try {
+      final snapshot = await widget.onRefresh(_etag);
+      if (!_current || revision != _revision) return;
+      if (snapshot == null) {
+        if (_refreshError != null) setState(() => _refreshError = null);
+      } else {
+        _etag = snapshot.etag;
+        _applyDetails(snapshot.details);
+      }
+    } catch (error) {
+      if (!_current || revision != _revision) return;
+      setState(() {
+        if (!isTransientApiFailure(error)) {
+          _details = null;
+          _etag = null;
+        }
+        _refreshError = friendlyApiError(error);
+      });
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  void _applyDetails(SupportCaseDetails details) {
+    final newMessage = details.messages.lastOrNull?.id != _details?.messages.lastOrNull?.id;
+    final followTail = newMessage && _messagesScroll.hasClients &&
+        _messagesScroll.position.extentAfter <= 48;
+    setState(() {
+      _details = details;
+      _refreshError = null;
+    });
+    if (followTail) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_current && _messagesScroll.hasClients) {
+          _messagesScroll.jumpTo(_messagesScroll.position.maxScrollExtent);
+        }
+      });
+    }
+  }
+
+  void _startMutation() {
+    _revision++;
+    setState(() => _busy = true);
+  }
 
   String? _amount(String key, String currencyKey) {
-    final amount = _details.targetPreview?[key];
-    final currency = _details.targetPreview?[currencyKey];
+    final amount = _details?.targetPreview?[key];
+    final currency = _details?.targetPreview?[currencyKey];
     return amount != null && currency is String ? moneyLabel(amount, currency) : null;
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!_current) return const SizedBox.shrink();
     final d = _details;
+    if (d == null) {
+      return Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تعذّر تحديث المحادثة'),
+          content: Text(_refreshError ?? 'تعذّر تحميل المحادثة.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('إغلاق')),
+            TextButton(onPressed: _refreshing ? null : _refresh, child: const Text('إعادة المحاولة')),
+          ],
+        ),
+      );
+    }
     final dealStatus = d.targetPreview?['status'];
     final canResolve = widget.onDealResolution != null && !d.summary.isClosed;
     final canApprove = canResolve &&
@@ -1181,13 +1300,26 @@ class _SupportCaseDialogState extends State<_SupportCaseDialog> {
                     style: const TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Text(
                     '${d.summary.reference} • ${d.requesterName ?? 'مستخدم'}'),
-                trailing: IconButton(
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                    tooltip: 'تحديث المحادثة',
+                    onPressed: _busy || _refreshing ? null : _refresh,
+                    icon: const EbrokerIcon(Icons.refresh),
+                  ),
+                  IconButton(
+                    tooltip: 'إغلاق المحادثة',
                     onPressed: () => Navigator.pop(context),
-                    icon: const EbrokerIcon(Icons.close)),
+                    icon: const EbrokerIcon(Icons.close),
+                  ),
+                ]),
               ),
+              if (_refreshError != null)
+                AppRefreshStatus(loading: _refreshing, error: _refreshError,
+                    onRetry: _busy ? null : _refresh),
               const Divider(),
               Expanded(
                 child: ListView(
+                  controller: _messagesScroll,
                   padding: const EdgeInsets.all(14),
                   children: [
                     Text(d.description),
@@ -1200,6 +1332,7 @@ class _SupportCaseDialogState extends State<_SupportCaseDialog> {
                     const SizedBox(height: 14),
                     ...d.messages.map(
                       (m) => Card(
+                        key: ValueKey(m.id),
                         color: m.isInternal ? Theme.of(context).extension<AppSemanticColors>()!.warningContainer : null,
                         child: Padding(
                           padding: const EdgeInsets.all(10),
@@ -1239,7 +1372,7 @@ class _SupportCaseDialogState extends State<_SupportCaseDialog> {
                         icon: const EbrokerIcon(Icons.category_outlined),
                         label: const Text('تصنيف المهمة'),
                       ),
-                    if (!_linkedCustomerCase || !d.summary.isClosed)
+                    if (!d.summary.isClosed)
                       EbrokerFilledButton.tonalIcon(
                         onPressed: _busy ? null : () => _compose(false),
                         icon: const EbrokerIcon(Icons.reply),
@@ -1306,87 +1439,97 @@ class _SupportCaseDialogState extends State<_SupportCaseDialog> {
   }
 
   Future<void> _suggest() async {
+    if (!_current || _busy) return;
+    String? suggestedReply;
     setState(() => _busy = true);
     try {
       final data = await widget.onSuggest();
-      if (!mounted) return;
+      if (!mounted || !widget.isAuthorized() || _details == null) return;
       final summary = data['summary']?.toString().trim() ?? '';
       final reply = data['reply']?.toString().trim() ?? '';
-      await showDialog<void>(context: context, builder: (dialog) => AlertDialog(
+      final selected = await showActorDialog<bool>(context: context, ref: ref, builder: (dialog) => AlertDialog(
         scrollable: true, title: const Text('ملخص الطلب'),
         content: Text(summary),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إغلاق')),
           if (reply.isNotEmpty)
-            FilledButton(onPressed: () {
-              Navigator.pop(dialog);
-              _compose(false, initial: reply);
-            }, child: const Text('مراجعة الرد المقترح')),
+            FilledButton(onPressed: () => Navigator.pop(dialog, true),
+                child: const Text('مراجعة الرد المقترح')),
         ],
       ));
+      if (selected == true) suggestedReply = reply;
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
+      if (_current) _showError(error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    if (suggestedReply != null) await _compose(false, initial: suggestedReply);
   }
 
-  Future<void> _compose(bool internal, {String initial = ''}) async {
-    String draft = initial;
-    final text = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(internal ? 'ملاحظة داخلية' : _linkedCustomerCase ? 'مراسلة العميل' : 'رد على المستخدم'),
-        content: TextFormField(initialValue: initial, onChanged: (value) => draft = value, minLines: 3, maxLines: 6),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('إلغاء')),
-          EbrokerFilledButton(
-            onPressed: () {
-              final value = draft.trim();
-              if (value.isNotEmpty) Navigator.pop(dialogContext, value);
-            },
-            child: const Text('إرسال'),
-          ),
-        ],
-      ),
-    );
-    if (text == null || !mounted) return;
+  Future<void> _compose(bool internal, {String? initial}) async {
+    if (!_current || _busy || _details == null) return;
+    var draft = internal ? _noteDraft : _replyDraft;
+    if (draft.isEmpty && initial != null) draft = initial;
     setState(() => _busy = true);
     try {
+      final text = await showActorDialog<String>(
+        context: context,
+        ref: ref,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(internal ? 'ملاحظة داخلية' : _linkedCustomerCase ? 'مراسلة العميل' : 'رد على المستخدم'),
+          content: TextFormField(initialValue: draft, onChanged: (value) => draft = value,
+              minLines: 3, maxLines: 6),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+            EbrokerFilledButton(
+              onPressed: () {
+                final value = draft.trim();
+                if (value.isNotEmpty) Navigator.pop(dialogContext, value);
+              },
+              child: const Text('إرسال'),
+            ),
+          ],
+        ),
+      );
+      if (!_current || text == null) return;
+      if (internal) {
+        _noteDraft = draft;
+      } else {
+        _replyDraft = draft;
+      }
+      if (_details == null || (!internal && _details!.summary.isClosed)) return;
+      _revision++;
       final updated = internal
           ? await widget.onInternalNote(text)
           : await widget.onReply(text);
-      if (!mounted) return;
-      if (_linkedCustomerCase) {
-        setState(() => _details = updated);
+      if (!_current) return;
+      if (internal) {
+        _noteDraft = '';
       } else {
-        Navigator.pop(context);
+        _replyDraft = '';
       }
+      _applyDetails(updated);
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(friendlyApiError(error))));
-      }
+      if (_current) _showError(error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _classify() async {
+    if (!_current || _busy) return;
+    _startMutation();
     try {
       await widget.onClassify?.call();
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(friendlyApiError(error))),
-        );
-      }
+      if (_current) _showError(error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _resolveBroker(String decision) async {
+    if (!_current || _busy) return;
     String note = '';
     final form = GlobalKey<FormState>();
     final title = switch (decision) {
@@ -1395,7 +1538,9 @@ class _SupportCaseDialogState extends State<_SupportCaseDialog> {
       _ => 'إلغاء النتيجة',
     };
     final reportedAmount = _amount('basis_amount', 'currency');
-    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+    setState(() => _busy = true);
+    try {
+      final ok = await showActorDialog<bool>(context: context, ref: ref, builder: (c) => AlertDialog(
       title: Text(title),
       content: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
         if (decision == 'approve' && reportedAmount != null) ...[
@@ -1408,21 +1553,42 @@ class _SupportCaseDialogState extends State<_SupportCaseDialog> {
       ])),
       actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('رجوع')),
         EbrokerFilledButton(onPressed: () { if (form.currentState?.validate() == true) Navigator.pop(c, true); }, child: const Text('حفظ القرار'))]));
-    if (ok != true || !mounted) return;
-    setState(() => _busy = true);
-    try { await widget.onDealResolution!(decision, note.trim()); if (mounted) Navigator.pop(context); }
-    catch (error) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(error)))); }
-    finally { if (mounted) setState(() => _busy = false); }
-  }
-
-  Future<void> _setStatus(String status) async {
-    setState(() => _busy = true);
-    try {
-      await widget.onStatus(status);
-      if (mounted) Navigator.pop(context);
+      if (ok != true || !_current || _details == null) return;
+      _revision++;
+      await widget.onDealResolution!(decision, note.trim());
+      if (mounted && widget.isAuthorized()) Navigator.pop(context);
+    } catch (error) {
+      if (_current) _showError(error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _setStatus(String status) async {
+    if (!_current || _busy) return;
+    _startMutation();
+    try {
+      await widget.onStatus(status);
+      if (mounted && widget.isAuthorized()) Navigator.pop(context);
+    } catch (error) {
+      if (_current) _showError(error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _showError(Object error) {
+    final message = friendlyApiError(error);
+    if (error is DioException &&
+        const {401, 403, 404, 410}.contains(error.response?.statusCode)) {
+      setState(() {
+        _details = null;
+        _etag = null;
+        _refreshError = message;
+      });
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 }
 

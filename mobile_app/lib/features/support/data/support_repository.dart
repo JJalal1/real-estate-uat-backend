@@ -15,6 +15,8 @@ final supportRepositoryProvider = Provider<SupportRepository>((ref) {
   );
 });
 
+typedef SupportCaseSnapshot = ({SupportCaseDetails details, String? etag});
+
 class SupportRepository {
   SupportRepository(this._dio, this._auth,
       {AccountRequestScope? requestScope}) : _requestScope = requestScope;
@@ -169,14 +171,25 @@ class SupportRepository {
       total: meta['total'] as int, unreadCount: (meta['unread_count'] as num?)?.toInt() ?? 0);
   }
 
-  Future<SupportCaseDetails> adminDetails(int caseId) async {
+  Future<SupportCaseDetails> adminDetails(int caseId) async =>
+      (await adminSnapshot(caseId))!.details;
+
+  Future<SupportCaseSnapshot?> adminSnapshot(int caseId, {String? etag}) async {
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    final options = await _sessionOptions();
     final response = await _dio.get<Map<String, dynamic>>(
       '/admin/support/cases/$caseId',
-      options: await _sessionOptions(),
+      options: etag == null
+          ? options
+          : options.copyWith(
+              headers: {...?options.headers, 'If-None-Match': etag},
+              validateStatus: (status) =>
+                  status == 304 || (status != null && status >= 200 && status < 300),
+            ),
     );
     _verifySession(epoch);
-    return _details(response.data);
+    if (etag != null && response.statusCode == 304) return null;
+    return (details: _details(response.data), etag: response.headers.value('etag'));
   }
 
   Future<SupportCaseDetails> start(int caseId) =>

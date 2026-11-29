@@ -99,6 +99,75 @@ class Stage10CommunitySupportApiTest extends TestCase
         $this->assertDatabaseCount('support_cases', 0);
     }
 
+    public function test_first_message_creates_a_task_and_a_new_intake_keeps_the_previous_chat(): void
+    {
+        [, $requester] = $this->user('support-new-chat@example.test', '+967720000081');
+        $this->getJson('/api/support/cases/mine', $requester)->assertOk()->assertJsonCount(0, 'data');
+        $first = ['channel' => 'human', 'client_key' => (string) Str::uuid()];
+        $this->postJson('/api/support/interactions', $first, $requester)
+            ->assertUnprocessable()->assertJsonValidationErrors('body');
+        $this->assertDatabaseCount('support_cases', 0);
+        $this->assertDatabaseCount('support_tasks', 0);
+
+        $first['body'] = 'هذه بداية المحادثة الأولى.';
+        $firstId = $this->postJson('/api/support/interactions', $first, $requester)
+            ->assertCreated()->assertJsonCount(1, 'data.messages')->json('data.id');
+        $this->postJson('/api/support/interactions', $first, $requester)
+            ->assertCreated()->assertJsonPath('data.id', $firstId)->assertJsonCount(1, 'data.messages');
+        $secondId = $this->postJson('/api/support/interactions', [
+            'channel' => 'human', 'client_key' => (string) Str::uuid(), 'body' => 'هذه محادثة منفصلة.',
+        ], $requester)->assertCreated()->assertJsonCount(1, 'data.messages')->json('data.id');
+        $this->assertNotSame($firstId, $secondId);
+        foreach ([$firstId, $secondId] as $id) {
+            $this->assertSame(1, SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $id)->count());
+        }
+        $this->postJson("/api/support/cases/$firstId/messages", ['body' => 'أكمل المحادثة الأولى هنا.'], $requester)
+            ->assertOk()->assertJsonPath('data.id', $firstId)->assertJsonCount(2, 'data.messages');
+        $this->getJson("/api/support/cases/$secondId", $requester)->assertOk()->assertJsonCount(1, 'data.messages');
+        $this->assertDatabaseCount('message_threads', 0);
+    }
+
+    public function test_staff_conditional_read_audits_private_content_and_rechecks_access(): void
+    {
+        [, $requester] = $this->user('support-live-user@example.test', '+967720000082');
+        [$agent, $staff] = $this->user('support-live-agent@example.test', '+967720000083', ['support_agent']);
+        [, $outsider] = $this->user('support-live-outsider@example.test', '+967720000084');
+        $caseId = $this->postJson('/api/support/interactions', [
+            'channel' => 'human', 'body' => 'بداية محادثة الدعم.', 'client_key' => (string) Str::uuid(),
+        ], $requester)->assertCreated()->json('data.id');
+        $this->claimSupportTask($staff, 'support_ticket', $caseId);
+        $url = "/api/admin/support/cases/$caseId";
+        $auditCount = fn () => DB::table('audit_logs')->where('actor_user_id', $agent->id)
+            ->where('action', 'support.private_case_opened')->count();
+        $initial = $this->getJson($url, $staff)->assertOk()->assertJsonCount(1, 'data.messages');
+        $etag = $initial->headers->get('ETag');
+        $this->assertNotEmpty($etag);
+        $this->assertTrue($initial->headers->hasCacheControlDirective('private'));
+        $this->assertTrue($initial->headers->hasCacheControlDirective('no-store'));
+        $this->assertSame(1, $auditCount());
+
+        $this->getJson($url, $staff + ['If-None-Match' => $etag])->assertNoContent(304)->assertHeader('ETag', $etag);
+        $this->getJson($url, $outsider + ['If-None-Match' => $etag])->assertForbidden();
+        $this->assertSame(1, $auditCount());
+
+        $this->postJson("/api/support/cases/$caseId/messages", ['body' => 'وصلت رسالة جديدة.'], $requester)->assertOk();
+        $updated = $this->getJson($url, $staff + ['If-None-Match' => $etag])->assertOk()
+            ->assertJsonPath('data.messages.1.body', 'وصلت رسالة جديدة.');
+        $next = $updated->headers->get('ETag');
+        $this->assertNotSame($etag, $next);
+        $this->assertSame(2, $auditCount());
+        $this->getJson($url, $staff + ['If-None-Match' => $next])->assertNoContent(304);
+        $this->assertSame(2, $auditCount());
+        $this->getJson($url, $staff)->assertOk()->assertJsonCount(2, 'data.messages');
+        $this->assertSame(3, $auditCount());
+
+        [, $unassignedStaff] = $this->user('support-live-other-agent@example.test', '+967720000085', ['support_agent']);
+        $this->getJson($url, $unassignedStaff + ['If-None-Match' => $next])->assertConflict();
+        $this->postJson("$url/start", [], $unassignedStaff)->assertConflict();
+        $this->postJson("$url/note", ['body' => 'ملاحظة غير مسموح بها.'], $unassignedStaff)->assertConflict();
+        $this->patchJson("$url/status", ['status' => 'resolved'], $unassignedStaff)->assertConflict();
+    }
+
     public function test_report_evidence_and_publication_decision_are_scoped_to_the_right_accounts(): void
     {
         Storage::fake('local');

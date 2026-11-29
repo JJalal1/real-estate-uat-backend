@@ -450,6 +450,7 @@ class BrokerCustomersScreen extends ConsumerWidget {
     this.selectForDeal = false,
     this.initialFilter = 'all',
     this.includeOtherThreads = false,
+    this.embedded = false,
     super.key,
   });
 
@@ -457,6 +458,7 @@ class BrokerCustomersScreen extends ConsumerWidget {
   final bool selectForDeal;
   final bool includeOtherThreads;
   final String initialFilter;
+  final bool embedded;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -467,11 +469,12 @@ class BrokerCustomersScreen extends ConsumerWidget {
       return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
     }
     return _BrokerCustomersBody(
-      key: ValueKey((scope, epoch, actor, propertyId, initialFilter, selectForDeal, includeOtherThreads)),
+      key: ValueKey((scope, epoch, actor, propertyId, initialFilter, selectForDeal, includeOtherThreads, embedded)),
       propertyId: propertyId,
       selectForDeal: selectForDeal,
       initialFilter: initialFilter,
       includeOtherThreads: includeOtherThreads,
+      embedded: embedded,
     );
   }
 }
@@ -482,6 +485,7 @@ class _BrokerCustomersBody extends ConsumerStatefulWidget {
     required this.selectForDeal,
     required this.initialFilter,
     required this.includeOtherThreads,
+    required this.embedded,
     super.key,
   });
 
@@ -489,12 +493,14 @@ class _BrokerCustomersBody extends ConsumerStatefulWidget {
   final bool selectForDeal;
   final bool includeOtherThreads;
   final String initialFilter;
+  final bool embedded;
 
   @override
   ConsumerState<_BrokerCustomersBody> createState() => _BrokerCustomersState();
 }
 
-class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody> {
+class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody>
+    with AutomaticKeepAliveClientMixin<_BrokerCustomersBody> {
   static const _statusChips = <String?, String>{
     null: 'كل الحالات',
     'appointment_set': 'تم تحديد موعد',
@@ -510,6 +516,9 @@ class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody> {
   String? _stage, _error, _query;
   late String _filter;
   int _page = 1, _lastPage = 1, _request = 0;
+
+  @override
+  bool get wantKeepAlive => widget.embedded;
 
   @override
   void initState() {
@@ -649,9 +658,9 @@ class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody> {
   }
 
   @override
-  Widget build(BuildContext context) => BrokerScaffold(
-    appBar: AppAppBar(title: widget.selectForDeal ? 'اختر عميل الصفقة' : 'الرسائل'),
-    body: InboxActivityListener(onRefresh: _refreshLive, child: RefreshIndicator(
+  Widget build(BuildContext context) {
+    super.build(context);
+    final body = InboxActivityListener(onRefresh: _refreshLive, child: RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -714,8 +723,15 @@ class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody> {
             ),
         ],
       ),
-    )),
-  );
+    ));
+    if (widget.embedded) {
+      return Directionality(textDirection: TextDirection.rtl, child: body);
+    }
+    return BrokerScaffold(
+      appBar: AppAppBar(title: widget.selectForDeal ? 'اختر عميل الصفقة' : 'الرسائل'),
+      body: body,
+    );
+  }
 
   Widget _dealCustomerCard(BuildContext context, BrokerCustomer item) {
     final textTheme = Theme.of(context).textTheme;
