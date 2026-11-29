@@ -311,7 +311,7 @@ class SupportController extends Controller
         $this->assertLinkedCaseAccess($actor, $case);
 
         $revision = null;
-        if ($case->kind === 'support_ticket' && $case->channel === 'human' && $case->target_type === null) {
+        if ($case->kind === 'support_ticket' && $case->target_type === null) {
             $revision = hash('sha256', json_encode([
                 $actor->id,
                 $case->getAttributes(),

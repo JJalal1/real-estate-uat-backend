@@ -166,6 +166,13 @@ class Stage10CommunitySupportApiTest extends TestCase
         $this->postJson("$url/start", [], $unassignedStaff)->assertConflict();
         $this->postJson("$url/note", ['body' => 'ملاحظة غير مسموح بها.'], $unassignedStaff)->assertConflict();
         $this->patchJson("$url/status", ['status' => 'resolved'], $unassignedStaff)->assertConflict();
+
+        // Conversations retained from the older intake still refresh after claim.
+        SupportCase::query()->findOrFail($caseId)->forceFill(['channel' => 'ticket'])->save();
+        $retained = $this->getJson($url, $staff)->assertOk()->assertJsonCount(2, 'data.messages');
+        $retainedEtag = $retained->headers->get('ETag');
+        $this->assertNotEmpty($retainedEtag);
+        $this->getJson($url, $staff + ['If-None-Match' => $retainedEtag])->assertNoContent(304);
     }
 
     public function test_report_evidence_and_publication_decision_are_scoped_to_the_right_accounts(): void
