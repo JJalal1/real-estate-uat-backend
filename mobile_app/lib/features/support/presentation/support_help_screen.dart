@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/network/api_error_message.dart';
 import '../../../core/offline/offline_store.dart';
 import '../../account/data/auth_controller.dart';
@@ -25,28 +26,31 @@ class SupportHelpScreen extends StatelessWidget {
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            _option(context, 'الأسئلة الشائعة', Icons.help_outline,
-                const _SupportFaqScreen()),
-            _option(context, 'اسأل المساعد الذكي', Icons.auto_awesome_outlined,
-                const SupportHelpConversationScreen(channel: 'assistant')),
+            _option('الأسئلة الشائعة', Icons.help_outline,
+                () => _open(context, const _SupportFaqScreen())),
             _option(
-                context,
+                'اسأل المساعد الذكي',
+                Icons.auto_awesome_outlined,
+                () => _open(context,
+                    const SupportHelpConversationScreen(channel: 'assistant'))),
+            _option(
                 'تحدّث مع موظف الدعم',
                 Icons.support_agent_outlined,
-                const SupportHelpConversationScreen(channel: 'human')),
+                () => context.push('/support?view=cases')),
           ],
         ),
       );
 
-  Widget _option(
-          BuildContext context, String title, IconData icon, Widget page) =>
+  void _open(BuildContext context, Widget page) => Navigator.of(context)
+      .push<void>(MaterialPageRoute(builder: (_) => page));
+
+  Widget _option(String title, IconData icon, VoidCallback onTap) =>
       Card(
           child: ListTile(
         leading: Icon(icon),
         title: Text(title),
         trailing: const Icon(Icons.chevron_left),
-        onTap: () => Navigator.of(context)
-            .push<void>(MaterialPageRoute(builder: (_) => page)),
+        onTap: onTap,
       ));
 }
 
@@ -128,6 +132,7 @@ class _SupportHelpConversationScreenState
   final _composer = TextEditingController();
   final _picker = const Stage5MediaPicker();
   late final AccountRequestScope _scope;
+  late final int _sessionEpoch;
   String _clientKey = newClientRequestKey();
   SupportCaseDetails? _case;
   String? _attachment;
@@ -137,20 +142,26 @@ class _SupportHelpConversationScreenState
   bool _loading = false;
   int _revision = 0;
   late final OfflineStore _draftStore;
-  late final String _draftId;
+  late final String _draftPrefix;
   String? _restoredDraftId;
   bool _pending = false;
   bool _savingDraft = false;
+
+  String get _draftId =>
+      '$_draftPrefix${_case?.summary.id ?? widget.caseId ?? widget.channel}';
+
+  bool get _isCurrent => _scope.isCurrent &&
+      _sessionEpoch == Stage6SecureSessionStore.instance.sessionEpoch;
 
   Future<void> _restorePending() async {
     var source = _draftId;
     var row = await _draftStore.read('outbox', source, private: true);
     if (row == null && widget.caseId == null && widget.channel == 'human' &&
-        mounted && _scope.isCurrent) {
-      source = '${_draftId.substring(0, _draftId.lastIndexOf(':'))}:ticket';
+        mounted && _isCurrent) {
+      source = '${_draftPrefix}ticket';
       row = await _draftStore.read('outbox', source, private: true);
     }
-    if (!mounted || !_scope.isCurrent || row == null || _composer.text.isNotEmpty) return;
+    if (!mounted || !_isCurrent || row == null || _composer.text.isNotEmpty) return;
     if (row['body'] is! String || row['key'] is! String) return;
     final draft = row;
     setState(() {
@@ -166,8 +177,9 @@ class _SupportHelpConversationScreenState
   void initState() {
     super.initState();
     _scope = ref.read(accountRequestScopeProvider);
+    _sessionEpoch = Stage6SecureSessionStore.instance.sessionEpoch;
     _draftStore = ref.read(offlineStoreProvider);
-    _draftId = 'support:${ref.read(authControllerProvider).asData?.value?.id}:${widget.caseId ?? widget.channel}';
+    _draftPrefix = 'support:${ref.read(authControllerProvider).asData?.value?.id}:';
     unawaited(_restorePending());
     if (widget.caseId != null) {
       _loading = true;
@@ -195,14 +207,14 @@ class _SupportHelpConversationScreenState
 
   Future<void> _refresh({bool silent = false}) async {
     final id = _case?.summary.id ?? widget.caseId;
-    if (_busy || id == null || !_scope.isCurrent) return;
+    if (_busy || id == null || !_isCurrent) return;
     final revision = ++_revision;
     try {
       final data = await ref.read(supportRepositoryProvider).details(id);
-      if (mounted && _scope.isCurrent && _case?.messages.length != data.messages.length) {
+      if (mounted && _isCurrent && _case?.messages.length != data.messages.length) {
         ref.read(unreadInboxRevisionProvider.notifier).state++;
       }
-      if (mounted && _scope.isCurrent && revision == _revision) {
+      if (mounted && _isCurrent && revision == _revision) {
         setState(() {
           _case = data;
           _error = null;
@@ -210,7 +222,7 @@ class _SupportHelpConversationScreenState
         });
       }
     } catch (error) {
-      if (mounted && _scope.isCurrent && revision == _revision && !silent) {
+      if (mounted && _isCurrent && revision == _revision && !silent) {
         setState(() {
           _error = friendlyApiError(error);
           _loading = false;
@@ -223,7 +235,7 @@ class _SupportHelpConversationScreenState
     try {
       final selected = await _picker.pickSupportEvidence();
       if (selected == null) return;
-      if (!mounted || !_scope.isCurrent) {
+      if (!mounted || !_isCurrent) {
         await _picker.clearTemporaryFiles([selected]);
         return;
       }
@@ -245,19 +257,19 @@ class _SupportHelpConversationScreenState
       _show('اكتب رسالتك أولًا.');
       return;
     }
-    if (_busy || _savingDraft || !_scope.isCurrent || (_case == null && widget.caseId != null)) return;
+    if (_busy || _savingDraft || !_isCurrent || (_case == null && widget.caseId != null)) return;
     _savingDraft = true;
     final file = _attachment;
     final draftId = _restoredDraftId ?? _draftId;
     _pending = true;
     try {
       await _draftStore.write('outbox', draftId, {'body': body,'key': _clientKey,'file': file},
-          private: true, current: () => _scope.isCurrent);
+          private: true, current: () => _isCurrent);
     } catch (_) {
       // A device without local storage can still send a live message.
     }
     _savingDraft = false;
-    if (!mounted || !_scope.isCurrent) return;
+    if (!mounted || !_isCurrent) return;
     await _change(
         (repo) => _case == null
             ? repo.openInteraction(widget.channel, body, _clientKey,
@@ -279,28 +291,28 @@ class _SupportHelpConversationScreenState
   Future<void> _change(
       Future<SupportCaseDetails> Function(SupportRepository) action,
       {VoidCallback? onSuccess}) async {
-    if (_busy || !_scope.isCurrent) return;
+    if (_busy || !_isCurrent) return;
     ++_revision;
     setState(() => _busy = true);
     try {
       final data = await action(ref.read(supportRepositoryProvider));
-      if (!mounted || !_scope.isCurrent) return;
+      if (!mounted || !_isCurrent) return;
       setState(() {
         _case = data;
         _error = null;
       });
       onSuccess?.call();
     } catch (error) {
-      if (mounted && _scope.isCurrent) _show(friendlyApiError(error));
+      if (mounted && _isCurrent) _show(friendlyApiError(error));
     } finally {
-      if (mounted && _scope.isCurrent) setState(() => _busy = false);
+      if (mounted && _isCurrent) setState(() => _busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     ref.watch(accountRequestScopeProvider);
-    if (!_scope.isCurrent) return const SizedBox.shrink();
+    if (!_isCurrent) return const SizedBox.shrink();
     final data = _case;
     final summary = data?.summary;
     final assistant = (summary?.channel ?? widget.channel) == 'assistant';

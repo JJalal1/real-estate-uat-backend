@@ -36,6 +36,7 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
   int? _actor;
   int _sessionEpoch = 0;
   int _identityVersion = 0;
+  bool _openingPage = false;
   List<SupportCaseSummary> _cases = const [];
 
   @override
@@ -161,8 +162,8 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
         appBar: widget.embedded ? null : AppBar(title: const Text('محادثات الدعم')),
         floatingActionButton: EbrokerButton(
           onPressed: _openConversation,
-          icon: const EbrokerIcon(Icons.support_agent_outlined),
-          child: const Text('راسل الدعم'),
+          icon: const EbrokerIcon(Icons.add_comment_outlined),
+          child: const Text('محادثة جديدة'),
         ),
         body: RefreshIndicator(
           onRefresh: _load,
@@ -236,16 +237,24 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
     final identityVersion = _identityVersion;
     final epoch = _sessionEpoch;
     final scope = ref.read(accountRequestScopeProvider);
-    if (actor == null || !scope.isCurrent) return;
-    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
-      ActorBoundPage(
-        title: 'الدعم',
-        actorId: actor,
-        sessionEpoch: epoch,
-        requestScope: scope,
-        builder: (_) => page,
-      ),
-    ));
+    if (_openingPage || actor == null || !scope.isCurrent ||
+        epoch != Stage6SecureSessionStore.instance.sessionEpoch) {
+      return;
+    }
+    _openingPage = true;
+    try {
+      await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+        ActorBoundPage(
+          title: 'الدعم',
+          actorId: actor,
+          sessionEpoch: epoch,
+          requestScope: scope,
+          builder: (_) => page,
+        ),
+      ));
+    } finally {
+      _openingPage = false;
+    }
     if (mounted && identityVersion == _identityVersion &&
         epoch == Stage6SecureSessionStore.instance.sessionEpoch) {
       await _load();

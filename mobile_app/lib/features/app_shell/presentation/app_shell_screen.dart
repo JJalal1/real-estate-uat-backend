@@ -24,7 +24,6 @@ import '../../messages/data/unread_inbox_repository.dart';
 import '../../messages/presentation/messages_screen.dart';
 import '../../messages/presentation/unread_inbox_badge.dart';
 import '../../broker/presentation/broker_workspaces.dart';
-import '../../broker/presentation/broker_connections_screen.dart';
 import '../../discovery/presentation/marketplace_search_panel.dart';
 import '../../discovery/presentation/smart_search_assistant.dart';
 import 'listing_creation_menu.dart';
@@ -315,7 +314,7 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
         return _ShellData(pages: [
           const MarketplaceHomeScreen(),
           const Stage6AuthGate(requireProfessional: true, child: BrokerDashboardScreen()),
-          const Stage6AuthGate(requireProfessional: true, child: BrokerConnectionsScreen()),
+          const Stage6AuthGate(requireProfessional: true, child: MessagesScreen()),
           account,
         ], items: const [
           _NavItemData(label: 'الرئيسية', icon: Icons.home_outlined),
