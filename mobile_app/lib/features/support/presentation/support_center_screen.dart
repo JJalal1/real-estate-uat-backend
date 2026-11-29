@@ -160,7 +160,7 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
       child: Scaffold(
         appBar: widget.embedded ? null : AppBar(title: const Text('محادثات الدعم')),
         floatingActionButton: EbrokerButton(
-          onPressed: _openTicket,
+          onPressed: _openConversation,
           icon: const EbrokerIcon(Icons.support_agent_outlined),
           child: const Text('راسل الدعم'),
         ),
@@ -227,7 +227,7 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
     );
   }
 
-  Future<void> _openTicket() => _openPage(const SupportHelpConversationScreen());
+  Future<void> _openConversation() => _openPage(const SupportHelpConversationScreen());
 
   Future<void> _openDetails(int caseId) => _openPage(SupportHelpConversationScreen(caseId: caseId));
 

@@ -254,7 +254,9 @@ void main() {
       final actions = operations
           .split('case GeneralManagerSection.$section:')[1]
           .split('case GeneralManagerSection.')[0];
-      expect(actions, contains('const GeneralManagerFinanceWorkspaceScreen()'));
+      expect(actions, contains('_openFinance'));
     }
+    expect(operations, contains('GeneralManagerFinanceWorkspaceScreen('));
+    expect(operations, contains('receivableId: receivableId'));
   });
 }

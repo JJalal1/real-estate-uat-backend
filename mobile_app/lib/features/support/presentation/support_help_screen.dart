@@ -34,14 +34,6 @@ class SupportHelpScreen extends StatelessWidget {
                 'تحدّث مع موظف الدعم',
                 Icons.support_agent_outlined,
                 const SupportHelpConversationScreen(channel: 'human')),
-            _option(context, 'أرسل طلب للدعم', Icons.edit_note_outlined,
-                const SupportHelpConversationScreen(channel: 'ticket')),
-            Card(
-                child: ListTile(
-              leading: const Icon(Icons.inbox_outlined),
-              title: const Text('طلباتي'),
-              onTap: () => context.push('/support?view=cases'),
-            )),
           ],
         ),
       );
@@ -121,7 +113,7 @@ class _SupportFaqScreenState extends ConsumerState<_SupportFaqScreen> {
 
 class SupportHelpConversationScreen extends ConsumerStatefulWidget {
   const SupportHelpConversationScreen(
-      {super.key, this.caseId, this.channel = 'ticket'});
+      {super.key, this.caseId, this.channel = 'human'});
 
   final int? caseId;
   final String channel;
@@ -146,17 +138,26 @@ class _SupportHelpConversationScreenState
   int _revision = 0;
   late final OfflineStore _draftStore;
   late final String _draftId;
+  String? _restoredDraftId;
   bool _pending = false;
   bool _savingDraft = false;
 
   Future<void> _restorePending() async {
-    final row = await _draftStore.read('outbox', _draftId, private: true);
+    var source = _draftId;
+    var row = await _draftStore.read('outbox', source, private: true);
+    if (row == null && widget.caseId == null && widget.channel == 'human' &&
+        mounted && _scope.isCurrent) {
+      source = '${_draftId.substring(0, _draftId.lastIndexOf(':'))}:ticket';
+      row = await _draftStore.read('outbox', source, private: true);
+    }
     if (!mounted || !_scope.isCurrent || row == null || _composer.text.isNotEmpty) return;
     if (row['body'] is! String || row['key'] is! String) return;
+    final draft = row;
     setState(() {
-      _composer.text = row['body'] as String;
-      _clientKey = row['key'] as String;
-      _attachment = row['file'] as String?;
+      _restoredDraftId = source;
+      _composer.text = draft['body'] as String;
+      _clientKey = draft['key'] as String;
+      _attachment = draft['file'] as String?;
       _pending = true;
     });
   }
@@ -247,9 +248,10 @@ class _SupportHelpConversationScreenState
     if (_busy || _savingDraft || !_scope.isCurrent || (_case == null && widget.caseId != null)) return;
     _savingDraft = true;
     final file = _attachment;
+    final draftId = _restoredDraftId ?? _draftId;
     _pending = true;
     try {
-      await _draftStore.write('outbox', _draftId, {'body': body,'key': _clientKey,'file': file},
+      await _draftStore.write('outbox', draftId, {'body': body,'key': _clientKey,'file': file},
           private: true, current: () => _scope.isCurrent);
     } catch (_) {
       // A device without local storage can still send a live message.
@@ -263,7 +265,8 @@ class _SupportHelpConversationScreenState
             : repo.reply(_case!.summary.id, body, attachment: file, clientKey: _clientKey),
         onSuccess: () {
       _pending = false;
-      _draftStore.forget('outbox', _draftId).ignore();
+      _draftStore.forget('outbox', draftId).ignore();
+      _restoredDraftId = null;
       ref.read(unreadInboxRevisionProvider.notifier).state++;
       _composer.clear();
       _clientKey = newClientRequestKey();
@@ -304,8 +307,7 @@ class _SupportHelpConversationScreenState
     final title = summary?.subject ??
         switch (widget.channel) {
           'assistant' => 'المساعد الذكي',
-          'human' => 'محادثة مع موظف الدعم',
-          _ => 'أرسل طلب للدعم',
+          _ => 'محادثة مع موظف الدعم',
         };
     return Scaffold(
       appBar: AppAppBar(title: title),
@@ -409,12 +411,8 @@ class _SupportHelpConversationScreenState
                                           enabled: !_busy,
                                           maxLines: 4,
                                           minLines: 1,
-                                          decoration: InputDecoration(
-                                              hintText:
-                                                  widget.channel == 'ticket' &&
-                                                          summary == null
-                                                      ? 'اكتب وش تحتاج'
-                                                      : 'اكتب رسالتك'))),
+                                          decoration: const InputDecoration(
+                                              hintText: 'اكتب رسالتك'))),
                                   IconButton.filled(
                                       tooltip: 'إرسال',
                                       onPressed: _busy ? null : _send,
@@ -428,8 +426,8 @@ class _SupportHelpConversationScreenState
 
   String _caseStatus(SupportCaseSummary summary) =>
       switch ((summary.status, summary.channel)) {
-        ('resolved', _) => 'تم إغلاق الطلب',
-        ('dismissed', _) => 'رُفض الطلب وأُغلق',
+        ('resolved', _) => 'أُغلقت المحادثة',
+        ('dismissed', _) => 'أُغلقت الحالة',
         ('waiting_requester', _) => 'بانتظار توضيحك',
         (_, 'assistant') => 'مع المساعد الذكي',
         ('open', 'human') => 'بانتظار موظف الدعم',

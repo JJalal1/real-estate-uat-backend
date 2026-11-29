@@ -3,9 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\PropertyPlatformReceivable;
 use App\Models\SupportTask;
 use App\Models\User;
 use App\Models\UserNotification;
+use App\Services\ReceivableFollowUpService;
+use App\Services\SupportTaskService;
 use App\Services\SupportTeamRoutingService;
 use App\Services\UserNotificationService;
 use Illuminate\Http\JsonResponse;
@@ -114,6 +117,22 @@ class SupportStaffMessageController extends Controller
         return response()->json(['data' => $this->summary($actor, $thread)]);
     }
 
+    public function openReceivableConversation(
+        Request $request,
+        PropertyPlatformReceivable $receivable,
+        ReceivableFollowUpService $followUp,
+    ): JsonResponse {
+        $actor = $request->user();
+
+        return DB::transaction(function () use ($actor, $receivable, $followUp): JsonResponse {
+            $task = $followUp->taskForConversation($actor, $receivable);
+            abort_if((int) $task->assigned_to_user_id === (int) $actor->id, 422);
+
+            return $this->openThread($actor, (int) $task->support_team_id,
+                (int) $actor->id, (int) $task->assigned_to_user_id, 'collection');
+        });
+    }
+
     public function show(Request $request, int $threadId): JsonResponse
     {
         $actor = $request->user();
@@ -131,6 +150,8 @@ class SupportStaffMessageController extends Controller
         $rows = $messages->reverse()->values()->map(fn ($row) => [
                 'id' => (int) $row->id, 'mine' => (int) $row->sender_user_id === (int) $actor->id,
                 'body' => $row->body, 'task_id' => $linked->has($row->support_task_id) ? (int) $row->support_task_id : null,
+                'task_source_type' => $thread->channel === 'collection' && $linked->has($row->support_task_id)
+                    ? 'receivable_followup' : null,
                 'created_at' => $row->created_at,
             ]);
 
@@ -141,10 +162,14 @@ class SupportStaffMessageController extends Controller
     {
         $tasks = SupportTask::query()->where('support_team_id', $thread->support_team_id)
             ->where('source_type', '!=', 'contact_followup');
+        if ($thread->channel === 'collection') {
+            return $tasks->where('source_type', 'receivable_followup')
+                ->where('assigned_to_user_id', $thread->recipient_user_id);
+        }
         if ($thread->channel !== 'team') return $tasks;
         return $tasks->where('assigned_to_user_id', $thread->recipient_user_id)->whereNotNull('claimed_at')
             ->where(function ($query) use ($thread): void {
-                foreach (['listing_review' => ['listing_review'], 'payment_review' => ['payment_review'],
+                foreach (['listing_review' => ['listing_review'], 'payment_review' => ['payment_review', 'receivable_followup'],
                     'support_ticket' => ['support_ticket', 'report', 'account_verification']] as $type => $sources) {
                     $eligible = $this->routing->eligibleAgents($type)->where('member.user_id', $thread->recipient_user_id)
                         ->where('team.id', $thread->support_team_id)->selectRaw('1');
@@ -166,8 +191,13 @@ class SupportStaffMessageController extends Controller
 
         DB::transaction(function () use ($actor, $threadId, $v, $body): void {
             $thread = $this->thread($actor, $threadId, true);
+            abort_unless($this->canReply($thread), 409, 'هذه المراسلة متاحة للقراءة فقط.');
             if (isset($v['task_id'])) {
-                abort_unless($this->shareableTasks($thread)->whereKey($v['task_id'])->exists(), 404);
+                $tasks = $this->shareableTasks($thread)->whereKey($v['task_id']);
+                if ($thread->channel === 'collection') {
+                    $tasks->whereIn('status', SupportTaskService::ACTIVE_STATUSES);
+                }
+                abort_unless($tasks->exists(), 404);
             }
             $inserted = DB::table('support_staff_messages')->insertOrIgnore([
                 'support_staff_thread_id' => $thread->id,
@@ -202,12 +232,48 @@ class SupportStaffMessageController extends Controller
         if (!in_array((int) $actor->id, [(int) $thread->manager_user_id, (int) $thread->recipient_user_id], true)) return false;
         $manager = User::query()->find($thread->manager_user_id);
         $recipient = User::query()->find($thread->recipient_user_id);
-        if (!$manager?->isActive() || !$manager->hasRole('support_manager') || !$recipient?->isActive()) return false;
-        if (!in_array((int) $thread->support_team_id, $this->routing->managedTeamIds($manager), true)) return false;
+        if (!$manager?->isActive() || !$recipient?->isActive()) return false;
+        if ($thread->channel === 'collection') {
+            return ($manager->is_platform_owner || $manager->hasRole('super_admin'))
+                && $this->routing->eligibleAgents('payment_review')->where('team.id', $thread->support_team_id)
+                    ->where('member.user_id', $recipient->id)->exists();
+        }
+        if (!$manager->hasRole('support_manager')) return false;
+        $team = DB::table('support_teams')->where('id', $thread->support_team_id)->first();
+        if (!$team) return false;
+        if ($team->is_active) {
+            if (!in_array((int) $team->id, $this->routing->managedTeamIds($manager), true)) return false;
+        } elseif (!$this->canReadArchivedTeam($team, $manager, $recipient, $thread->channel)) {
+            return false;
+        }
         if ($thread->channel === 'executive') return $recipient->is_platform_owner || $recipient->hasRole('super_admin');
 
         return DB::table('support_team_members')->where('support_team_id', $thread->support_team_id)
             ->where('user_id', $recipient->id)->where('member_role', 'agent')->exists();
+    }
+
+    private function canReadArchivedTeam(object $team, User $manager, User $recipient, string $channel): bool
+    {
+        $canonical = (int) ($team->archived_into_team_id ?? 0);
+        if (!$canonical || !DB::table('support_teams')->where('id', $canonical)->where('is_active', true)->exists()) {
+            return false;
+        }
+        $historicalManager = (int) $team->manager_user_id === (int) $manager->id
+            || DB::table('support_team_members')->where('support_team_id', $team->id)
+                ->where('user_id', $manager->id)->where('member_role', 'manager')->exists();
+
+        return $historicalManager && ($channel === 'executive'
+            || ($recipient->hasRole('support_agent')
+                && in_array($canonical, $this->routing->memberTeamIds($recipient, true), true)));
+    }
+
+    private function canReply(object $thread): bool
+    {
+        if ($thread->channel === 'collection') {
+            return $this->shareableTasks($thread)->whereIn('status', SupportTaskService::ACTIVE_STATUSES)->exists();
+        }
+
+        return DB::table('support_teams')->where('id', $thread->support_team_id)->where('is_active', true)->exists();
     }
 
     private function summary(User $actor, object $thread): array
@@ -225,6 +291,7 @@ class SupportStaffMessageController extends Controller
             'team' => DB::table('support_teams')->where('id', $thread->support_team_id)->value('name_ar'),
             'preview' => $last === null ? null : mb_substr($last, 0, 120),
             'unread' => $this->unread($actor, (int) $thread->id)->count(),
+            'can_reply' => $this->canReply($thread),
         ];
     }
 

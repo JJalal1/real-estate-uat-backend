@@ -167,12 +167,12 @@ class _UserContextDialog extends StatelessWidget {
                   const Text('على الحساب مستحقات للمنصة'),
                 const Divider(height: 24),
                 Text(
-                    'تذاكر: ${contextData.counts['tickets'] ?? 0} • بلاغات: ${contextData.counts['reports'] ?? 0} • مفتوحة: ${contextData.counts['open'] ?? 0}',
+                    'محادثات دعم: ${contextData.counts['tickets'] ?? 0} • بلاغات: ${contextData.counts['reports'] ?? 0} • مفتوحة: ${contextData.counts['open'] ?? 0}',
                     style: const TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 8),
                 if (contextData.cases.isNotEmpty)
                   const Text(
-                    'اضغط على التذكرة أو البلاغ لفتح إجراءات الدعم المسموحة لك.',
+                    'افتح محادثة الدعم أو البلاغ للاطلاع على الإجراءات المسموحة لك.',
                   ),
                 ...contextData.cases.map((item) => ListTile(
                     contentPadding: EdgeInsets.zero,

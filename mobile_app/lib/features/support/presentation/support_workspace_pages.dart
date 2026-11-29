@@ -37,7 +37,7 @@ class SupportAgentHomeScreen extends ConsumerWidget {
       cards: const [
         _DashboardCardSpec('assigned', 'المهام المسندة إليك', Icons.assignment_ind_outlined, _DashboardAction.assigned),
         _DashboardCardSpec('received', 'المهام المستلمة', Icons.inbox_outlined, _DashboardAction.received),
-        _DashboardCardSpec('open_tickets', 'التذاكر المفتوحة', Icons.chat_bubble_outline, _DashboardAction.openTickets),
+        _DashboardCardSpec('open_tickets', 'محادثات الدعم المفتوحة', Icons.chat_bubble_outline, _DashboardAction.openTickets),
         _DashboardCardSpec('waiting_user', 'بانتظار المستخدم', Icons.hourglass_bottom, _DashboardAction.waitingUser),
         _DashboardCardSpec('completed', 'المنجزة', Icons.task_alt_outlined, _DashboardAction.completed),
         _DashboardCardSpec('unreceived_overdue', 'المتأخر', Icons.timer_off_outlined, _DashboardAction.unreceivedOverdue),
@@ -663,7 +663,7 @@ Future<void> _openAction(BuildContext context, _DashboardAction action, {bool ac
       page = SupportTasksScreen(initialScope: 'received', title: 'المهام المستلمة', actingAsAgent: actingAsAgent);
       break;
     case _DashboardAction.openTickets:
-      page = SupportTasksScreen(initialScope: 'open_tickets', title: 'التذاكر المفتوحة', actingAsAgent: actingAsAgent);
+      page = SupportTasksScreen(initialScope: 'open_tickets', title: 'محادثات الدعم المفتوحة', actingAsAgent: actingAsAgent);
       break;
     case _DashboardAction.completed:
       page = SupportTasksScreen(initialScope: 'completed', title: 'المهام المنجزة', actingAsAgent: actingAsAgent);

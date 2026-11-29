@@ -22,7 +22,10 @@ class RegionRepository {
     final response = await _dio.get<Map<String, dynamic>>(
         '/admin/regions/governorates',
         options: await _sessionOptions());
-    return _mapList(response.data?['data'], GovernorateModel.fromJson);
+    _requestScope?.verify();
+    final rows = response.data?['data'];
+    return GovernorateModel.fromRows(
+        rows is List ? rows.whereType<Map<String, dynamic>>() : const []);
   }
 
   Future<List<RegionCell>> cells({int? governorateId, String? search}) async {

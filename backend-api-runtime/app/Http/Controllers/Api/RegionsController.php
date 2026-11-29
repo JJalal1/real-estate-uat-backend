@@ -9,6 +9,7 @@ use App\Models\Property;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\RegionService;
+use App\Services\SanaaRegion;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Database\QueryException;
@@ -130,7 +131,7 @@ class RegionsController extends Controller
     public function governorates(): JsonResponse
     {
         return response()->json([
-            'data' => Governorate::query()->where('code', '!=', \App\Services\SanaaRegion::LEGACY_CODE)->withCount('cells')->orderBy('name_ar')->get()->map(fn (Governorate $g) => [
+            'data' => Governorate::query()->where('code', '!=', SanaaRegion::LEGACY_CODE)->withCount('cells')->orderBy('name_ar')->get()->map(fn (Governorate $g) => [
                 'id' => $g->id,
                 'code' => $g->code,
                 'name_ar' => $g->name_ar,
@@ -151,6 +152,13 @@ class RegionsController extends Controller
             'name_en' => ['nullable', 'string', 'max:120'],
         ]);
         $data['code'] = strtoupper($data['code']);
+        if ($data['code'] === SanaaRegion::LEGACY_CODE) {
+            throw ValidationException::withMessages(['code' => ['استخدم المعرّف الموحد لصنعاء.']]);
+        }
+        if ($data['code'] === 'SANAA') {
+            $data['name_ar'] = 'صنعاء';
+            $data['name_en'] = 'Sanaa';
+        }
         $governorate = Governorate::query()->create($data + ['is_active' => true]);
         $this->audit->record($actor, 'regions.governorate_created', $governorate, ['code' => $governorate->code], $request, $actor->id);
         return response()->json(['data' => $governorate], 201);
@@ -168,6 +176,15 @@ class RegionsController extends Controller
         ]);
         if (isset($data['code'])) {
             $data['code'] = strtoupper($data['code']);
+        }
+        $code = $data['code'] ?? $governorate->code;
+        if ($governorate->code === SanaaRegion::LEGACY_CODE || $code === SanaaRegion::LEGACY_CODE
+            || ($governorate->code === 'SANAA' && $code !== 'SANAA')) {
+            throw ValidationException::withMessages(['code' => ['استخدم المعرّف الموحد لصنعاء.']]);
+        }
+        if ($code === 'SANAA') {
+            $data['name_ar'] = 'صنعاء';
+            $data['name_en'] = 'Sanaa';
         }
         $governorate->fill($data)->save();
         $this->audit->record($actor, 'regions.governorate_updated', $governorate, ['fields' => array_keys($data)], $request, $actor->id);

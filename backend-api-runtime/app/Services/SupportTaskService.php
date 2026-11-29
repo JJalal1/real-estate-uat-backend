@@ -33,7 +33,8 @@ class SupportTaskService
     public const WORKSPACE_BUCKETS = ['assigned', 'received', 'open_tickets', 'waiting_user', 'completed', 'unreceived_overdue'];
     public const MANAGER_SCOPES = ['active', 'processing', 'intervention'];
     public const CASE_CATEGORIES = ['support_ticket', 'report', 'support_question'];
-    public const WORK_CATEGORIES = ['listing_review', 'support_ticket', 'report', 'support_question', 'payment_review'];
+    public const RECEIVABLE_FOLLOWUP = ReceivableFollowUpService::SOURCE_TYPE;
+    public const WORK_CATEGORIES = ['listing_review', 'support_ticket', 'report', 'support_question', 'payment_review', self::RECEIVABLE_FOLLOWUP];
 
     public function __construct(
         private readonly AuditLogService $audit,
@@ -121,7 +122,7 @@ class SupportTaskService
             $this->filterAssignmentSource($query, $scope);
         }
         if ($scope === 'open_tickets') {
-            $query->whereIn('source_type', ['support_ticket', 'report'])
+            $query->where('source_type', 'support_ticket')
                 ->whereNotNull('claimed_at')->where('status', '!=', 'waiting_user');
         }
         if ($scope === 'waiting_user') $query->where('status', 'waiting_user');
@@ -236,6 +237,13 @@ class SupportTaskService
         if ($this->isSupportAgent($actor) || ($actingAsAgent && $actor->hasRole('support_agent'))) {
             $this->applyAgentTypePermissions($query, $actor);
         }
+        if ($this->isSupportAgent($actor) || $actingAsAgent) {
+            $query->where(fn (Builder $visible) => $visible
+                ->where('source_type', '!=', self::RECEIVABLE_FOLLOWUP)
+                ->orWhere('assigned_to_user_id', $actor->id));
+        } elseif (!$actor->is_platform_owner && !$actor->hasRole('super_admin') && !$actor->hasPermission('payments.review')) {
+            $query->where('source_type', '!=', self::RECEIVABLE_FOLLOWUP);
+        }
 
         return $query;
     }
@@ -249,6 +257,9 @@ class SupportTaskService
             User::query()->lockForUpdate()->findOrFail($actor->id);
             $locked=SupportTask::query()->lockForUpdate()->findOrFail($task->id);
             $this->assertTaskInActorScope($actor,$locked,$actingAsAgent);
+            if ($locked->source_type === self::RECEIVABLE_FOLLOWUP) {
+                abort_unless((int) $locked->assigned_to_user_id === (int) $actor->id, 403);
+            }
             if (!$locked->isActive()) throw new ConflictHttpException('هذه المهمة مغلقة ولا يمكن استلامها.');
             if ($locked->status === 'escalated') throw new ConflictHttpException('هذه المهمة مصعّدة وتحتاج معالجة المدير قبل استئنافها.');
             if ($locked->assigned_to_user_id && (int)$locked->assigned_to_user_id!==(int)$actor->id) {
@@ -282,6 +293,7 @@ class SupportTaskService
     {
         $this->assertManager($actor);
         $this->assertTaskInActorScope($actor,$task);
+        $this->assertGenericTaskManagement($task);
         if (!$assignee->hasRole('support_agent')) {
             if (!($actor->is_platform_owner || $actor->hasRole('super_admin')) || !$assignee->hasRole('support_manager')) {
                 throw ValidationException::withMessages(['user_id'=>['الإسناد الإداري يكون لموظف دعم. مدير الدعم يعمل على الطلبات عبر وضع «العمل كموظف دعم».']]);
@@ -342,10 +354,11 @@ class SupportTaskService
             } else {
                 $this->assertTaskExecution($actor, $locked, $actingAsAgent);
             }
+            $this->assertGenericTaskManagement($locked);
             $metadata=$locked->metadata??[];
             if ($category !== null) {
                 if (!$locked->isActive() || !in_array($locked->source_type, ['support_ticket', 'report'], true)) {
-                    throw ValidationException::withMessages(['category' => ['التصنيف متاح للتذاكر والبلاغات المفتوحة.']]);
+                    throw ValidationException::withMessages(['category' => ['التصنيف متاح لمحادثات الدعم والبلاغات المفتوحة.']]);
                 }
                 $metadata['work_category']=$category;
             }
@@ -369,7 +382,7 @@ class SupportTaskService
     {
         $this->assertTaskExecution($actor,$task,$actingAsAgent);
         if (!in_array($task->source_type,['support_ticket','report'],true)) {
-            throw ValidationException::withMessages(['task'=>['الحالة التشغيلية متاحة للتذاكر والبلاغات فقط.']]);
+            throw ValidationException::withMessages(['task'=>['الحالة التشغيلية متاحة لمحادثات الدعم والبلاغات فقط.']]);
         }
         if (!in_array($status,['in_progress','waiting_internal'],true)) {
             throw ValidationException::withMessages(['status'=>['حالة تشغيلية غير مدعومة.']]);
@@ -389,6 +402,7 @@ class SupportTaskService
     public function escalate(User $actor, SupportTask $task, string $reason, Request $request, bool $actingAsAgent=false): SupportTask
     {
         $this->assertTaskExecution($actor,$task,$actingAsAgent);
+        $this->assertGenericTaskManagement($task);
         return DB::transaction(function()use($actor,$task,$reason,$request,$actingAsAgent):SupportTask{
             $locked=SupportTask::query()->lockForUpdate()->findOrFail($task->id);
             $this->assertTaskExecution($actor,$locked,$actingAsAgent);
@@ -415,7 +429,7 @@ class SupportTaskService
         $this->assertManager($actor);
         $this->assertTaskInActorScope($actor,$task);
         if (!in_array($task->source_type,['support_ticket','report'],true)) {
-            throw ValidationException::withMessages(['task'=>['إعادة الفتح متاحة حالياً للتذاكر والبلاغات فقط.']]);
+            throw ValidationException::withMessages(['task'=>['إعادة الفتح متاحة لمحادثات الدعم والبلاغات فقط.']]);
         }
         return DB::transaction(function()use($actor,$task,$request):SupportTask{
             $locked=SupportTask::query()->lockForUpdate()->findOrFail($task->id);
@@ -992,7 +1006,7 @@ class SupportTaskService
     {
         $routing = app(SupportTeamRoutingService::class);
         $query->where(function (Builder $visible) use ($actor, $routing): void {
-            foreach ([['listing_review'], ['payment_review'], ['report','support_ticket','account_verification']] as $types) {
+            foreach ([['listing_review'], ['payment_review', self::RECEIVABLE_FOLLOWUP], ['report','support_ticket','account_verification']] as $types) {
                 $eligible = $routing->eligibleAgents($types[0])->where('member.user_id',$actor->id)->select('team.id');
                 $visible->orWhere(fn (Builder $group) => $group->whereIn('source_type',$types)->whereIn('support_team_id',$eligible));
             }
@@ -1001,6 +1015,9 @@ class SupportTaskService
 
     private function assertCanHandleType(User $actor, string $type, bool $actingAsAgent=false): void
     {
+        if ($type === self::RECEIVABLE_FOLLOWUP) {
+            abort_unless($actor->hasRole('support_agent') && $actor->hasPermission('payments.review'), 403);
+        }
         if($this->isManager($actor)){
             if(!$actingAsAgent) throw new ConflictHttpException('فعّل وضع «العمل كموظف دعم» قبل استلام مهمة بنفسك.');
             if (!$actor->hasRole('support_agent')) return;
@@ -1164,6 +1181,7 @@ class SupportTaskService
             $locked = SupportTask::query()->lockForUpdate()->findOrFail($task->id);
             $this->assertTaskInActorScope($actor, $locked);
             abort_unless(in_array((int) $locked->support_team_id, $this->managedTeamIds($actor), true), 403);
+            $this->assertGenericTaskManagement($locked);
             if (!$locked->isActive()) throw new ConflictHttpException('المهمة مغلقة.');
             $metadata = $locked->metadata ?? [];
             if (isset($metadata['executive_escalation'])) {
@@ -1203,6 +1221,7 @@ class SupportTaskService
     public function releaseTask(User $actor, SupportTask $task, Request $request): SupportTask
     {
         $this->assertManager($actor);$this->assertTaskInActorScope($actor,$task);
+        $this->assertGenericTaskManagement($task);
         return DB::transaction(function()use($actor,$task,$request):SupportTask{
             $locked=SupportTask::query()->lockForUpdate()->findOrFail($task->id);$this->assertTaskInActorScope($actor,$locked);if(!$locked->isActive())throw new ConflictHttpException('المهمة مغلقة.');
             $fromUser=$locked->assigned_to_user_id;$from=$locked->status;$next=in_array($from,['in_progress','needs_followup','waiting_internal'],true)?'new':$from;
@@ -1216,8 +1235,15 @@ class SupportTaskService
 
     public function redistributeUser(User $actor, User $member, Request $request): int
     {
-        $this->assertManager($actor);$teamIds=$this->managedTeamIds($actor);$tasks=SupportTask::query()->whereIn('support_team_id',$teamIds)->where('assigned_to_user_id',$member->id)->whereIn('status',self::ACTIVE_STATUSES)->get();$count=0;
+        $this->assertManager($actor);$teamIds=$this->managedTeamIds($actor);$tasks=SupportTask::query()->whereIn('support_team_id',$teamIds)->where('assigned_to_user_id',$member->id)->where('source_type','!=',self::RECEIVABLE_FOLLOWUP)->whereIn('status',self::ACTIVE_STATUSES)->get();$count=0;
         foreach($tasks as $task){$this->releaseTask($actor,$task,$request);$count++;}return $count;
+    }
+
+    private function assertGenericTaskManagement(SupportTask $task): void
+    {
+        if ($task->source_type === self::RECEIVABLE_FOLLOWUP) {
+            throw new ConflictHttpException('تُدار متابعة هذا المستحق من المالية.');
+        }
     }
 
     public function teams(User $actor): array
@@ -1322,8 +1348,15 @@ class SupportTaskService
         if (!Schema::hasColumn('support_tasks', 'support_team_id') || $actor->is_platform_owner || $actor->hasRole('super_admin')) return;
 
         abort_unless(in_array((int) $task->support_team_id, $this->actorTeamIds($actor, $actingAsAgent), true), 403);
+        if ($task->source_type === self::RECEIVABLE_FOLLOWUP) {
+            abort_unless($actor->hasPermission('payments.review'), 403);
+            if ($this->isSupportAgent($actor) || $actingAsAgent) {
+                abort_unless((int) $task->assigned_to_user_id === (int) $actor->id, 403);
+            }
+        }
         if ($this->isSupportAgent($actor) || ($actingAsAgent && $actor->hasRole('support_agent'))) {
-            abort_unless(app(SupportTeamRoutingService::class)->eligibleAgents($task->source_type)
+            $type = $task->source_type === self::RECEIVABLE_FOLLOWUP ? 'payment_review' : $task->source_type;
+            abort_unless(app(SupportTeamRoutingService::class)->eligibleAgents($type)
                 ->where('team.id',$task->support_team_id)->where('member.user_id',$actor->id)->exists(), 403);
         }
     }

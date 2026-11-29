@@ -11,6 +11,7 @@ use App\Models\SupportTeam;
 use App\Models\User;
 use App\Models\UserNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -271,6 +272,53 @@ class UatSupportTeamAdministrationApiTest extends TestCase
             ->assertOk()->assertJsonMissing(['id'=>$personal->id]);
         $this->withHeaders($local)->postJson('/api/notifications/history/read-all?work_only=1')->assertOk();
         $this->assertNull($personal->fresh()->read_at);
+    }
+
+    public function test_historical_sanaa_thread_keeps_its_identity_and_participants_after_team_merge(): void
+    {
+        [, $owner] = $this->account('director', '+967740520081', true);
+        [$manager, $managerHeaders] = $this->account('old-manager', '+967740520082');
+        [$agent, $agentHeaders] = $this->account('worker', '+967740520083');
+        [, $otherHeaders] = $this->account('other', '+967740520084');
+        $base = '/api/admin/workspace';
+        $teams = [];
+        foreach (['ARCHIVE_TEST_SANA', 'CANONICAL_TEST_SANA'] as $code) {
+            $province = Governorate::create(['code' => $code, 'name_ar' => $code]);
+            $team = $this->withHeaders($owner)->postJson("$base/teams", [
+                'governorate_id' => $province->id, 'name' => $code,
+            ])->assertCreated()->json('data.id');
+            $this->withHeaders($owner)->putJson("$base/teams/$team/membership/{$agent->id}", [
+                'agent' => true, 'manager' => false,
+            ])->assertOk();
+            $teams[] = $team;
+        }
+        [$legacy, $canonical] = $teams;
+        $this->withHeaders($owner)->putJson("$base/teams/$legacy/membership/{$manager->id}", [
+            'agent' => false, 'manager' => true,
+        ])->assertOk();
+
+        $messages = "$base/staff-messages";
+        $thread = $this->withHeaders($managerHeaders)->postJson($messages, [
+            'channel' => 'team', 'team_id' => $legacy, 'member_id' => $agent->id,
+        ])->assertOk()->json('data.id');
+        $body = ['body' => 'مراسلة تاريخية', 'client_key' => (string) Str::uuid()];
+        $this->withHeaders($managerHeaders)->postJson("$messages/$thread", $body)->assertOk();
+
+        DB::table('support_teams')->where('id', $legacy)->update([
+            'is_active' => false, 'archived_into_team_id' => $canonical,
+        ]);
+
+        $this->withHeaders($agentHeaders)->getJson("$messages/$thread")->assertOk()
+            ->assertJsonPath('data.id', $thread)->assertJsonPath('data.can_reply', false)
+            ->assertJsonPath('data.messages.0.body', $body['body']);
+        $this->withHeaders($managerHeaders)->getJson("$messages/$thread")->assertOk();
+        $this->withHeaders($otherHeaders)->getJson("$messages/$thread")->assertNotFound();
+        $this->withHeaders($managerHeaders)->postJson("$messages/$thread", [
+            'body' => 'محاولة كتابة', 'client_key' => (string) Str::uuid(),
+        ])->assertConflict();
+
+        DB::table('support_team_members')->where('support_team_id', $canonical)->where('user_id', $agent->id)->delete();
+        $this->withHeaders($agentHeaders)->getJson("$messages/$thread")->assertNotFound();
     }
 
     private function account(string $name, string $phone, bool $platformOwner = false): array

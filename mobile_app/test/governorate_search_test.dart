@@ -12,6 +12,7 @@ import 'package:real_estate_mobile/features/discovery/data/marketplace_search_se
 import 'package:real_estate_mobile/features/discovery/data/smart_search_session.dart';
 import 'package:real_estate_mobile/features/discovery/domain/governorate_search.dart';
 import 'package:real_estate_mobile/features/discovery/domain/smart_search_filters.dart';
+import 'package:real_estate_mobile/features/regions/domain/region_models.dart';
 
 import 'support/wave3_fakes.dart';
 
@@ -45,6 +46,34 @@ void main() {
   const dhamar = HomeLocation(governorate: 'ذمار', governorateCode: 'DHAMAR',
       device: true, latitude: 14.55, longitude: 44.4);
   const sanaa = HomeLocation(governorate: 'صنعاء', governorateCode: 'SANAA', manual: true);
+  test('governorate picker prefers canonical Sanaa and accepts legacy-only cache', () {
+    final legacy = <String, dynamic>{
+      'id': 5,
+      'code': 'AMANAT_AL_ASIMAH',
+      'name_ar': 'أمانة العاصمة',
+      'is_active': true,
+    };
+    final canonical = <String, dynamic>{
+      'id': 16,
+      'code': 'SANAA',
+      'name_ar': 'صنعاء',
+      'is_active': true,
+    };
+    final other = <String, dynamic>{
+      'id': 7,
+      'code': 'DHAMAR',
+      'name_ar': 'ذمار',
+      'is_active': true,
+    };
+    final merged = GovernorateModel.fromRows([legacy, other, canonical]);
+    expect(merged.map((row) => row.id), [7, 16]);
+    expect(merged.last.nameAr, 'صنعاء');
+    final cached = GovernorateModel.fromRows([legacy]).single;
+    expect(cached.id, 5);
+    expect(cached.code, 'SANAA');
+    expect(cached.nameAr, 'صنعاء');
+  });
+
   test('confirmed province covers the entire region; an unresolved location never invents Sanaa', () {
     expect(dhamar.provinceSearchContext, {'governorate': 'ذمار', 'governorate_code': 'DHAMAR'});
     expect(dhamar.searchContext['radius_km'], 30);

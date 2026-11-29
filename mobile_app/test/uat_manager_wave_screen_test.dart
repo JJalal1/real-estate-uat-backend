@@ -7,7 +7,7 @@ import 'package:real_estate_mobile/features/account/presentation/auth_gate.dart'
 import 'package:real_estate_mobile/features/admin/data/general_manager_repository.dart';
 import 'package:real_estate_mobile/features/admin/domain/general_manager_insights.dart';
 import 'package:real_estate_mobile/features/admin/presentation/general_manager_operations_screen.dart';
-import 'package:real_estate_mobile/features/financial/data/financial_repository.dart';
+import 'package:real_estate_mobile/features/admin/presentation/general_manager_pages.dart';
 import 'package:real_estate_mobile/features/support/data/support_workspace_repository.dart';
 import 'package:real_estate_mobile/features/support/domain/support_workspace_models.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_workspace_pages.dart';
@@ -40,17 +40,22 @@ class _ExecutiveResults extends Fake implements GeneralManagerRepository {
       0,
     );
   }
-}
 
-class _Finance extends Fake implements FinancialRepository {
   @override
-  Future<Map<String, dynamic>> adminSummary({
-    String period = '30d',
-    int? governorateId,
-    String? transactionType,
-    String? advertiserType,
-  }) async =>
-      {'payments_waiting_review': 0};
+  Future<GeneralManagerInsights> market() async =>
+      GeneralManagerInsights.fromJson({
+        'market': {
+          'properties_total': 4,
+          'published_properties': 3,
+          'published_sale': 2,
+          'published_rent': 1,
+          'by_type': [{'type': 'house', 'total': 3}],
+          'by_governorate': [
+            {'id': 2, 'name': 'صنعاء', 'total': 2, 'sale': 1, 'rent': 1},
+            {'id': null, 'name': 'غير محدد', 'total': 1, 'sale': 1, 'rent': 0},
+          ],
+        },
+      });
 }
 
 class _TeamMembers extends Fake implements SupportWorkspaceRepository {
@@ -88,14 +93,15 @@ void main() {
     await tester.pumpWidget(ProviderScope(
         overrides: [
           generalManagerRepositoryProvider.overrideWithValue(results),
-          financialRepositoryProvider.overrideWithValue(_Finance()),
         ],
         child: const MaterialApp(
             home: GeneralManagerOperationsScreen(GeneralManagerSection.home))));
     await tester.pumpAndSettle();
 
-    expect(find.text('لا توجد حالات بانتظار قرارك'), findsOneWidget);
-    expect(find.text('عرض الحالات'), findsNothing);
+    expect(find.text('يحتاج قرارك'), findsNothing);
+    expect(find.text('مهام متأخرة'), findsNothing);
+    expect(find.text('الصفقات المكتملة'), findsOneWidget);
+    expect(find.text('المستحق القائم الآن'), findsOneWidget);
     expect(find.byTooltip('الرسائل'), findsOneWidget);
 
     await tester.tap(find.text('اليوم'));
@@ -104,6 +110,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(results.periods, ['day', '7d']);
     expect(find.text('مؤشرات الفترة'), findsOneWidget);
+  });
+
+  testWidgets(
+      'executive market distribution switches from all regions to the selected one',
+      (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        generalManagerRepositoryProvider.overrideWithValue(_ExecutiveResults()),
+        authControllerProvider.overrideWith(() => UxAuth(uxUser(roles: ['super_admin']))),
+      ],
+      child: const MaterialApp(
+        home: Stage6AuthGate(child: GeneralManagerMarketScreen()),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('أحدث العقارات'), findsNothing);
+    await tester.tap(find.text('توزيع العقارات حسب المحافظة'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DataTable), findsOneWidget);
+    expect(find.widgetWithText(DataTable, 'غير محدد'), findsOneWidget);
+
+    await tester.tap(find.byType(DropdownButton<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('صنعاء').last);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(DataTable, 'صنعاء'), findsOneWidget);
+    expect(find.widgetWithText(DataTable, 'غير محدد'), findsNothing);
   });
 
   testWidgets(

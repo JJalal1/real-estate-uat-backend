@@ -1,11 +1,32 @@
 class GeneralManagerOperations {
-  const GeneralManagerOperations(this.teams, this.totals, this.journey, this.decisions, this.unreadMessages);
+  const GeneralManagerOperations(
+    this.teams,
+    this.totals,
+    this.journey,
+    this.decisions,
+    this.unreadMessages, {
+    this.governorates = const [],
+    this.marketReport = const {},
+    this.financeFollowUp = const {},
+  });
 
   final List<ExecutiveTeamStats> teams;
   final Map<String, dynamic> totals;
   final Map<String, dynamic> journey;
   final int decisions;
   final int unreadMessages;
+  final List<Map<String, dynamic>> governorates;
+  final Map<String, dynamic> marketReport;
+  final Map<String, dynamic> financeFollowUp;
+
+  List<Map<String, dynamic>> get regionalReport =>
+      _listOfMaps(marketReport['by_governorate']);
+  Map<String, dynamic> get outstandingAmounts =>
+      _mapOrEmpty(financeFollowUp['outstanding_amounts']);
+  int? get unassignedReceivableId =>
+      (financeFollowUp['unassigned_receivable_id'] as num?)?.toInt();
+  String? get unassignedReceivableReference =>
+      financeFollowUp['unassigned_receivable_reference'] as String?;
 
   factory GeneralManagerOperations.fromJson(Map<String, dynamic> json) => GeneralManagerOperations(
     _listOfMaps(json['teams']).map(ExecutiveTeamStats.new).toList(),
@@ -13,6 +34,9 @@ class GeneralManagerOperations {
     Map<String, dynamic>.from(json['journey'] as Map),
     (json['decisions'] as num).toInt(),
     (json['unread_messages'] as num).toInt(),
+    governorates: _listOfMaps(json['governorates']),
+    marketReport: _mapOrEmpty(json['market_report']),
+    financeFollowUp: _mapOrEmpty(json['finance_follow_up']),
   );
 }
 
@@ -25,6 +49,7 @@ class ExecutiveTeamStats {
   String get name => values['name'].toString();
   String? get governorateName => values['governorate_name'] as String?;
   String? get managerName => values['manager_name'] as String?;
+  String? get lastActivityYemen => values['last_activity_yemen'] as String?;
   int get members => count('members');
   int count(String key) => (values[key] as num?)?.toInt() ?? 0;
 }
@@ -192,3 +217,6 @@ List<Map<String, dynamic>> _listOfMaps(dynamic raw) {
       .map((item) => item.map((key, value) => MapEntry(key.toString(), value)))
       .toList(growable: false);
 }
+
+Map<String, dynamic> _mapOrEmpty(Object? raw) =>
+    raw is Map ? Map<String, dynamic>.from(raw) : const {};

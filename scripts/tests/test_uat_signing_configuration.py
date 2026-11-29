@@ -121,6 +121,7 @@ class SigningConfigurationTests(unittest.TestCase):
 
     def test_owner_release_requires_its_exact_branch_actor_and_build(self):
         for release, work, build in (
+            (signing.ALAZZI_SUPPORT_MANAGER_1860_RELEASE_BRANCH, 'work/alazzi-support-manager-wave', '1860'),
             (signing.ALAZZI_CHAT_PUBLISH_1859_RELEASE_BRANCH, 'work/alazzi-chat-and-publish-1859', '1859'),
             (signing.ALAZZI_CHAT_LISTING_1858_RELEASE_BRANCH, 'work/alazzi-listing-chat-1858', '1858'),
             (signing.ALAZZI_PARITY_RELEASE_BRANCH, 'work/alazzi-ui-parity-1849', '1849'),

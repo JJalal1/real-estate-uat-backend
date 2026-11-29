@@ -253,7 +253,7 @@ class SupportWorkspaceRepository {
 
   Future<List<GovernorateModel>> teamGovernorates() async {
     final data = await _workspaceData('GET', '/admin/workspace/teams/governorates');
-    return _rows(data).map(GovernorateModel.fromJson).toList(growable: false);
+    return GovernorateModel.fromRows(_rows(data));
   }
 
   Future<List<SupportTeamMembership>> teamMemberships(int teamId) async {

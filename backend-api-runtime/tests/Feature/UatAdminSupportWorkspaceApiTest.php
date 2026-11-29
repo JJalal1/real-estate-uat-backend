@@ -90,8 +90,10 @@ class UatAdminSupportWorkspaceApiTest extends TestCase
         [$agent,$agentHeaders]=$this->user('workspace-agent@example.test','+967733330002',['support_agent']);
         [$target]=$this->user('workspace-target@example.test','+967733330003');
         [, $requesterHeaders]=$this->user('workspace-requester@example.test','+967733330004');
-        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/cases',[
-            'subject'=>'مشكلة في الحساب','description'=>'أحتاج مساعدة من فريق الدعم في هذه الحالة.','category'=>'account',
+        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
+            'channel' => 'human',
+            'body' => 'أحتاج مساعدة من فريق الدعم في هذه الحالة.',
+            'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertCreated()->json('data.id');
 
         $this->withHeaders($agentHeaders)->getJson('/api/admin/support/summary')->assertOk();
@@ -110,8 +112,10 @@ class UatAdminSupportWorkspaceApiTest extends TestCase
         [$manager,$managerHeaders]=$this->user('workspace-manager@example.test','+967733330005',['support_manager']);
         [$agent,$agentHeaders]=$this->user('workspace-agent2@example.test','+967733330006',['support_agent']);
         [, $requesterHeaders]=$this->user('workspace-requester2@example.test','+967733330007');
-        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/cases',[
-            'subject'=>'تذكرة للإسناد','description'=>'اختبار إسناد التذكرة وإعادة فتحها من مدير الدعم.','category'=>'technical',
+        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
+            'channel' => 'human',
+            'body' => 'اختبار إسناد التذكرة وإعادة فتحها من مدير الدعم.',
+            'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertCreated()->json('data.id');
 
         $this->withHeaders($managerHeaders)->putJson('/api/admin/support/cases/'.$caseId.'/assign',['user_id'=>$agent->id])

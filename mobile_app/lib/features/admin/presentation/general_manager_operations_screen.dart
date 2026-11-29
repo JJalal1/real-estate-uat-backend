@@ -6,7 +6,6 @@ import '../../../core/network/api_error_message.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/presentation/actor_scoped_page.dart';
-import '../../financial/data/financial_repository.dart';
 import '../../support/data/support_workspace_repository.dart';
 import '../../support/domain/support_workspace_models.dart';
 import '../../support/presentation/support_team_administration_screen.dart';
@@ -25,10 +24,6 @@ final _operations = FutureProvider.autoDispose
       .operations(filter.$1, governorateId: filter.$2);
 });
 
-final _finance = FutureProvider.autoDispose<Map<String, dynamic>>(
-  (ref) => ref.watch(financialRepositoryProvider).adminSummary(period: '30d'),
-);
-
 class GeneralManagerOperationsScreen extends ConsumerStatefulWidget {
   const GeneralManagerOperationsScreen(this.section, {super.key});
   final GeneralManagerSection section;
@@ -42,7 +37,7 @@ class _GeneralManagerOperationsScreenState
     extends ConsumerState<GeneralManagerOperationsScreen> {
   late String _period;
   int? _province;
-  List<ExecutiveTeamStats> _allTeams = [];
+  Map<int, String> _provinceNames = {};
 
   @override
   void initState() {
@@ -56,7 +51,17 @@ class _GeneralManagerOperationsScreenState
     final loaded = ref.watch(_operations(filter));
     final home = widget.section == GeneralManagerSection.home;
     final data = loaded.asData?.value;
-    if (data != null && _province == null) _allTeams = data.teams;
+    if (data != null && _province == null) {
+      _provinceNames = {
+        if (data.governorates.isEmpty)
+          for (final team in data.teams)
+            if (team.governorateId != null)
+              team.governorateId!: team.governorateName ?? team.name,
+        for (final province in data.governorates)
+          if (province['id'] is num)
+            (province['id'] as num).toInt(): province['name'].toString(),
+      };
+    }
     final title = switch (widget.section) {
       GeneralManagerSection.home => 'الرئيسية',
       GeneralManagerSection.teams => 'فرق المحافظات',
@@ -89,7 +94,6 @@ class _GeneralManagerOperationsScreenState
         ]),
         body: RefreshIndicator(
           onRefresh: () async {
-            ref.invalidate(_finance);
             ref.invalidate(_operations(filter));
             try {
               await ref.read(_operations(filter).future);
@@ -101,7 +105,7 @@ class _GeneralManagerOperationsScreenState
             children: [
               Wrap(spacing: 8, runSpacing: 8, children: [
                 _ProvincePicker(
-                  teams: _allTeams,
+                  names: _provinceNames,
                   selected: _province,
                   onSelected: (value) => setState(() => _province = value),
                 ),
@@ -130,76 +134,119 @@ class _GeneralManagerOperationsScreenState
   List<Widget> _content(BuildContext context, GeneralManagerOperations data) {
     switch (widget.section) {
       case GeneralManagerSection.home:
-        final teams = data.teams
-            .where((team) => team.members > 0 || team.count('overdue') > 0)
-            .toList()
-          ..sort((a, b) => b.count('overdue').compareTo(a.count('overdue')));
-        final waiting =
-            ref.watch(_finance).asData?.value['payments_waiting_review'];
+        final receivableId = data.unassignedReceivableId;
         return [
-          Card(
-            color: Theme.of(context).colorScheme.primaryContainer,
-            child: Padding(
+          if (receivableId != null || data.decisions > 0)
+            Card(
+              color: Theme.of(context).colorScheme.primaryContainer,
+              child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('يحتاج قرارك',
                         style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 6),
-                    Text(data.decisions == 0
-                        ? 'لا توجد حالات بانتظار قرارك'
-                        : '${data.decisions} حالات مصعّدة من فرق المحافظات'),
+                    if (receivableId != null)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('إسناد مستحق بلا مسؤول'),
+                        subtitle: data.unassignedReceivableReference == null
+                            ? null
+                            : Text(data.unassignedReceivableReference!),
+                        trailing: const Icon(Icons.chevron_left),
+                        onTap: () => _openFinance(receivableId: receivableId),
+                      ),
                     if (data.decisions > 0)
-                      FilledButton.icon(
-                          icon: const Icon(Icons.arrow_back),
-                          onPressed: () async {
-                            await Navigator.of(context)
-                                .push<void>(MaterialPageRoute(
-                              builder: (_) => _ExecutiveDecisionList(
-                                  governorateId: _province),
-                            ));
-                            if (mounted) {
-                              ref.invalidate(_operations((_period, _province)));
-                            }
-                          },
-                          label: const Text('عرض الحالات')),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('عرض الحالات التي تحتاج قرارًا'),
+                        trailing: const Icon(Icons.chevron_left),
+                        onTap: () async {
+                          await Navigator.of(context).push<void>(MaterialPageRoute(
+                            builder: (_) => _ExecutiveDecisionList(
+                                governorateId: _province),
+                          ));
+                          if (mounted) ref.invalidate(_operations((_period, _province)));
+                        },
+                      ),
                   ],
-                )),
+                ),
+              ),
+            ),
+          AppSectionHeader(title: _period == 'day' ? 'مؤشرات اليوم' : 'مؤشرات الفترة'),
+          Card(
+            child: Column(children: [
+              ListTile(
+                leading: const Icon(Icons.handshake_outlined),
+                title: const Text('الصفقات المكتملة'),
+                trailing: Text(
+                    '${_reportCount(data.marketReport, 'sale') + _reportCount(data.marketReport, 'rent')}'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.receipt_long_outlined),
+                title: const Text('المستحق القائم الآن'),
+                subtitle: Text(data.outstandingAmounts.isEmpty
+                    ? 'لا توجد مستحقات قائمة'
+                    : data.outstandingAmounts.entries
+                        .where((amount) => amount.value != null)
+                        .map((amount) => moneyLabel(amount.value!, amount.key))
+                        .join('\n')),
+                onTap: _openFinance,
+              ),
+            ]),
           ),
-          const SizedBox(height: 14),
-          AppSectionHeader(
-              title: _period == 'day' ? 'مؤشرات اليوم' : 'مؤشرات الفترة'),
-          _Metrics(data.totals, period: _period, province: _province),
-          const SizedBox(height: 16),
-          const AppSectionHeader(title: 'متابعة الفرق'),
-          for (final team in teams.take(3))
-            _teamTile(context, team, summary: true),
-          _link(
-              context,
-              'فرق المحافظات',
-              Icons.groups_outlined,
-              const GeneralManagerOperationsScreen(
-                  GeneralManagerSection.teams)),
-          _link(context, 'المالية', Icons.account_balance_wallet_outlined,
-              const GeneralManagerFinanceWorkspaceScreen(),
-              subtitle:
-                  waiting == null ? null : '$waiting معاملات بانتظار التحقق'),
+          _link(context, 'أداء الفرق', Icons.groups_outlined,
+              const GeneralManagerOperationsScreen(GeneralManagerSection.teams)),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.account_balance_wallet_outlined),
+              title: const Text('المالية'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: _openFinance,
+            ),
+          ),
         ];
       case GeneralManagerSection.reports:
         return [
-          const AppSectionHeader(title: 'أداء فرق المحافظات'),
-          _Metrics(data.totals, period: _period, province: _province),
-          const SizedBox(height: 12),
-          for (final team in data.teams) _teamTile(context, team),
-          _link(
-              context,
-              'رحلة العقار',
-              Icons.timeline_outlined,
-              const GeneralManagerOperationsScreen(
-                  GeneralManagerSection.journey)),
-          _link(context, 'المالية', Icons.account_balance_wallet_outlined,
-              const GeneralManagerFinanceWorkspaceScreen()),
+          const AppSectionHeader(title: 'حركة السوق'),
+          Card(
+            child: Column(children: [
+              for (final metric in const {
+                'conversations': 'محادثات مع الدلّالين',
+                'sale': 'صفقات البيع المكتملة',
+                'rent': 'صفقات الإيجار المكتملة',
+              }.entries)
+                ListTile(
+                  title: Text(metric.value),
+                  trailing: Text('${_reportCount(data.marketReport, metric.key)}'),
+                ),
+            ]),
+          ),
+          const AppSectionHeader(title: 'محافظات الفترة'),
+          for (final province in data.regionalReport)
+            if (_province != null || ['conversations', 'sale', 'rent']
+                .any((key) => _reportCount(province, key) > 0))
+              Card(
+                child: ListTile(
+                  title: Text(province['name'].toString()),
+                  subtitle: Text(
+                    'محادثات ${_reportCount(province, 'conversations')} · '
+                    'بيع ${_reportCount(province, 'sale')} · '
+                    'إيجار ${_reportCount(province, 'rent')}',
+                  ),
+                ),
+              ),
+          if (data.regionalReport.every((row) =>
+              ['conversations', 'sale', 'rent'].every((key) => _reportCount(row, key) == 0)))
+            const ListTile(title: Text('لا توجد حركة سوق في الفترة المحددة.')),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.account_balance_wallet_outlined),
+              title: const Text('المالية'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: _openFinance,
+            ),
+          ),
         ];
       case GeneralManagerSection.teams:
         return [
@@ -207,17 +254,14 @@ class _GeneralManagerOperationsScreenState
             const ListTile(title: Text('لا يوجد فريق للمحافظة المختارة.')),
           for (final team in data.teams)
             Card(
-                child: ListTile(
-              leading: const Icon(Icons.groups_outlined),
-              title: Text(team.name),
-              subtitle: Text([
-                team.managerName ?? 'بانتظار تعيين مدير',
-                '${team.members} أعضاء',
-                '${team.count('overdue')} متأخرة'
-              ].join(' · ')),
-              trailing: const Icon(Icons.chevron_left),
-              onTap: () => _openTeam(team),
-            )),
+              child: ListTile(
+                leading: const Icon(Icons.groups_outlined),
+                title: Text(team.name),
+                subtitle: Text(_teamActivity(team)),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => _openTeam(team),
+              ),
+            ),
           _link(context, 'إعداد فرق المحافظات', Icons.person_add_alt,
               const SupportTeamAdministrationScreen()),
         ];
@@ -241,19 +285,19 @@ class _GeneralManagerOperationsScreenState
     }
   }
 
-  Widget _teamTile(BuildContext context, ExecutiveTeamStats team,
-      {bool summary = false}) {
-    final values = summary
-        ? '${team.count('overdue')} مهام متأخرة'
-        : "${team.count('received')} واردة · ${team.count('escalated')} مصعّدة · ${team.count('completed')} منجزة · ${team.count('published')} منشورة";
-    return Card(
-        child: ListTile(
-      leading: const Icon(Icons.groups_outlined),
-      title: Text(team.name),
-      subtitle: Text(values),
-      trailing: const Icon(Icons.chevron_left),
-      onTap: () => _openTeam(team),
+  Future<void> _openFinance({int? receivableId}) async {
+    final scope = ref.read(accountRequestScopeProvider);
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => ActorBoundPage(
+        title: 'المالية',
+        requestScope: scope,
+        builder: (_) => GeneralManagerFinanceWorkspaceScreen(
+          receivableId: receivableId,
+          governorateId: _province,
+        ),
+      ),
     ));
+    if (mounted && scope.isCurrent) ref.invalidate(_operations((_period, _province)));
   }
 
   Future<void> _openTeam(ExecutiveTeamStats team) async {
@@ -345,12 +389,15 @@ class _ExecutiveTeamDetailsState extends ConsumerState<_ExecutiveTeamDetails> {
           _InlineFailure(
               error: snapshot.error!,
               onRetry: () => ref.invalidate(_operations(filter)))
-        else if (team != null) ...[
-          _Metrics(team.values, period: _period, province: team.governorateId, teamId: team.id),
+        else if (team != null)
           ListTile(
-              leading: const Icon(Icons.schedule),
-              title: Text('${team.count('overdue')} مهام متأخرة')),
-        ],
+            leading: const Icon(Icons.task_alt_outlined),
+            title: Text(_teamActivity(team)),
+            onTap: () => openExecutiveRecords(
+              context, 'المهام المنجزة', 'completed', period: _period,
+              province: team.governorateId, teamId: team.id,
+            ),
+          ),
         const AppSectionHeader(title: 'أعضاء الفريق'),
         FutureBuilder<List<SupportTeamMembership>>(
           future: _members,
@@ -363,7 +410,9 @@ class _ExecutiveTeamDetailsState extends ConsumerState<_ExecutiveTeamDetails> {
             if (snapshot.hasError) {
               return _InlineFailure(
                   error: snapshot.error!,
-                  onRetry: () => setState(() => _members = _loadMembers()));
+                  onRetry: () => setState(() {
+                    _members = _loadMembers();
+                  }));
             }
             final rows = snapshot.data ?? [];
             if (rows.isEmpty) {
@@ -390,7 +439,9 @@ class _ExecutiveTeamDetailsState extends ConsumerState<_ExecutiveTeamDetails> {
                 teamName: widget.initial.name), onReturn: () {
           if (!mounted) return;
           ref.invalidate(_operations(filter));
-          setState(() => _members = _loadMembers());
+          setState(() {
+            _members = _loadMembers();
+          });
         }),
       ]),
     );
@@ -574,7 +625,9 @@ class _DecisionDetailsState extends ConsumerState<_DecisionDetails> {
             if (snapshot.hasError) {
               return AppErrorState(
                   message: friendlyApiError(snapshot.error!),
-                  onRetry: () => setState(() => _data = _load()));
+                  onRetry: () => setState(() {
+                    _data = _load();
+                  }));
             }
             final (task, events) = snapshot.data!;
             return ListView(padding: const EdgeInsets.all(16), children: [
@@ -631,18 +684,13 @@ class _DecisionDetailsState extends ConsumerState<_DecisionDetails> {
 
 class _ProvincePicker extends StatelessWidget {
   const _ProvincePicker(
-      {required this.teams, required this.selected, required this.onSelected});
-  final List<ExecutiveTeamStats> teams;
+      {required this.names, required this.selected, required this.onSelected});
+  final Map<int, String> names;
   final int? selected;
   final ValueChanged<int?> onSelected;
 
   @override
   Widget build(BuildContext context) {
-    final names = {
-      for (final team in teams)
-        if (team.governorateId != null)
-          team.governorateId!: team.governorateName ?? team.name
-    };
     return PopupMenuButton<int>(
       tooltip: 'المحافظة',
       initialValue: selected ?? 0,
@@ -679,47 +727,12 @@ class _PeriodPicker extends StatelessWidget {
       );
 }
 
-class _Metrics extends StatelessWidget {
-  const _Metrics(this.metrics, {required this.period, this.province, this.teamId});
-  final String period;
-  final int? province, teamId;
-  final Map<String, dynamic> metrics;
+int _reportCount(Map<String, dynamic> data, String key) =>
+    (data[key] as num?)?.toInt() ?? 0;
 
-  @override
-  Widget build(BuildContext context) =>
-      LayoutBuilder(builder: (context, constraints) {
-        final scale = MediaQuery.textScalerOf(context).scale(14);
-        final width = constraints.maxWidth < 300 || scale > 21
-            ? constraints.maxWidth
-            : (constraints.maxWidth - 16) / 3;
-        return Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final metric in const {
-            'received': 'طلبات واردة',
-            'escalated': 'مهام مصعّدة',
-            'completed': 'مهام منجزة',
-            'overdue': 'مهام متأخرة',
-            'published': 'إعلانات منشورة'
-          }.entries)
-            SizedBox(
-                width: width,
-                child: Card(
-                    margin: EdgeInsets.zero,
-                    child: InkWell(onTap: () => openExecutiveRecords(context, metric.value, metric.key,
-                      period: period, province: province, teamId: teamId),
-                      child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('${metrics[metric.key] ?? 0}',
-                                style:
-                                    Theme.of(context).textTheme.headlineSmall),
-                            Text(metric.value),
-                          ]),
-                    )))),
-        ]);
-      });
-}
+String _teamActivity(ExecutiveTeamStats team) =>
+    '${team.count('completed')} مهام منجزة · '
+    '${team.lastActivityYemen == null ? 'لا نشاط في الفترة' : 'آخر نشاط ${team.lastActivityYemen}'}';
 
 void openExecutiveRecords(BuildContext context, String title, String metric,
     {String period = 'day', int? province, int? teamId, String? type}) {

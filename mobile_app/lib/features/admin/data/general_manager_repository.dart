@@ -85,6 +85,16 @@ class GeneralManagerRepository {
     return GeneralManagerInsights.fromJson(_map(result['data']));
   }
 
+  Future<GeneralManagerInsights> market() async {
+    final result = await _request('GET', '$_path/market');
+    return GeneralManagerInsights.fromJson({'market': _map(result['data'])});
+  }
+
+  Future<List<Map<String, dynamic>>> activity() async {
+    final result = await _request('GET', '$_path/activity');
+    return (result['data'] as List).map(_map).toList(growable: false);
+  }
+
   Future<List<GeneralManagerTeamMember>> team() async {
     final response = await _request('GET', '$_path/team');
     final data = response['data'];

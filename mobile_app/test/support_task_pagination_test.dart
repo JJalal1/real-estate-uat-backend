@@ -12,6 +12,7 @@ import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
 import 'package:real_estate_mobile/features/support/data/support_workspace_repository.dart';
+import 'package:real_estate_mobile/features/support/presentation/support_staff_messages.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_tasks_screen.dart';
 
 AuthUser _user(int id) => AuthUser.fromJson({
@@ -109,6 +110,114 @@ Future<void> _next(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('claim accepts one tap while sending and opens one detail dialog',
+      (tester) async {
+    final delayedFailure = Completer<void>();
+    final delayedClaim = Completer<void>();
+    var attempts = 0;
+    var claimed = false;
+    Map<String, dynamic> row() => {
+      ..._task(10),
+      'source_type': 'support_ticket',
+      'source_id': 20,
+      'status': claimed ? 'in_progress' : 'new',
+      'can_claim': !claimed,
+      'is_mine': claimed,
+    };
+    final wire = _Wire((request) async {
+      switch (request.path) {
+        case '/admin/workspace/tasks':
+          return _page(1, [row()]);
+        case '/admin/workspace/tasks/10/claim':
+          if (++attempts == 1) {
+            await delayedFailure.future;
+            throw _failure(request, 503);
+          }
+          await delayedClaim.future;
+          claimed = true;
+          return {'data': row()};
+        case '/admin/support/cases/20':
+          return {'data': {
+            'id': 20,
+            'subject': 'محادثة للدعم',
+            'status': 'in_progress',
+          }};
+        default:
+          throw StateError('Unexpected support request: ${request.path}');
+      }
+    });
+    await _open(tester, wire);
+
+    final claim = find.text('استلم');
+    await tester.tap(claim);
+    await tester.tap(claim);
+    await tester.pump();
+
+    final label = find.text('جارٍ الاستلام…');
+    expect(label, findsOneWidget);
+    final button = find.ancestor(of: label, matching: find.byType(MaterialButton));
+    expect(tester.widget<MaterialButton>(button).onPressed, isNull);
+    expect(wire.requests.where((r) => r.path.endsWith('/claim')), hasLength(1));
+
+    delayedFailure.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(claim, findsOneWidget);
+    await tester.tap(claim);
+    await tester.tap(claim);
+    await tester.pump();
+    expect(wire.requests.where((r) => r.path.endsWith('/claim')), hasLength(2));
+
+    delayedClaim.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('محادثة للدعم'), findsOneWidget);
+    expect(find.byType(Dialog, skipOffstage: false), findsOneWidget);
+    Navigator.of(tester.element(find.byType(Dialog))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('فتح'), findsOneWidget);
+  });
+
+  testWidgets('staff contact failure does not block conversations after a claim',
+      (tester) async {
+    final internal = Completer<Map<String, dynamic>>();
+    var requestCount = 0;
+    final wire = _Wire((request) async {
+      switch (request.path) {
+        case '/admin/workspace/staff-contacts':
+          throw _failure(request, 404);
+        case '/admin/workspace/staff-messages':
+          return internal.future;
+        case '/admin/workspace/support-messages':
+          requestCount++;
+          return _page(1, requestCount == 1 ? [] : [
+            {..._task(10, subject: 'محادثة مستلمة'), 'is_mine': true},
+          ]);
+        default:
+          throw StateError('Unexpected support request: ${request.path}');
+      }
+    });
+    final container = await _container(wire);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(theme: AppTheme.light, home: const SupportMessagesScreen()),
+    ));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('تعذّر تحميل قائمة مديري الفريق'), findsOneWidget);
+    expect(find.text('لا توجد محادثات مفتوحة.'), findsOneWidget);
+
+    container.read(supportWorkspaceRevisionProvider.notifier).state++;
+    await tester.pump();
+    await tester.pump();
+    expect(requestCount, 2);
+    expect(find.textContaining('محادثة مستلمة'), findsWidgets);
+
+    internal.complete({'data': []});
+    await tester.pumpAndSettle();
+    expect(find.text('لا توجد محادثات مفتوحة.'), findsNothing);
+  });
+
   testWidgets('a focused pending-price task can approve the reported amount immediately',
       (tester) async {
     final wire = _Wire((request) async {

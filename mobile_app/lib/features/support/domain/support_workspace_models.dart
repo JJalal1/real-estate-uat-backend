@@ -423,7 +423,8 @@ DateTime? _date(dynamic value) {
 
 class SupportStaffThread {
   const SupportStaffThread({required this.id, required this.name, required this.channel,
-    this.team, this.preview, this.unread = 0, this.messages = const []});
+    this.team, this.preview, this.unread = 0, this.messages = const [],
+    this.canReply = true});
 
   final int id;
   final String name;
@@ -432,6 +433,7 @@ class SupportStaffThread {
   final String? preview;
   final int unread;
   final List<SupportStaffMessage> messages;
+  final bool canReply;
 
   factory SupportStaffThread.fromJson(Map<String, dynamic> json) => SupportStaffThread(
     id: _int(json['id']),
@@ -440,20 +442,24 @@ class SupportStaffThread {
     team: _text(json['team']),
     preview: _text(json['preview']),
     unread: _int(json['unread']),
+    canReply: json['can_reply'] != false,
     messages: (json['messages'] as List? ?? const [])
         .whereType<Map<String, dynamic>>().map(SupportStaffMessage.fromJson).toList(growable: false),
   );
 }
 
 class SupportStaffMessage {
-  const SupportStaffMessage(this.id, this.body, this.mine, this.taskId);
+  const SupportStaffMessage(this.id, this.body, this.mine, this.taskId,
+      {this.taskSourceType});
 
   final int id;
   final String body;
   final bool mine;
   final int? taskId;
+  final String? taskSourceType;
 
   factory SupportStaffMessage.fromJson(Map<String, dynamic> json) => SupportStaffMessage(
     _int(json['id']), json['body']?.toString() ?? '', json['mine'] == true, _nullableInt(json['task_id']),
+    taskSourceType: _text(json['task_source_type']),
   );
 }

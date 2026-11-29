@@ -56,7 +56,7 @@ Future<void> _frames(WidgetTester tester) async {
   for (var i=0;i<12;i++) { await tester.pump(const Duration(milliseconds:50)); }
 }
 Object _empty(String path) {
-  if (path.contains('dashboard') || path.endsWith('/insights') || path.endsWith('/catalog') ||
+  if (path.contains('dashboard') || path.endsWith('/insights') || path.endsWith('/market') || path.endsWith('/catalog') ||
       path.endsWith('/notification-preferences') || path.endsWith('/summary') || path.endsWith('/stats')) { return <String,dynamic>{}; }
   return <Object>[];
 }

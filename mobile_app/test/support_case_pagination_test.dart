@@ -15,6 +15,7 @@ import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
 import 'package:real_estate_mobile/features/support/data/support_repository.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_admin_screen.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_center_screen.dart';
+import 'package:real_estate_mobile/features/support/presentation/support_help_screen.dart';
 
 import 'support/phase23_widget_tools.dart';
 
@@ -106,6 +107,16 @@ Future<void> _next(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('help presents the FAQ, assistant and staff chat', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: SupportHelpScreen()));
+    expect(find.text('الأسئلة الشائعة'), findsOneWidget);
+    expect(find.text('اسأل المساعد الذكي'), findsOneWidget);
+    expect(find.text('تحدّث مع موظف الدعم'), findsOneWidget);
+    expect(find.text('أرسل طلب للدعم'), findsNothing);
+    expect(find.text('طلباتي'), findsNothing);
+    expect(find.byType(ListTile), findsNWidgets(3));
+  });
+
   test('case repositories preserve filters, page metadata and endpoint size limits', () async {
     final wire = _Wire((r) async => _page(2, [_case(31)], last: 3, total: 70));
     final container = await _container(wire);

@@ -65,7 +65,7 @@ class SupportController extends Controller
     public function openInteraction(Request $request): JsonResponse
     {
         $v = $request->validate([
-            'channel' => ['required', Rule::in(['ticket', 'human', 'assistant'])],
+            'channel' => ['required', Rule::in(['human', 'assistant'])],
             'body' => ['required', 'string', 'min:2', 'max:5000'],
             'client_key' => ['required', 'uuid'],
             'attachment' => SupportCaseFiles::RULES,
@@ -77,11 +77,7 @@ class SupportController extends Controller
                 ->where('intake_key', $v['client_key'])->first();
             if ($existing) return [$existing, null];
 
-            $title = match ($v['channel']) {
-                'assistant', 'human' => 'محادثة مع الدعم',
-                default => 'طلب دعم',
-            };
-            $case = $this->support->create($user, 'support_ticket', $title, trim($v['body']), null,
+            $case = $this->support->create($user, 'support_ticket', 'محادثة مع الدعم', trim($v['body']), null,
                 null, 'other', 'normal', $request, channel: $v['channel'], intakeKey: $v['client_key']);
 
             return [$case, $this->files->lastMessage($case)];
@@ -134,16 +130,12 @@ class SupportController extends Controller
         ]]);
     }
 
-    public function storeTicket(Request $request): JsonResponse
+    public function retiredTicket(): JsonResponse
     {
-        /** @var User $user */ $user=$request->user();
-        $validated=$request->validate([
-            'subject'=>['required','string','min:3','max:160'],
-            'description'=>['required','string','min:5','max:5000'],
-            'category'=>['nullable',Rule::in(['account','listing','technical','payments_future','other'])],
-        ]);
-        $case=$this->support->create($user,'support_ticket',trim($validated['subject']),trim($validated['description']),null,null,$validated['category']??'other','normal',$request);
-        return response()->json(['message'=>'Support ticket opened.','data'=>$this->detail($case,false)],201);
+        return response()->json([
+            'code' => 'support_chat_required',
+            'message' => 'ابدأ محادثة من صفحة الدعم في النسخة المحدّثة من التطبيق.',
+        ], 410);
     }
 
     public function report(Request $request): JsonResponse
@@ -516,7 +508,7 @@ class SupportController extends Controller
     private function queueSummary(SupportCase $case): array
     {
         $data=$this->summary($case);
-        if($case->kind==='support_ticket') $data['subject']='Support ticket';
+        if($case->kind==='support_ticket') $data['subject']='محادثة دعم';
         return $data;
     }
 

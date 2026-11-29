@@ -124,7 +124,11 @@ class Stage11MessagingNotificationsApiTest extends TestCase
     {
         [$requester, $requesterHeaders]=$this->user('s11-support-requester@example.test','+967730000008');
         [, $agentHeaders]=$this->user('s11-support-agent@example.test','+967730000009',['support_agent']);
-        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/cases',['subject'=>'Notification case','description'=>'Please send me a support reply notification.','category'=>'other'])->assertCreated()->json('data.id');
+        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
+            'channel' => 'human',
+            'body' => 'Please send me a support reply notification.',
+            'client_key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertCreated()->json('data.id');
         $queue=$this->withHeaders($agentHeaders)->getJson('/api/admin/workspace/tasks?scope=inbox&type=support_ticket')->assertOk();
         $task=collect($queue->json('data'))->first(fn(array $item):bool=>(int)$item['source_id']===$caseId);
         $this->assertNotNull($task);

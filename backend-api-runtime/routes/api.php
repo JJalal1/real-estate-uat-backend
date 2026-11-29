@@ -168,7 +168,7 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::get('/support/publication-holds/{case}', [SupportController::class, 'publicationHold']);
     Route::post('/support/publication-holds/{case}/review', [SupportController::class, 'reviewPublicationHold']);
     Route::get('/support/cases/mine', [SupportController::class, 'mine']);
-    Route::post('/support/cases', [SupportController::class, 'storeTicket']);
+    Route::post('/support/cases', [SupportController::class, 'retiredTicket']);
     Route::get('/support/cases/{case}', [SupportController::class, 'showMine']);
     Route::post('/support/cases/{case}/messages', [SupportController::class, 'replyMine']);
 
