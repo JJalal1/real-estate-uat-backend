@@ -265,9 +265,9 @@ class SupportController extends Controller
             $case = $this->support->create($user, 'report', $subject, trim($validated['details']),
                 $targetType, $targetId, $validated['reason'], $priority, $request,
                 contextPropertyId: $contextPropertyId);
-            $case->forceFill(['evidence_snapshot' => SupportReportEvidence::publicContent(
+            SupportReportEvidence::store($case, SupportReportEvidence::publicContent(
                 $case, $listing, $content instanceof ListingComment || $content instanceof AdvertiserRating ? $content : null,
-            )]);
+            ));
             $this->reportGroups->register($case, $target);
 
             return [$case, $this->files->lastMessage($case)];
@@ -285,8 +285,9 @@ class SupportController extends Controller
             ->latest('id')->firstOrFail();
         $expiresAt = $action->expires_at;
         $expired = !$lifted && $expiresAt !== null && !$expiresAt->isFuture();
-        $reason = $lifted ? ($action->lift_reason ?? $notice->body ?? $action->reason) : $action->reason;
-        $propertyTitle = $action->property_title_snapshot;
+        $history = $this->reportGroups->moderationHistory($action->task_id)[$action->id] ?? [];
+        $reason = $lifted ? ($history['lift_reason'] ?? $notice->body ?? $action->reason) : $action->reason;
+        $propertyTitle = $history['property_title'] ?? null;
         if ($propertyTitle === null && $action->property_id !== null) {
             $propertyTitle = Property::query()->whereKey($action->property_id)->value('title');
         }
@@ -723,7 +724,8 @@ class SupportController extends Controller
     private function detail(SupportCase $case, bool $admin): array
     {
         $messages=SupportCaseMessage::query()->where('support_case_id',$case->id)->when(!$admin,fn($q)=>$q->where('is_internal',false))->orderBy('id')->get();
-        $events = $admin ? SupportCaseEvent::query()->where('support_case_id', $case->id)->orderBy('id')->get() : collect();
+        $events = $admin ? SupportCaseEvent::query()->where('support_case_id', $case->id)
+            ->where('event', '<>', SupportReportEvidence::CAPTURE_EVENT)->orderBy('id')->get() : collect();
         $actorIds = $messages->pluck('actor_user_id')->merge($events->pluck('actor_user_id'))->filter()->unique()->all();
         $deletedActors = User::query()->whereKey($actorIds)->where('account_status', User::STATUS_DELETED)->pluck('id')->flip();
         $attachments = $this->files->forMessages($messages->modelKeys());

@@ -349,9 +349,7 @@ class MessagingController extends Controller
                 $context = $contexts->findOrFail($message->thread_id);
             }
 
-            $duplicate = ConversationReport::query()->where('thread_id', $context->id)->where('reporter_user_id', $user->id)
-                ->whereIn('status', ['open', 'under_review'])->exists();
-            if ($duplicate) {
+            if ($this->hasActiveReport($context, $user, $target)) {
                 throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
                     'code' => 'report_already_received',
                     'message' => 'وصل بلاغك سابقًا.',
@@ -363,7 +361,7 @@ class MessagingController extends Controller
             $case = $this->support->create($user, 'report', $subject, trim($v['details']),
                 'conversation_thread', $context->id, $v['reason'], $priority, $request,
                 contextPropertyId: $context->property_id);
-            $case->forceFill(['evidence_snapshot' => $snapshot]);
+            SupportReportEvidence::store($case, $snapshot);
             app(SupportReportGroups::class)->register($case, $target);
             $report = ConversationReport::query()->create([
                 'thread_id'=>$context->id,'support_case_id'=>$case->id,'reporter_user_id'=>$user->id,
@@ -382,7 +380,7 @@ class MessagingController extends Controller
     public function adminOpenReportedContent(Request $request, ConversationReport $report): JsonResponse
     {
         $actor = $request->user();
-        $data = DB::transaction(function () use ($actor, $report, $request): array {
+        $data = DB::transaction(function () use ($actor, $report, $request): ?array {
             $case = SupportCase::query()->findOrFail($report->support_case_id);
             abort_unless($case->kind === 'report' && $case->target_type === 'conversation_thread' && $case->report_group_id, 404);
 
@@ -393,8 +391,11 @@ class MessagingController extends Controller
             app(SupportReportGroups::class)->assertEvidenceAccess($actor, $case, $task);
             $lockedReport = ConversationReport::query()->where('support_case_id', $case->id)
                 ->where('thread_id', $case->target_id)->lockForUpdate()->findOrFail($report->id);
-            abort_unless($group->closed_at === null && $task->isActive()
-                && in_array($lockedReport->status, ['open', 'under_review'], true), 409, 'مراجعة البلاغات مغلقة.');
+            if ($group->closed_at !== null) {
+                SupportReportEvidence::repairClosedReport($lockedReport, $group, $task);
+                return null;
+            }
+            if (!$task->isActive() || !in_array($lockedReport->status, ['open', 'under_review'], true)) return null;
 
             $thread = MessageThread::query()->with(['property:id,title', 'participants'])->findOrFail($lockedReport->thread_id);
             $content = SupportReportEvidence::conversationContent($case, $lockedReport, $thread);
@@ -432,7 +433,34 @@ class MessagingController extends Controller
             ];
         }, 3);
 
+        // Commit any repair before returning a conflict for the already closed group.
+        abort_if($data === null, 409, 'مراجعة البلاغات مغلقة.');
         return response()->json(['data' => $data])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function hasActiveReport(MessageThread $thread, User $reporter, User $target): bool
+    {
+        $existing = ConversationReport::query()->where('thread_id', $thread->id)->where('reporter_user_id', $reporter->id)
+            ->whereIn('status', ['open', 'under_review'])->first();
+        if ($existing === null) return false;
+
+        $groupId = $existing->support_case_id === null ? null : SupportCase::query()
+            ->where('kind', 'report')->where('target_type', 'conversation_thread')->where('target_id', $thread->id)
+            ->whereKey($existing->support_case_id)->value('report_group_id');
+        if ($groupId === null) return true;
+
+        // Intake has already locked the target account. Match the closure lock order.
+        $group = SupportReportGroup::query()->where('reported_user_id', $target->id)
+            ->whereNotNull('closed_at')->lockForUpdate()->find($groupId);
+        if ($group === null) return true;
+        $task = SupportTask::query()->where('source_type', 'report')->where('source_id', $group->id)
+            ->lockForUpdate()->first();
+        if ($task === null) return true;
+
+        $locked = ConversationReport::query()->lockForUpdate()->findOrFail($existing->id);
+        SupportReportEvidence::repairClosedReport($locked, $group, $task);
+
+        return in_array($locked->status, ['open', 'under_review'], true);
     }
 
     private function participant(MessageThread $thread, User $user): MessageThreadParticipant

@@ -9,11 +9,17 @@ use App\Models\MessageThread;
 use App\Models\PrivateMessage;
 use App\Models\Property;
 use App\Models\SupportCase;
+use App\Models\SupportCaseEvent;
+use App\Models\SupportReportGroup;
+use App\Models\SupportTask;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 
 class SupportReportEvidence
 {
+    public const CAPTURE_EVENT = 'report_evidence_captured';
+
     private const CONVERSATION_MESSAGE_LIMIT = 30;
 
     public static function publicContent(
@@ -44,7 +50,43 @@ class SupportReportEvidence
 
     public static function reviewSnapshot(SupportCase $case): ?array
     {
-        return $case->target_type === 'conversation_thread' ? null : $case->evidence_snapshot;
+        return $case->target_type === 'conversation_thread' ? null : self::snapshot($case);
+    }
+
+    public static function reviewSnapshots(Collection $cases): Collection
+    {
+        $ids = $cases->reject(fn (SupportCase $case) => $case->target_type === 'conversation_thread')->pluck('id');
+
+        return SupportCaseEvent::query()->where('event', self::CAPTURE_EVENT)->whereIn('support_case_id', $ids)
+            ->get(['support_case_id', 'metadata'])->keyBy('support_case_id')->map(fn (SupportCaseEvent $event) => $event->metadata);
+    }
+
+    public static function store(SupportCase $case, array $snapshot): void
+    {
+        $case->events()->create([
+            'event' => self::CAPTURE_EVENT,
+            'metadata' => $snapshot,
+            'created_at' => now(),
+        ]);
+    }
+
+    private static function snapshot(SupportCase $case): ?array
+    {
+        return $case->exists
+            ? $case->events()->where('event', self::CAPTURE_EVENT)->first(['metadata'])?->metadata
+            : null;
+    }
+
+    public static function repairClosedReport(ConversationReport $report, SupportReportGroup $group, SupportTask $task): void
+    {
+        if ($group->closed_at === null || !in_array($report->status, ['open', 'under_review'], true)) return;
+
+        $status = match ($task->status) {
+            'completed' => 'resolved',
+            'rejected' => 'dismissed',
+            default => null,
+        };
+        if ($status !== null) $report->forceFill(['status' => $status])->save();
     }
 
     public static function captureConversation(MessageThread $thread, ?PrivateMessage $message): array
@@ -66,7 +108,7 @@ class SupportReportEvidence
 
     public static function conversationContent(SupportCase $case, ConversationReport $report, MessageThread $thread): array
     {
-        $snapshot = $case->evidence_snapshot;
+        $snapshot = self::snapshot($case);
         $cutoff = $report->created_at ?? $case->created_at;
         if ($snapshot !== null) {
             $messages = $snapshot['messages'];

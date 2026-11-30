@@ -8,6 +8,7 @@ use App\Models\Role;
 use App\Models\SupportCase;
 use App\Models\SupportModerationAction;
 use App\Models\SupportTask;
+use App\Models\SupportTaskEvent;
 use App\Models\User;
 use App\Services\ApiTokenService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -215,13 +216,20 @@ class UnifiedSupportReportsApiTest extends TestCase
         $this->postJson("$base/report-decision", $lift, $staff)->assertOk();
         $this->assertSame(2, $notifications->count());
         $this->getJson($url, $outsider)->assertNotFound();
+        $originalTitle = $listing->title;
+        $listing->update(['title' => 'عنوان الإعلان بعد القرار']);
         $this->getJson($url, $ownerHeaders)->assertOk()->assertJsonPath('data.reason', $liftReason)
-            ->assertJsonPath('data.until', null)->assertJsonPath('data.can_request_review', false);
+            ->assertJsonPath('data.until', null)->assertJsonPath('data.can_request_review', false)
+            ->assertJsonPath('data.property_title', $originalTitle);
 
         $closure = array_replace($this->decision('resolve'), ['reason' => str_repeat('غ', 2000)]);
         $this->postJson("$base/report-decision", $closure, $staff)->assertOk();
         $this->postJson("$base/report-decision", $closure, $staff)->assertOk();
-        $this->assertSame('resolved', ConversationReport::query()->sole()->status);
+        $report = ConversationReport::query()->sole();
+        $this->assertSame('resolved', $report->status);
+        $this->assertSame(1000, mb_strlen($report->resolution_note));
+        $this->assertSame($closure['reason'], SupportTaskEvent::query()->where('support_task_id', $task->id)
+            ->where('event', 'report_group_decision')->where('metadata->action', 'resolve')->sole()->metadata['reason']);
         $this->assertDatabaseHas('support_tasks', ['id' => $task->id, 'status' => 'completed']);
     }
 

@@ -95,18 +95,14 @@ class SupportReportGroups
                 'id', 'target_type', 'target_id', 'context_property_id', 'requester_user_id',
                 'requester_name_snapshot', 'reason_code', 'description', 'created_at',
                 'report_contacted_at', 'assigned_to_user_id',
-                DB::raw("CASE WHEN target_type = 'conversation_thread' THEN NULL ELSE evidence_snapshot END AS evidence_snapshot"),
             ]);
         $reports = collect($page->items());
+        $evidence = SupportReportEvidence::reviewSnapshots($reports);
         $listingIds = $reports->map(fn (SupportCase $case) => $case->target_type === 'listing' ? $case->target_id : $case->context_property_id)->filter();
         $actions = SupportModerationAction::query()->where('task_id', $task->id)->latest('id')->get();
         $listings = Property::query()->whereIn('id', $listingIds->merge($actions->pluck('property_id'))->filter()->unique())
             ->get(['id', 'title', 'status', 'user_id'])->keyBy('id');
-        $legacyLifts = $actions->contains(fn (SupportModerationAction $action) => $action->lifted_at && $action->lift_reason === null)
-            ? SupportTaskEvent::query()->where('support_task_id', $task->id)
-                ->where('event', 'report_group_decision')->where('metadata->action', 'lift')->orderBy('id')->get()
-                ->mapWithKeys(fn (SupportTaskEvent $event) => [(int) $event->metadata['moderation_id'] => $event->metadata['reason']])
-            : collect();
+        $moderationHistory = $actions->isNotEmpty() ? $this->moderationHistory($task->id) : [];
         $messageIds = DB::table('support_case_messages')->whereIn('support_case_id', $reports->pluck('id'))
             ->where('actor_role', 'requester')->groupBy('support_case_id')
             ->selectRaw('MIN(id) as message_id, support_case_id')->pluck('message_id', 'support_case_id');
@@ -134,14 +130,14 @@ class SupportReportGroups
                 'account' => $this->canModerate($actor, 'account') && !$this->protected($actor, $target),
                 'conversation' => $actor->hasPermission('conversations.review_private'),
             ],
-            'reports' => $reports->map(function (SupportCase $case) use ($actor, $target, $listings, $messageIds, $files, $threads): array {
+            'reports' => $reports->map(function (SupportCase $case) use ($actor, $target, $listings, $messageIds, $files, $threads, $evidence): array {
                 $property = $listings->get($case->target_type === 'listing' ? $case->target_id : $case->context_property_id);
                 return [
                     'id' => $case->id, 'type' => $case->target_type,
                     'reporter_id' => $case->requester_user_id, 'reporter_name' => $case->requester_name_snapshot,
                     'reason' => $case->reason_code, 'details' => $case->description,
                     'created_at' => $case->created_at?->toIso8601String(),
-                    'evidence' => SupportReportEvidence::reviewSnapshot($case),
+                    'evidence' => $evidence->get($case->id),
                     'property' => $property ? [
                         'id' => $property->id, 'title' => $property->title, 'status' => $property->status,
                         'belongs_to_target' => (int) $property->user_id === (int) $target->id,
@@ -156,10 +152,10 @@ class SupportReportGroups
             })->values(),
             'actions' => $actions->map(fn (SupportModerationAction $action) => [
                 'id' => $action->id, 'scope' => $action->scope, 'property_id' => $action->property_id, 'reason' => $action->reason,
-                'property_title' => $action->property_title_snapshot ?? $listings->get($action->property_id)?->title,
+                'property_title' => $moderationHistory[$action->id]['property_title'] ?? $listings->get($action->property_id)?->title,
                 'created_at' => $action->created_at?->toIso8601String(),
                 'expires_at' => $action->expires_at?->toIso8601String(), 'lifted_at' => $action->lifted_at?->toIso8601String(),
-                'lift_reason' => $action->lift_reason ?? $legacyLifts->get($action->id),
+                'lift_reason' => $moderationHistory[$action->id]['lift_reason'] ?? null,
                 'effective' => $action->lifted_at === null && (!$action->expires_at || $action->expires_at->isFuture()),
             ]),
         ];
@@ -212,7 +208,7 @@ class SupportReportGroups
                 $this->assertModeration($actor, $target, $existing->scope);
                 if ($existing->lifted_at !== null) return;
                 $existing->forceFill([
-                    'lifted_at' => now(), 'lifted_by_user_id' => $actor->id, 'lift_reason' => $reason,
+                    'lifted_at' => now(), 'lifted_by_user_id' => $actor->id,
                 ])->save();
                 $this->notify($target, $existing, SupportModerationAction::LIFT_NOTICE_TITLE);
                 $this->recordDecision($actor, $task, $action, $reason, $decision['client_key'], $request, $existing->id);
@@ -220,6 +216,7 @@ class SupportReportGroups
             }
             if ($group->closed_at !== null || !$task->isActive()) throw new ConflictHttpException('مراجعة البلاغات مغلقة.');
             $moderation = null;
+            $propertyTitle = null;
             if (!in_array($action, ['resolve', 'dismiss'], true)) {
                 $scope = str_ends_with($action, '_listing') ? 'listing' : 'account';
                 $this->assertModeration($actor, $target, $scope);
@@ -233,11 +230,12 @@ class SupportReportGroups
                     abort_unless($group->reports()->where(fn ($reported) => $reported
                         ->where(fn ($listing) => $listing->where('target_type', 'listing')->where('target_id', $property->id))
                         ->orWhere('context_property_id', $property->id))->exists(), 404);
+                    $propertyTitle = $property->title;
                 }
                 $moderation = SupportModerationAction::query()->create([
                     'task_id' => $task->id, 'actor_user_id' => $actor->id, 'user_id' => $target->id,
                     'scope' => $scope, 'property_id' => $property?->id, 'reason' => $reason,
-                    'property_title_snapshot' => $property?->title, 'expires_at' => $expiry,
+                    'expires_at' => $expiry,
                 ]);
                 $title = match ($action) {
                     'ban_listing' => 'حُظر إعلانك',
@@ -247,7 +245,7 @@ class SupportReportGroups
                 };
                 $this->notify($target, $moderation, $title);
             }
-            $this->recordDecision($actor, $task, $action, $reason, $decision['client_key'], $request, $moderation?->id);
+            $this->recordDecision($actor, $task, $action, $reason, $decision['client_key'], $request, $moderation?->id, $propertyTitle);
             if ($moderation) return;
 
             $dismissed = $action === 'dismiss';
@@ -257,7 +255,8 @@ class SupportReportGroups
             $group->reports()->whereNull('report_contacted_at')->update(['status' => $caseStatus, 'resolved_at' => now()]);
             ConversationReport::query()->whereIn('support_case_id', $group->reports()->select('id'))->update([
                 'status' => $caseStatus, 'resolved_by_user_id' => $actor->id, 'resolved_by_name_snapshot' => $actor->name,
-                'resolution_note' => $reason, 'resolved_at' => now(),
+                'resolution_note' => mb_strlen($reason) <= 1000 ? $reason : mb_substr($reason, 0, 999).'…',
+                'resolved_at' => now(),
             ]);
             $task->forceFill([
                 'status' => $status, 'completed_at' => now(), 'waiting_since' => null, 'last_activity_at' => now(),
@@ -331,9 +330,29 @@ class SupportReportGroups
         );
     }
 
-    private function recordDecision(User $actor, SupportTask $task, string $action, string $reason, string $clientKey, Request $request, ?int $moderationId): void
+    public function moderationHistory(int $taskId): array
+    {
+        $history = [];
+        $events = SupportTaskEvent::query()->where('support_task_id', $taskId)
+            ->where('event', 'report_group_decision')->orderBy('id')->get(['metadata']);
+        foreach ($events as $event) {
+            $data = $event->metadata;
+            $actionId = (int) ($data['moderation_id'] ?? 0);
+            if ($actionId <= 0) continue;
+            if (($data['action'] ?? null) === 'lift') {
+                $history[$actionId]['lift_reason'] = $data['reason'] ?? null;
+            } elseif (isset($data['property_title'])) {
+                $history[$actionId]['property_title'] = $data['property_title'];
+            }
+        }
+
+        return $history;
+    }
+
+    private function recordDecision(User $actor, SupportTask $task, string $action, string $reason, string $clientKey, Request $request, ?int $moderationId, ?string $propertyTitle = null): void
     {
         $metadata = ['action' => $action, 'reason' => $reason, 'moderation_id' => $moderationId, 'client_key' => $clientKey];
+        if ($propertyTitle !== null) $metadata['property_title'] = $propertyTitle;
         SupportTaskEvent::query()->create([
             'support_task_id' => $task->id, 'actor_user_id' => $actor->id, 'actor_name_snapshot' => $actor->name,
             'event' => 'report_group_decision', 'from_status' => $task->status,

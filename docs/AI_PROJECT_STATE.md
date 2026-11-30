@@ -4,7 +4,7 @@ The 1866 changes are based on `feb46c37`, the 1865 source. An eligible incoming 
 
 The shared inbox shows report counts, priority, and the reported account's public governorate. Inbox and report-type filters run before pagination. Staff review keeps reported evidence, reporter outreach, listing/account restrictions, and review completion in their existing workflows. The user support history continues to open the original conversation, including after assistant handoff.
 
-The API migrations store evidence snapshots, allow complete conversation closure reasons, and retain listing titles and lift reasons in the moderation ledger. Notifications link to the owner-only details and carry a short prompt. The details show the complete public reason and the temporary end time in Yemen. Apply the migrations with the test API before accepting the matching app; source review, deployment, and installer acceptance are separate.
+The API stores evidence snapshots and decision history in the existing support event tables. The complete conversation closure reason is retained in the decision event, with an excerpt in the legacy closure note. Notifications link to the owner-only details and carry a short prompt. The details show the complete public reason and the temporary end time in Yemen. This release runs on the 1865 database schema. Source review, deployment, and installer acceptance are separate.
 
 # Support conversation follow-up after UAT 1864
 
