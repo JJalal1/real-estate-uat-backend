@@ -1,0 +1,53 @@
+name: Compare support models on synthetic UAT cases
+on:
+  push:
+    branches:
+      - work/uat-support-model-eval-20261130
+    paths:
+      - .github/workflows/uat-support-model-eval-once.yml
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check existing test credential
+        id: credential
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -n "$GEMINI_API_KEY" ]; then
+            printf 'available=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'available=false\n' >> "$GITHUB_OUTPUT"
+            printf '::notice::No GEMINI_API_KEY is configured for this Actions run.\n'
+          fi
+      - uses: actions/checkout@v4
+        if: steps.credential.outputs.available == 'true'
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        if: steps.credential.outputs.available == 'true'
+        with:
+          php-version: '8.4'
+          extensions: bcmath, curl, dom, fileinfo, gd, intl, mbstring, pdo_sqlite, sqlite3
+          coverage: none
+      - name: Install runtime dependencies
+        if: steps.credential.outputs.available == 'true'
+        working-directory: backend-api-runtime
+        run: composer install --no-interaction --prefer-dist --no-progress --no-dev
+      - name: Compare both Gemini models
+        if: steps.credential.outputs.available == 'true'
+        working-directory: backend-api-runtime
+        env:
+          APP_ENV: testing
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ':memory:'
+          DB_URL: ''
+          GEMINI_ENABLED: 'true'
+          GEMINI_DAILY_LIMIT: '36'
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: php artisan support:ai-eval --run --repeat=1 --no-ansi
