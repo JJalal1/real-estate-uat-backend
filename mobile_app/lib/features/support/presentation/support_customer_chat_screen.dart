@@ -232,7 +232,7 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
     if (confirmed != true || !_current) return;
     try {
       await ref.read(supportRepositoryProvider).restorePublication(widget.caseId, reason);
-      if (_current) {
+      if (mounted && _current) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم رفع إيقاف النشر.')));
       }
     } catch (error) {
