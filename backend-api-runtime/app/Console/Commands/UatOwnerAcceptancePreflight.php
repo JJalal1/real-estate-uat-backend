@@ -28,7 +28,7 @@ class UatOwnerAcceptancePreflight extends Command
         'advertiser'=>['wave3-owner@example.invalid','+12025550101','registered_user'],
         'broker'=>['wave3-strong@example.invalid','+12025550104','broker'],
         'reviewer'=>['uat-support-agent-1@example.invalid','+12025550106','support_agent'],
-        'support'=>['uat-support-manager@example.invalid','+12025550108','support_manager'],
+        'support'=>['uat-support-agent-1@example.invalid','+12025550106','support_agent'],
         'admin'=>['uat-general-manager@example.invalid','+12025550109','super_admin'],
     ];
     protected $signature='uat:owner-acceptance-preflight {--run=} {--base-url=}';

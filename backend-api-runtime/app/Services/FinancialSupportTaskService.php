@@ -58,7 +58,7 @@ class FinancialSupportTaskService
             $teamId = $task->support_team_id;
             if (! $teamId || (! $task->assigned_to_user_id && in_array($status, SupportTaskService::INBOX_STATUSES, true))) {
                 $governorateId = $this->routing->listingGovernorateId($property);
-                $teamId = $this->routing->teamId($governorateId, 'payment_review');
+                $teamId = $this->routing->fallbackTeamId();
             }
 
             $task->forceFill([
@@ -115,7 +115,7 @@ class FinancialSupportTaskService
             foreach ($tasks as $task) {
                 $property = $properties->get($propertyIds->get($task->source_id));
                 $governorateId = $this->routing->listingGovernorateId($property);
-                if ($governorateId !== null && ($teamId = $this->routing->teamId($governorateId, 'payment_review')) !== null) {
+                if ($governorateId !== null && ($teamId = $this->routing->fallbackTeamId()) !== null) {
                     $this->unroutedPaymentTasks()->whereKey($task->id)->update([
                         'support_team_id' => $teamId,
                         'governorate_id' => $governorateId,
@@ -193,7 +193,7 @@ class FinancialSupportTaskService
             $member = DB::table('support_team_members')->where('support_team_id', $locked->support_team_id)
                 ->where('user_id', $assignee->id)->where('member_role', 'agent')->where('is_available', true)->exists();
             $member = $member && $this->routing->eligibleAgents('payment_review', true)->where('team.id',$locked->support_team_id)->where('member.user_id',$assignee->id)->exists();
-            abort_unless($member, 422, 'الموظف غير متاح في فريق هذه المهمة.');
+            abort_unless($member, 422, 'الموظف غير متاح لهذه المهمة.');
 
             $from = $locked->status;
             $before = $locked->assigned_to_user_id;
@@ -210,7 +210,7 @@ class FinancialSupportTaskService
             ])->save();
             $this->event($locked, $actor, 'assigned', $from, $next, ['from_user_id' => $before, 'to_user_id' => $assignee->id]);
             $this->audit->record($actor, 'support_task.payment_assigned', $locked, ['to_user_id' => $assignee->id], $request, $locked->requester_user_id);
-            $this->notifications->create($assignee->id, 'support_task_assigned', 'قام مدير الدعم بإسناد مهمة لك', 'تمت إضافة «'.$locked->subject.'» إلى قائمة مهامك.', 'support_task', $locked->id, ['task_id' => $locked->id, 'source_type' => 'payment_review', 'destination' => 'my_tasks']);
+            $this->notifications->create($assignee->id, 'support_task_assigned', 'تم إسناد مهمة لك', 'تمت إضافة «'.$locked->subject.'» إلى قائمة مهامك.', 'support_task', $locked->id, ['task_id' => $locked->id, 'source_type' => 'payment_review', 'destination' => 'my_tasks']);
 
             return $locked->fresh(['team', 'governorate']);
         });
@@ -267,30 +267,11 @@ class FinancialSupportTaskService
 
     private function ensureSupportMembership(User $actor): void
     {
-        if(!Schema::hasTable('support_team_members')||!Schema::hasTable('support_teams'))return;
-        $isManager=$actor->hasRole('support_manager');
-        $isAgent=$actor->hasRole('support_agent');
-        if(!$isManager&&!$isAgent)return;
-        if(DB::table('support_team_members')->where('user_id',$actor->id)->exists())return;
-        $fallbackId = $this->routing->fallbackTeamId();
-        if(!$fallbackId)return;
-        DB::table('support_team_members')->insertOrIgnore([
-            'support_team_id' => $fallbackId,
-            'user_id' => $actor->id,
-            'member_role' => $isAgent ? 'agent' : 'manager',
-            'is_available' => true,
-            'capacity' => 10,
-            'joined_at' => now(),
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-        if ($isManager) {
-            DB::table('support_teams')->where('id',$fallbackId)->whereNull('manager_user_id')->update(['manager_user_id'=>$actor->id,'updated_at'=>now()]);
-        }
+        $this->routing->ensureSupportAgent($actor);
     }
 
     private function assertManager(User $actor):void{abort_unless($this->isManager($actor),403);}
-    private function isManager(User $actor):bool{return $actor->is_platform_owner||$actor->hasRole('super_admin')||$actor->hasRole('support_manager')||$actor->hasPermission('support.manage');}
+    private function isManager(User $actor):bool{return $actor->is_platform_owner||$actor->hasRole('super_admin')||$actor->hasPermission('support.manage');}
     private function assertPaymentTask(SupportTask $task):void{abort_unless($task->source_type==='payment_review',422,'هذه ليست مهمة تحقق دفع.');}
     private function assertTeamScope(User $actor, SupportTask $task, bool $actingAsAgent = false): void
     {
@@ -301,7 +282,7 @@ class FinancialSupportTaskService
         $managerScope = $this->isManager($actor) && (! $actingAsAgent || ! $actor->hasRole('support_agent'));
         $teamIds = $managerScope
             ? $this->routing->managedTeamIds($actor)
-            : $this->routing->memberTeamIds($actor, agentsOnly: true);
+            : $this->routing->memberTeamIds($actor);
         abort_unless(in_array((int) $task->support_team_id, $teamIds, true), 403);
         if (!$managerScope) abort_unless($this->routing->eligibleAgents('payment_review')->where('team.id',$task->support_team_id)
             ->where('member.user_id',$actor->id)->exists(), 403);

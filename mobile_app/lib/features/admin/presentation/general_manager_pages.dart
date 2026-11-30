@@ -44,7 +44,7 @@ class GeneralManagerHomeScreen extends ConsumerWidget {
                   : 'هناك $urgentAttention أمور تحتاج تدخلك',
               subtitle: urgentAttention == 0
                   ? 'لا توجد حالات حرجة أو متأخرة أو مصعدة حاليًا.'
-                  : 'ركّز على الاستثناءات، واترك الأعمال اليومية لفريق الدعم.',
+                  : 'ركّز على الاستثناءات، واترك الأعمال اليومية لمركز الدعم.',
             ),
             const SizedBox(height: 20),
             const _SectionTitle('يحتاج تدخلك الآن'),
@@ -121,16 +121,11 @@ class GeneralManagerHomeScreen extends ConsumerWidget {
                   onTap: () => _openProfessionals(context, data)),
             ]),
             const SizedBox(height: 24),
-            _SectionTitle('المنظمة',
-                actionLabel: 'عرض الفريق', onAction: () => _openTeam(context)),
+            const _SectionTitle('مركز الدعم'),
             const SizedBox(height: 10),
             _MetricGrid(items: [
               _Metric('موظفو الدعم', data.teamCount('support_agents'),
-                  Icons.support_agent_outlined,
-                  onTap: () => _openTeam(context)),
-              _Metric('مديرو الدعم', data.teamCount('support_managers'),
-                  Icons.supervisor_account_outlined,
-                  onTap: () => _openTeam(context)),
+                  Icons.support_agent_outlined),
             ]),
           ],
         );
@@ -253,18 +248,11 @@ class GeneralManagerAdministrationScreen extends StatelessWidget {
               icon: Icons.account_tree_outlined,
               title: 'إدارة المنظمة لا إدارة الطلبات',
               subtitle:
-                  'تابع الأشخاص والهيكل والنطاقات والصلاحيات، واترك معالجة الطلبات اليومية لفريق الدعم.',
+                  'تابع الأشخاص والهيكل والنطاقات والصلاحيات، واترك معالجة الطلبات اليومية لمركز الدعم.',
             ),
             const SizedBox(height: 22),
             const _SectionTitle('الموظفون والهيكل'),
             const SizedBox(height: 8),
-            _AdminTile(
-              icon: Icons.groups_2_outlined,
-              title: 'الموظفون والفرق',
-              subtitle:
-                  'ملخص تنفيذي سريع لأداء موظفي ومديري الدعم بدون فتح قائمة الطلبات.',
-              onTap: () => _openTeam(context),
-            ),
             _AdminTile(
               icon: Icons.admin_panel_settings_outlined,
               title: 'الحسابات والأدوار والصلاحيات',
@@ -282,15 +270,6 @@ class GeneralManagerAdministrationScreen extends StatelessWidget {
               subtitle: 'إجمالي العقارات المنشورة حسب المحافظة والغرض.',
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                   builder: (_) => const GeneralManagerPropertyDistributionScreen())),
-            ),
-            const SizedBox(height: 18),
-            const _SectionTitle('الهيكل الإداري'),
-            const SizedBox(height: 8),
-            const _InfoPanel(
-              icon: Icons.schema_outlined,
-              title: 'المدير الرئيسي ← المدير الفرعي ← مدير الدعم ← موظف الدعم',
-              subtitle:
-                  'الهيكل والصلاحيات الجغرافية التفصيلية ستُفعّل عند تنظيم مدير الدعم وموظف الدعم حتى تبقى الصلاحيات Backend-authoritative وآمنة.',
             ),
           ],
         ),
@@ -430,94 +409,6 @@ class _GeneralManagerReportsScreenState
           ],
         );
       },
-    );
-  }
-}
-
-class GeneralManagerTeamScreen extends ConsumerStatefulWidget {
-  const GeneralManagerTeamScreen({super.key});
-
-  @override
-  ConsumerState<GeneralManagerTeamScreen> createState() =>
-      _GeneralManagerTeamScreenState();
-}
-
-class _GeneralManagerTeamScreenState
-    extends ConsumerState<GeneralManagerTeamScreen> {
-  late Future<List<GeneralManagerTeamMember>> _future;
-
-  @override
-  void initState() {
-    super.initState();
-    _future = ref.read(generalManagerRepositoryProvider).team(); _future.ignore();
-  }
-
-  Future<void> _refresh() async {
-    setState(() { _future = ref.read(generalManagerRepositoryProvider).team(); _future.ignore(); });
-    try { await _future; } catch (_) { /* The view renders failure and retry. */ }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('الموظفون والفرق'),
-          actions: [
-            IconButton(
-                onPressed: _refresh,
-                icon: const EbrokerIcon(Icons.refresh),
-                tooltip: 'تحديث')
-          ],
-        ),
-        body: FutureBuilder<List<GeneralManagerTeamMember>>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const _LoadingList(message: 'جاري تحميل حالة الفريق…');
-            }
-            if (snapshot.hasError) return _PageError(snapshot.error!, _refresh);
-            final rows = snapshot.data ?? const <GeneralManagerTeamMember>[];
-            if (rows.isEmpty) {
-              return const Center(child: Text('لا يوجد موظفو دعم مسجلون.'));
-            }
-            final managers =
-                rows.where((e) => e.isManager).toList(growable: false);
-            final agents =
-                rows.where((e) => !e.isManager).toList(growable: false);
-            final open = rows.fold<int>(0, (sum, e) => sum + e.openTasks);
-            final overdue = rows.fold<int>(0, (sum, e) => sum + e.overdueTasks);
-            return RefreshIndicator(
-              onRefresh: _refresh,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                children: [
-                  _MetricGrid(items: [
-                    _Metric('مديرو الدعم', managers.length,
-                        Icons.supervisor_account_outlined),
-                    _Metric('موظفو الدعم', agents.length,
-                        Icons.support_agent_outlined),
-                    _Metric(
-                        'أعمال مفتوحة', open, Icons.pending_actions_outlined),
-                    _Metric('متأخرة', overdue, Icons.timer_off_outlined),
-                  ]),
-                  const SizedBox(height: 22),
-                  if (managers.isNotEmpty) ...[
-                    const _SectionTitle('مديرو الدعم'),
-                    const SizedBox(height: 8),
-                    ...managers.map(_TeamMemberCard.new),
-                    const SizedBox(height: 16),
-                  ],
-                  const _SectionTitle('موظفو الدعم'),
-                  const SizedBox(height: 8),
-                  ...agents.map(_TeamMemberCard.new),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
     );
   }
 }
@@ -877,53 +768,6 @@ class _AdminTile extends StatelessWidget {
           onTap: onTap));
 }
 
-class _TeamMemberCard extends StatelessWidget {
-  const _TeamMemberCard(this.member);
-  final GeneralManagerTeamMember member;
-  @override
-  Widget build(BuildContext context) => Card(
-        margin: const EdgeInsets.only(bottom: 8),
-        child: Padding(
-            padding: const EdgeInsets.all(14),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                CircleAvatar(
-                    child: EbrokerIcon(member.isManager
-                        ? Icons.supervisor_account_outlined
-                        : Icons.support_agent_outlined)),
-                const SizedBox(width: 10),
-                Expanded(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                      Text(member.name,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w600, fontSize: 16)),
-                      Text(member.isManager ? 'مدير دعم' : 'موظف دعم')
-                    ])),
-                if (member.overdueTasks > 0)
-                  Badge(label: Text('${member.overdueTasks} متأخرة'))
-              ]),
-              const SizedBox(height: 12),
-              Wrap(spacing: 7, runSpacing: 7, children: [
-                _MiniChip('مفتوحة', member.openTasks),
-                _MiniChip('مغلقة', member.closedTasks),
-                _MiniChip('عاجلة', member.urgentTasks),
-                _MiniChip('محادثات الدعم', member.tickets),
-                _MiniChip('تحقق', member.verifications),
-                _MiniChip('إعلانات', member.listingReviews),
-                _MiniChip('بلاغات', member.reports)
-              ]),
-              if (member.averageClaimMinutes != null) ...[
-                const SizedBox(height: 8),
-                Text('متوسط الاستلام: ${member.averageClaimMinutes} دقيقة',
-                    style: Theme.of(context).textTheme.bodySmall)
-              ],
-            ])),
-      );
-}
-
 class _DataRow {
   const _DataRow(this.label, this.value);
   final String label;
@@ -949,15 +793,6 @@ class _DataList extends StatelessWidget {
       })));
 }
 
-class _MiniChip extends StatelessWidget {
-  const _MiniChip(this.label, this.value);
-  final String label;
-  final int value;
-  @override
-  Widget build(BuildContext context) =>
-      Chip(visualDensity: VisualDensity.compact, label: Text('$label: $value'));
-}
-
 class _EmptyPanel extends StatelessWidget {
   const _EmptyPanel(this.text);
   final String text;
@@ -966,8 +801,6 @@ class _EmptyPanel extends StatelessWidget {
       child: Padding(padding: const EdgeInsets.all(16), child: Text(text)));
 }
 
-void _openTeam(BuildContext context) => Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => const GeneralManagerTeamScreen()));
 void _openMarket(BuildContext context, GeneralManagerInsights data) =>
     Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => _ExecutiveDetailScreen(

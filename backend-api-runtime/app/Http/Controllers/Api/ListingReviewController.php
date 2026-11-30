@@ -9,6 +9,7 @@ use App\Models\PropertyAsset;
 use App\Models\PropertyImage;
 use App\Models\PropertyPublicationBlock;
 use App\Models\SupportTask;
+use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\ListingDuplicateAssessment;
 use App\Services\ListingImageService;
@@ -49,7 +50,7 @@ class ListingReviewController extends Controller
         }
 
         if ($user && !$user->is_platform_owner && !$user->hasRole('super_admin') &&
-            ($user->hasRole('support_agent') || $user->hasRole('support_manager'))) {
+            ($user->hasRole('support_agent'))) {
             $q->whereIn('properties.id', app(SupportTaskService::class)->reviewListingsFor($user));
         }
         if ($isSupportWorker) {
@@ -119,7 +120,7 @@ class ListingReviewController extends Controller
             abort(403, 'تم استلام هذا الإعلان بواسطة موظف دعم آخر.');
         }
 
-        if ($user->hasRole('support_agent') || $user->hasRole('support_manager') || $user->hasPermission('support.manage')) {
+        if ($user->hasRole('support_agent') || $user->hasPermission('support.manage')) {
             $task = SupportTask::query()->where('source_type', 'listing_review')
                 ->where('source_id', $property->id)->first();
             if ($task) {
@@ -407,7 +408,7 @@ class ListingReviewController extends Controller
                 'from' => $r->from_review_status,
                 'to' => $r->to_review_status,
                 'reason' => $r->reason,
-                'actor_name' => $r->actor?->name,
+                'actor_name' => $r->actor?->account_status === User::STATUS_DELETED ? null : $r->actor?->name,
                 'created_at' => $r->created_at?->toIso8601String(),
             ])->values();
             $data['address'] = $p->address;

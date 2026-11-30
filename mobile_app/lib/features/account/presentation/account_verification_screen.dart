@@ -623,7 +623,7 @@ class _AccountVerificationScreenState
           icon: const EbrokerIcon(Icons.mark_email_read_outlined, size: 44),
           title: const Text('تم استلام طلب التحقق بنجاح'),
           content: const Text(
-            'بياناتك ومستنداتك الآن قيد المراجعة من فريق الدعم\n'
+            'بياناتك ومستنداتك الآن قيد المراجعة من مركز الدعم\n'
             'سنرسل لك إشعار فور اكتمال المراجعة أو إذا احتجنا إلى مستند إضافي.\n\n'
             'المدة المتوقعة، من عدة ساعات إلى 24 ساعة\n\n'
             'حالة الطلب: قيد المراجعة',
@@ -751,7 +751,7 @@ class _StatusCard extends StatelessWidget {
             ),
             if (application.note != null) ...[
               const Divider(height: 24),
-              Text('ملاحظة فريق الدعم: ${application.note}'),
+              Text('ملاحظة مركز الدعم: ${application.note}'),
             ],
             if (application.approved) ...[
               const Divider(height: 24),

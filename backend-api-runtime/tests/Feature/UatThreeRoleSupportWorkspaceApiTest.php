@@ -20,7 +20,7 @@ class UatThreeRoleSupportWorkspaceApiTest extends TestCase
         [, $requesterHeaders] = $this->user('ws-requester@example.test', '+967733300001');
         [$agentA, $agentAHeaders] = $this->user('ws-agent-a@example.test', '+967733300002', ['support_agent']);
         [$agentB, $agentBHeaders] = $this->user('ws-agent-b@example.test', '+967733300003', ['support_agent']);
-        [, $managerHeaders] = $this->user('ws-manager@example.test', '+967733300004', ['support_manager']);
+        [, $managerHeaders] = $this->user('ws-manager@example.test', '+967733300004', ['platform_admin']);
 
         $caseId = (int) $this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
             'channel' => 'human',
@@ -132,7 +132,7 @@ class UatThreeRoleSupportWorkspaceApiTest extends TestCase
     {
         [, $requesterHeaders] = $this->user('ws-dash-requester@example.test', '+967733300011');
         [, $agentHeaders] = $this->user('ws-dash-agent@example.test', '+967733300012', ['support_agent']);
-        [, $managerHeaders] = $this->user('ws-dash-manager@example.test', '+967733300013', ['support_manager']);
+        [, $managerHeaders] = $this->user('ws-dash-manager@example.test', '+967733300013', ['platform_admin']);
 
         $this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
             'channel' => 'human',
@@ -158,7 +158,7 @@ class UatThreeRoleSupportWorkspaceApiTest extends TestCase
             ]]);
 
         $this->withHeaders($managerHeaders)
-            ->getJson('/api/admin/workspace/team')
+            ->getJson('/api/admin/workspace/staff')
             ->assertOk()
             ->assertJsonStructure(['data' => [['id', 'name', 'role', 'open_tasks', 'closed_tasks', 'overdue_tasks', 'average_response_minutes']]]);
     }

@@ -110,9 +110,15 @@ class MarketplaceFeed {
   final List<String> sectionOrder;
   factory MarketplaceFeed.fromJson(Map<String, dynamic> j) {
     final context = brokerMap(j['context']), sections = brokerMap(j['sections']);
-    return MarketplaceFeed(label: SanaaRegion.text(context['label']?.toString()) ?? 'صنعاء', governorate: SanaaRegion.text(context['governorate']?.toString()),
+    final governorate = GovernorateSearch.canonical(SanaaRegion.text(context['governorate']?.toString()));
+    // Responses cached by earlier app versions can include brokers from other markets.
+    final brokers = governorate == null ? const <BrokerProfile>[] : brokerRows(j['brokers'])
+        .map(BrokerProfile.fromJson)
+        .where((broker) => GovernorateSearch.canonical(broker.governorate) == governorate)
+        .toList(growable: false);
+    return MarketplaceFeed(label: SanaaRegion.text(context['label']?.toString()) ?? 'صنعاء', governorate: governorate,
       sectionOrder:(j['section_order'] as List? ?? const ['spotlight','latest','sale','rent']).whereType<String>().where((key)=>const ['nearby','spotlight','latest','sale','rent'].contains(key)).toList(),
-      source: context['source']?.toString() ?? 'default', brokers: brokerRows(j['brokers']).map(BrokerProfile.fromJson).toList(growable: false),
+      source: context['source']?.toString() ?? 'default', brokers: brokers,
       sections: {for (final key in const ['nearby', 'spotlight', 'latest', 'sale', 'rent']) key: brokerRows(sections[key]).map(PropertySummary.fromJson).toList(growable: false)});
   }
 }

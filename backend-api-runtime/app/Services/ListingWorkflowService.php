@@ -754,7 +754,7 @@ class ListingWorkflowService
     private function isSupportWorker(User $actor): bool
     {
         if ($actor->is_platform_owner || $actor->hasRole('super_admin')) return false;
-        return $actor->hasRole('support_agent') || $actor->hasRole('support_manager');
+        return $actor->hasRole('support_agent');
     }
 
     private function review(

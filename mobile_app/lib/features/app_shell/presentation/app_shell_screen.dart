@@ -45,7 +45,6 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
   String? _lastMode;
   String? _workspaceActor;
   bool _personalWorkspace = false;
-  bool _actingAsAgent = false;
   final Set<int> _visitedIndices = <int>{0};
 
   Timer? _marketTimer;
@@ -187,19 +186,14 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
     if (_workspaceActor != actorKey) {
       _workspaceActor = actorKey;
       _personalWorkspace = false;
-      _actingAsAgent = false;
     }
     final mode = _modeFor(user);
     final supportAccount = user != null &&
         !user.isPlatformOwner && !user.hasRole('super_admin') &&
-        (user.hasRole('support_manager') || user.hasRole('support_agent'));
-    final actingAsAgent =
-        mode == 'agent' && user != null && user.hasRole('support_manager');
+        user.hasRole('support_agent');
     final account = supportAccount
         ? AccountScreen(
             personalWorkspace: _personalWorkspace,
-            onWorkAsSupportAgent: mode == 'manager' && user.hasRole('support_agent')
-                ? () => setState(() => _actingAsAgent = true) : null,
             workspaceActionLabel: _personalWorkspace
                 ? 'العودة إلى الدعم'
                 : 'الدخول كمستخدم',
@@ -208,12 +202,12 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
             }),
           )
         : const AccountScreen();
-    final shell = _shellFor(mode, account, actingAsAgent: actingAsAgent);
+    final shell = _shellFor(mode, account);
     final unreadCount = shell.items.any((item) => item.showsUnreadMessages)
         ? ref.watch(messageUnreadCountProvider)
         : 0;
 
-    final accountScope = '$mode:$actorKey:$_personalWorkspace:$_actingAsAgent';
+    final accountScope = '$mode:$actorKey:$_personalWorkspace';
     if (_lastMode != accountScope) {
       _lastMode = accountScope;
       _index = 0;
@@ -297,9 +291,6 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
       return 'platform';
     }
     if (!_personalWorkspace) {
-      if (roles.contains('support_manager')) {
-        return _actingAsAgent ? 'agent' : 'manager';
-      }
       if (roles.contains('support_agent')) return 'agent';
     }
     if (user.hasMarketplaceProfessionalProfile == true) {
@@ -308,7 +299,7 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
     return 'regular';
   }
 
-  _ShellData _shellFor(String mode, AccountScreen account, {required bool actingAsAgent}) {
+  _ShellData _shellFor(String mode, AccountScreen account) {
     switch (mode) {
       case 'broker':
         return _ShellData(pages: [
@@ -325,38 +316,16 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
       case 'agent':
         return _ShellData(
           pages: [
-            SupportAgentHomeScreen(
-              actingAsAgent: actingAsAgent,
-              returnToManager: actingAsAgent
-                  ? () => setState(() => _actingAsAgent = false)
-                  : null,
-            ),
-            SupportTasksScreen(initialScope: 'inbox', title: 'الوارد', actingAsAgent: actingAsAgent),
-            SupportMapScreen(actingAsAgent: actingAsAgent),
-            SupportMessagesScreen(actingAsAgent: actingAsAgent),
+            const SupportAgentHomeScreen(),
+            const SupportTasksScreen(initialScope: 'inbox', title: 'الوارد'),
+            const SupportMapScreen(),
+            const SupportMessagesScreen(),
             account,
           ],
           items: const [
             _NavItemData(label: 'لوحة الدعم', icon: Icons.dashboard_outlined),
             _NavItemData(label: 'الوارد', icon: Icons.inbox_outlined),
             _NavItemData(label: 'الخريطة', icon: Icons.map_outlined),
-            _NavItemData(label: 'الرسائل', icon: Icons.chat_bubble_outline),
-            _NavItemData(label: 'حسابي', icon: Icons.account_circle_outlined),
-          ],
-        );
-      case 'manager':
-        return _ShellData(
-          pages: [
-            const SupportManagerHomeScreen(),
-            const SupportTasksScreen(initialScope: 'active', title: 'الأعمال'),
-            const SupportTeamScreen(),
-            const SupportMessagesScreen(manager: true),
-            account,
-          ],
-          items: const [
-            _NavItemData(label: 'لوحة الفريق', icon: Icons.space_dashboard_outlined),
-            _NavItemData(label: 'الأعمال', icon: Icons.view_list_outlined),
-            _NavItemData(label: 'الفريق', icon: Icons.groups_2_outlined),
             _NavItemData(label: 'الرسائل', icon: Icons.chat_bubble_outline),
             _NavItemData(label: 'حسابي', icon: Icons.account_circle_outlined),
           ],

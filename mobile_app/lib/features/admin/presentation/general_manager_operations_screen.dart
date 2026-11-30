@@ -8,12 +8,11 @@ import '../../account/data/account_request_scope.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 import '../../support/data/support_workspace_repository.dart';
 import '../../support/domain/support_workspace_models.dart';
-import '../../support/presentation/support_team_administration_screen.dart';
 import '../data/general_manager_repository.dart';
 import '../domain/general_manager_insights.dart';
 import 'general_manager_finance_screens.dart';
 
-enum GeneralManagerSection { home, teams, reports, journey }
+enum GeneralManagerSection { home, reports, journey }
 
 const _periods = {'day': 'اليوم', '7d': '٧ أيام', '30d': '٣٠ يومًا'};
 
@@ -53,10 +52,6 @@ class _GeneralManagerOperationsScreenState
     final data = loaded.asData?.value;
     if (data != null && _province == null) {
       _provinceNames = {
-        if (data.governorates.isEmpty)
-          for (final team in data.teams)
-            if (team.governorateId != null)
-              team.governorateId!: team.governorateName ?? team.name,
         for (final province in data.governorates)
           if (province['id'] is num)
             (province['id'] as num).toInt(): province['name'].toString(),
@@ -64,7 +59,6 @@ class _GeneralManagerOperationsScreenState
     }
     final title = switch (widget.section) {
       GeneralManagerSection.home => 'الرئيسية',
-      GeneralManagerSection.teams => 'فرق المحافظات',
       GeneralManagerSection.reports => 'التقارير',
       GeneralManagerSection.journey => 'رحلة العقار',
     };
@@ -195,8 +189,6 @@ class _GeneralManagerOperationsScreenState
               ),
             ]),
           ),
-          _link(context, 'أداء الفرق', Icons.groups_outlined,
-              const GeneralManagerOperationsScreen(GeneralManagerSection.teams)),
           Card(
             child: ListTile(
               leading: const Icon(Icons.account_balance_wallet_outlined),
@@ -248,23 +240,6 @@ class _GeneralManagerOperationsScreenState
             ),
           ),
         ];
-      case GeneralManagerSection.teams:
-        return [
-          if (data.teams.isEmpty)
-            const ListTile(title: Text('لا يوجد فريق للمحافظة المختارة.')),
-          for (final team in data.teams)
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.groups_outlined),
-                title: Text(team.name),
-                subtitle: Text(_teamActivity(team)),
-                trailing: const Icon(Icons.chevron_left),
-                onTap: () => _openTeam(team),
-              ),
-            ),
-          _link(context, 'إعداد فرق المحافظات', Icons.person_add_alt,
-              const SupportTeamAdministrationScreen()),
-        ];
       case GeneralManagerSection.journey:
         return [
           const AppSectionHeader(title: 'النشاط داخل المنصة'),
@@ -300,152 +275,6 @@ class _GeneralManagerOperationsScreenState
     if (mounted && scope.isCurrent) ref.invalidate(_operations((_period, _province)));
   }
 
-  Future<void> _openTeam(ExecutiveTeamStats team) async {
-    final scope = ref.read(accountRequestScopeProvider);
-    await Navigator.of(context).push<void>(MaterialPageRoute(
-      builder: (_) => ActorBoundPage(
-          title: team.name,
-          requestScope: scope,
-          builder: (_) =>
-              _ExecutiveTeamDetails(initial: team, period: _period)),
-    ));
-    if (mounted) ref.invalidate(_operations((_period, _province)));
-  }
-}
-
-class _ExecutiveTeamDetails extends ConsumerStatefulWidget {
-  const _ExecutiveTeamDetails({required this.initial, required this.period});
-  final ExecutiveTeamStats initial;
-  final String period;
-
-  @override
-  ConsumerState<_ExecutiveTeamDetails> createState() =>
-      _ExecutiveTeamDetailsState();
-}
-
-class _ExecutiveTeamDetailsState extends ConsumerState<_ExecutiveTeamDetails> {
-  late String _period = widget.period;
-  late Future<List<SupportTeamMembership>> _members = _loadMembers();
-  bool _opening = false;
-
-  Future<List<SupportTeamMembership>> _loadMembers() => ref
-      .read(supportWorkspaceRepositoryProvider)
-      .teamMemberships(widget.initial.id);
-
-  Future<void> _message() async {
-    setState(() => _opening = true);
-    final scope = ref.read(accountRequestScopeProvider);
-    try {
-      final thread = await ref
-          .read(supportWorkspaceRepositoryProvider)
-          .openStaffThread(teamId: widget.initial.id);
-      if (mounted && scope.isCurrent) {
-        await context.push<void>('/support/internal/${thread.id}');
-      }
-    } catch (error) {
-      if (mounted && scope.isCurrent) _showFailure(context, error);
-    } finally {
-      if (mounted && scope.isCurrent) setState(() => _opening = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final filter = (_period, widget.initial.governorateId);
-    final snapshot = ref.watch(_operations(filter));
-    final rows = snapshot.asData?.value.teams;
-    final team =
-        rows?.where((team) => team.id == widget.initial.id).firstOrNull;
-    return Scaffold(
-      appBar: AppAppBar(title: widget.initial.name),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        Card(
-            child: ListTile(
-          leading: const Icon(Icons.person_outline),
-          title: Text(
-              (team ?? widget.initial).managerName ?? 'بانتظار تعيين مدير'),
-          subtitle: Text('${(team ?? widget.initial).members} أعضاء'),
-          trailing: IconButton(
-              icon: const Icon(Icons.chat_bubble_outline),
-              tooltip: 'مراسلة مدير الفريق',
-              onPressed:
-                  _opening || (team ?? widget.initial).managerName == null
-                      ? null
-                      : _message),
-        )),
-        const SizedBox(height: 12),
-        Wrap(children: [
-          _PeriodPicker(
-              period: _period,
-              onSelected: (value) => setState(() => _period = value))
-        ]),
-        const SizedBox(height: 12),
-        const AppSectionHeader(title: 'أداء الفريق'),
-        if (snapshot.isLoading)
-          const Padding(
-              padding: EdgeInsets.all(20),
-              child: Center(child: CircularProgressIndicator()))
-        else if (snapshot.hasError)
-          _InlineFailure(
-              error: snapshot.error!,
-              onRetry: () => ref.invalidate(_operations(filter)))
-        else if (team != null)
-          ListTile(
-            leading: const Icon(Icons.task_alt_outlined),
-            title: Text(_teamActivity(team)),
-            onTap: () => openExecutiveRecords(
-              context, 'المهام المنجزة', 'completed', period: _period,
-              province: team.governorateId, teamId: team.id,
-            ),
-          ),
-        const AppSectionHeader(title: 'أعضاء الفريق'),
-        FutureBuilder<List<SupportTeamMembership>>(
-          future: _members,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Center(child: CircularProgressIndicator()));
-            }
-            if (snapshot.hasError) {
-              return _InlineFailure(
-                  error: snapshot.error!,
-                  onRetry: () => setState(() {
-                    _members = _loadMembers();
-                  }));
-            }
-            final rows = snapshot.data ?? [];
-            if (rows.isEmpty) {
-              return const ListTile(title: Text('لم يُعيّن أعضاء للفريق بعد.'));
-            }
-            return Card(
-                child: Column(children: [
-              for (final member in rows)
-                ListTile(
-                    leading: const Icon(Icons.person_outline),
-                    title: Text(member.name),
-                    subtitle: Text(member.manager
-                        ? (member.agent ? 'مدير فريق وموظف دعم' : 'مدير الفريق')
-                        : 'موظف دعم')),
-            ]));
-          },
-        ),
-        _link(
-            context,
-            'إدارة التعيينات',
-            Icons.edit_outlined,
-            SupportTeamAdministrationScreen(
-                teamId: widget.initial.id,
-                teamName: widget.initial.name), onReturn: () {
-          if (!mounted) return;
-          ref.invalidate(_operations(filter));
-          setState(() {
-            _members = _loadMembers();
-          });
-        }),
-      ]),
-    );
-  }
 }
 
 class _ExecutiveDecisionList extends ConsumerStatefulWidget {
@@ -498,9 +327,7 @@ class _ExecutiveDecisionListState
                     title: Text(task.subject),
                     subtitle: Text(
                         [
-                          task.governorateName ??
-                              task.supportTeamName ??
-                              'الدعم',
+                          task.governorateName ?? 'مركز الدعم',
                           if (task.escalationReason != null)
                             task.escalationReason!
                         ].join('\n'),
@@ -580,7 +407,7 @@ class _DecisionDetailsState extends ConsumerState<_DecisionDetails> {
     final note = _note.text.trim();
     if (note.length < 3) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('اكتب توجيهًا لمدير الفريق.')));
+          const SnackBar(content: Text('اكتب توجيهًا لمركز الدعم.')));
       return;
     }
     final scope = ref.read(accountRequestScopeProvider);
@@ -592,7 +419,7 @@ class _DecisionDetailsState extends ConsumerState<_DecisionDetails> {
       if (!mounted || !scope.isCurrent) return;
       ref.invalidate(_operations);
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('أُرسل القرار إلى فريق الدعم.')));
+          const SnackBar(content: Text('أُرسل القرار إلى مركز الدعم.')));
       Navigator.of(context).pop();
     } catch (error) {
       if (mounted && scope.isCurrent) _showFailure(context, error);
@@ -603,8 +430,8 @@ class _DecisionDetailsState extends ConsumerState<_DecisionDetails> {
 
   String _eventName(String event) => switch (event) {
         'escalated_to_executive' => 'رفع الحالة للمدير العام',
-        'escalation_resolved' => 'أُرسل قرار التصعيد للفريق',
-        'escalated' => 'تصعيد لمدير الفريق',
+        'escalation_resolved' => 'أُرسل قرار التصعيد إلى الدعم',
+        'escalated' => 'تصعيد للمدير العام',
         'created' => 'استُلمت الحالة',
         'assigned' => 'أُسندت المهمة',
         'claimed' => 'استلم الموظف المهمة',
@@ -637,8 +464,7 @@ class _DecisionDetailsState extends ConsumerState<_DecisionDetails> {
                 Chip(label: Text('حالة ${task.sourceReference ?? task.id}')),
               ]),
               Text(task.subject, style: Theme.of(context).textTheme.titleLarge),
-              Text(
-                  task.supportTeamName ?? task.governorateName ?? 'فريق الدعم'),
+              Text(task.governorateName ?? 'مركز الدعم'),
               const SizedBox(height: 12),
               Card(
                   child: ListTile(
@@ -661,8 +487,7 @@ class _DecisionDetailsState extends ConsumerState<_DecisionDetails> {
                 ),
               if (task.awaitingExecutiveDecision) ...[
                 const Divider(),
-                Text(
-                    'إعادة إلى ${task.supportTeamName ?? 'الفريق المسؤول'} مع التوجيه'),
+                const Text('إعادة إلى مركز الدعم مع التوجيه'),
                 const SizedBox(height: 8),
                 TextField(
                     controller: _note,
@@ -670,11 +495,11 @@ class _DecisionDetailsState extends ConsumerState<_DecisionDetails> {
                     maxLines: 5,
                     maxLength: 1200,
                     decoration:
-                        const InputDecoration(labelText: 'قرارك لمدير الفريق')),
+                        const InputDecoration(labelText: 'توجيهك لمركز الدعم')),
                 FilledButton.icon(
                     onPressed: _saving ? null : _resolve,
                     icon: const Icon(Icons.send_outlined),
-                    label: const Text('إرسال القرار لمدير الفريق')),
+                    label: const Text('إرسال القرار إلى الدعم')),
               ],
             ]);
           },
@@ -730,26 +555,22 @@ class _PeriodPicker extends StatelessWidget {
 int _reportCount(Map<String, dynamic> data, String key) =>
     (data[key] as num?)?.toInt() ?? 0;
 
-String _teamActivity(ExecutiveTeamStats team) =>
-    '${team.count('completed')} مهام منجزة · '
-    '${team.lastActivityYemen == null ? 'لا نشاط في الفترة' : 'آخر نشاط ${team.lastActivityYemen}'}';
-
 void openExecutiveRecords(BuildContext context, String title, String metric,
-    {String period = 'day', int? province, int? teamId, String? type}) {
+    {String period = 'day', int? province, String? type}) {
   Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ActorBoundPage(
     title: title, builder: (_) => _ExecutiveRecords(title: title, metric: metric, period: period,
-        province: province, teamId: teamId, type: type))));
+        province: province, type: type))));
 }
 
-final _records = FutureProvider.autoDispose.family<Map<String, dynamic>, (String, String, int, int?, int?, String?)>((ref, key) =>
+final _records = FutureProvider.autoDispose.family<Map<String, dynamic>, (String, String, int, int?, String?)>((ref, key) =>
     ref.watch(generalManagerRepositoryProvider).records(key.$1, key.$2, key.$3,
-        governorateId: key.$4, teamId: key.$5, type: key.$6));
+        governorateId: key.$4, type: key.$5));
 
 class _ExecutiveRecords extends ConsumerStatefulWidget {
   const _ExecutiveRecords({required this.title, required this.metric, required this.period,
-    this.province, this.teamId, this.type});
+    this.province, this.type});
   final String title, metric, period;
-  final int? province, teamId;
+  final int? province;
   final String? type;
   @override
   ConsumerState<_ExecutiveRecords> createState() => _ExecutiveRecordsState();
@@ -760,13 +581,13 @@ class _ExecutiveRecordsState extends ConsumerState<_ExecutiveRecords> {
   static const _states = {
     'available':'متاح','sold':'مباع','rented':'مؤجّر','paused':'متوقف',
     'new':'جديدة','in_progress':'قيد المعالجة','waiting_user':'بانتظار المستخدم',
-    'waiting_internal':'بانتظار الفريق','needs_followup':'للمتابعة','escalated':'مصعّدة',
+    'waiting_internal':'بانتظار متابعة داخلية','needs_followup':'للمتابعة','escalated':'مصعّدة',
     'completed':'منجزة','rejected':'مرفوض','cancelled':'ملغاة','approved':'معتمد',
     'pending':'قيد المراجعة','needs_more_info':'بانتظار مستندات',
   };
   @override
   Widget build(BuildContext context) {
-    final provider = _records((widget.metric, widget.period, _page, widget.province, widget.teamId, widget.type));
+    final provider = _records((widget.metric, widget.period, _page, widget.province, widget.type));
     final result = ref.watch(provider);
     return Scaffold(appBar: AppAppBar(title: widget.title), body: result.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -806,21 +627,6 @@ class _InlineFailure extends StatelessWidget {
           icon: const Icon(Icons.refresh),
           onPressed: onRetry));
 }
-
-Widget _link(BuildContext context, String title, IconData icon, Widget page,
-        {String? subtitle, VoidCallback? onReturn}) =>
-    Card(
-        child: ListTile(
-      leading: Icon(icon),
-      title: Text(title),
-      subtitle: subtitle == null ? null : Text(subtitle),
-      trailing: const Icon(Icons.chevron_left),
-      onTap: () async {
-        await Navigator.of(context)
-            .push<void>(MaterialPageRoute(builder: (_) => page));
-        if (context.mounted) onReturn?.call();
-      },
-    ));
 
 void _showFailure(BuildContext context, Object error) =>
     ScaffoldMessenger.of(context)

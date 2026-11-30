@@ -24,7 +24,7 @@ class Stage14ServicesPaymentsApiTest extends TestCase
     {
         [$customer,$customerHeaders]=$this->user('s14-customer@example.test','+967760000001');
         [, $outsiderHeaders]=$this->user('s14-outsider@example.test','+967760000002');
-        [$manager,$managerHeaders]=$this->user('s14-manager@example.test','+967760000003',['support_manager']);
+        [$manager,$managerHeaders]=$this->user('s14-manager@example.test','+967760000003',['platform_admin']);
         $property=$this->property($customer,'Stage 14 listing A');
         $offer=$this->offer('s14_featured','property',1250,7,true);
 
@@ -40,7 +40,7 @@ class Stage14ServicesPaymentsApiTest extends TestCase
     public function test_payment_permission_is_separate_and_settlement_activates_exactly_once(): void
     {
         [$customer,$customerHeaders]=$this->user('s14-pay-customer@example.test','+967760000004');
-        [, $managerHeaders]=$this->user('s14-pay-manager@example.test','+967760000005',['support_manager']);
+        [, $managerHeaders]=$this->user('s14-pay-manager@example.test','+967760000005',['platform_admin']);
         [, $adminHeaders]=$this->user('s14-pay-admin@example.test','+967760000006',['super_admin']);
         $offer=$this->offer('s14_account_pro','account',500,30,true);
         $orderId=(int)$this->withHeaders($customerHeaders)->postJson('/api/services/orders',['offering_id'=>$offer->id])->assertCreated()->json('data.id');
@@ -90,7 +90,7 @@ class Stage14ServicesPaymentsApiTest extends TestCase
     {
         foreach(['service_offerings','service_orders','service_entitlements','payment_events','viewing_bookings','viewing_booking_events'] as $table)$this->assertTrue(Schema::hasTable($table));
         $this->assertDatabaseHas('permissions',['key'=>'services.manage']);$this->assertDatabaseHas('permissions',['key'=>'payments.manage']);
-        $support=Role::query()->where('key','support_manager')->firstOrFail();$super=Role::query()->where('key','super_admin')->firstOrFail();
+        $support=Role::query()->where('key','platform_admin')->firstOrFail();$super=Role::query()->where('key','super_admin')->firstOrFail();
         $services=DB::table('permissions')->where('key','services.manage')->value('id');$payments=DB::table('permissions')->where('key','payments.manage')->value('id');
         $this->assertTrue(DB::table('role_permission')->where('role_id',$support->id)->where('permission_id',$services)->exists());
         $this->assertFalse(DB::table('role_permission')->where('role_id',$support->id)->where('permission_id',$payments)->exists());

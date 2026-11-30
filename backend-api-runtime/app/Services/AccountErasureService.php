@@ -21,6 +21,16 @@ class AccountErasureService
 
     public function erase(User $user, Request $request): array
     {
+        return $this->eraseAccount($user, $request);
+    }
+
+    public function eraseSupportManager(User $user): void
+    {
+        $this->eraseAccount($user, null, retireSupportManager: true);
+    }
+
+    private function eraseAccount(User $user, ?Request $request, bool $retireSupportManager = false): array
+    {
         $staffRoles = [
             'super_admin',
             'platform_admin',
@@ -36,10 +46,15 @@ class AccountErasureService
             Str::lower(Str::random(16)),
         );
 
-        DB::transaction(function () use ($user, $request, $anonymizedEmail, $staffRoles): void {
+        DB::transaction(function () use ($user, $request, $anonymizedEmail, $staffRoles, $retireSupportManager): void {
             $locked = User::query()->lockForUpdate()->findOrFail($user->id);
             if ($locked->account_status === User::STATUS_DELETED) return;
-            if ($locked->is_platform_owner || $locked->roles()->whereIn('key', $staffRoles)->exists()) {
+            if ($retireSupportManager) {
+                if ($locked->is_platform_owner || !$locked->hasRole('support_manager')) {
+                    throw new ConflictHttpException('الحذف مخصص لحسابات الدور المتقاعد، وحساب مالك المنصة محمي.');
+                }
+                app(SupportTaskService::class)->releaseRetiredAccountTasks($locked);
+            } elseif ($locked->is_platform_owner || $locked->roles()->whereIn('key', $staffRoles)->exists()) {
                 throw new ConflictHttpException('يجب نقل مهام وصلاحيات حساب الموظف قبل حذفه.');
             }
 
@@ -86,6 +101,14 @@ class AccountErasureService
             DB::table('user_role')->where('user_id', $locked->id)->delete();
             DB::table('user_permission_overrides')->where('user_id', $locked->id)->delete();
 
+            if ($retireSupportManager) {
+                DB::table('support_task_events')->where('actor_user_id', $locked->id)
+                    ->update(['actor_name_snapshot' => null]);
+                DB::table('support_cases')->where('requester_user_id', $locked->id)
+                    ->update(['requester_name_snapshot' => null, 'requester_email_snapshot' => null]);
+                DB::table('support_tasks')->where('requester_user_id', $locked->id)->update(['requester_name_snapshot' => null]);
+            }
+
             $locked->forceFill([
                 'name' => 'مستخدم محذوف',
                 'email' => $anonymizedEmail,
@@ -109,13 +132,14 @@ class AccountErasureService
                 'marketplace_governorate' => null,
                 'marketplace_is_office' => null,
                 'marketplace_office_name' => null,
+                'support_publication_hold_case_id' => null,
                 'public_professional_bio' => null,
                 'public_professional_photo_path' => null,
             ])->save();
 
             $this->audit->record(
                 $locked,
-                'account.erased',
+                $retireSupportManager ? 'account.support_manager_erased' : 'account.erased',
                 $locked,
                 ['retained_records' => ['financial', 'contracts', 'audit', 'shared_messages']],
                 $request,

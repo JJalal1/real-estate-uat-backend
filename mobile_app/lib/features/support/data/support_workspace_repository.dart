@@ -5,7 +5,6 @@ import '../../../core/network/api_client.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/data/auth_repository.dart';
-import '../../regions/domain/region_models.dart';
 import '../domain/support_workspace_models.dart';
 
 final supportWorkspaceRepositoryProvider =
@@ -27,11 +26,8 @@ class SupportWorkspaceRepository {
   final AuthRepository _auth;
   final AccountRequestScope? _requestScope;
 
-  Future<Map<String, dynamic>> statistics(String from, String to) async =>
-      (await _workspaceData('GET', '/admin/workspace/team-statistics', query: {'from': from, 'to': to})) as Map<String, dynamic>;
-
   Future<List<SupportStaffContact>> staffContacts() async {
-    final rows = await _workspaceData('GET', '/admin/workspace/staff-contacts', query: {'directory': 1});
+    final rows = await _workspaceData('GET', '/admin/workspace/staff-contacts');
     return (rows as List).whereType<Map<String, dynamic>>().map(SupportStaffContact.fromJson).toList(growable: false);
   }
 
@@ -41,11 +37,9 @@ class SupportWorkspaceRepository {
         .map(SupportStaffThread.fromJson).toList(growable: false);
   }
 
-  Future<SupportStaffThread> openStaffThread({int? memberId, int? teamId, String? channel}) async =>
+  Future<SupportStaffThread> openStaffThread({required int memberId, required String channel}) async =>
       SupportStaffThread.fromJson(await _workspaceData('POST', '/admin/workspace/staff-messages', body: {
-        'channel': channel ?? (memberId == null ? 'executive' : 'team'),
-        if (memberId != null) 'member_id': memberId,
-        if (teamId != null) 'team_id': teamId,
+        'channel': channel, 'member_id': memberId,
       }) as Map<String, dynamic>);
 
   Future<SupportStaffThread> staffThread(int id, {int? before}) async =>
@@ -244,46 +238,6 @@ class SupportWorkspaceRepository {
     return _page(response.data, page);
   }
 
-  Future<List<SupportTeamCandidate>> teamCandidates(String query) async {
-    final data = await _workspaceData(
-      'GET', '/admin/workspace/teams/candidates', query: {'q': query},
-    );
-    return _rows(data).map(SupportTeamCandidate.fromJson).toList(growable: false);
-  }
-
-  Future<List<GovernorateModel>> teamGovernorates() async {
-    final data = await _workspaceData('GET', '/admin/workspace/teams/governorates');
-    return GovernorateModel.fromRows(_rows(data));
-  }
-
-  Future<List<SupportTeamMembership>> teamMemberships(int teamId) async {
-    final data = await _workspaceData('GET', '/admin/workspace/teams/$teamId/members');
-    return _rows(data).map(SupportTeamMembership.fromJson).toList(growable: false);
-  }
-
-  Future<void> createTeam({required int governorateId, required String name}) async {
-    await _workspaceData('POST', '/admin/workspace/teams', body: {
-      'governorate_id': governorateId,
-      'name': name,
-    });
-  }
-
-  Future<void> setTeamMembership(int teamId, int userId, {
-    required bool agent,
-    required bool manager,
-    required bool reviewPayments,
-    required bool reviewListings,
-    bool reviewReports = true,
-  }) async {
-    await _workspaceData('PUT', '/admin/workspace/teams/$teamId/membership/$userId', body: {
-      'agent': agent,
-      'manager': manager,
-      if (agent) 'review_payments': reviewPayments,
-      if (agent) 'review_listings': reviewListings,
-      if (agent) 'review_reports': reviewReports,
-    });
-  }
-
   Future<dynamic> _workspaceData(
     String method,
     String path, {
@@ -301,13 +255,6 @@ class SupportWorkspaceRepository {
     );
     _verifyTaskSession(epoch);
     return response.data?['data'];
-  }
-
-  Iterable<Map<String, dynamic>> _rows(dynamic data) {
-    if (data is! List) throw StateError('Invalid support workspace response.');
-    return data.whereType<Map>().map(
-      (row) => row.map((key, value) => MapEntry(key.toString(), value)),
-    );
   }
 
   Future<SupportTaskItem> setOperationalStatus(
@@ -346,11 +293,6 @@ class SupportWorkspaceRepository {
       options: await _auth.requiredAuthOptions(),
     );
     return _task(response.data);
-  }
-
-  Future<void> forwardToExecutive(int taskId, String reason) async {
-    await _workspaceData('POST', '/admin/workspace/tasks/$taskId/forward-to-executive',
-      body: {'reason': reason});
   }
 
   Future<SupportTaskItem> reopen(int taskId) =>
@@ -399,53 +341,10 @@ class SupportWorkspaceRepository {
         .toList(growable: false);
   }
 
-  Future<List<SupportTeamMember>> team() => teamActivity();
-
-  Future<List<SupportTeamMember>> teamActivity({String? period}) async {
-    final rows = await _workspaceData('GET', '/admin/workspace/team',
-      query: {if (period != null) 'period': period});
-    return (rows as List).whereType<Map>().map((row) => SupportTeamMember.fromJson(
-      Map<String, dynamic>.from(row),
-    )).toList(growable: false);
-  }
-
-  Future<List<SupportTeamSummary>> teams() async {
-    final response = await _dio.get<Map<String, dynamic>>(
-      '/admin/workspace/teams',
-      options: await _auth.requiredAuthOptions(),
-    );
-    final rows = response.data?['data'];
-    if (rows is! List) return const <SupportTeamSummary>[];
-    return rows.whereType<Map>().map((row) => SupportTeamSummary.fromJson(
-      row.map((key, value) => MapEntry(key.toString(), value)),
-    )).toList(growable: false);
-  }
-
-  Future<void> updateTeamMember(
-    int userId, {
-    required int teamId,
-    required bool isAvailable,
-    required int capacity,
-  }) async {
-    await _dio.put<Map<String, dynamic>>(
-      '/admin/workspace/team/members/$userId',
-      data: {
-        'team_id': teamId,
-        'is_available': isAvailable,
-        'capacity': capacity,
-      },
-      options: await _auth.requiredAuthOptions(),
-    );
-  }
-
-  Future<int> redistributeMember(int userId) async {
-    final response = await _dio.post<Map<String, dynamic>>(
-      '/admin/workspace/team/members/$userId/redistribute',
-      options: await _auth.requiredAuthOptions(),
-    );
-    final data = response.data?['data'];
-    if (data is Map) return _intValue(data['released_tasks']);
-    return 0;
+  Future<List<SupportTeamMember>> staff() async {
+    final rows = await _workspaceData('GET', '/admin/workspace/staff');
+    return (rows as List).whereType<Map<String, dynamic>>()
+        .map(SupportTeamMember.fromJson).toList(growable: false);
   }
 
   Future<SupportTaskItem> _taskPost(String path) async {

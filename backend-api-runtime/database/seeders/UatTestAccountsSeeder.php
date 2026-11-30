@@ -72,14 +72,6 @@ class UatTestAccountsSeeder extends Seeder
             'roles' => ['support_agent'],
         ],
         [
-            'key' => 'support_manager',
-            'name' => 'مدير الدعم التجريبي',
-            'email' => 'uat-support-manager@example.invalid',
-            'phone' => '+12025550108',
-            'account_type' => 'regular',
-            'roles' => ['support_manager'],
-        ],
-        [
             'key' => 'general_manager',
             'name' => 'المدير العام التجريبي',
             'email' => 'uat-general-manager@example.invalid',
@@ -100,7 +92,6 @@ class UatTestAccountsSeeder extends Seeder
             'registered_user',
             'broker',
             'support_agent',
-            'support_manager',
             'super_admin',
         ];
         $roleIds = DB::table('roles')->whereIn('key', $requiredRoles)->pluck('id', 'key');

@@ -80,7 +80,6 @@ SELECT
  (SELECT COUNT(*) FROM account_verification_profiles WHERE type='office' AND status='approved') approved_offices,
  (SELECT COUNT(*) FROM account_verification_profiles WHERE type IN ('broker','office') AND status IN ('pending','needs_more_info')) pending_professional_verifications,
  (SELECT COUNT(DISTINCT ur.user_id) FROM user_role ur JOIN roles r ON r.id=ur.role_id JOIN users u ON u.id=ur.user_id WHERE r.key='support_agent' AND u.account_status='active') support_agents,
- (SELECT COUNT(DISTINCT ur.user_id) FROM user_role ur JOIN roles r ON r.id=ur.role_id JOIN users u ON u.id=ur.user_id WHERE r.key='support_manager' AND u.account_status='active') support_managers,
  (SELECT COUNT(*) FROM message_threads) conversations,
  (SELECT COUNT(*) FROM viewing_bookings) viewings,
  (SELECT COUNT(*) FROM property_agreements) agreements,
@@ -98,7 +97,7 @@ SQL);
             'properties_total'=>(int)$row->properties_total,'published_properties'=>(int)$row->published_properties,'published_sale'=>(int)$row->published_sale,'published_rent'=>(int)$row->published_rent,
             'published_today'=>(int)$row->published_today,'published_7d'=>(int)$row->published_7d,'published_30d'=>(int)$row->published_30d,'unmapped_published'=>(int)$row->unmapped_published,
             'pending_listing_reviews'=>(int)$row->pending_listing_reviews,'pending_verifications'=>(int)$row->pending_verifications,'approved_brokers'=>(int)$row->approved_brokers,'approved_offices'=>(int)$row->approved_offices,
-            'pending_professional_verifications'=>(int)$row->pending_professional_verifications,'support_agents'=>(int)$row->support_agents,'support_managers'=>(int)$row->support_managers,
+            'pending_professional_verifications'=>(int)$row->pending_professional_verifications,'support_agents'=>(int)$row->support_agents,
             'conversations'=>(int)$row->conversations,'viewings'=>(int)$row->viewings,'agreements'=>(int)$row->agreements,'rental_contracts'=>(int)$row->rental_contracts,'governorates_total'=>(int)$row->governorates_total,
             'by_type'=>$this->jsonArray($row->property_types ?? null),'by_governorate'=>$this->jsonArray($row->governorates ?? null),'map_properties'=>$this->mapProperties(),
         ]);
@@ -125,7 +124,7 @@ SQL);
             'support_tasks_today'=>(clone $tasks)->where('created_at','>=',$today)->count(),'support_tasks_7d'=>(clone $tasks)->where('created_at','>=',$week)->count(),'support_tasks_30d'=>(clone $tasks)->where('created_at','>=',$month)->count(),
             'properties_total'=>DB::table('properties')->count(),'published_properties'=>(clone $published)->count(),'published_sale'=>(clone $published)->where('purpose','sale')->count(),'published_rent'=>(clone $published)->where('purpose','rent')->count(),'published_today'=>\App\Models\Property::query()->where('published_at','>=',$today)->count(),'published_7d'=>\App\Models\Property::query()->where('published_at','>=',$week)->count(),'published_30d'=>\App\Models\Property::query()->where('published_at','>=',$month)->count(),'unmapped_published'=>Schema::hasColumn('properties','geo_cell_id')?(clone $published)->whereNull('geo_cell_id')->count():0,
             'pending_listing_reviews'=>DB::table('properties')->whereIn('review_status',['submitted','under_review'])->count(),'pending_verifications'=>Schema::hasTable('account_verification_profiles')?DB::table('account_verification_profiles')->whereIn('status',['pending','needs_more_info'])->count():0,'approved_brokers'=>Schema::hasTable('account_verification_profiles')?DB::table('account_verification_profiles')->where('type','broker')->where('status','approved')->count():0,'approved_offices'=>Schema::hasTable('account_verification_profiles')?DB::table('account_verification_profiles')->where('type','office')->where('status','approved')->count():0,'pending_professional_verifications'=>Schema::hasTable('account_verification_profiles')?DB::table('account_verification_profiles')->whereIn('type',['broker','office'])->whereIn('status',['pending','needs_more_info'])->count():0,
-            'support_agents'=>0,'support_managers'=>0,'conversations'=>$count('message_threads'),'viewings'=>$count('viewing_bookings'),'agreements'=>$count('property_agreements'),'rental_contracts'=>$count('rental_contracts'),'governorates_total'=>DB::table('governorates')->where('is_active',true)->count(),'by_type'=>[],'by_governorate'=>[],'map_properties'=>$this->mapProperties(),
+            'support_agents'=>0,'conversations'=>$count('message_threads'),'viewings'=>$count('viewing_bookings'),'agreements'=>$count('property_agreements'),'rental_contracts'=>$count('rental_contracts'),'governorates_total'=>DB::table('governorates')->where('is_active',true)->count(),'by_type'=>[],'by_governorate'=>[],'map_properties'=>$this->mapProperties(),
         ]);
     }
 
@@ -153,7 +152,7 @@ SQL);
             'overview'=>['users_total'=>$m['users_total'],'users_new_today'=>$m['users_new_today'],'open_support_tasks'=>$m['open_support_tasks'],'overdue_support_tasks'=>$m['overdue_support_tasks'],'escalated_support_tasks'=>$m['escalated_support_tasks'],'critical_reports'=>$m['critical_reports'],'support_intervention_count'=>$m['support_intervention_count'],'pending_listing_reviews'=>$m['pending_listing_reviews'],'pending_verifications'=>$m['pending_verifications']],
             'market'=>['properties_total'=>$m['properties_total'],'published_properties'=>$m['published_properties'],'published_sale'=>$m['published_sale'],'published_rent'=>$m['published_rent'],'published_today'=>$m['published_today'],'unmapped_published'=>$m['unmapped_published'],'governorates_total'=>$m['governorates_total'],'by_type'=>$m['by_type'],'by_governorate'=>$m['by_governorate'],'map_properties'=>$m['map_properties'],'approved_brokers'=>$m['approved_brokers'],'approved_offices'=>$m['approved_offices'],'pending_professional_verifications'=>$m['pending_professional_verifications']],
             'journey'=>['conversations'=>$m['conversations'],'viewings'=>$m['viewings'],'agreements'=>$m['agreements'],'rental_contracts'=>$m['rental_contracts']],
-            'team'=>['support_agents'=>$m['support_agents'],'support_managers'=>$m['support_managers']],
+            'team'=>['support_agents'=>$m['support_agents']],
             'today'=>['new_users'=>$m['users_new_today'],'published_properties'=>$m['published_today'],'new_support_tasks'=>$m['support_tasks_today']],
             'periods'=>['day'=>['new_users'=>$m['users_new_today'],'published_properties'=>$m['published_today'],'new_support_tasks'=>$m['support_tasks_today']], '7d'=>['new_users'=>$m['users_new_7d'],'published_properties'=>$m['published_7d'],'new_support_tasks'=>$m['support_tasks_7d']], '30d'=>['new_users'=>$m['users_new_30d'],'published_properties'=>$m['published_30d'],'new_support_tasks'=>$m['support_tasks_30d']]],
         ];

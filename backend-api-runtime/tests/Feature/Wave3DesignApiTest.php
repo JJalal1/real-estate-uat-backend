@@ -76,7 +76,7 @@ class Wave3DesignApiTest extends TestCase
         $this->listing($professionals['foreign'], ['status' => 'draft', 'review_status' => 'draft']);
         $r = $this->getJson('/api/marketplace')->assertOk();
         $ids = array_column($r->json('data.brokers'), 'id');
-        $this->assertEqualsCanonicalizing([$professionals['local']->id, $professionals['serves_local']->id], $ids);
+        $this->assertEqualsCanonicalizing([$professionals['local']->id], $ids);
         $this->assertContains($professionals['foreign']->id, app(\App\Services\BrokerRankingService::class)->query()->pluck('users.id')->all());
     }
 

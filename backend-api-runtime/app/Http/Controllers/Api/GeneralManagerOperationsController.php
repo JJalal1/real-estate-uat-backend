@@ -86,9 +86,8 @@ class GeneralManagerOperationsController extends Controller
         $this->authorizeExecutive($request);
         abort_unless($request->user()->hasPermission('audit.view'), 403);
 
-        $rows = AuditLog::query()->where(fn ($actions) => $actions
-            ->whereIn('action', ['support_team.saved', 'support_team.delegation_updated',
-                'access.roles_changed', 'access.permission_overrides_changed', 'finance.payment_method_updated'])
+        $rows = AuditLog::query()->withoutErasedStaff()->where(fn ($actions) => $actions
+            ->whereIn('action', ['access.roles_changed', 'access.permission_overrides_changed', 'finance.payment_method_updated'])
             ->orWhere(fn ($payment) => $payment->where('action', 'finance.payment_reviewed')
                 ->where('metadata->status', 'confirmed')))
             ->latest('id')->limit(15)->get();
@@ -97,9 +96,6 @@ class GeneralManagerOperationsController extends Controller
             'id' => $log->id,
             'action' => $log->action,
             'actor' => $log->actor_name_snapshot,
-            'manager_appointed' => $log->action === 'support_team.delegation_updated'
-                && ($log->metadata['manager'] ?? false)
-                && (int) ($log->metadata['previous_manager_id'] ?? 0) !== (int) $log->target_user_id,
             'day_in_yemen' => $log->created_at?->copy()->setTimezone('Asia/Aden')->format('Y-m-d H:i'),
         ])])->header('Cache-Control', 'private, no-store');
     }
@@ -111,7 +107,6 @@ class GeneralManagerOperationsController extends Controller
             'metric' => ['required', Rule::in(['received','completed','overdue','escalated','published','all_properties',
                 'market_properties','offices','verifications', ...array_keys(self::JOURNEY)])],
             'period' => ['nullable', Rule::in(['day','7d','30d'])],
-            'team_id' => ['nullable','integer','exists:support_teams,id'],
             'governorate_id' => ['nullable','integer','exists:governorates,id'],
             'type' => ['nullable','string','max:40'],
             'page' => ['nullable','integer','min:1'],
@@ -119,20 +114,12 @@ class GeneralManagerOperationsController extends Controller
         $metric = $filters['metric'];
         $province = isset($filters['governorate_id']) ? (int)$filters['governorate_id'] : null;
         [$start, $end] = $this->dates($filters['period'] ?? 'day');
-        $teams = DB::table('support_teams')->where('is_active', true)
-            ->when($province, fn ($q) => $q->where('governorate_id', $province))
-            ->when(isset($filters['team_id']), fn ($q) => $q->where('id', $filters['team_id']));
         $from = $start->utc();
         $until = $end->addDay()->utc();
         if (isset(self::JOURNEY[$metric])) {
             $query = $this->journey($metric, $start, $end, $province, $statistics)->select('id','created_at as happened_at');
         } elseif (in_array($metric, ['published','all_properties','market_properties'], true)) {
-            $properties = match (true) {
-                isset($filters['team_id']), $metric === 'published' && $province === null =>
-                    $statistics->provinceProperties((clone $teams)->whereNotNull('governorate_id')->pluck('governorate_id')->all()),
-                $province !== null => $statistics->provinceProperties([$province]),
-                default => Property::query(),
-            };
+            $properties = $province === null ? Property::query() : $statistics->provinceProperties([$province]);
             if ($metric === 'published') $properties->where('published_at','>=',$from)->where('published_at','<',$until);
             if ($metric === 'market_properties') $properties->publiclyVisible();
             $query = $properties->when(isset($filters['type']), fn ($q) => $q->where('type',$filters['type']))
@@ -143,7 +130,7 @@ class GeneralManagerOperationsController extends Controller
                     fn ($q) => $q->whereIn('vp.type',['broker','office'])->whereIn('vp.status',['pending','needs_more_info']))
                 ->select('vp.id as id','u.name as title','vp.updated_at as happened_at','vp.status as state');
         } else {
-            $tasks = SupportTask::query()->whereIn('support_team_id', (clone $teams)->select('id'))
+            $tasks = SupportTask::query()->when($province !== null, fn ($query) => $query->where('governorate_id', $province))
                 ->whereNotIn('source_type',['contact_followup','account_verification']);
             $query = match ($metric) {
                 'received' => $tasks->where('created_at','>=',$from)->where('created_at','<',$until),

@@ -117,11 +117,11 @@ class SupportCaseService
             $eligible->where('member.is_available', true);
         }
         $recipients = $eligible->pluck('member.user_id');
-        $manager = DB::table('support_teams as t')->join('users as u', 'u.id', '=', 't.manager_user_id')
-            ->where('t.id', $task->support_team_id)->where('t.is_active', true)->where('u.account_status', 'active')
-            ->whereNotNull('u.phone_verified_at')->value('u.id');
-        if ($manager && ($recipients->isEmpty() || (int) $manager === (int) $task->assigned_to_user_id)) {
-            $recipients->push($manager);
+        if ($task->assigned_to_user_id && $recipients->isEmpty()) {
+            $assignee = User::find($task->assigned_to_user_id);
+            if ($assignee?->isActive() && $assignee->hasPermission('support.manage')) {
+                $recipients->push($assignee->id);
+            }
         }
         foreach ($recipients->unique() as $recipient) {
             if ((int) $recipient === (int) $requester->id) continue;
@@ -266,7 +266,11 @@ class SupportCaseService
             $this->message($locked,$actor,'staff',true,'تصعيد الحالة: '.$reason);
             $this->event($locked,$actor,'manual_escalated',$from,$locked->status,['reason'=>$reason,'level'=>$locked->escalation_level]);
             $this->audit->record($actor,'support.case_escalated',$locked,['reason'=>$reason,'level'=>$locked->escalation_level,'reference'=>$locked->reference],$request,$locked->requester_user_id);
-            return $this->projected($locked->fresh());
+            $task = $this->tasks->projectSupportCase($locked);
+            if ($task !== null && $task->isActive()) {
+                $this->tasks->flagExecutiveDecision($task, $actor, $reason);
+            }
+            return $locked->fresh();
         });
     }
 

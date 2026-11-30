@@ -1,3 +1,11 @@
+# Alazzi follow-up to UAT 1862
+
+Home ranks brokers and offices whose public governorate matches the selected governorate. «رؤية الكل» opens the broker directory with that same selection. Historical Sana'a city and governorate names resolve to one market.
+
+Reports, notes, human support requests and other support tasks enter the shared «مركز الدعم» inbox. Authorized employees see eligible work across governorates and one employee can claim each task. The general manager receives explicit escalations directly. The app removes regional support team management and team messaging.
+
+The cutover migration moves existing tasks to the shared inbox, releases active assignments held by retiring support managers and permanently erases their identities, sign-ins and roles. Historical financial, contractual and audit relations retain anonymized account IDs for record integrity. Inactive regional records remain for historical references. The migration must run with the API cutover before the updated app is released.
+
 # UAT 1857 candidate
 
 The Alazzi candidate starts from UAT 1856. Reporting a completed sale or rental closes public inventory immediately. A lower in-app amount requires confirmation before settlement. Historical confirmed terms remain authoritative. The Sana'a market uses one boundary for the city and surrounding governorate. Existing city codes continue to resolve for older clients. Team review delegation is scoped to individual memberships. The customer inbox and staff workspace reference the same support conversation.

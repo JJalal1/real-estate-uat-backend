@@ -475,7 +475,7 @@ class PropertyIdentityService
             default => 'لم نجد تكراراً يمنع النشر.',
         };
         if ($this->allowsUnspecifiedUnit($listing->getAttributes()) && $result['status'] === 'needs_support') {
-            $result['message'] = 'سيُراجع فريق الدعم هوية الوحدة وموضعها قبل اعتماد الإعلان.';
+            $result['message'] = 'سيُراجع مركز الدعم هوية الوحدة وموضعها قبل اعتماد الإعلان.';
         }
         if (! $persist) return $result;
 

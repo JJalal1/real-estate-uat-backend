@@ -34,11 +34,10 @@ class GeneralManagerRepository {
   }
 
   Future<Map<String, dynamic>> records(String metric, String period, int page,
-      {int? governorateId, int? teamId, String? type}) =>
+      {int? governorateId, String? type}) =>
       _request('GET', '$_path/records', query: {
         'metric': metric, 'period': period, 'page': page,
         if (governorateId != null) 'governorate_id': governorateId,
-        if (teamId != null) 'team_id': teamId,
         if (type != null) 'type': type,
       });
 
@@ -93,18 +92,6 @@ class GeneralManagerRepository {
   Future<List<Map<String, dynamic>>> activity() async {
     final result = await _request('GET', '$_path/activity');
     return (result['data'] as List).map(_map).toList(growable: false);
-  }
-
-  Future<List<GeneralManagerTeamMember>> team() async {
-    final response = await _request('GET', '$_path/team');
-    final data = response['data'];
-    if (data is! List) return const <GeneralManagerTeamMember>[];
-    return data
-        .whereType<Map>()
-        .map((item) => GeneralManagerTeamMember.fromJson(
-              item.map((key, value) => MapEntry(key.toString(), value)),
-            ))
-        .toList(growable: false);
   }
 
   Future<List<GeneralManagerPlaceResult>> searchPlaces(String query) async {

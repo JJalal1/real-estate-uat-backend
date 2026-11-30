@@ -23,7 +23,7 @@ class AccessControlController extends Controller
 
     public function catalog(Request $request): JsonResponse
     {
-        $roles=Role::query()->orderBy('id')->get(['key','name_ar','name_en']);
+        $roles=Role::query()->where('key', '<>', 'support_manager')->orderBy('id')->get(['key','name_ar','name_en']);
         $permissions=Permission::query()->orderBy('scope')->orderBy('key')->get(['key','name_ar','name_en','scope']);
         return response()->json(['data'=>['roles'=>$roles,'permissions'=>$permissions]]);
     }
@@ -33,6 +33,7 @@ class AccessControlController extends Controller
         $v=$request->validate(['search'=>['nullable','string','max:120'],'per_page'=>['nullable','integer','min:1','max:50']]);
         $query=User::query()
             ->with(['roles.permissions:id,key','permissionOverrides.permission:id,key','accountVerificationProfile'])
+            ->where('account_status', '<>', User::STATUS_DELETED)
             ->where('email','<>','stage5-owner@local.invalid');
         $search=trim((string)($v['search'] ?? ''));
         if ($search !== '') $query->where(fn($q)=>$q->where('name','like','%'.$search.'%')->orWhere('email','like','%'.$search.'%')->orWhere('phone','like','%'.$search.'%'));
@@ -46,6 +47,7 @@ class AccessControlController extends Controller
 
     public function updateStatus(Request $request, User $user): JsonResponse
     {
+        abort_if($user->account_status === User::STATUS_DELETED, 404);
         $v=$request->validate(['account_status'=>['required',Rule::in([User::STATUS_ACTIVE,User::STATUS_PENDING_VERIFICATION,User::STATUS_SUSPENDED,User::STATUS_BANNED])]]);
         $updated=$this->access->changeStatus($request->user(),$user,(string)$v['account_status'],$request,$this->tokens);
         return response()->json(['message'=>'Account status updated.','data'=>['user'=>$this->userData($updated)]]);
@@ -53,6 +55,7 @@ class AccessControlController extends Controller
 
     public function updateRoles(Request $request, User $user): JsonResponse
     {
+        abort_if($user->account_status === User::STATUS_DELETED, 404);
         $v=$request->validate(['role_keys'=>['present','array','max:8'],'role_keys.*'=>['string','max:80','distinct']]);
         $updated=$this->access->replaceRoles($request->user(),$user,$v['role_keys'],$request);
         return response()->json(['message'=>'Roles updated.','data'=>['user'=>$this->userData($updated)]]);
@@ -60,6 +63,7 @@ class AccessControlController extends Controller
 
     public function updatePermissionOverrides(Request $request, User $user): JsonResponse
     {
+        abort_if($user->account_status === User::STATUS_DELETED, 404);
         $v=$request->validate([
             'overrides'=>['required','array','max:50'],
             'overrides.*.permission_key'=>['required','string','max:120','distinct'],
@@ -82,7 +86,7 @@ class AccessControlController extends Controller
             'actor_user_id'=>['nullable','integer','exists:users,id'],'target_user_id'=>['nullable','integer','exists:users,id'],
             'per_page'=>['nullable','integer','min:1','max:100'],
         ]);
-        $query=AuditLog::query()->latest('id');
+        $query=AuditLog::query()->withoutErasedStaff()->latest('id');
         if (! empty($v['action'])) $query->where('action',(string)$v['action']);
         if (! empty($v['action_prefix'])) $query->where('action','like',(string)$v['action_prefix'].'%');
         if (! empty($v['actor_user_id'])) $query->where('actor_user_id',(int)$v['actor_user_id']);

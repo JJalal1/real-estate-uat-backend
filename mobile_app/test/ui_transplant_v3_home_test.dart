@@ -15,6 +15,7 @@ import 'package:real_estate_mobile/core/widgets/property_card_gallery.dart';
 import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
 import 'package:real_estate_mobile/features/account/presentation/auth_gate.dart';
+import 'package:real_estate_mobile/features/broker/data/broker_repository.dart';
 import 'package:real_estate_mobile/features/broker/domain/broker_models.dart';
 import 'package:real_estate_mobile/features/discovery/presentation/marketplace_home_screen.dart';
 import 'package:real_estate_mobile/features/discovery/presentation/marketplace_search_screen.dart';
@@ -54,6 +55,7 @@ Future<GoRouter> _pumpHome(
   List<PropertySummary> recent = const [],
   List<PropertySummary> regional = const [],
   List<BrokerProfile> brokers = const [],
+  String governorate = 'صنعاء',
   ValueChanged<HomeFeedQuery>? onFeedQuery,
   AuthUser? user,
   double scale = 1,
@@ -66,6 +68,11 @@ Future<GoRouter> _pumpHome(
         builder: (_, __) => const MarketplaceHomeScreen(),
       ),
       GoRoute(path: '/marketplace-search', builder: (_, __) => const MarketplaceSearchScreen()),
+      GoRoute(path: '/brokers', builder: (_, __) => Consumer(
+        builder: (_, ref, __) => Scaffold(
+          body: Text(ref.watch(brokerGovernorateProvider) ?? ''),
+        ),
+      )),
       GoRoute(
         path: '/marketplace-search-map',
         builder: (_, __) => const Scaffold(body: Text('map destination')),
@@ -110,13 +117,13 @@ Future<GoRouter> _pumpHome(
       overrides: [
         authControllerProvider.overrideWith(() => _TestAuthController(user)),
         homeLocationAttemptedProvider.overrideWith((_) => true),
-        homeLocationProvider.overrideWith((_) => const HomeLocation(governorate: 'صنعاء', manual: true)),
+        homeLocationProvider.overrideWith((_) => HomeLocation(governorate: governorate, manual: true)),
         recentPropertiesProvider.overrideWith((_) async => recent),
         marketplaceRegionalPreviewProvider.overrideWith((_, __) async => regional),
         marketplaceRepositoryProvider.overrideWithValue(Wave3MarketplaceFake(onFeed: (query) async {
           onFeedQuery?.call(query);
           final rows = await (load?.call() ?? Future.value([_exampleProperty]));
-          return MarketplaceFeed(label: 'صنعاء', governorate: 'صنعاء', brokers: brokers, sections: {'latest': rows.map((row) => PropertySummary.fromJson({
+          return MarketplaceFeed(label: governorate, governorate: governorate, brokers: brokers, sections: {'latest': rows.map((row) => PropertySummary.fromJson({
             'id': row.id, 'title': row.title, 'price': row.basePrice ?? row.price, 'display_price': row.price,
             'currency': row.currency, 'purpose': row.purpose ?? 'sale', 'type': row.type ?? 'house',
             'address': row.address, 'latitude': row.latitude, 'longitude': row.longitude,
@@ -235,6 +242,33 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  test('Home discards out-of-area brokers from an older feed response', () {
+    final feed = MarketplaceFeed.fromJson({
+      'context': {'label': 'ذمار', 'governorate': 'ذمار'},
+      'brokers': [
+        {'id': 71, 'governorate': 'صنعاء'},
+        {'id': 72, 'governorate': 'ذمار'},
+        {'id': 73},
+      ],
+    });
+    expect(feed.brokers.map((item) => item.id), [72]);
+  });
+
+  testWidgets('Home opens the broker directory for the chosen governorate', (tester) async {
+    final router = await _pumpHome(tester, governorate: 'ذمار', brokers: const [
+      BrokerProfile(id: 72, name: 'وسيط ذمار', type: 'broker', verified: true,
+        rating: 4.8, ratingCount: 6, completedDeals: 7, activeListings: 8),
+    ]);
+    await tester.pumpAndSettle();
+    final header = find.widgetWithText(EbrokerTitleHeader, 'أفضل الدلالين في ذمار');
+    final seeAll = find.descendant(of: header, matching: find.text('رؤية الكل'));
+    await tester.ensureVisible(seeAll);
+    await tester.tap(seeAll);
+    await tester.pumpAndSettle();
+    expect(router.state.uri.path, '/brokers');
+    expect(find.text('ذمار'), findsOneWidget);
+  });
 
   testWidgets('home uses compact property rails and a taller broker photo', (tester) async {
     tester.view.devicePixelRatio = 1;

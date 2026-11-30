@@ -21,7 +21,7 @@ class EnsureSupportTaskOwnership
         $actor=$request->user();
         if(!$actor)return $next($request);
         if($actor->is_platform_owner||$actor->hasRole('super_admin'))return $next($request);
-        if(!$actor->hasRole('support_agent')&&!$actor->hasRole('support_manager')&&!$actor->hasPermission('support.manage'))return $next($request);
+        if(!$actor->hasRole('support_agent')&&!$actor->hasPermission('support.manage'))return $next($request);
 
         $path=$request->path();
         if(preg_match('#^api/admin/account-verifications/(\\d+)/(approve|more-info|reject)$#',$path,$m)&&$request->isMethod('post'))$this->assertOwned($actor,'account_verification',(int)$m[1]);

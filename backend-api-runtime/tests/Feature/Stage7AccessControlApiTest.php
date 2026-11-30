@@ -84,7 +84,7 @@ class Stage7AccessControlApiTest extends TestCase
         app(AccessControlService::class)->bootstrapPlatformOwner($owner);
 
         [$target,$targetHeaders]=$this->verifiedUser('support@example.test','+967700000208');
-        $this->grantRole($target,'support_manager');
+        $this->grantRole($target,'platform_admin');
         $this->withHeaders($targetHeaders)->getJson('/api/admin/access/audit-logs')->assertOk();
 
         $this->withHeaders($ownerHeaders)->putJson('/api/admin/access/users/'.$target->id.'/permission-overrides',[
@@ -204,8 +204,8 @@ class Stage7AccessControlApiTest extends TestCase
 
     public function test_system_roles_and_access_permissions_are_seeded(): void
     {
-        $this->assertSame(9,Role::query()->count());
-        foreach(['super_admin','platform_admin','permissions_manager','support_manager','support_agent','regions_manager','content_moderator','broker','registered_user'] as $key){
+        $this->assertSame(8,Role::query()->count());
+        foreach(['super_admin','platform_admin','permissions_manager','support_agent','regions_manager','content_moderator','broker','registered_user'] as $key){
             $this->assertDatabaseHas('roles',['key'=>$key]);
         }
         foreach(['users.view','users.manage_status','users.manage_roles','users.manage_permissions','audit.view','regions.manage','brokers.manage','listings.moderate','support.handle_reports','conversations.review_private','dashboard.view','settings.view','settings.manage','support.reassign','support.escalate','support.reopen','support.view_team_metrics','support.view_worklog'] as $key){

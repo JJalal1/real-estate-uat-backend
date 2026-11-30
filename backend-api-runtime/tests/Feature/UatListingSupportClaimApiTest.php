@@ -31,7 +31,7 @@ class UatListingSupportClaimApiTest extends TestCase
         [, $ownerHeaders] = $this->user('claim-owner@example.test', '+967711100001');
         [$agentA, $agentAHeaders] = $this->user('claim-a@example.test', '+967711100002', ['support_agent']);
         [, $agentBHeaders] = $this->user('claim-b@example.test', '+967711100003', ['support_agent']);
-        [, $managerHeaders] = $this->user('claim-manager@example.test', '+967711100004', ['support_manager']);
+        [, $managerHeaders] = $this->user('claim-manager@example.test', '+967711100004', ['platform_admin']);
 
         $id = $this->createReady($ownerHeaders, 'Support claim property');
         $this->withHeaders($ownerHeaders)
@@ -189,7 +189,7 @@ class UatListingSupportClaimApiTest extends TestCase
         [, $ownerHeaders] = $this->user('claim-correction-owner@example.test', '+967711100021');
         [, $reviewerHeaders] = $this->user('claim-correction-reviewer@example.test', '+967711100022', ['support_agent']);
         [$nextReviewer, $nextHeaders] = $this->user('claim-correction-next@example.test', '+967711100023', ['support_agent']);
-        [, $managerHeaders] = $this->user('claim-correction-manager@example.test', '+967711100024', ['support_manager']);
+        [, $managerHeaders] = $this->user('claim-correction-manager@example.test', '+967711100024', ['platform_admin']);
 
         $id = $this->createReady($ownerHeaders, 'Reassigned correction');
         $reviewUrl = "/api/admin/listing-review/listings/$id";

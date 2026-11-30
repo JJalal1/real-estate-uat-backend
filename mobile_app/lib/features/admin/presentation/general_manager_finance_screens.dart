@@ -778,7 +778,7 @@ class _ReceivableFollowUpScreenState
             )
           else if (details['assignment_unavailable'] == true)
             const ListTile(
-                title: Text('لا يوجد موظف مخوّل متاح للإسناد في الفريق.')),
+                title: Text('لا يوجد موظف مخوّل متاح للإسناد.')),
         ],
       ),
     );

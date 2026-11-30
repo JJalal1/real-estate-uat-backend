@@ -6,7 +6,6 @@ use App\Models\Role;
 use App\Models\User;
 use App\Models\Property;
 use App\Models\SupportTask;
-use App\Models\SupportTeam;
 use App\Models\BrokerDealOutcome;
 use App\Services\AuditLogService;
 use App\Services\SanaaRegion;
@@ -40,25 +39,20 @@ class UatGeneralManagerInsightsApiTest extends TestCase
                     'approved_brokers', 'approved_offices', 'pending_professional_verifications',
                 ],
                 'journey',
-                'team' => ['support_agents', 'support_managers'],
+                'team' => ['support_agents'],
                 'today',
                 'periods' => ['day', '7d', '30d'],
             ]]);
     }
 
-    public function test_super_admin_gets_fast_manager_team_summary(): void
+    public function test_super_admin_sees_support_staff_without_team_management(): void
     {
-        [, $ownerHeaders] = $this->user('gm-team-owner@example.test', '+967733301011', ['super_admin']);
-        [$manager] = $this->user('gm-team-manager@example.test', '+967733301012', ['support_manager']);
-        [$agent] = $this->user('gm-team-agent@example.test', '+967733301013', ['support_agent']);
+        [, $headers] = $this->user('gm-staff-owner@example.test', '+967733301011', ['super_admin']);
+        [$agent] = $this->user('gm-staff-agent@example.test', '+967733301013', ['support_agent']);
 
-        $response = $this->withHeaders($ownerHeaders)
-            ->getJson('/api/admin/workspace/general-manager/team')
-            ->assertOk();
-
-        $ids = collect($response->json('data'))->pluck('id')->map(fn ($id) => (int) $id);
-        $this->assertTrue($ids->contains($manager->id));
-        $this->assertTrue($ids->contains($agent->id));
+        $this->withHeaders($headers)->getJson('/api/admin/workspace/staff')
+            ->assertOk()->assertJsonFragment(['id' => $agent->id, 'role' => 'support_agent']);
+        $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/team')->assertNotFound();
     }
 
     public function test_market_counts_public_listings_once_under_the_canonical_region(): void
@@ -91,22 +85,16 @@ class UatGeneralManagerInsightsApiTest extends TestCase
         $this->assertSame(['id' => $sanaa, 'name' => 'صنعاء', 'total' => 3, 'sale' => 2, 'rent' => 1], $rows->firstWhere('id', $sanaa));
         $this->assertSame(1, $rows->firstWhere('id', null)['total']);
 
-        $team = SupportTeam::query()->updateOrCreate(['code' => 'gov-SANAA'], [
-            'governorate_id' => $sanaa, 'name_ar' => 'دعم صنعاء', 'is_active' => true, 'is_fallback' => false,
-        ]);
         $this->withHeaders($headers)->getJson("$base/operations?period=day&governorate_id=$sanaa")
             ->assertOk()->assertJsonPath('data.totals.published', 3)
-            ->assertJsonPath('data.teams.0.published', 3);
+            ->assertJsonMissingPath('data.teams');
 
-        $team->update(['is_active' => false]);
         $ids = [$legacyLinked->id, $city->id, $outer->id];
         foreach (['market_properties', 'published'] as $metric) {
             $records = $this->withHeaders($headers)->getJson("$base/records?metric=$metric&period=day&governorate_id=$legacy")
                 ->assertOk()->assertJsonPath('meta.total', 3)->json('data');
             $this->assertEqualsCanonicalizing($ids, array_column($records, 'id'));
         }
-        $this->withHeaders($headers)->getJson("$base/records?metric=market_properties&governorate_id=$sanaa&team_id={$team->id}")
-            ->assertOk()->assertJsonPath('meta.total', 0);
     }
 
     public function test_executive_reports_attribute_a_unified_broker_conversation_once_before_filtering(): void
@@ -176,9 +164,9 @@ class UatGeneralManagerInsightsApiTest extends TestCase
         $payment = $audit->record($actor, 'finance.payment_reviewed', metadata: ['status' => 'confirmed']);
 
         $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/activity')->assertOk()
-            ->assertJsonCount(2, 'data')->assertJsonPath('data.0.id', $payment->id)
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $payment->id)
             ->assertJsonPath('data.0.day_in_yemen', now('Asia/Aden')->format('Y-m-d H:i'))
-            ->assertJsonPath('data.1.manager_appointed', true);
+            ->assertJsonMissingPath('data.0.manager_appointed');
     }
 
     public function test_place_search_requires_a_real_query(): void
@@ -190,15 +178,14 @@ class UatGeneralManagerInsightsApiTest extends TestCase
             ->assertUnprocessable();
     }
 
-    public function test_support_manager_agent_and_regular_cannot_open_general_manager_apis(): void
+    public function test_platform_admin_support_agent_and_regular_cannot_open_general_manager_apis(): void
     {
-        [, $managerHeaders] = $this->user('gm-support-manager@example.test', '+967733301002', ['support_manager']);
+        [, $managerHeaders] = $this->user('gm-support-manager@example.test', '+967733301002', ['platform_admin']);
         [, $agentHeaders] = $this->user('gm-support-agent@example.test', '+967733301003', ['support_agent']);
         [, $regularHeaders] = $this->user('gm-regular@example.test', '+967733301004');
 
         foreach ([$managerHeaders, $agentHeaders, $regularHeaders] as $headers) {
             $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/insights')->assertForbidden();
-            $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/team')->assertForbidden();
             $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/place-search?q=صنعاء')->assertForbidden();
             $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/market')->assertForbidden();
             $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/activity')->assertForbidden();
@@ -207,7 +194,7 @@ class UatGeneralManagerInsightsApiTest extends TestCase
 
     public function test_existing_support_dashboards_keep_their_roles(): void
     {
-        [, $managerHeaders] = $this->user('gm-manager-regression@example.test', '+967733301005', ['support_manager']);
+        [, $managerHeaders] = $this->user('gm-manager-regression@example.test', '+967733301005', ['platform_admin']);
         [, $agentHeaders] = $this->user('gm-agent-regression@example.test', '+967733301006', ['support_agent']);
 
         $this->withHeaders($managerHeaders)

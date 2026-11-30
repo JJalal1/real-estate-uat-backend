@@ -120,7 +120,7 @@ class AccountVerificationPaginationApiTest extends TestCase
 
         foreach ([
             [[], false], [['content_moderator'], false], [['support_agent'], true],
-            [['support_manager'], true], [['platform_admin'], true],
+            [['platform_admin'], true],
         ] as [$roles, $allowed]) {
             [$actor, $headers] = $this->actor($roles);
             $beforeRoles = $actor->roleKeys();
