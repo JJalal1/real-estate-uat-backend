@@ -344,7 +344,7 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
             _NavItemData(label: 'الرئيسية', icon: Icons.space_dashboard_outlined),
             _NavItemData(label: 'السوق', icon: Icons.storefront_outlined),
             _NavItemData(label: 'الإدارة', icon: Icons.account_tree_outlined),
-            _NavItemData(label: 'المالية', icon: Icons.account_balance_wallet_outlined),
+            _NavItemData(label: 'المالية', icon: Icons.wallet_outlined),
             _NavItemData(label: 'حسابي', icon: Icons.account_circle_outlined),
           ],
         );

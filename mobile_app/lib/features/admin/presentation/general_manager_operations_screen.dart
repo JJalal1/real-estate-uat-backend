@@ -75,6 +75,8 @@ class _GeneralManagerOperationsScreenState
             IconButton(
               tooltip: 'الرسائل',
               icon: Badge(
+                alignment: Alignment.topRight,
+                backgroundColor: Theme.of(context).colorScheme.primary,
                 isLabelVisible: (data?.unreadMessages ?? 0) > 0,
                 label: Text(arabicDigits('${data?.unreadMessages ?? 0}')),
                 child: const Icon(Icons.chat_bubble_outline),
@@ -151,10 +153,10 @@ class _GeneralManagerOperationsScreenState
                 ColoredBox(
                   color: light ? const Color(0xFFDEEFEF) : scheme.primaryContainer,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                     child: Text('يحتاج قرارك',
                         style: theme.textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w800)),
+                            fontSize: 22, fontWeight: FontWeight.w800)),
                   ),
                 ),
                 _DecisionRow(
@@ -188,7 +190,8 @@ class _GeneralManagerOperationsScreenState
           ),
           const SizedBox(height: 20),
           Text('ملخص العمل',
-              style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+              style: theme.textTheme.titleLarge?.copyWith(
+                  fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           _filters(),
           const SizedBox(height: 16),
@@ -209,7 +212,7 @@ class _GeneralManagerOperationsScreenState
               SizedBox(
                 width: cardWidth,
                 child: _HomeMetric(
-                  icon: Icons.account_balance_wallet_outlined,
+                  icon: Icons.toll_outlined,
                   title: 'المقبوض المؤكد',
                   values: [
                     if (data.confirmedAmounts.isEmpty) ('٠', null),
@@ -357,13 +360,18 @@ class _DecisionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mint = theme.brightness == Brightness.light
+        ? const Color(0xFFD0EFEE)
+        : scheme.primaryContainer;
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 14),
       minVerticalPadding: 10,
+      minTileHeight: 66,
       leading: CircleAvatar(
         radius: 20,
-        backgroundColor: scheme.primaryContainer,
+        backgroundColor: mint,
         child: Icon(icon, color: scheme.onPrimaryContainer),
       ),
       title: Text(title),
@@ -371,7 +379,7 @@ class _DecisionRow extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 1),
           decoration: BoxDecoration(
-            color: scheme.primaryContainer,
+            color: mint,
             borderRadius: BorderRadius.circular(9),
           ),
           child: Text(arabicDigits('$count'),
@@ -396,10 +404,10 @@ class _HomeMetric extends StatelessWidget {
     final theme = Theme.of(context);
     return _HomePanel(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 113),
+        constraints: const BoxConstraints(minHeight: 118),
         child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          padding: const EdgeInsets.fromLTRB(10, 13, 10, 10),
+          child: Column(children: [
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               Icon(icon, color: theme.colorScheme.primary),
               const SizedBox(width: 5),
@@ -527,12 +535,26 @@ class _UnassignedDueCard extends StatelessWidget {
           ]),
         ),
         const SizedBox(height: 12),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          AppButton(label: 'إسناد لموظف', icon: Icons.person_add_alt_outlined,
-              onPressed: () => onOpen(true)),
-          AppButton(label: 'عرض التفاصيل', style: AppButtonStyle.outlined,
-              onPressed: () => onOpen(false)),
-        ]),
+        LayoutBuilder(builder: (context, constraints) {
+          final sideBySide = constraints.maxWidth >= 280 &&
+              MediaQuery.textScalerOf(context).scale(14) < 22;
+          final width = sideBySide ? (constraints.maxWidth - 8) / 2 : constraints.maxWidth;
+          return Wrap(spacing: 8, runSpacing: 8, children: [
+            SizedBox(width: width, child: AppButton(
+              label: 'إسناد لموظف', icon: Icons.person_add_alt_outlined,
+              onPressed: () => onOpen(true),
+            )),
+            SizedBox(width: width, child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 52),
+                foregroundColor: scheme.onSurface,
+                side: BorderSide(color: scheme.onSurface),
+              ),
+              onPressed: () => onOpen(false),
+              child: const Text('عرض التفاصيل'),
+            )),
+          ]);
+        }),
       ]),
     ));
   }

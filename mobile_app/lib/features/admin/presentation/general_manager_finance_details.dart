@@ -886,11 +886,8 @@ class _FinanceChoices<T extends Object> extends StatelessWidget {
         child: SafeArea(
           child: ListView(
             shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
             children: [
-              Center(
-                  child: _FinanceHandle(
-                      color: Theme.of(context).colorScheme.outlineVariant)),
               Padding(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
