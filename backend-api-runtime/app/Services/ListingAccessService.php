@@ -36,6 +36,8 @@ class ListingAccessService
     {
         abort_if($user->support_publication_hold_case_id !== null, 403, 'النشر موقوف مؤقتًا. راجع الدعم.');
         abort_unless($user->canCreateListings(), 403);
+        abort_if($listing->moderationActions()->where('scope', 'listing')->effective()->exists(), 403,
+            'الإعلان موقوف بقرار من الدعم. راجع سبب الإيقاف في الإشعارات.');
         if ($this->isProfessional($user)) return;
 
         // Resubmitting or editing a historical listing never consumes another listing.

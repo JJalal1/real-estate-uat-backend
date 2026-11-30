@@ -100,7 +100,7 @@ class SupportTaskItem {
   int? get conversationCaseId => customerCaseId ??
       switch (sourceType) {
         'listing_review' => _nullableInt(metadata['conversation_case_id']),
-        'support_ticket' || 'support_question'
+        'support_ticket' || 'support_question' || 'report_contact'
           when metadata['target_type'] != 'broker_deal_outcome' => sourceId,
         _ => null,
       };

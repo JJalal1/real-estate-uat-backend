@@ -12,7 +12,6 @@ class MessageInboxPage<T> {
 
 typedef MessageThreadPage = MessageInboxPage<MessageThreadSummary>;
 typedef NotificationPage = MessageInboxPage<AppNotificationItem>;
-typedef ConversationReportPage = MessageInboxPage<ConversationReportSummary>;
 
 class MessageThreadSummary {
   const MessageThreadSummary({

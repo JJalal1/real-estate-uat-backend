@@ -74,12 +74,6 @@ class MessageRepository {
     if (epoch != Stage6SecureSessionStore.instance.sessionEpoch) throw StateError('ACCOUNT_CHANGED');
   }
 
-  Future<ConversationReportPage> adminReportsPage({int page = 1,
-      int perPage = 40, String? status}) =>
-      _inboxPage('/admin/messages/reports', ConversationReportSummary.fromJson,
-        page: page, perPage: perPage, maxPerPage: 200,
-        filters: {if (status != null && status.isNotEmpty) 'status': status});
-
   Future<MessageInboxPage<T>> _inboxPage<T>(String path,
       T Function(Map<String, dynamic>) decode, {required int page,
       required int perPage, required int maxPerPage,
@@ -169,29 +163,26 @@ class MessageRepository {
     _requestScope?.verify();
   }
 
-  Future<ConversationReportSummary> report(int threadId,
+  Future<bool> report(int threadId,
       {required String reason, required String details, String? attachment}) async {
     final fields = {'reason': reason, 'details': details.trim()};
     final payload = attachment == null ? fields : FormData.fromMap({
       ...fields, 'attachment': await MultipartFile.fromFile(attachment),
     });
-    Map<String, dynamic>? data;
+    var alreadyReceived = false;
     try {
-      final response = await _dio.post<Map<String, dynamic>>(
-          '/messages/threads/$threadId/report', data: payload, options: await _sessionOptions());
-      data = response.data;
+      await _dio.post<void>('/messages/threads/$threadId/report',
+          data: payload, options: await _sessionOptions());
     } on DioException catch (error) {
       final body = error.response?.data;
       if (error.response?.statusCode != 409 || body is! Map<String, dynamic> ||
           body['code'] != 'report_already_received') {
         rethrow;
       }
-      data = body;
+      alreadyReceived = true;
     }
     _requestScope?.verify();
-    final item = data?['data'];
-    if (item is! Map<String, dynamic>) throw StateError('Invalid conversation report response.');
-    return ConversationReportSummary.fromJson(item);
+    return alreadyReceived;
   }
 
   Future<List<AppNotificationItem>> notifications() async {
@@ -238,32 +229,11 @@ class MessageRepository {
     _requestScope?.verify();
   }
 
-  Future<List<ConversationReportSummary>> adminReports({String? status}) async {
-    final response = await _dio.get<Map<String, dynamic>>(
-        '/admin/messages/reports',
-        queryParameters: {
-          if (status != null && status.isNotEmpty) 'status': status
-        },
-        options: await _sessionOptions());
-    return _list(response.data)
-        .map(ConversationReportSummary.fromJson)
-        .toList(growable: false);
-  }
-
   Future<ReportedConversationContent> openReportedContent(int reportId) async {
     final response = await _dio.get<Map<String, dynamic>>(
         '/admin/messages/reports/$reportId/content',
         options: await _sessionOptions());
     return ReportedConversationContent.fromJson(_dataMap(response.data));
-  }
-
-  Future<ConversationReportSummary> resolveReport(int reportId,
-      {required String status, required String note}) async {
-    final response = await _dio.patch<Map<String, dynamic>>(
-        '/admin/messages/reports/$reportId/resolve',
-        data: {'status': status, 'resolution_note': note.trim()},
-        options: await _sessionOptions());
-    return ConversationReportSummary.fromJson(_dataMap(response.data));
   }
 
   List<Map<String, dynamic>> _list(Map<String, dynamic>? body) {

@@ -26,45 +26,21 @@ void main() {
     final workspace = await File(
       'lib/features/support/presentation/support_workspace_screen.dart',
     ).readAsString();
-    final cases = await File(
-      'lib/features/support/presentation/support_admin_screen.dart',
+    final task = await File(
+      'lib/features/support/presentation/support_report_task_screen.dart',
     ).readAsString();
-    final privateReports = await File(
-      'lib/features/messages/presentation/conversation_reports_screen.dart',
-    ).readAsString();
-    final supportUsers = await File(
-      'lib/features/support/presentation/support_users_screen.dart',
-    ).readAsString();
-
+    final router = await File('lib/router/app_router.dart').readAsString();
+    for (final label in const ['المهام', 'الرسائل', 'المستخدمون', 'سجل العمل والمتابعة']) {
+      expect(workspace, contains(label));
+    }
     for (final label in const [
-      'محادثات الدعم والبلاغات',
-      'البلاغات',
-      'المستخدمون',
-      'المحادثات المبلغ عنها',
-      'سجل العمل والمتابعة',
+      'مراسلة المبلّغ', 'حظر الإعلان', 'إيقاف الإعلان مؤقتًا',
+      'حظر المستخدم', 'إيقاف المستخدم مؤقتًا', 'إنهاء المراجعة',
     ]) {
-      expect(workspace.contains(label), isTrue, reason: 'missing: $label');
+      expect(task, contains(label));
     }
-
-    for (final action in const [
-      'تصعيد',
-      'إسناد',
-      'إعادة فتح',
-      'بدء المعالجة',
-      'رد',
-      'ملاحظة داخلية',
-      'تغيير الحالة',
-    ]) {
-      expect(cases.contains(action), isTrue, reason: 'missing: $action');
-    }
-
-    expect(privateReports.contains('conversations.review_private'), isTrue);
-    expect(privateReports.contains('فتح وتسجيل الوصول'), isTrue);
-    expect(supportUsers.contains('/admin/support?case='), isTrue);
-    expect(
-      supportUsers.contains('افتح محادثة الدعم أو البلاغ للاطلاع على الإجراءات المسموحة لك.'),
-      isTrue,
-    );
+    expect(router, isNot(contains('SupportAdminScreen(')));
+    expect(router, isNot(contains('ConversationReportsScreen(')));
   });
 
   test('active region and review UI do not restore exclusive broker regions',

@@ -18,13 +18,25 @@ class SupportCase extends Model
     {
         return [
             'sla_due_at'=>'datetime','first_response_at'=>'datetime','resolved_at'=>'datetime',
-            'escalated_at'=>'datetime','last_activity_at'=>'datetime','escalation_level'=>'integer',
+            'report_contacted_at'=>'datetime','escalated_at'=>'datetime','last_activity_at'=>'datetime','escalation_level'=>'integer',
         ];
     }
 
     protected static function booted(): void
     {
         static::deleting(fn () => throw new LogicException('Support cases are retained as support history.'));
+    }
+
+    public function visibleToRequester(): bool
+    {
+        return $this->kind !== 'report' || $this->report_contacted_at !== null;
+    }
+
+    public function taskSourceType(): ?string
+    {
+        if ($this->kind !== 'report') return 'support_ticket';
+
+        return $this->report_contacted_at ? 'report_contact' : null;
     }
 
     public function messages(): HasMany { return $this->hasMany(SupportCaseMessage::class)->orderBy('id'); }

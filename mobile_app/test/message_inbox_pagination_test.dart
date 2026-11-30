@@ -17,7 +17,6 @@ import 'package:real_estate_mobile/features/messages/data/unread_inbox_repositor
 import 'package:real_estate_mobile/features/messages/presentation/messages_screen.dart';
 import 'package:real_estate_mobile/features/messages/presentation/message_thread_card.dart';
 import 'package:real_estate_mobile/features/messages/presentation/notifications_screen.dart';
-import 'package:real_estate_mobile/features/messages/presentation/conversation_reports_screen.dart';
 import 'package:real_estate_mobile/features/messages/presentation/unread_inbox_badge.dart';
 
 import 'support/phase23_widget_tools.dart';
@@ -101,7 +100,6 @@ Future<ProviderContainer> _container(_Wire wire, {_Credentials? credentials}) as
 const _screens = [
   (name: 'threads', widget: MessagesScreen(), more: 'message-threads-more', row: 'message-thread-', route: '/messages/threads'),
   (name: 'notifications', widget: NotificationsScreen(), more: 'notifications-more', row: 'notification-', route: '/notifications'),
-  (name: 'reports', widget: ConversationReportsScreen(), more: 'conversation-reports-more', row: 'conversation-report-', route: '/admin/messages/reports'),
 ];
 
 Future<ProviderContainer> _open(WidgetTester tester, _Wire wire, Widget screen) async {
@@ -259,20 +257,18 @@ void main() {
     expect(dot, findsNothing);
   });
 
-  test('all three repositories preserve route, page, filters and metadata', () async {
+  test('message and notification repositories preserve route, page, filters and metadata', () async {
     final wire = _Wire((_) async => _page(2, [_row(41)], last: 3, total: 81));
     final container = await _container(wire);
     final repository = container.read(messageRepositoryProvider);
     final threads = await repository.threadsPage(page: 2, unreadOnly: true);
     final notifications = await repository.notificationsPage(page: 2);
-    final reports = await repository.adminReportsPage(page: 2, status: 'under_review');
     expect(wire.requests.map((r) => r.path), _screens.map((s) => s.route));
     expect(wire.requests.map((r) => r.queryParameters), [
       {'page': 2, 'per_page': 40, 'unread_only': 1, 'unified': 1},
       {'page': 2, 'per_page': 40},
-      {'page': 2, 'per_page': 40, 'status': 'under_review'},
     ]);
-    for (final result in [threads, notifications, reports]) {
+    for (final result in [threads, notifications]) {
       expect(result.currentPage, 2); expect(result.hasMore, isTrue); expect(result.total, 81);
     }
   });
@@ -284,25 +280,20 @@ void main() {
     final repo = container.read(messageRepositoryProvider);
     await expectLater(repo.threadsPage(), throwsStateError);
     await expectLater(repo.notificationsPage(), throwsStateError);
-    await expectLater(repo.adminReportsPage(), throwsStateError);
     response = _page(1, []);
     await expectLater(repo.threadsPage(page: 2), throwsStateError);
     await expectLater(repo.notificationsPage(page: 0), throwsArgumentError);
-    await expectLater(repo.adminReportsPage(perPage: 201), throwsArgumentError);
     await expectLater(repo.threadsPage(perPage: 251), throwsArgumentError);
-    expect(wire.requests.length, 4);
+    expect(wire.requests.length, 3);
   });
 
-  for (final kind in ['threads', 'notifications', 'reports']) {
+  for (final kind in ['threads', 'notifications']) {
     test('$kind pending credentials cannot acquire a replacement session', () async {
       final credentials = _Credentials()..pending = Completer<void>();
       final wire = _Wire((_) async => _page(1, []));
       final container = await _container(wire, credentials: credentials);
       final repo = container.read(messageRepositoryProvider);
-      final request = switch (kind) {
-        'threads' => repo.threadsPage(), 'notifications' => repo.notificationsPage(),
-        _ => repo.adminReportsPage(),
-      };
+      final request = kind == 'threads' ? repo.threadsPage() : repo.notificationsPage();
       final rejected = expectLater(request, throwsStateError);
       Stage6SecureSessionStore.instance.beginSessionChange();
       credentials.pending!.complete();
@@ -373,13 +364,6 @@ void main() {
         Stage6SecureSessionStore.instance.beginSessionChange();
         (container.read(authControllerProvider.notifier) as _Auth).change(sameActor ? 6 : 7);
         await tester.pumpAndSettle();
-        if (screen.name == 'reports') {
-          expect(find.text('تغيّر الحساب'), findsOneWidget);
-          expect(find.byKey(ValueKey('${screen.row}1')), findsNothing);
-          final navigator = Navigator.of(tester.element(find.text('تغيّر الحساب')));
-          unawaited(navigator.pushReplacement<void, void>(MaterialPageRoute<void>(builder: (_) => screen.widget)));
-          await tester.pumpAndSettle();
-        }
         expect(find.byKey(ValueKey('${screen.row}700')), findsOneWidget);
         pending.complete(_page(2, [_row(999)], last: 2));
         await tester.pumpAndSettle();
@@ -428,49 +412,6 @@ void main() {
       expect(find.byKey(ValueKey(screen.more)), findsNothing);
     });
   }
-
-  phase23WidgetTest('report status replaces pending pages without crossing the filter', (tester) async {
-    final pending = Completer<Map<String, dynamic>>();
-    final wire = _Wire((request) async {
-      if (request.queryParameters['status'] == 'resolved') return _page(1, [_row(300)]);
-      if (request.queryParameters['page'] == 2) return pending.future;
-      return _page(1, [_row(1)], last: 2, total: 2);
-    });
-    await _open(tester, wire, const ConversationReportsScreen());
-    await _more(tester, 'conversation-reports-more');
-    await tester.tap(find.byKey(const ValueKey('conversation-reports-status')));
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.tap(find.text('تم الحل').last); await tester.pumpAndSettle();
-    expect(wire.requests.last.queryParameters, {'page': 1, 'per_page': 40, 'status': 'resolved'});
-    pending.complete(_page(2, [_row(999)], last: 2)); await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('conversation-report-300')), findsOneWidget);
-    expect(find.byKey(const ValueKey('conversation-report-999')), findsNothing);
-  });
-
-  phase23WidgetTest('late authorized report content cannot open in a renewed session', (tester) async {
-    final pending = Completer<Map<String, dynamic>>();
-    final requested = Completer<void>();
-    final wire = _Wire((request) async {
-      if (request.path.endsWith('/content')) { requested.complete(); return pending.future; }
-      return _page(1, [_row(1)]);
-    });
-    final container = await _open(tester, wire, const ConversationReportsScreen());
-    await tester.tap(find.byKey(const ValueKey('conversation-report-1')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('فتح وتسجيل الوصول'));
-    await tester.pumpAndSettle();
-    expect(requested.isCompleted, isTrue);
-    Stage6SecureSessionStore.instance.beginSessionChange();
-    (container.read(authControllerProvider.notifier) as _Auth).change(6);
-    await tester.pumpAndSettle();
-    pending.complete({'data': {'report': _row(1), 'messages': [
-      {'id': 1, 'sender_user_id': 2, 'sender_name': 'Synthetic private sender', 'body': 'PRIVATE OLD SESSION CONTENT'},
-    ]}});
-    await tester.pumpAndSettle();
-    expect(find.text('PRIVATE OLD SESSION CONTENT'), findsNothing);
-    expect(find.text('بلاغ #1'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
 
   for (final compact in [false, true]) {
     phase23WidgetTest('unread filter requests a fresh server page (compact: $compact)', (tester) async {

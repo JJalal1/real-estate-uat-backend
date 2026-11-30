@@ -328,22 +328,23 @@ class MessagingController extends Controller
             'attachment' => \App\Services\SupportCaseFiles::RULES,
         ]);
         $files = app(\App\Services\SupportCaseFiles::class);
-        $case = $files->withUpload($request->file('attachment'), function () use ($files, $thread, $user, $v, $request): array {
-            $this->advisoryLock('conversation-report:'.$thread->id.':'.$user->id);
+        $files->withUpload($request->file('attachment'), function () use ($files, $thread, $user, $v, $request): array {
+            $targetId = MessageThreadParticipant::query()->where('thread_id', $thread->id)
+                ->where('user_id', '<>', $user->id)->value('user_id');
+            $target = User::query()->lockForUpdate()->findOrFail($targetId);
             $duplicate = ConversationReport::query()->where('thread_id', $thread->id)->where('reporter_user_id', $user->id)
                 ->whereIn('status', ['open', 'under_review'])->first();
             if ($duplicate) {
                 throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
                     'code' => 'report_already_received',
-                    'message' => 'وصل بلاغك سابقًا ويمكنك متابعته من الدعم.',
-                    'data' => $this->reportSummary($duplicate) + [
-                        'reference' => SupportCase::query()->whereKey($duplicate->support_case_id)->value('reference'),
-                    ],
+                    'message' => 'وصل بلاغك سابقًا.',
                 ], 409));
             }
             $priority = in_array($v['reason'], ['abuse','fraud','privacy'], true) ? 'high' : 'normal';
             $case = $this->support->create($user, 'report', 'بلاغ عن محادثة', trim($v['details']),
-                'conversation_thread', $thread->id, $v['reason'], $priority, $request);
+                'conversation_thread', $thread->id, $v['reason'], $priority, $request,
+                contextPropertyId: $thread->property_id);
+            app(\App\Services\SupportReportGroups::class)->register($case, $target);
             $report = ConversationReport::query()->create([
                 'thread_id'=>$thread->id,'support_case_id'=>$case->id,'reporter_user_id'=>$user->id,
                 'reporter_name_snapshot'=>$user->name,'reason_code'=>$v['reason'],'details'=>trim($v['details']),'status'=>'open',
@@ -354,37 +355,16 @@ class MessagingController extends Controller
 
             return [$case, $files->lastMessage($case)];
         });
-        $report = ConversationReport::query()->where('support_case_id', $case->id)->firstOrFail();
-
-        return response()->json(['message'=>'تم إرسال البلاغ للدعم.', 'data'=>$this->reportSummary($report) + ['reference'=>$case->reference]], 201);
-    }
-
-    public function adminReports(Request $request): JsonResponse
-    {
-        $validated=$request->validate([
-            'status'=>['nullable',Rule::in(['open','under_review','resolved','dismissed'])],
-            'page'=>['sometimes','integer','min:1'],
-            'per_page'=>['sometimes','integer','between:1,200'],
-        ]);
-        $tasks = app(\App\Services\SupportTaskService::class);
-        $caseIds = $tasks->scopedCaseTasks($request->user())->where('source_type', 'report')->select('source_id');
-        $fallback = $tasks->canAccessFallbackScope($request->user());
-        $page=ConversationReport::query()->with('thread.property:id,user_id,title,status,availability_status,availability_notified_at')
-            ->where(fn ($query) => $query->whereIn('support_case_id', $caseIds)
-                ->when($fallback, fn ($scoped) => $scoped->orWhereNull('support_case_id')))
-            ->when($validated['status']??null,fn($q,$v)=>$q->where('status',$v))->latest('id')
-            ->paginate((int)($validated['per_page']??200),['*'],'page',(int)($validated['page']??1));
-        return response()->json(['data'=>$page->getCollection()->map(fn(ConversationReport $r)=>$this->reportSummary($r))->values(),'meta'=>[
-            'current_page'=>$page->currentPage(),'last_page'=>$page->lastPage(),
-            'per_page'=>$page->perPage(),'total'=>$page->total(),
-        ]]);
+        return response()->json(['message' => 'تم إرسال البلاغ.'], 201);
     }
 
     public function adminOpenReportedContent(Request $request, ConversationReport $report): JsonResponse
     {
         /** @var User $actor */ $actor=$request->user();
         abort_unless(in_array($report->status,['open','under_review'],true),409,'Only active complaints can authorize private conversation access.');
-        $this->assertReportScope($actor, $report);
+        app(\App\Services\SupportReportGroups::class)->assertEvidenceAccess(
+            $actor, SupportCase::query()->findOrFail($report->support_case_id),
+        );
         $thread=MessageThread::query()->with(['property:id,user_id,title,status,availability_status,availability_notified_at','participants'])->findOrFail($report->thread_id);
         if($report->status==='open')$report->forceFill(['status'=>'under_review'])->save();
         PrivateMessageAccessEvent::query()->create(['conversation_report_id'=>$report->id,'thread_id'=>$thread->id,'actor_user_id'=>$actor->id,'actor_name_snapshot'=>$actor->name,'action'=>'opened_reported_private_content','created_at'=>now()]);
@@ -395,39 +375,6 @@ class MessagingController extends Controller
             'thread'=>['id'=>$thread->id,'context_type'=>str_starts_with((string)$thread->conversation_key,'broker:')?'broker':'property','property_id'=>$thread->property_id,'property_title'=>$thread->property?->title,'participants'=>$thread->participants->map(fn($p)=>['user_id'=>$p->user_id,'name'=>$p->user_name_snapshot])->values()],
             'messages'=>$messages->map(fn(PrivateMessage $m)=>['id'=>$m->id,'sender_user_id'=>$m->sender_user_id,'sender_name'=>$m->sender_name_snapshot,'body'=>$m->body,'created_at'=>$m->created_at?->toIso8601String()])->values(),
         ]]);
-    }
-
-    public function adminResolveReport(Request $request, ConversationReport $report): JsonResponse
-    {
-        /** @var User $actor */ $actor=$request->user();
-        $validated=$request->validate(['status'=>['required',Rule::in(['resolved','dismissed'])],'resolution_note'=>['required','string','min:3','max:1000']]);
-        $closed=DB::transaction(function()use($report,$actor,$validated,$request): ConversationReport {
-            $case = $report->support_case_id ? SupportCase::query()->lockForUpdate()->find($report->support_case_id) : null;
-            $locked=ConversationReport::query()->whereKey($report->id)->lockForUpdate()->firstOrFail();
-            $this->assertReportScope($actor, $locked);
-            if(!in_array($locked->status,['open','under_review'],true))throw new ConflictHttpException('Conversation complaint is already closed.');
-            $locked->forceFill(['status'=>$validated['status'],'resolved_by_user_id'=>$actor->id,'resolved_by_name_snapshot'=>$actor->name,'resolution_note'=>trim($validated['resolution_note']),'resolved_at'=>now()])->save();
-            if($case&&!in_array($case->status,SupportCaseService::CLOSED_STATUSES,true)) {
-                $this->support->setStatus(
-                    $actor,$case,$validated['status'],$request,trim($validated['resolution_note']),
-                );
-            }
-            return $locked;
-        });
-        $this->notifications->create((int)$closed->reporter_user_id,'conversation_report_closed','تم تحديث بلاغ المحادثة','تم إغلاق بلاغ المحادثة داخل مركز الدعم.',$closed->support_case_id?'support_case':'message_thread',(int)($closed->support_case_id?:$closed->thread_id),['status'=>$validated['status'],'report_id'=>$closed->id]);
-        $this->audit->record($actor,'messages.conversation_report_closed',$closed,['status'=>$validated['status'],'thread_id'=>$closed->thread_id],$request,$closed->reporter_user_id);
-        return response()->json(['message'=>'Conversation complaint closed.','data'=>$this->reportSummary($closed)]);
-    }
-
-    private function assertReportScope(User $actor, ConversationReport $report): void
-    {
-        $tasks = app(\App\Services\SupportTaskService::class);
-        if ($report->support_case_id === null) {
-            abort_unless($tasks->canAccessFallbackScope($actor), 404);
-            return;
-        }
-        $task = $tasks->caseTaskInTeam($actor, SupportCase::query()->findOrFail($report->support_case_id));
-        $tasks->assertTaskOwnership($actor, $task);
     }
 
     private function participant(MessageThread $thread, User $user): MessageThreadParticipant
@@ -461,12 +408,12 @@ class MessagingController extends Controller
         return [
             'can_send'=>(bool)$canSend,'blocked_by_me'=>$state['blocked_by_me'],
             'id'=>request()->boolean('unified') ? $thread->directId() : $thread->id,'canonical_thread_id'=>$thread->directId(),'context_thread_id'=>$thread->id,'report_thread_id'=>$latest?->thread_id ?? $thread->id,'listing_preview'=>$preview,'context_type'=>str_starts_with((string)$thread->conversation_key,'broker:')?'broker':'property','property_id'=>$thread->property_id,'property_title'=>$propertyTitle,
-            'property_status'=>$thread->property?->status === 'published' && !$thread->property->isPubliclyAvailable() ? 'unavailable' : $thread->property?->status,
+            'property_status'=>$thread->property?->status === 'published' && $preview === null ? 'unavailable' : $thread->property?->status,
             'can_manage_customer'=>$canManageCustomer,
             'customer_stage_classification_v2'=>$canManageCustomer,
             'lead_stage'=>$canManageCustomer ? $thread->lead_stage : 'new',
             'other_user'=>['id'=>$other?->user_id,'name'=>$other?->user?->name??$other?->user_name_snapshot??'مستخدم','avatar_url'=>$other?->user?->publicAvatarUrl()],
-            'can_call_advertiser'=>$canSend && ($thread->property?->isPubliclyAvailable() ?? false) && (int)($thread->property?->user_id??0)!==(int)$user->id,
+            'can_call_advertiser'=>$canSend && $preview !== null && (int)($thread->property?->user_id??0)!==(int)$user->id,
             'unread_count'=>(int)($unread??0),'last_message_preview'=>$latest ? mb_substr($latest->body,0,120) : null,
             'last_message_is_mine'=>$latest !== null && (int)$latest->sender_user_id === (int)$user->id,
             'last_message_at'=>($latest?->created_at ?? $thread->last_message_at)?->toIso8601String(),'created_at'=>$thread->created_at?->toIso8601String(),

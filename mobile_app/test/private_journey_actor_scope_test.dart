@@ -128,7 +128,7 @@ Future<void> _page(WidgetTester tester, _Harness h, String kind) async {
   if (kind == 'report') {
     await tester.tap(find.byTooltip('أمان المحادثة'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('بلاغ'));
+    await tester.tap(find.text('إبلاغ عن المحادثة'));
     await tester.pumpAndSettle();
     await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
       'Private account A report');

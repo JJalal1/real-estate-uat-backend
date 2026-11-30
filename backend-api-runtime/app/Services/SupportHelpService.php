@@ -22,9 +22,19 @@ class SupportHelpService
         'publish' => ['كيف أنشر إعلانًا؟', 'افتح إضافة عقار، وأكمل بيانات الإعلان والصور والموقع، ثم أرسله للمراجعة. تقدر تتابع حالته من إعلاناتك.', null],
         'review' => ['أين أتابع حالة إعلاني؟', 'افتح إعلاناتك واختر الإعلان. إذا أُعيد للتصحيح، يظهر سبب الإرجاع في الإشعارات ويمكنك تعديل الإعلان وإرساله مجددًا.', '/notifications'],
         'payments' => ['أين أشوف مستحقات المنصة؟', 'من حساب الدلال افتح الحساب المالي ثم المستحقات. اختر مستحقًا لعرض المبلغ وطرق الدفع ورفع الإيصال.', '/broker/finance'],
-        'reports' => ['كيف أتابع بلاغي أو محادثة الدعم؟', 'من حسابي افتح الدعم ثم «محادثات الدعم». اختر البلاغ أو المحادثة لمتابعة الردود وإضافة توضيح.', '/support?view=cases'],
+        'reports' => ['كيف أبلغ؟', 'افتح الملف الشخصي أو الإعلان أو المحادثة واختر إبلاغ. اختر السبب واكتب التفاصيل. يكفي إرسال البلاغ، وإذا احتجنا توضيحًا سيتواصل معك مركز الدعم.', null],
+        'login' => ['كيف أسجل الدخول أو أستعيد حسابي؟', 'أدخل رقم واتساب المسجّل في حسابك، ثم اكتب رمز التحقق في التطبيق. إذا تعذّر وصوله، تأكد من الرقم وانتظر انتهاء مهلة إعادة الإرسال. حافظ على سرية الرمز.', null],
+        'identity' => ['كيف أوثّق حسابي أو أرقيه إلى دلال؟', 'افتح حسابي ثم التوثيق أو الترقية إلى دلال بحسب حالة حسابك. تعرض الشاشة البيانات والمستندات المطلوبة. تابع قرار المراجعة من حسابك والإشعارات.', null],
+        'own_listings' => ['كيف أعدّل إعلانًا أو أغيّر توفره؟', 'افتح إعلاناتي واختر الإعلان. تظهر الإجراءات المتاحة بحسب حالته، ومنها التعديل وتأكيد التوفر وتسجيل انتهاء العرض. راجع أي طلب تصحيح قبل إعادة الإرسال.', null],
+        'favorites' => ['كيف أحفظ إعلانًا؟', 'اضغط علامة القلب على الإعلان لعرضه لاحقًا من المفضلة. إذا انتهى عرضه أو أُوقف، قد يتعذّر فتحه من صفحة العقارات.', null],
+        'regions' => ['كيف أغيّر المحافظة المعروضة؟', 'اضغط اسم المحافظة أعلى الرئيسية واختر المحافظة. يعرض قسم أفضل الدلالين الدلالين المطابقين للمحافظة المحددة.', null],
+        'messages' => ['كيف أتواصل مع المعلن أو أطلب معاينة؟', 'افتح الإعلان المتاح واختر وسيلة التواصل من الإعلان. إذا كان طلب المعاينة متاحًا اختر الموعد وأرسله للمعلن، وتابع طلبك من الشاشة المخصصة والمحادثة.', null],
+        'sai' => ['كيف يُحتسب السعي؟', 'يُحسب سعي النسبة على سعر البيع أو إيجار شهر واحد بحسب نوع الصفقة. يعرض التطبيق الخيارات المسموح بها للإعلان حسب سياسته ونوع الصفقة.', null],
+        'finance_rules' => ['هل أدفع مقابل نشر إعلان؟', 'تصفح العقارات ونشر الإعلانات متاحان بدون رسوم نشر. التفاصيل المالية المرتبطة بالصفقة أو السعي تظهر في حسابك ومراجعة العملية إن انطبقت.', null],
+        'private_data' => ['من يشوف مستندات التوثيق؟', 'تُرفع مستندات التوثيق داخل حسابك للمراجعة وتبقى خاصة. يظهر للجمهور ما يعرضه التطبيق في الملف العام مثل نوع الحساب وحالة التوثيق.', null],
+        'restrictions' => ['أين أشوف سبب إيقاف حسابي أو إعلاني؟', 'يوصل سبب الإجراء في إشعار الدعم. عند إيقاف الحساب يظهر السبب بعد التحقق من هويتك عند تسجيل الدخول. يعرض الإيقاف المؤقت موعد انتهائه.', null],
         'map' => ['كيف أحدد موقع العقار؟', 'من خطوة الموقع في نموذج الإعلان افتح الخريطة، وحرّك الدبوس إلى مكان العقار، ثم أكّد النقطة قبل إرسال الإعلان.', null],
-        'support' => ['كيف أكلم موظف الدعم؟', 'من حسابي افتح الدعم ثم «محادثات الدعم». افتح محادثة سابقة أو اختر «محادثة جديدة» وأرسل رسالتك.', '/support?view=cases'],
+        'support' => ['كيف أكلم موظف الدعم؟', 'من حسابي افتح الدعم واختر «التواصل مع الدعم». يبدأ المساعد الذكي معك. إذا احتجت موظفًا اكتب «أبغى أكلم موظف» وتنتقل المحادثة نفسها إلى مركز الدعم.', '/support?view=cases'],
     ];
 
     public function __construct(
@@ -33,6 +43,7 @@ class SupportHelpService
         private readonly PlatformSettingsService $settings,
         private readonly ArabicListingNumber $numbers,
         private readonly PropertySaiService $sai,
+        private readonly SupportCaseFiles $files,
     ) {}
 
     public function questions(): array
@@ -76,12 +87,13 @@ class SupportHelpService
                 return [
                     'body' => $hasId ? 'تعذّر العثور على هذا الإعلان في حسابك. تأكد من رقمه في «إعلاناتي».' : self::ASK_LISTING,
                     'destination' => null,
+                    'clarify' => true,
                 ];
             }
             $listing = $match->first();
             $status = match ($listing->review_status) {
                 'submitted' => 'بانتظار المراجعة',
-                'under_review' => 'قيد التحقيق',
+                'under_review' => 'قيد المراجعة',
                 'returned_for_correction' => 'أُعيد للتصحيح',
                 'rejected_duplicate' => 'رُفض بسبب التكرار',
                 'rejected_blocked' => 'رُفض الإعلان',
@@ -104,20 +116,6 @@ class SupportHelpService
             (bool) preg_match('/(?:كيف|وين|اين).*(?:اكلم|اتحدث|اتواصل).*(?:موظف|الدعم)/u', $normalized) => 'support',
             default => null,
         };
-        if ($faq === null && $this->gemini->available()) {
-            try {
-                // The provider selects a help topic only. It cannot make a
-                // decision or generate an unverified answer for the requester.
-                $result = $this->gemini->object(
-                    'Choose the matching FAQ id only if that FAQ fully answers the question. Choose unknown for disputes, complaints, account-specific issues, or uncertainty.',
-                    ['question' => mb_substr($question, 0, 1200), 'topics' => array_map(fn ($item) => $item[0], self::FAQ)],
-                    ['type' => 'object', 'properties' => ['id' => ['type' => 'string', 'enum' => [...array_keys(self::FAQ), 'unknown']]], 'required' => ['id']],
-                );
-                if (is_string($result['id'] ?? null)) $faq = $result['id'];
-            } catch (HttpResponseException) {
-                return null;
-            }
-        }
         if (!isset(self::FAQ[$faq])) return null;
 
         return ['body' => self::FAQ[$faq][1], 'destination' => self::FAQ[$faq][2]];
@@ -170,7 +168,7 @@ class SupportHelpService
 
     private function requestsStaff(string $text): bool
     {
-        return (bool) preg_match('/^\s*(?:لو سمحت\s+)?(?:(?:اريد|ابغي|ابغا|اشتي|اكلم|احتاج)\s+(?:اكلم\s+)?(?:موظف|انسان)|(?:حولني|وصلني)\s+(?:الي\s+|مع\s+)?(?:الدعم|موظف)|موظف الان)/u', $text);
+        return (bool) preg_match('/^\s*(?:لو سمحت\s+)?(?:(?:اريد|ابغى|ابغي|ابغا|اشتي|اكلم|احتاج)\s+(?:اكلم\s+)?(?:موظف|انسان)|(?:حولني|وصلني)\s+(?:الي\s+|مع\s+)?(?:الدعم|موظف)|موظف الان)/u', $text);
     }
 
     private function reportsUnresolved(string $text): bool
@@ -195,30 +193,79 @@ class SupportHelpService
             default => $question->body,
         };
         $answer = null;
-        if (!$this->requestsStaff($normalized) && (!$lastAnswer || !$this->reportsUnresolved($normalized))) {
-            if (!DB::table('support_case_files')->where('support_case_message_id', $question->id)->exists()) {
-                $answer = $this->tryAnswer($user, $questionText, $previousCalculation);
-            }
-            if ($answer === null && ($lastAnswer?->body !== self::CLARIFY
-                || preg_match('/^\s*(?:تمام|حسنا|شكرا|نعم|لا)\s*[.!؟?]?\s*$/u', $normalized))) {
-                $answer = ['body' => self::CLARIFY, 'destination' => null];
-            }
+        if (preg_match('/^\s*(?:انحلت|تم الحل|تمام|شكرا|تسلم)\s*[!.؟?]?\s*$/u', $normalized)) {
+            $answer = ['body' => 'حياك. أنا هنا إذا احتجت مساعدة ثانية.', 'destination' => null];
+        } elseif (!$this->requestsStaff($normalized) && !$this->reportsUnresolved($normalized)) {
+            $attached = DB::table('support_case_files')->where('support_case_message_id', $question->id)->exists();
+            $answer = $attached ? null : $this->tryAnswer($user, $questionText, $previousCalculation);
+            $answer ??= $this->modelAnswer($case, $question, $user, $attached);
+            $answer ??= ['body' => self::CLARIFY, 'destination' => null, 'clarify' => true];
         }
 
         return DB::transaction(function () use ($case, $question, $answer): SupportCase {
             $locked = SupportCase::query()->lockForUpdate()->findOrFail($case->id);
             if ($locked->channel !== 'assistant' || (int) $locked->messages()->max('id') !== (int) $question->id) return $locked;
             if ($answer === null) return $this->transferLocked($locked);
+            $needsMore = ($answer['clarify'] ?? false) || in_array($answer['body'],
+                [self::ASK_AMOUNT, self::ASK_RATE, self::ASK_VALUES, self::ASK_LISTING, self::ASK_PURPOSE], true);
+            $unresolved = $needsMore ? (int) $locked->assistant_unresolved_turns + 1 : 0;
+            if ($unresolved > 1) return $this->transferLocked($locked);
+
             $this->addAssistantMessage($locked, $answer['body'], $answer['destination']);
-            $locked->forceFill(['last_activity_at' => now()])->save();
+            $locked->forceFill(['last_activity_at' => now(), 'assistant_unresolved_turns' => $unresolved])->save();
 
             return $locked;
         });
     }
 
+    private function modelAnswer(SupportCase $case, SupportCaseMessage $question, User $user, bool $attached): ?array
+    {
+        if (!$this->gemini->available()) return null;
+        $image = $attached ? $this->files->assistantImage($question) : null;
+        if ($attached && !$image) return null;
+
+        $context = $case->messages()->reorder()->where('id', '<', $question->id)
+            ->whereIn('actor_role', ['requester', 'assistant'])->where('is_internal', false)
+            ->latest('id')->limit(5)->get(['actor_role', 'body'])->reverse()
+            ->map(fn (SupportCaseMessage $message) => [$message->actor_role, mb_substr($message->body, 0, 380)])
+            ->values()->all();
+        $input = [
+            'question' => mb_substr($question->body, 0, 1400), 'conversation' => $context,
+            'knowledge' => array_map(fn (array $topic) => $topic[1], self::FAQ),
+            'sai_percent_options' => [
+                'sale' => $this->sai->policy($user, 'sale', 2)['allowed_rate_percents'],
+                'rent' => $this->sai->policy($user, 'rent', 2)['allowed_rate_percents'],
+            ],
+        ];
+        $schema = ['type' => 'object', 'properties' => [
+            'state' => ['type' => 'string', 'enum' => ['answer', 'clarify', 'unresolved']],
+            'body' => ['type' => 'string'],
+            'topic' => ['type' => 'string', 'enum' => [...array_keys(self::FAQ), 'none']],
+        ], 'required' => ['state', 'body', 'topic']];
+        $instruction = <<<'INSTRUCTION'
+You provide concise Arabic customer support for Aqer Yemen. The supplied knowledge and rates are authoritative.
+If a screenshot is attached, read visible app labels or error text and use it to identify the user's step. Do not quote personal information or verification codes.
+Answer how to carry out the step when the verified facts suffice. Ask one targeted clarification if a relevant detail is missing. Mark unresolved for unknown procedures, failed troubleshooting, disputes, requests for support staff, or actions requiring account access.
+Do not guess rules, deadlines, costs, or account state, promise decisions, or include URLs. Choose an applicable knowledge topic for navigation, or none.
+INSTRUCTION;
+        try {
+            $result = $image
+                ? $this->gemini->objectWithImage($instruction, $input, $schema, $image)
+                : $this->gemini->object($instruction, $input, $schema);
+        } catch (HttpResponseException) {
+            return null;
+        }
+        $state = $result['state'] ?? null;
+        $body = is_string($result['body'] ?? null) ? trim($result['body']) : '';
+        $topic = $result['topic'] ?? 'none';
+        if (!in_array($state, ['answer', 'clarify'], true) || $body === '' || mb_strlen($body) > 1900 || !is_string($topic)) return null;
+
+        return ['body' => $body, 'destination' => self::FAQ[$topic][2] ?? null, 'clarify' => $state === 'clarify'];
+    }
+
     public function handoff(SupportCase $case, User $user): SupportCase
     {
-        abort_unless((int) $case->requester_user_id === (int) $user->id, 404);
+        abort_unless((int) $case->requester_user_id === (int) $user->id && $case->visibleToRequester(), 404);
 
         return DB::transaction(function () use ($case): SupportCase {
             $locked = SupportCase::query()->lockForUpdate()->findOrFail($case->id);

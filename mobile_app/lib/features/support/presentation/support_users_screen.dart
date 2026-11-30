@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
 import '../../../core/widgets/app_components.dart';
@@ -10,6 +9,8 @@ import '../../account/data/access_control_repository.dart';
 import '../../account/domain/access_models.dart';
 import '../data/support_repository.dart';
 import '../domain/support_models.dart';
+
+import 'support_customer_chat_screen.dart';
 
 class SupportUsersScreen extends ConsumerWidget {
   const SupportUsersScreen({super.key});
@@ -76,7 +77,11 @@ class _SupportUsersScreenState extends ConsumerState<_SupportUsersBody> {
         context: context, ref: ref,
         builder: (_) => _UserContextDialog(contextData: data),
       );
-      if (mounted && caseId != null) context.push('/admin/support?case=$caseId');
+      if (mounted && caseId != null) {
+        await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => SupportCustomerChatScreen(caseId: caseId),
+        ));
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -167,12 +172,12 @@ class _UserContextDialog extends StatelessWidget {
                   const Text('على الحساب مستحقات للمنصة'),
                 const Divider(height: 24),
                 Text(
-                    'محادثات دعم: ${contextData.counts['tickets'] ?? 0} • بلاغات: ${contextData.counts['reports'] ?? 0} • مفتوحة: ${contextData.counts['open'] ?? 0}',
+                    'محادثات دعم: ${contextData.counts['tickets'] ?? 0} • مفتوحة: ${contextData.counts['open'] ?? 0}',
                     style: const TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 8),
                 if (contextData.cases.isNotEmpty)
                   const Text(
-                    'افتح محادثة الدعم أو البلاغ للاطلاع على الإجراءات المسموحة لك.',
+                    'اختر محادثة الدعم للاطلاع على تفاصيلها.',
                   ),
                 ...contextData.cases.map((item) => ListTile(
                     contentPadding: EdgeInsets.zero,

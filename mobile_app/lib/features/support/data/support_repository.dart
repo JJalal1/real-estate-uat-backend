@@ -64,9 +64,6 @@ class SupportRepository {
   Future<SupportCaseDetails> handoff(int caseId) =>
       _casePost('/support/cases/$caseId/handoff');
 
-  Future<SupportCaseDetails> reportDecision(int caseId, String decision, String reason) =>
-      _casePost('/admin/support/cases/$caseId/report-decision',
-          data: {'decision': decision, 'reason': reason.trim()});
 
   Future<SupportCaseDetails> reviewListingDecision(
     int listingId, String body, String clientKey, {String? attachment}
@@ -81,6 +78,18 @@ class SupportRepository {
 
   Future<Map<String, dynamic>> publicationHold(int caseId) =>
       _interactionData('/support/publication-holds/$caseId');
+
+  Future<Map<String, dynamic>> moderationNotice(int id) =>
+      _interactionData('/support/moderation/$id');
+
+  Future<void> restorePublication(int caseId, String reason) async {
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    final options = await _sessionOptions();
+    _verifySession(epoch);
+    await _dio.post<void>('/admin/support/cases/$caseId/restore-publication',
+      data: {'reason': reason.trim()}, options: options);
+    _verifySession(epoch);
+  }
 
   Future<Map<String, dynamic>> suggestReply(int caseId) =>
       _interactionData('/admin/support/cases/$caseId/suggestion');

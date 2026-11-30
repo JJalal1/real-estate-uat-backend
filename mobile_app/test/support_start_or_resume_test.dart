@@ -163,7 +163,7 @@ Future<void> _openSupport(
     container: container,
     child: MaterialApp.router(routerConfig: router),
   ));
-  if (initialLocation == '/support') await tester.tap(find.text('محادثات الدعم'));
+  if (initialLocation == '/support') await tester.tap(find.text('سجل المحادثات'));
   await tester.pumpAndSettle();
 }
 
@@ -227,7 +227,7 @@ void main() {
     await _send(tester, 'أول رسالة للمحادثة الجديدة');
     expect(api.sends, hasLength(2));
     expect(api.sends.last.path, '/support/interactions');
-    expect(api.sends.last.data, containsPair('channel', 'human'));
+    expect(api.sends.last.data, containsPair('channel', 'assistant'));
     expect(find.text('أول رسالة للمحادثة الجديدة'), findsOneWidget);
     await _tap(tester, find.byTooltip('Back'));
     expect(find.text('المحادثة الجديدة'), findsOneWidget);

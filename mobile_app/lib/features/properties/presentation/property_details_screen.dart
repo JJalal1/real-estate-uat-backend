@@ -469,8 +469,7 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
       final receipt = await repository.report(targetType: 'listing', targetId: property.id,
         reason: result.reason, details: result.details, attachment: result.attachment);
       if (mounted && scope.isCurrent) {
-        await showReportReceipt(context, ref: ref, caseId: receipt.id, reference: receipt.reference,
-        alreadyReceived: receipt.alreadyReceived);
+        showReportReceipt(context, alreadyReceived: receipt);
       }
     } catch (error) {
       if (mounted && scope.isCurrent) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(error))));

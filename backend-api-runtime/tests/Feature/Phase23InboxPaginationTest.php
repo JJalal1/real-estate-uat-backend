@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\ConversationReport;
 use App\Models\MessageThread;
 use App\Models\MessageThreadParticipant;
 use App\Models\PrivateMessage;
@@ -160,57 +159,10 @@ class Phase23InboxPaginationTest extends TestCase
         $this->withHeaders($headers)->getJson('/api/notifications/unread-count')->assertOk()->assertJsonPath('data.count', 200);
     }
 
-    public function test_report_pages_keep_filter_and_permission_without_opening_private_content(): void
-    {
-        [$reporter, $regularHeaders] = $this->user('reporter');
-        [$other] = $this->user('report-other');
-        [, $agentHeaders] = $this->user('report-agent', ['support_agent']);
-        $thread = $this->thread($reporter, $other, 'reported');
-        $this->message($thread, $other, 'Private content must not enter the queue');
-        $rows = [];
-        foreach (range(1, 201) as $index) {
-            // One active report is permitted per thread and reporter.
-            $reportedThread = $index === 1 ? $thread : $this->thread($reporter, $other, 'reported-'.$index);
-            $rows[] = ['thread_id' => $reportedThread->id, 'reporter_user_id' => $reporter->id,
-                'reporter_name_snapshot' => $reporter->name, 'reason_code' => 'other',
-                'details' => 'Synthetic private report details', 'status' => 'open',
-                'created_at' => '2026-01-01 12:00:00', 'updated_at' => '2026-01-01 12:00:00'];
-        }
-        foreach (array_chunk($rows, 100) as $chunk) {
-            DB::table('conversation_reports')->insert($chunk);
-        }
-        $ids = ConversationReport::query()->latest('id')->pluck('id')->all();
-        ConversationReport::query()->create(array_replace($rows[0], ['status' => 'resolved']));
-        $this->withHeaders($agentHeaders)->getJson('/api/admin/messages/reports?status=open')
-            ->assertOk()->assertJsonCount(200, 'data')->assertJsonPath('meta.per_page', 200)
-            ->assertJsonPath('meta.total', 201)->assertJsonPath('data.0.id', $ids[0]);
-        $this->withHeaders($agentHeaders)->getJson('/api/admin/messages/reports?status=open&page=2')
-            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $ids[200]);
-        $received = [];
-        foreach ([1, 2] as $page) {
-            $data = $this->withHeaders($agentHeaders)
-                ->getJson('/api/admin/messages/reports?status=open&per_page=40&page='.$page)
-                ->assertOk()->assertJsonPath('meta.last_page', 6)->json('data');
-            foreach ($data as $report) {
-                $this->assertArrayNotHasKey('messages', $report);
-                $this->assertArrayNotHasKey('details', $report);
-                $this->assertSame('open', $report['status']);
-            }
-            $received = array_merge($received, array_column($data, 'id'));
-            $this->withHeaders($regularHeaders)->getJson('/api/admin/messages/reports?per_page=40&page='.$page)
-                ->assertForbidden();
-        }
-        $this->assertSame(array_slice($ids, 0, 80), $received);
-        $this->withHeaders($agentHeaders)->getJson('/api/admin/messages/reports?status=resolved&per_page=40')
-            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('meta.total', 1);
-        $this->withHeaders($agentHeaders)->getJson('/api/admin/messages/reports/'.$ids[0].'/content')->assertForbidden();
-        $this->assertDatabaseCount('private_message_access_events', 0);
-    }
-
     public function test_pagination_is_bounded_and_rejects_malformed_queries(): void
     {
         [, $headers] = $this->user('validation-agent', ['support_agent']);
-        foreach (['/api/messages/threads' => 250, '/api/notifications' => 200, '/api/admin/messages/reports' => 200] as $url => $limit) {
+        foreach (['/api/messages/threads' => 250, '/api/notifications' => 200] as $url => $limit) {
             foreach (['page=0' => 'page', 'page=abc' => 'page', 'page[]=1' => 'page',
                 'per_page=0' => 'per_page', 'per_page='.($limit + 1) => 'per_page',
                 'per_page=1.5' => 'per_page'] as $query => $field) {
@@ -223,13 +175,11 @@ class Phase23InboxPaginationTest extends TestCase
         }
         $this->withHeaders($headers)->getJson('/api/messages/threads?unread_only=invalid')
             ->assertUnprocessable()->assertJsonValidationErrors('unread_only');
-        $this->withHeaders($headers)->getJson('/api/admin/messages/reports?status=invalid')
-            ->assertUnprocessable()->assertJsonValidationErrors('status');
     }
 
     public function test_guest_and_inactive_accounts_cannot_read_any_inbox_page(): void
     {
-        $urls = ['/api/messages/threads', '/api/notifications', '/api/admin/messages/reports'];
+        $urls = ['/api/messages/threads', '/api/notifications'];
         foreach ($urls as $url) {
             $this->getJson($url.'?page=2&per_page=40')->assertUnauthorized();
         }

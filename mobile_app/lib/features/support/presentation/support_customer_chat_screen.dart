@@ -214,6 +214,32 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
     await _mutate((repo) => repo.setStatus(widget.caseId, status));
   }
 
+  Future<void> _restorePublication() async {
+    var reason = '';
+    final confirmed = await showActorDialog<bool>(context: context, ref: ref, builder: (dialog) => AlertDialog(
+      scrollable: true,
+      title: const Text('رفع إيقاف النشر'),
+      content: TextField(maxLength: 2000, maxLines: 3,
+        decoration: const InputDecoration(labelText: 'السبب الذي سيصل لصاحب الحساب'),
+        onChanged: (value) => reason = value.trim()),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+        FilledButton(onPressed: () {
+          if (reason.length >= 3) Navigator.pop(dialog, true);
+        }, child: const Text('رفع الإيقاف')),
+      ],
+    ));
+    if (confirmed != true || !_current) return;
+    try {
+      await ref.read(supportRepositoryProvider).restorePublication(widget.caseId, reason);
+      if (mounted && _current) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم رفع إيقاف النشر.')));
+      }
+    } catch (error) {
+      if (_current) _reportError(error);
+    }
+  }
+
   Future<void> _suggestReply() async {
     if (_mutating || !_current) return;
     setState(() => _mutating = true);
@@ -276,11 +302,15 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
                   case 'refresh': unawaited(_refresh());
                   case 'note': unawaited(_addNote());
                   case 'suggest': unawaited(_suggestReply());
+                  case 'restore_publication': unawaited(_restorePublication());
                   default: unawaited(_setStatus(action));
                 }
               },
               itemBuilder: (_) => [
                 const PopupMenuItem(value: 'refresh', child: Text('تحديث المحادثة')),
+                if (details.summary.targetType == 'publication_hold' &&
+                    ref.read(authControllerProvider).asData?.value?.hasPermission('users.manage_status') == true)
+                  const PopupMenuItem(value: 'restore_publication', child: Text('رفع إيقاف النشر')),
                 if (canReply) ...[
                   const PopupMenuItem(value: 'suggest', child: Text('اقتراح رد')),
                   const PopupMenuItem(value: 'note', child: Text('ملاحظة داخلية')),

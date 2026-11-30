@@ -19,7 +19,7 @@ class UatSupportManagerAgentWorkflowApiTest extends TestCase
         [, $agentHeaders]=$this->user('direct-agent@example.test','+967744410002',['support_agent']);
         $case=$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
             'channel' => 'human',
-            'body' => 'يجب إنشاء مهمة الدعم فور إنشاء الطلب دون انتظار فتح الوارد.',
+            'body' => 'أريد أكلم موظف. يجب إنشاء مهمة الدعم فور إنشاء الطلب دون انتظار فتح الوارد.',
             'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertCreated();
         $caseId=(int)$case->json('data.id');
@@ -34,7 +34,7 @@ class UatSupportManagerAgentWorkflowApiTest extends TestCase
         [, $managerHeaders]=$this->user('escalate-manager@example.test','+967744410013',['super_admin']);
         $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
             'channel' => 'human',
-            'body' => 'حالة تحتاج قرار إداري استثنائي فقط.',
+            'body' => 'أريد أكلم موظف. حالة تحتاج قرار إداري استثنائي فقط.',
             'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertCreated()->json('data.id');
         $task=SupportTask::query()->where('source_type','support_ticket')->where('source_id',$caseId)->firstOrFail();
@@ -57,7 +57,7 @@ class UatSupportManagerAgentWorkflowApiTest extends TestCase
         [$manager,$managerHeaders]=$this->user('mode-manager@example.test','+967744410022',['platform_admin']);
         $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
             'channel' => 'human',
-            'body' => 'المشرف يستلم المهام عبر وضع العمل كموظف دعم.',
+            'body' => 'أريد أكلم موظف. المشرف يستلم المهام عبر وضع العمل كموظف دعم.',
             'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertCreated()->json('data.id');
         $task=SupportTask::query()->where('source_id',$caseId)->where('source_type','support_ticket')->firstOrFail();
@@ -76,7 +76,7 @@ class UatSupportManagerAgentWorkflowApiTest extends TestCase
         $membership->update(['is_available' => false, 'capacity' => 3]);
         $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
             'channel' => 'human',
-            'body' => 'اختبار حالة توفر الموظف والحد التشغيلي.',
+            'body' => 'أريد أكلم موظف. اختبار حالة توفر الموظف والحد التشغيلي.',
             'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertCreated()->json('data.id');
         $task=SupportTask::query()->where('source_id',$caseId)->where('source_type','support_ticket')->firstOrFail();

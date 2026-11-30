@@ -92,7 +92,7 @@ class UatAdminSupportWorkspaceApiTest extends TestCase
         [, $requesterHeaders]=$this->user('workspace-requester@example.test','+967733330004');
         $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
             'channel' => 'human',
-            'body' => 'أحتاج مساعدة من فريق الدعم في هذه الحالة.',
+            'body' => 'أريد أكلم موظف. أحتاج مساعدة من فريق الدعم في هذه الحالة.',
             'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertCreated()->json('data.id');
 
@@ -114,7 +114,7 @@ class UatAdminSupportWorkspaceApiTest extends TestCase
         [, $requesterHeaders]=$this->user('workspace-requester2@example.test','+967733330007');
         $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
             'channel' => 'human',
-            'body' => 'اختبار إسناد التذكرة وإعادة فتحها من مشرف المنصة.',
+            'body' => 'أريد أكلم موظف. اختبار إسناد التذكرة وإعادة فتحها من مشرف المنصة.',
             'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertCreated()->json('data.id');
 

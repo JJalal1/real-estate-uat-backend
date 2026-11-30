@@ -21,7 +21,7 @@ void main() {
       'lib/features/messages/domain/notification_destination.dart',
     ).readAsStringSync();
     final support = File(
-      'lib/features/support/presentation/support_center_screen.dart',
+      'lib/router/app_router.dart',
     ).readAsStringSync();
 
     expect(
@@ -36,6 +36,7 @@ void main() {
       'account_verification',
       'support_case',
       'support_task',
+      'support_moderation',
       'viewing_booking',
       'property',
       'service_order',
@@ -48,8 +49,8 @@ void main() {
     }
 
     expect(destinations, contains("'/support?case=\${item.entityId}'"));
-    expect(support, contains('final int? initialCaseId;'));
-    expect(support, contains('await _showDetails(initialCaseId);'));
+    expect(support, contains('caseId: caseId'));
+    expect(support, contains("path: '/support/moderation/:id'"));
   });
   test('property exposes explicit authorized call and chat while conversation calls stay tracked', () {
     final details = File(

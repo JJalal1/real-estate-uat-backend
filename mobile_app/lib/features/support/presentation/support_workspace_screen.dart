@@ -8,6 +8,8 @@ import '../../../core/widgets/app_components.dart';
 import '../../account/data/auth_controller.dart';
 import '../data/support_repository.dart';
 import '../domain/support_models.dart';
+import 'support_staff_messages.dart';
+import 'support_tasks_screen.dart';
 
 final _supportSummaryProvider = FutureProvider.autoDispose.family<SupportAdminSummary, int>(
   (ref, actor) => ref.watch(supportRepositoryProvider).adminSummary(),
@@ -76,18 +78,20 @@ class SupportWorkspaceScreen extends ConsumerWidget {
                 Card(
                   clipBehavior: Clip.antiAlias,
                   child: Column(children: [
-                    _row(
-                        context,
-                        Icons.support_agent_outlined,
-                        'محادثات الدعم والبلاغات',
-                        'الرد، الحالة، الملاحظات الداخلية والإسناد حسب الصلاحية.',
-                        '/admin/support'),
-                    _row(
-                        context,
-                        Icons.report_outlined,
-                        'البلاغات',
-                        'بلاغات الإعلانات والتعليقات والتقييمات والتحويل لمسؤول أعلى.',
-                        '/admin/support?kind=report'),
+                    ListTile(
+                      leading: const EbrokerIcon(Icons.assignment_outlined),
+                      title: const Text('المهام'),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => const SupportTasksScreen(initialScope: 'all'),
+                      )),
+                    ),
+                    ListTile(
+                      leading: const EbrokerIcon(Icons.forum_outlined),
+                      title: const Text('الرسائل'),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => const SupportMessagesScreen(),
+                      )),
+                    ),
                     if (user.hasPermission('users.view') == true ||
                         user.isPlatformOwner == true)
                       _row(
@@ -96,12 +100,6 @@ class SupportWorkspaceScreen extends ConsumerWidget {
                           'المستخدمون',
                           'البحث بالاسم أو الهاتف أو البريد ومشاهدة سياق الدعم.',
                           '/support/users'),
-                    _row(
-                        context,
-                        Icons.privacy_tip_outlined,
-                        'المحادثات المبلغ عنها',
-                        'لا تظهر المحادثات الخاصة إلا عند وجود بلاغ، وفتح المحتوى يحتاج صلاحية مستقلة.',
-                        '/admin/message-reports'),
                     if (user.hasPermission('support.view_worklog') == true ||
                         user.isPlatformOwner == true)
                       _row(

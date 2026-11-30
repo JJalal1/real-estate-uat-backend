@@ -10,8 +10,6 @@ import 'package:real_estate_mobile/features/reviews/data/listing_review_reposito
 import 'package:real_estate_mobile/features/reviews/domain/listing_duplicate_candidate.dart';
 import 'package:real_estate_mobile/features/reviews/domain/listing_review_models.dart';
 import 'package:real_estate_mobile/features/support/data/support_workspace_repository.dart';
-import 'package:real_estate_mobile/features/support/data/support_repository.dart';
-import 'package:real_estate_mobile/features/support/domain/support_models.dart';
 import 'package:real_estate_mobile/features/support/domain/support_workspace_models.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_tasks_screen.dart';
 
@@ -73,33 +71,32 @@ class _Tasks implements SupportWorkspaceRepository {
       ]);
   }
 
+  final decisions = <(int, String)>[];
+
+  @override
+  Future<Map<String, dynamic>> reportGroup(int id, {int page = 1}) async => {
+    'target': {'id': 99, 'name': 'Synthetic reported account', 'status': 'active'},
+    'total_reports': 6, 'distinct_reporters': 6, 'last_page': 1,
+    'status': completed ? 'rejected' : 'in_progress',
+    'permissions': {'decide': !completed, 'contact': !completed, 'listing': true, 'account': true},
+    'reports': [
+      {'id': 9, 'reporter_id': 26, 'reporter_name': 'Synthetic reporter',
+        'type': 'listing', 'reason': 'fraud', 'details': 'Synthetic listing evidence',
+        'property': {'id': 103, 'title': 'Synthetic listed property', 'belongs_to_target': true},
+        'files': <Object>[]},
+    ],
+    'actions': <Object>[],
+  };
+
+  @override
+  Future<void> decideReportGroup(int id, Map<String, dynamic> decision) async {
+    decisions.add((id, decision['action'] as String));
+    completed = decision['action'] == 'dismiss';
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('$invocation');
-}
-
-class _Cases implements SupportRepository {
-  _Cases(this.tasks);
-  final _Tasks tasks;
-  final decisions = <(int, String)>[];
-  SupportCaseDetails _snapshot(String status) => SupportCaseDetails.fromJson({
-    'id': 9, 'reference': 'SYNTHETIC-9', 'kind': 'report',
-    'subject': 'Synthetic conversation report', 'target_type': 'conversation_thread',
-    'target_id': 37, 'status': status, 'priority': 'normal',
-    'assigned_to_user_id': 6, 'description': 'Synthetic report for pointer regression.',
-    'requester': {'id': 26, 'name': 'Synthetic requester'},
-    'messages': <Map<String, dynamic>>[], 'events': <Map<String, dynamic>>[],
-  });
-  @override
-  Future<SupportCaseDetails> adminDetails(int id) async => _snapshot(tasks.completed ? 'dismissed' : 'in_progress');
-  @override
-  Future<SupportCaseDetails> reportDecision(int id, String decision, String reason) async {
-    decisions.add((id, decision));
-    tasks.completed = true;
-    return _snapshot('dismissed');
-  }
-  @override
-  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError('$invocation');
 }
 
 class _Reviews implements ListingReviewRepository {
@@ -139,12 +136,11 @@ class _Reviews implements ListingReviewRepository {
 }
 
 Future<ProviderContainer> _openTasks(
-    WidgetTester tester, _Reviews reviews, {_Tasks? tasks, _Cases? cases}) async {
+    WidgetTester tester, _Reviews reviews, {_Tasks? tasks}) async {
   final container = ProviderContainer(overrides: [
     authControllerProvider.overrideWith(_Actor.new),
     supportWorkspaceRepositoryProvider.overrideWithValue(tasks ?? _Tasks()),
     listingReviewRepositoryProvider.overrideWithValue(reviews),
-    if (cases != null) supportRepositoryProvider.overrideWithValue(cases),
   ]);
   await container.read(authControllerProvider.future);
   await tester.pumpWidget(UncontrolledProviderScope(
@@ -162,23 +158,23 @@ void main() {
   testWidgets('report decision requires an explanation and targets the owned case',
       (tester) async {
     final tasks = _Tasks(report: true);
-    final cases = _Cases(tasks);
-    final container = await _openTasks(tester, _Reviews(), tasks: tasks, cases: cases);
+    final container = await _openTasks(tester, _Reviews(), tasks: tasks);
     addTearDown(container.dispose);
     await tester.ensureVisible(find.text('فتح'));
     await tester.tap(find.text('فتح'));
     await tester.pumpAndSettle();
-    expect(find.text('Synthetic conversation report'), findsOneWidget);
-    await tester.ensureVisible(find.text('رفض البلاغ'));
-    await tester.tap(find.text('رفض البلاغ'));
+    expect(find.text('Synthetic reported account'), findsOneWidget);
+    await tester.ensureVisible(find.text('رفض البلاغات'));
+    await tester.tap(find.text('رفض البلاغات'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('حفظ'));
     await tester.pumpAndSettle();
-    expect(cases.decisions, isEmpty);
+    expect(tasks.decisions, isEmpty);
     await tester.enterText(find.byType(TextField), 'البلاغ لا يتضمن مخالفة.');
+    await tester.pump();
     await tester.tap(find.text('حفظ'));
     await tester.pumpAndSettle();
-    expect(cases.decisions, [(9, 'dismiss')]);
+    expect(tasks.decisions, [(700, 'dismiss')]);
     expect(tester.takeException(), isNull);
   });
 

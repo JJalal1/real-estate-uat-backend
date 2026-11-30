@@ -33,7 +33,8 @@ import 'package:real_estate_mobile/features/account/presentation/complete_profil
 import 'package:real_estate_mobile/features/account/presentation/forgot_password_screen.dart';
 import 'package:real_estate_mobile/features/account/presentation/phone_verification_screen.dart';
 import 'package:real_estate_mobile/features/account/presentation/broker_account_verification_screen.dart';
-import 'package:real_estate_mobile/features/messages/presentation/conversation_reports_screen.dart';
+import 'package:real_estate_mobile/features/support/domain/support_workspace_models.dart';
+import 'package:real_estate_mobile/features/support/presentation/support_report_task_screen.dart';
 import 'package:real_estate_mobile/features/regions/presentation/regions_management_screen.dart';
 import 'package:real_estate_mobile/features/regions/presentation/platform_regions_screen.dart';
 
@@ -90,14 +91,19 @@ class _Harness {
         '/account-verification'=>{'user_id':1,'type':'broker','status':'rejected','documents':<Object>[]},
         '/broker/account-verification'=>{'user_id':1,'name':'Synthetic broker','status':'rejected',
           'note':'Private broker review A','documents':<Object>[]},
-        '/admin/messages/reports'=><Object>[{'id':7,'thread_id':4,'reporter_name':'Synthetic reporter',
-          'property_title':'Private report A','status':'open','reason_code':'other'}],
+        '/admin/workspace/tasks/7/reports'=>{
+          'target': {'id': 17, 'name': 'Private report A', 'status': 'active'},
+          'permissions': {'decide': true, 'conversation': true},
+          'page': 1, 'last_page': 1, 'status': 'in_progress',
+          'distinct_reporters': 6, 'total_reports': 6,
+          'actions': <Object>[], 'reports': <Object>[],
+        },
         '/admin/messages/reports/7/content'=>{'report':{'id':7,'thread_id':4},'messages':<Object>[
           {'id':1,'sender_name':'Synthetic author','body':'Private reported message A'}]},
         _=><Object>[],
       };
       handler.resolve(Response<Map<String,dynamic>>(requestOptions:request,statusCode:200,data:{'data':data,
-        if(const ['/admin/account-verifications','/admin/messages/reports'].contains(request.path)) 'meta':{'current_page':1,'last_page':1,'total':(data as List).length}}));
+        if(const ['/admin/account-verifications'].contains(request.path)) 'meta':{'current_page':1,'last_page':1,'total':(data as List).length}}));
     }));
     container=ProviderContainer(overrides:[authControllerProvider.overrideWith(()=>account),
       authRepositoryProvider.overrideWithValue(credentials),dioProvider.overrideWithValue(dio),
@@ -172,7 +178,9 @@ void main(){
         final page=switch(kind){'profile'=>const ProfileScreen(),'completion'=>const CompleteProfileScreen(),
           'broker'=>const BrokerAccountVerificationScreen(),'admin-access'=>const AccessControlScreen(),
           'admin-accounts'=>const GeneralManagerAccountsScreen(),'admin-verification'=>const AccountVerificationAdminScreen(),
-          'admin-broker'=>const BrokerVerificationAdminScreen(),_=>const ConversationReportsScreen()};
+          'admin-broker'=>const BrokerVerificationAdminScreen(),_=>SupportReportTaskScreen(task: SupportTaskItem.fromJson({
+          'id': 7, 'source_type': 'report', 'source_id': 1, 'subject': 'بلاغات', 'status': 'in_progress',
+        }))};
         final h=await _mount(tester,page);
         final privateText=switch(kind){'profile'=>'أحمد علي محمد صالح','completion'=>'Private completion A',
           'broker'=>'Private broker review A','reports'=>'Private report A',_=>'Private administrative user A'};
@@ -264,7 +272,9 @@ void main(){
       expect(h.recentAttempts,greaterThan(before));expect(find.text('ما شاهدت عقارات بعد'),findsOneWidget);expect(tester.takeException(),isNull);
     });
   }
-  for(final entry in <String,Widget Function()>{'reports':()=>const ConversationReportsScreen(),
+  for(final entry in <String,Widget Function()>{'reports':()=>SupportReportTaskScreen(task: SupportTaskItem.fromJson({
+          'id': 7, 'source_type': 'report', 'source_id': 1, 'subject': 'بلاغات', 'status': 'in_progress',
+        })),
     'broker':()=>const BrokerAccountVerificationScreen(),'regions':()=>const RegionsManagementScreen(),
     'platform-regions':()=>const PlatformRegionsScreen()}.entries){for(final large in [false,true]){
     testWidgets('${entry.key} first network failure has visible friendly error and a working retry large=$large',(tester) async {

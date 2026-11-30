@@ -33,18 +33,17 @@ class SupportHelpScreen extends ConsumerWidget {
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            _option('الأسئلة الشائعة', Icons.help_outline,
-                () => _open(context, const _SupportFaqScreen())),
             _option(
-                'اسأل المساعد الذكي',
-                Icons.auto_awesome_outlined,
-                () => _open(context,
-                    const SupportHelpConversationScreen(channel: 'assistant'))),
-            _option(
-                'محادثات الدعم',
+                'التواصل مع الدعم',
                 Icons.support_agent_outlined,
+                () => _open(context, const SupportHelpConversationScreen())),
+            _option(
+                'سجل المحادثات',
+                Icons.history_outlined,
                 () => context.push('/support?view=cases'),
                 unread: unread),
+            _option('الأسئلة الشائعة', Icons.help_outline,
+                () => _open(context, const _SupportFaqScreen())),
           ],
         ),
       );
@@ -128,7 +127,7 @@ class _SupportFaqScreenState extends ConsumerState<_SupportFaqScreen> {
 
 class SupportHelpConversationScreen extends ConsumerStatefulWidget {
   const SupportHelpConversationScreen(
-      {super.key, this.caseId, this.channel = 'human', this.listingId});
+      {super.key, this.caseId, this.channel = 'assistant', this.listingId});
 
   final int? caseId;
   final String channel;
@@ -173,10 +172,13 @@ class _SupportHelpConversationScreenState
   Future<void> _restorePending() async {
     var source = _draftId;
     var row = await _draftStore.read('outbox', source, private: true);
-    if (row == null && widget.caseId == null && widget.listingId == null && widget.channel == 'human' &&
+    if (row == null && widget.caseId == null && widget.listingId == null &&
         mounted && _isCurrent) {
-      source = '${_draftPrefix}ticket';
-      row = await _draftStore.read('outbox', source, private: true);
+      for (final previous in ['human', 'ticket']) {
+        source = '$_draftPrefix$previous';
+        row = await _draftStore.read('outbox', source, private: true);
+        if (row != null || !mounted || !_isCurrent) break;
+      }
     }
     if (!mounted || !_isCurrent || row == null || _composer.text.isNotEmpty) return;
     if (row['body'] is! String || row['key'] is! String) return;
@@ -282,7 +284,10 @@ class _SupportHelpConversationScreenState
       .showSnackBar(SnackBar(content: Text(message)));
 
   Future<void> _send() async {
-    final body = _composer.text.trim();
+    final text = _composer.text.trim();
+    final body = text.isEmpty && _attachment != null
+        ? 'أحتاج مساعدة في المرفق.'
+        : text;
     if (body.length < 2) {
       _show('اكتب رسالتك أولًا.');
       return;
@@ -367,12 +372,8 @@ class _SupportHelpConversationScreenState
     if (!_isCurrent) return const SizedBox.shrink();
     final data = _case;
     final summary = data?.summary;
-    final assistant = (summary?.channel ?? widget.channel) == 'assistant';
-    final title = assistant
-        ? 'المساعد الذكي'
-        : summary?.kind == 'report'
-            ? summary!.subject
-            : 'الدعم';
+    final assistant = (summary?.channel ?? (widget.listingId == null ? widget.channel : 'human')) == 'assistant';
+    const title = 'التواصل مع الدعم';
     final linkedListing = (summary?.targetType == 'listing' && summary?.kind != 'report')
         ? summary?.targetId
         : widget.listingId;
@@ -391,6 +392,11 @@ class _SupportHelpConversationScreenState
                       title: Text('إعلان رقم $linkedListing'),
                       trailing: const Icon(Icons.chevron_left),
                       onTap: () => context.push('/support/listing-decision/$linkedListing'),
+                    ),
+                  if (summary == null && assistant)
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+                      child: Text('يرد عليك المساعد الذكي أولًا. تقدر ترسل لقطة شاشة، وإذا احتجت موظفًا تستمر المحادثة نفسها مع مركز الدعم.'),
                     ),
                   if (summary != null)
                     Padding(
@@ -449,7 +455,7 @@ class _SupportHelpConversationScreenState
                           : () => _change((repo) => repo.handoff(summary.id), onSuccess: () {
                               ref.read(unreadInboxRevisionProvider.notifier).state++;
                             }),
-                      child: const Text('ما انحلت المشكلة · حوّلني للدعم'),
+                      child: const Text('تواصل مع موظف الدعم'),
                     ),
                   if (summary?.isClosed != true) ...[
                     if (_pending && !sending)
@@ -500,9 +506,10 @@ class _SupportHelpConversationScreenState
 
 class SupportDecisionScreen extends ConsumerStatefulWidget {
   const SupportDecisionScreen(
-      {super.key, required this.id, this.publicationHold = false});
+      {super.key, required this.id, this.publicationHold = false, this.moderation = false});
   final int id;
   final bool publicationHold;
+  final bool moderation;
 
   @override
   ConsumerState<SupportDecisionScreen> createState() =>
@@ -523,9 +530,9 @@ class _SupportDecisionScreenState extends ConsumerState<SupportDecisionScreen> {
 
   void _load() {
     final repository = ref.read(supportRepositoryProvider);
-    _decision = widget.publicationHold
-        ? repository.publicationHold(widget.id)
-        : repository.listingDecision(widget.id);
+    _decision = widget.moderation
+        ? repository.moderationNotice(widget.id)
+        : widget.publicationHold ? repository.publicationHold(widget.id) : repository.listingDecision(widget.id);
     _decision?.ignore();
   }
 
@@ -587,7 +594,7 @@ class _SupportDecisionScreenState extends ConsumerState<SupportDecisionScreen> {
     if (!_scope.isCurrent) return const SizedBox.shrink();
     return Scaffold(
       appBar: AppAppBar(
-          title: widget.publicationHold ? 'حالة النشر' : 'قرار الإعلان'),
+          title: widget.moderation ? 'قرار مركز الدعم' : widget.publicationHold ? 'حالة النشر' : 'قرار الإعلان'),
       body: FutureBuilder<Map<String, dynamic>>(
         future: _decision,
         builder: (context, snapshot) {
@@ -618,12 +625,13 @@ class _SupportDecisionScreenState extends ConsumerState<SupportDecisionScreen> {
             Card(
                 child: ListTile(
                     title: Text(data['title']?.toString() ?? 'الإعلان'),
-                    subtitle: widget.publicationHold ? null : Text(label))),
+                    subtitle: widget.publicationHold || widget.moderation ? null : Text(label))),
             if (data['reason'] case final String reason)
               Card(
                   child: ListTile(
                       title: Text(needsCorrection ? 'المطلوب تصحيحه' : 'سبب القرار'),
                       subtitle: Text(reason))),
+            if (data['until'] case final String deadline) ListTile(title: Text('ينتهي الإيقاف $deadline بتوقيت اليمن')),
             if (candidate is int)
               ListTile(
                   title: const Text('عرض الإعلان المشابه'),

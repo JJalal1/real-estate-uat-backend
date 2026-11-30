@@ -97,8 +97,9 @@ class Wave2AccountSafetyTest extends TestCase
         $listing=$this->publishedListing($ad,'Reported fixture');
         $payload=['target_type'=>'listing','target_id'=>$listing->id,'reason'=>'misleading','details'=>'Please review these public details.'];
         $one=$this->withHeaders($reporter)->postJson('/api/reports',$payload)->assertCreated();
-        $id=$one->json('data.id');
-        $this->withHeaders($reporter)->postJson('/api/reports',$payload)->assertStatus(409)->assertJsonPath('code','report_already_received')->assertJsonPath('data.id',$id)->assertJsonPath('data.reference',$one->json('data.reference'));
+        $one->assertJsonMissingPath('data');
+        $id=SupportCase::query()->where('kind','report')->sole()->id;
+        $this->withHeaders($reporter)->postJson('/api/reports',$payload)->assertStatus(409)->assertJsonPath('code','report_already_received')->assertJsonMissingPath('data');
         $this->assertDatabaseCount('support_cases',1);
         $this->withHeaders($ha)->getJson("/api/support/cases/$id")->assertNotFound();
         $this->assertSame('published',$listing->fresh()->status);

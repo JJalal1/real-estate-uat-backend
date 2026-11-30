@@ -1,3 +1,13 @@
+# Alazzi support and reports after UAT 1863
+
+The «التواصل مع الدعم» conversation starts with the assistant. It uses verified app guidance and current Sai choices, answers eligible listing-status questions for the owner, and can interpret an attached screenshot through the configured Gemini provider. An explicit request for staff, a failed resolution, or a second unresolved turn forwards the same conversation and its attachments to one human support task. The customer's history includes assistant and staff conversations.
+
+Reports about an account, listing, or conversation are grouped by the reported account. A task enters the shared inbox at six distinct reporters and adds later reports to the same review. The claimant sees the reports, evidence and linked listings. Private conversation evidence requires its existing permission and is audited. A reporter sees a chat once a staff member sends a message. Closing review starts a fresh count for subsequent reports.
+
+Claimants with the corresponding listing or report-account permission record a reason for each restriction. The report-account permission gives the support center the account actions in a claimed report group. Account restrictions hide the owner's public listings and stop authenticated access. Temporary restrictions expire without editing existing listing availability, account status or independent holds. The owner receives the reason in an app notice and, for account restrictions, after credential verification. The cutover retains historical reports, case messages, prior publication-hold reviews and audit events.
+
+The backend migration and matching app release are required for UAT. Production rollout and owner-signed installer acceptance are separate from source review.
+
 # Alazzi follow-up to UAT 1862
 
 Home ranks brokers and offices whose public governorate matches the selected governorate. «رؤية الكل» opens the broker directory with that same selection. Historical Sana'a city and governorate names resolve to one market.

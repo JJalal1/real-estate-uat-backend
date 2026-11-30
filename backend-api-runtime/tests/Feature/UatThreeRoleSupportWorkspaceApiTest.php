@@ -24,7 +24,7 @@ class UatThreeRoleSupportWorkspaceApiTest extends TestCase
 
         $caseId = (int) $this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
             'channel' => 'human',
-            'body' => 'A support ticket that must be claimed from the shared queue.',
+            'body' => 'أريد أكلم موظف. A support ticket that must be claimed from the shared queue.',
             'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertCreated()->json('data.id');
 
@@ -136,7 +136,7 @@ class UatThreeRoleSupportWorkspaceApiTest extends TestCase
 
         $this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
             'channel' => 'human',
-            'body' => 'Dashboard metric source.',
+            'body' => 'أريد أكلم موظف. Dashboard metric source.',
             'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertCreated();
 

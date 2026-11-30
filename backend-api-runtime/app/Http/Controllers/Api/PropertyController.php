@@ -75,7 +75,7 @@ class PropertyController extends Controller
             $page = app(\App\Services\RankedPropertyDiscoveryService::class)->page($validated,
                 max(1, (int) $request->input('page', 1)), $perPage, (string) $request->input('sort', 'latest'), $version);
             return response()->json(['data' => array_map(fn ($row) => array_merge(
-                $this->summaryData($row['property'], $request), ['discovery_match' => $row['match']]), $page['rows']),
+                $this->summaryData($row['property'], $request, knownPublic: true), ['discovery_match' => $row['match']]), $page['rows']),
                 'meta' => $page['meta']])->header('X-Aqer-Filter-Contract', '2')->header('X-Aqer-Ranked-Contract', (string) $version)
                     ->header('X-Aqer-Category-Filters', '1');
         }
@@ -97,7 +97,7 @@ class PropertyController extends Controller
 
         return response()->json([
             'data' => collect($page->items())
-                ->map(fn (Property $property) => $this->summaryData($property, $request))
+                ->map(fn (Property $property) => $this->summaryData($property, $request, knownPublic: true))
                 ->values(),
             'meta' => [
                 'current_page' => $page->currentPage(),
@@ -339,7 +339,7 @@ class PropertyController extends Controller
         }
         $listings->load('images');
         $summaries = $listings->mapWithKeys(fn (Property $listing) => [
-            $listing->getKey() => $this->summaryData($listing, $request),
+            $listing->getKey() => $this->summaryData($listing, $request, knownPublic: true),
         ]);
         $sections = array_map(
             fn (EloquentCollection $rows) => $rows->map(fn (Property $listing) => $summaries->get($listing->getKey()))->values()->all(),
@@ -396,7 +396,7 @@ class PropertyController extends Controller
             ->orderByRaw('ABS(price - ?) asc', [(float) $property->price])
             ->limit(6)
             ->get()
-            ->map(fn (Property $item) => $this->summaryData($item, $request))
+            ->map(fn (Property $item) => $this->summaryData($item, $request, knownPublic: true))
             ->values();
 
         return response()->json([

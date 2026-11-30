@@ -238,6 +238,38 @@ class SupportWorkspaceRepository {
     return _page(response.data, page);
   }
 
+  Future<Map<String, dynamic>> reportGroup(int taskId, {int page = 1}) async =>
+      await _workspaceData('GET', '/admin/workspace/tasks/$taskId/reports',
+          query: {'page': page}) as Map<String, dynamic>;
+
+  Future<int> contactReporter(int taskId, int caseId, String body, String key) async {
+    final response = await _workspaceData(
+      'POST', '/admin/workspace/tasks/$taskId/reports/$caseId/contact',
+      body: {'body': body, 'client_key': key},
+    ) as Map<String, dynamic>;
+    return _intValue(response['case_id']);
+  }
+
+  Future<void> decideReportGroup(int taskId, Map<String, dynamic> decision) async {
+    await _workspaceData('POST', '/admin/workspace/tasks/$taskId/report-decision', body: decision);
+  }
+
+  Future<Map<String, dynamic>> reportedListing(int taskId, int caseId) async =>
+      await _workspaceData('GET', '/admin/workspace/tasks/$taskId/reports/$caseId/listing')
+          as Map<String, dynamic>;
+
+  Future<List<int>> reportedListingPhoto(int taskId, int caseId, int imageId) async {
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    final options = await (_requestScope?.options() ?? _auth.requiredAuthOptions());
+    _verifyTaskSession(epoch);
+    final response = await _dio.get<List<int>>(
+      '/admin/workspace/tasks/$taskId/reports/$caseId/listing/photos/$imageId',
+      options: options.copyWith(responseType: ResponseType.bytes),
+    );
+    _verifyTaskSession(epoch);
+    return response.data ?? const [];
+  }
+
   Future<dynamic> _workspaceData(
     String method,
     String path, {

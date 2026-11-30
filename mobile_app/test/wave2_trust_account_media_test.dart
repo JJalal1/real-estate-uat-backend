@@ -14,7 +14,6 @@ import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
 import 'package:real_estate_mobile/features/account/presentation/account_safety_screen.dart';
 import 'package:real_estate_mobile/features/community/data/community_repository.dart';
-import 'package:real_estate_mobile/features/community/domain/community_models.dart';
 import 'package:real_estate_mobile/features/messages/domain/message_models.dart';
 import 'package:real_estate_mobile/features/messages/data/message_repository.dart';
 import 'package:real_estate_mobile/features/reviews/data/listing_review_repository.dart';
@@ -85,18 +84,13 @@ void main() {
     final old=MessageThreadSummary.fromJson({'id':1});expect(old.canSend,isTrue);expect(old.blockedByMe,isFalse);
     final blocked=MessageThreadSummary.fromJson({'id':1,'can_send':false,'blocked_by_me':true});expect(blocked.canSend,isFalse);expect(blocked.blockedByMe,isTrue);
   });
-  test('report receipts require a real reference and never claim success from an empty body',() {
-    expect(()=>ReportReceipt.fromJson({'id':2,'status':'open'}),throwsStateError);
-    final receipt=ReportReceipt.fromJson({'id':2,'status':'open','reference':'SUP-2'},alreadyReceived:true);
-    expect(receipt.message,contains('SUP-2'));expect(receipt.alreadyReceived,isTrue);
-  });
-  test('duplicate report response is the original own receipt; unrelated conflicts remain errors',() async {
+  test('a duplicate report gets a simple acknowledgment and unrelated conflicts remain errors',() async {
     var known = true;
     final dio=Dio();dio.interceptors.add(InterceptorsWrapper(onRequest:(options,handler)=>handler.reject(DioException(requestOptions:options, type:DioExceptionType.badResponse,
       response:Response(requestOptions:options,statusCode:409, data:{'code':known ? 'report_already_received' : 'unrelated_conflict','data':{'id':7,'reference':'SUP-7','status':'open'}})))));
     final repo=CommunityRepository(dio,_AuthOptions(dio));
     final receipt=await repo.report(targetType:'listing',targetId:1,reason:'misleading',details:'تفاصيل للمراجعة');
-    expect(receipt.reference,'SUP-7');expect(receipt.alreadyReceived,isTrue);
+    expect(receipt,isTrue);
     known=false;await expectLater(repo.report(targetType:'listing',targetId:1,reason:'misleading',details:'تفاصيل للمراجعة'),throwsA(isA<DioException>()));dio.close();
   });
   test('session-bound account operations refuse a changed identity before sending HTTP',() async {

@@ -3,6 +3,7 @@ namespace App\Services;
 
 use App\Models\ApiToken;
 use App\Models\User;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
@@ -17,6 +18,7 @@ class ApiTokenService
         return DB::transaction(function () use ($user,$request,$name): array {
         $user=User::query()->whereKey($user->id)->lockForUpdate()->first();
         abort_if(!$user || in_array($user->account_status,[User::STATUS_SUSPENDED,User::STATUS_BANNED,User::STATUS_DELETED],true),403,'هذا الحساب غير متاح.');
+        $this->requireUnrestrictedAccount($user);
         $plain = 're6_'.Str::random(80);
         $expiresAt = now()->addDays(self::TOKEN_TTL_DAYS);
 
@@ -70,6 +72,12 @@ class ApiTokenService
             return null;
         }
 
+        if ($required) {
+            $this->requireUnrestrictedAccount($user);
+        } elseif ($user->supportAccountRestriction()) {
+            return null;
+        }
+
         if ($token->last_used_at === null || $token->last_used_at->lt(now()->subMinutes(5))) {
             $token->forceFill(['last_used_at'=>now()])->save();
         }
@@ -77,6 +85,19 @@ class ApiTokenService
         $request->attributes->set('stage6_api_token_id',$token->id);
         $request->setUserResolver(fn () => $user);
         return $user;
+    }
+
+    public function requireUnrestrictedAccount(User $user): void
+    {
+        $restriction = $user->supportAccountRestriction();
+        if (!$restriction) return;
+
+        $until = $restriction->expires_at;
+        $title = $until ? 'حسابك موقوف مؤقتًا حتى '.$until->copy()->setTimezone('Asia/Aden')->format('Y-m-d H:i') : 'حسابك محظور';
+        throw new HttpResponseException(response()->json([
+            'code' => 'ACCOUNT_MODERATED', 'message' => $title.".\n".$restriction->reason,
+            'reason' => $restriction->reason, 'expires_at' => $until?->toIso8601String(),
+        ], 403));
     }
 
     public function revokeCurrent(Request $request): void

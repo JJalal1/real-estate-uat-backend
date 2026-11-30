@@ -24,9 +24,9 @@ class FinancialAwareSupportTaskService extends SupportTaskService
         return $this->financialTasks->projectPayment($payment);
     }
 
-    protected function visibleTaskQuery(User $actor, bool $actingAsAgent = false): Builder
+    protected function visibleTaskQuery(User $actor, bool $actingAsAgent = false, bool $includeReportContacts = false): Builder
     {
-        $query = parent::visibleTaskQuery($actor, $actingAsAgent);
+        $query = parent::visibleTaskQuery($actor, $actingAsAgent, $includeReportContacts);
         if (!$this->routingRefreshed) {
             $this->financialTasks->refreshUnassignedRouting();
             $this->routingRefreshed = true;

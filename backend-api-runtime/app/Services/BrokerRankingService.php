@@ -41,6 +41,7 @@ class BrokerRankingService
             ->where('status', 'approved')->whereNotNull('reviewed_at')
             ->select(['user_id', 'type', 'details->governorate as governorate', 'details->office_name as office_name']);
         $query = User::query()->where('users.account_status','active')->whereNotNull('users.phone_verified_at')
+            ->withoutSupportAccountRestriction()
             ->leftJoinSub($reviewedProfiles, 'reviewed_profile', fn ($join) => $join->on('reviewed_profile.user_id', '=', 'users.id'))
             ->where(function ($eligible) use ($brokersOnly, $includePublicIndividuals): void {
                 $eligible->whereNotNull('users.broker_enrolled_at')

@@ -25,7 +25,6 @@ import '../features/app_shell/presentation/app_shell_screen.dart';
 import '../features/broker/presentation/broker_workspaces.dart';
 import '../features/broker/presentation/broker_activity.dart';
 import '../features/broker/presentation/broker_directory.dart';
-import '../features/messages/presentation/conversation_reports_screen.dart';
 import '../features/messages/presentation/conversation_screen.dart';
 import '../features/messages/presentation/conversation_profile_navigation.dart';
 import '../features/messages/presentation/messages_screen.dart';
@@ -42,7 +41,6 @@ import '../features/properties/presentation/recent_properties_screen.dart';
 import '../features/regions/presentation/regions_management_screen.dart';
 import '../features/reviews/presentation/listing_review_screen.dart';
 import '../features/services/presentation/services_screen.dart';
-import '../features/support/presentation/support_admin_screen.dart';
 import '../features/support/presentation/support_center_screen.dart';
 import '../features/support/presentation/support_help_screen.dart';
 import '../features/support/presentation/support_staff_messages.dart';
@@ -258,8 +256,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/admin/message-reports',
-        builder: (context, state) =>
-            const Stage6AuthGate(child: ConversationReportsScreen()),
+        redirect: (_, __) => '/support/workspace',
       ),
       GoRoute(path: '/bookings', redirect: (_, __) => '/messages'),
       GoRoute(
@@ -281,6 +278,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
         return id > 0 ? Stage6AuthGate(child: SupportDecisionScreen(id: id)) : const _RouteErrorScreen();
       }),
+      GoRoute(path: '/support/moderation/:id', builder: (context, state) {
+        final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+        return id > 0 ? Stage6AuthGate(child: SupportDecisionScreen(id: id, moderation: true))
+            : const _RouteErrorScreen();
+      }),
       GoRoute(path: '/support/publication-hold/:id', builder: (context, state) {
         final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
         return id > 0 ? Stage6AuthGate(child: SupportDecisionScreen(id: id, publicationHold: true))
@@ -301,12 +303,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       }),
       GoRoute(
         path: '/admin/support',
-        builder: (context, state) => Stage6AuthGate(
-          child: SupportAdminScreen(
-            initialKind: state.uri.queryParameters['kind'],
-            initialCaseId: int.tryParse(state.uri.queryParameters['case'] ?? ''),
-          ),
-        ),
+        redirect: (_, __) => '/support/workspace',
       ),
       GoRoute(
         path: '/support/workspace',
