@@ -588,9 +588,11 @@ jobs:
           elif [ "$AQER_BUILD" = 1866 ]; then
             baseline=feb46c37b7f6da77e708df8bed1d153a95a1b435
             approved_source=d910205a5d352646194c82bb1df4221d94bbd668
-            test "$(git rev-parse HEAD^)" = "$approved_source"
+            test "$(git rev-parse HEAD^)" = e580f35ea2b8f54a3ccdca4133d5326530d3f857
+            test "$(git rev-parse HEAD^^)" = "$approved_source"
             test "$GITHUB_SHA" = "$AQER_SOURCE_SHA"
-            test "$(git diff --name-only "$approved_source" HEAD)" = .github/workflows/uat-alazzi-1846.yml
+            expected_changes=$(printf '%s\n' .github/workflows/uat-alazzi-1846.yml scripts/import_ci_uat_signing.py scripts/tests/test_uat_signing_configuration.py)
+            test "$(git diff --name-only "$approved_source" HEAD)" = "$expected_changes"
             test "$(git rev-parse HEAD:mobile_app)" = c2099d9ce27948bff172fc6915bea55afbb6d10f
             test "$(git rev-parse HEAD:backend-api-runtime)" = 771762bee665b80a516ce60209c8676e2ef1f5e6
             governorates="mobile_app/$AQER_GOVERNORATES_ASSET_PATH"
@@ -709,7 +711,9 @@ jobs:
             signing_importer_sha256='cd9aad3c2a5e8fad5156a7e656508c8abc533d22f34de7f52a274730615ae183'
           elif [ "$AQER_BUILD" = 1853 ]; then
             signing_importer_sha256='1744c2f5cc4729472c00f735541a0b5de0ec26981d1e9eb7c4f14cd1dcd8911a'
-          elif [ "$AQER_BUILD" = 1865 ] || [ "$AQER_BUILD" = 1866 ]; then
+          elif [ "$AQER_BUILD" = 1866 ]; then
+            signing_importer_sha256='a43e1d35753ad4b337bbda84e97892cb2f55b21f14e7622f910e475e9b55b1eb'
+          elif [ "$AQER_BUILD" = 1865 ]; then
             signing_importer_sha256='2151d09cca64ec990f0aa33fc057e8522088f3360ea05456b136380d04995c4b'
           elif [ "$AQER_BUILD" = 1863 ]; then
             signing_importer_sha256='f34a319629648e9c38cc2a6bbce63e45a3273506c77130c13bc90f33f7308808'
