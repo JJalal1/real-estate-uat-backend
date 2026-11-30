@@ -55,6 +55,31 @@ class UatGeneralManagerInsightsApiTest extends TestCase
         $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/team')->assertNotFound();
     }
 
+    public function test_erased_accounts_drop_out_of_user_totals_and_recent_registration_counts(): void
+    {
+        [, $headers] = $this->user('dashboard-counts@example.test', '+967733302001', ['super_admin']);
+        $former = User::factory()->create(['account_status' => User::STATUS_ACTIVE]);
+        $counters = [
+            '/api/admin/workspace/general-manager/insights' => [
+                'data.overview.users_total', 'data.today.new_users',
+                'data.periods.7d.new_users', 'data.periods.30d.new_users',
+            ],
+            '/api/admin/workspace/dashboard' => ['data.users', 'data.today.new_users'],
+            '/api/admin/dashboard' => ['data.users.total'],
+        ];
+        $before = [];
+        foreach ($counters as $url => $paths) {
+            $response = $this->withHeaders($headers)->getJson($url)->assertOk();
+            foreach ($paths as $path) $before[$url][$path] = $response->json($path);
+        }
+
+        $former->forceFill(['account_status' => User::STATUS_DELETED])->save();
+        foreach ($before as $url => $values) {
+            $response = $this->withHeaders($headers)->getJson($url)->assertOk();
+            foreach ($values as $path => $value) $response->assertJsonPath($path, $value - 1);
+        }
+    }
+
     public function test_market_counts_public_listings_once_under_the_canonical_region(): void
     {
         [, $headers] = $this->user('gm-market@example.test', '+967733301020', ['super_admin']);

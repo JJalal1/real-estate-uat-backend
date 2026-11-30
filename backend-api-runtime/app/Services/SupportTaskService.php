@@ -785,8 +785,9 @@ class SupportTaskService
         $claimed=SupportTask::query()->whereNotNull('claimed_at')->latest('id')->limit(300)->get(['claimed_at','created_at']);
         $avg=$claimed->isEmpty()?null:(int)round($claimed->avg(fn(SupportTask $t)=>$t->created_at->diffInMinutes($t->claimed_at)));
         $today=now()->startOfDay();
+        $users = User::query()->where('account_status', '<>', User::STATUS_DELETED);
         return [
-            'mode'=>'platform','users'=>User::query()->count(),
+            'mode'=>'platform','users'=>$users->count(),
             'pending_listing_reviews'=>Property::query()->whereIn('review_status',['submitted','under_review'])->count(),
             'pending_verifications'=>Schema::hasTable('account_verification_profiles')
                 ?DB::table('account_verification_profiles')->whereIn('status',['pending','needs_more_info'])->count():0,
@@ -802,7 +803,7 @@ class SupportTaskService
             'regions'=>Schema::hasTable('governorates')?DB::table('governorates')->count():0,
             'service_orders'=>Schema::hasTable('service_orders')?DB::table('service_orders')->count():0,
             'today'=>[
-                'new_users'=>User::query()->where('created_at','>=',$today)->count(),
+                'new_users'=>(clone $users)->where('created_at','>=',$today)->count(),
                 'listing_reviews'=>Property::query()->whereNotNull('submitted_at')->where('submitted_at','>=',$today)->count(),
                 'verification_requests'=>Schema::hasTable('account_verification_profiles')
                     ?DB::table('account_verification_profiles')->where('created_at','>=',$today)->count():0,

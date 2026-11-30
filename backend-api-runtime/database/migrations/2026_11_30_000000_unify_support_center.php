@@ -48,6 +48,8 @@ return new class extends Migration
                 ->whereIn('entity_id', $retiredThreads)->delete();
             DB::table('user_notifications')->where('type', 'support_task_assigned')
                 ->where('title', 'قام مدير الدعم بإسناد مهمة لك')->update(['title' => 'تم إسناد مهمة لك']);
+            DB::table('user_notifications')->where('type', 'support_staff_message')
+                ->where('title', 'رسالة جديدة من فريق الدعم')->update(['title' => 'رسالة جديدة من الدعم']);
             SupportTask::query()->where('status', 'escalated')->eachById(function (SupportTask $task): void {
                 $metadata = $task->metadata ?? [];
                 $handoff = $metadata['executive_escalation'] ?? [

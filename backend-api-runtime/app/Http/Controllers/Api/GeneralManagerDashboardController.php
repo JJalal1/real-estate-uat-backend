@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
 
 class GeneralManagerDashboardController extends Controller
 {
-    public const CACHE_KEY = 'general-manager:insights:v4';
+    public const CACHE_KEY = 'general-manager:insights:v5';
 
     public function refreshSummary(): void
     {
@@ -48,12 +48,15 @@ WITH params AS (
     SELECT (date_trunc('day', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Aden') AT TIME ZONE 'Asia/Aden') AS today_start,
            (CURRENT_TIMESTAMP - INTERVAL '7 days') AS week_start,
            (CURRENT_TIMESTAMP - INTERVAL '30 days') AS month_start
+), account_counts AS (
+    SELECT COUNT(*) AS users_total,
+           COUNT(*) FILTER (WHERE created_at >= today_start) AS users_new_today,
+           COUNT(*) FILTER (WHERE created_at >= week_start) AS users_new_7d,
+           COUNT(*) FILTER (WHERE created_at >= month_start) AS users_new_30d
+    FROM users CROSS JOIN params WHERE account_status <> 'deleted'
 ), market_inventory AS (SELECT p.* FROM properties p JOIN users owner ON owner.id=p.user_id WHERE p.status='published' AND p.availability_status='available' AND owner.support_publication_hold_case_id IS NULL)
 SELECT
- (SELECT COUNT(*) FROM users) users_total,
- (SELECT COUNT(*) FROM users WHERE created_at >= (SELECT today_start FROM params)) users_new_today,
- (SELECT COUNT(*) FROM users WHERE created_at >= (SELECT week_start FROM params)) users_new_7d,
- (SELECT COUNT(*) FROM users WHERE created_at >= (SELECT month_start FROM params)) users_new_30d,
+ account_counts.*,
  (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated')) open_support_tasks,
  (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated') AND sla_due_at IS NOT NULL AND sla_due_at <= CURRENT_TIMESTAMP) overdue_support_tasks,
  (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND status='escalated') escalated_support_tasks,
@@ -87,6 +90,7 @@ SELECT
  (SELECT COUNT(*) FROM governorates WHERE is_active) governorates_total,
  (SELECT COALESCE(jsonb_agg(jsonb_build_object('type',x.type,'total',x.total) ORDER BY x.total DESC),'[]'::jsonb) FROM (SELECT type,COUNT(*)::int total FROM market_inventory GROUP BY type)x) property_types,
  (SELECT COALESCE(jsonb_agg(jsonb_build_object('id',x.id,'name',x.name_ar,'total',x.total,'sale',x.sale,'rent',x.rent) ORDER BY x.total DESC),'[]'::jsonb) FROM (SELECT g.id,g.name_ar,COUNT(*)::int total,COUNT(*) FILTER(WHERE p.purpose='sale')::int sale,COUNT(*) FILTER(WHERE p.purpose='rent')::int rent FROM market_inventory p JOIN geo_cells c ON c.id=p.geo_cell_id JOIN governorates g ON g.id=c.governorate_id WHERE p.status='published' GROUP BY g.id,g.name_ar ORDER BY total DESC LIMIT 30)x) governorates
+FROM account_counts
 SQL);
 
         return $this->shape([
@@ -109,12 +113,14 @@ SQL);
         $today = now('Asia/Aden')->startOfDay()->utc();
         $week = now()->subDays(7);
         $month = now()->subDays(30);
+        $users = User::query()->where('account_status', '<>', User::STATUS_DELETED);
         $published = \App\Models\Property::query()->publiclyVisible();
         $tasks = DB::table('support_tasks')->whereNotIn('source_type',['contact_followup','archived_correction']);
         $active = (clone $tasks)->whereIn('status', ['new','in_progress','waiting_user','waiting_internal','needs_followup','escalated']);
 
         return $this->shape([
-            'users_total'=>DB::table('users')->count(),'users_new_today'=>DB::table('users')->where('created_at','>=',$today)->count(),'users_new_7d'=>DB::table('users')->where('created_at','>=',$week)->count(),'users_new_30d'=>DB::table('users')->where('created_at','>=',$month)->count(),
+            'users_total'=>$users->count(), 'users_new_today'=>(clone $users)->where('created_at','>=',$today)->count(),
+            'users_new_7d'=>(clone $users)->where('created_at','>=',$week)->count(), 'users_new_30d'=>(clone $users)->where('created_at','>=',$month)->count(),
             'open_support_tasks'=>(clone $active)->count(),'overdue_support_tasks'=>(clone $active)->whereNotNull('sla_due_at')->where('sla_due_at','<=',now())->count(),'escalated_support_tasks'=>(clone $active)->where('status','escalated')->count(),'critical_reports'=>(clone $active)->where('source_type','report')->where('severity','critical')->count(),
             'support_intervention_count' => (clone $active)->where(fn ($query) => $query
                 ->where('sla_due_at', '<=', now())

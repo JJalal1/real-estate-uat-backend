@@ -2,6 +2,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\AdvertiserRating;
 use App\Models\ListingComment;
 use App\Models\Property;
@@ -90,12 +91,14 @@ class CommunityController extends Controller
 
     public function ratingSummary(Request $request, User $advertiser): JsonResponse
     {
+        abort_if($advertiser->account_status === User::STATUS_DELETED && AuditLog::isErasedSupportAccount($advertiser->id), 404);
         $viewer=$this->tokens->authenticate($request,false);
         return response()->json(['data'=>$this->ratingSummaryData($advertiser,$viewer)]);
     }
 
     public function upsertRating(Request $request, User $advertiser): JsonResponse
     {
+        abort_if($advertiser->account_status === User::STATUS_DELETED && AuditLog::isErasedSupportAccount($advertiser->id), 404);
         /** @var User $rater */ $rater=$request->user();
         if((int)$rater->id===(int)$advertiser->id) throw ValidationException::withMessages(['advertiser'=>['You cannot rate your own advertiser account.']]);
         $validated=$request->validate([

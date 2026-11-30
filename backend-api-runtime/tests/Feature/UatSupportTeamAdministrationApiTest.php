@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Property;
 use App\Models\Role;
+use App\Models\ServiceOffering;
 use App\Models\SupportTask;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -60,6 +61,21 @@ class UatSupportTeamAdministrationApiTest extends TestCase
             'support_case_id' => $caseId, 'actor_user_id' => $former->id,
             'actor_name_snapshot' => $former->name, 'event' => 'replied', 'created_at' => now(),
         ]);
+        $listing = Property::query()->firstOrFail();
+        $thread = $this->withHeaders($formerHeaders)->postJson("/api/properties/{$listing->id}/conversation")
+            ->assertSuccessful()->json('data.id');
+        $this->withHeaders($formerHeaders)->postJson("/api/messages/threads/$thread/messages", [
+            'body' => 'رسالة محفوظة في المحادثة',
+        ])->assertCreated();
+        $complaint = $this->withHeaders($formerHeaders)->postJson("/api/messages/threads/$thread/report", [
+            'reason' => 'abuse', 'details' => 'ملاحظة تحتاج إلى مراجعة المحادثة.',
+        ])->assertCreated()->json('data.id');
+        $offer = ServiceOffering::query()->create([
+            'code' => 'test_account_service', 'name_ar' => 'خدمة حساب', 'name_en' => 'Account service',
+            'target_type' => 'account', 'duration_days' => 7, 'price_amount' => 100, 'currency' => 'YER', 'is_active' => true,
+        ]);
+        $order = $this->withHeaders($formerHeaders)->postJson('/api/services/orders', ['offering_id' => $offer->id])
+            ->assertCreated()->json('data.id');
 
         $migration = require database_path('migrations/2026_11_30_000000_unify_support_center.php');
         $migration->up();
@@ -81,6 +97,19 @@ class UatSupportTeamAdministrationApiTest extends TestCase
         $this->withHeaders($workerHeaders)->getJson("/api/admin/support/cases/$caseId")
             ->assertOk()->assertJsonMissing(['actor_name' => $former->name])
             ->assertJsonFragment(['body' => 'رسالة سابقة في البلاغ', 'actor_name' => null, 'actor_user_id' => null]);
+        $this->withHeaders($directorHeaders)->getJson("/api/admin/messages/reports/$complaint/content")->assertOk()
+            ->assertJsonPath('data.report.reporter_name', 'مستخدم محذوف')
+            ->assertJsonPath('data.messages.0.sender_name', null)
+            ->assertJsonPath('data.messages.0.body', 'رسالة محفوظة في المحادثة')
+            ->assertJsonMissing(['name' => $former->name]);
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $listing->user_id, 'type' => 'message_received', 'entity_id' => $thread, 'title' => 'رسالة جديدة',
+        ]);
+        $this->getJson("/api/advertisers/{$former->id}/ratings/summary")->assertNotFound();
+        $this->withHeaders($directorHeaders)->getJson("/api/admin/payments/orders/$order")->assertOk()
+            ->assertJsonPath('data.user_name', null)->assertJsonPath('data.target_title', null)
+            ->assertJsonPath('data.events.0.actor_name', null)->assertJsonPath('data.amount', '100.00');
+        $this->assertDatabaseHas('payment_events', ['service_order_id' => $order, 'actor_name_snapshot' => $former->name]);
     }
 
     public function test_team_management_is_retired_and_staff_can_contact_each_other_directly(): void

@@ -102,6 +102,7 @@ class AccountErasureService
             DB::table('user_permission_overrides')->where('user_id', $locked->id)->delete();
 
             if ($retireSupportManager) {
+                $this->eraseStaffContactDetails($locked);
                 DB::table('support_task_events')->where('actor_user_id', $locked->id)
                     ->update(['actor_name_snapshot' => null]);
                 DB::table('support_cases')->where('requester_user_id', $locked->id)
@@ -171,6 +172,28 @@ class AccountErasureService
                 ->where('user_id', $user->id)->pluck('path')->filter()->all());
         }
         return array_values(array_unique(array_filter($paths, 'is_string')));
+    }
+
+    private function eraseStaffContactDetails(User $user): void
+    {
+        $anonymous = 'مستخدم محذوف';
+        DB::table('message_thread_participants')->where('user_id', $user->id)->update(['user_name_snapshot' => $anonymous]);
+        DB::table('private_messages')->where('sender_user_id', $user->id)->update(['sender_name_snapshot' => null]);
+        DB::table('conversation_reports')->where('reporter_user_id', $user->id)->update(['reporter_name_snapshot' => $anonymous]);
+        DB::table('conversation_reports')->where('resolved_by_user_id', $user->id)->update(['resolved_by_name_snapshot' => null]);
+        DB::table('listing_broker_verifications')->where('requested_by_user_id', $user->id)->update(['requested_by_name_snapshot' => null]);
+        DB::table('listing_broker_verifications')->where('broker_user_id', $user->id)->update(['broker_name_snapshot' => null]);
+
+        $staffThreads = DB::table('support_staff_threads')->where('manager_user_id', $user->id)
+            ->orWhere('recipient_user_id', $user->id)->select('id');
+        DB::table('user_notifications')->where('entity_type', 'support_staff_thread')->whereIn('entity_id', $staffThreads)->delete();
+
+        // A private thread connects two users. Only the other participant received the sender's notification.
+        $threads = DB::table('message_thread_participants')->where('user_id', $user->id)->select('thread_id');
+        $notices = DB::table('user_notifications')->where('entity_type', 'message_thread')
+            ->where('user_id', '<>', $user->id)->whereIn('entity_id', $threads);
+        (clone $notices)->where('type', 'message_received')->update(['title' => 'رسالة جديدة']);
+        (clone $notices)->where('type', 'external_call_started')->update(['body' => 'بدأ اتصال هاتفي بخصوص الإعلان.']);
     }
 
     private function archiveListings(User $user): void
