@@ -98,6 +98,21 @@ class User extends Authenticatable
             ->orderByRaw('CASE WHEN expires_at IS NULL THEN 0 ELSE 1 END')->orderByDesc('expires_at')->latest('id')->first();
     }
 
+    public function paymentOnlyRestriction(): ?SupportModerationAction
+    {
+        if ($this->account_status !== self::STATUS_ACTIVE || $this->phone_verified_at === null) return null;
+        $active = $this->moderationActions()->where('scope', 'account')->effective()->limit(2)->get();
+        if ($active->count() !== 1) return null;
+        $restriction = $active->first();
+
+        return $restriction->restriction_kind === 'debt_payment_only' && $restriction->financial_receivable_id ? $restriction : null;
+    }
+
+    public function hasPublicationRestriction(): bool
+    {
+        return $this->moderationActions()->where('scope', 'publication')->effective()->exists();
+    }
+
     public function isActive(): bool
     {
         return $this->account_status === self::STATUS_ACTIVE && $this->phone_verified_at !== null
@@ -177,7 +192,8 @@ class User extends Authenticatable
 
     public function canCreateListings(): bool
     {
-        return $this->support_publication_hold_case_id === null && $this->canManageExistingListings();
+        return $this->support_publication_hold_case_id === null && $this->canManageExistingListings()
+            && !$this->hasPublicationRestriction();
     }
 
     public function canManageExistingListings(): bool

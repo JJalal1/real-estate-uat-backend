@@ -63,12 +63,16 @@ class AccessUserSummary {
     required this.roles,
     required this.permissions,
     required this.permissionOverrides,
+    this.effectiveAccountStatus,
+    this.accountCategory,
   });
   final int id;
   final String name;
   final String email;
   final String? phone;
   final String accountStatus;
+  final String? effectiveAccountStatus;
+  final String? accountCategory;
   final String accountType;
   final String brokerVerificationStatus;
   final String? verificationType;
@@ -87,6 +91,9 @@ class AccessUserSummary {
         email: json['email']?.toString() ?? '',
         phone: json['phone']?.toString(),
         accountStatus: json['account_status']?.toString() ?? '',
+        effectiveAccountStatus:
+            _nullableAccessText(json['effective_account_status']),
+        accountCategory: _nullableAccessText(json['account_category']),
         accountType: json['account_type']?.toString() ?? 'regular',
         brokerVerificationStatus:
             json['broker_verification_status']?.toString() ?? 'not_required',

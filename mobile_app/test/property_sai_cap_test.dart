@@ -32,7 +32,8 @@ void main() {
       for (final fixed in [false,true]) {
         final zero = PropertySaiQuote.calculate(policy, 0, 100000,
             fixedAmount: fixed ? 0 : null, purpose: purpose, menuSelection: true)!;
-        expect(zero.total, 500); expect(zero.platform, 500); expect(zero.net, 0);
+        final expected = purpose == 'rent' ? 20000 : 500;
+        expect(zero.total, expected); expect(zero.platform, expected); expect(zero.net, 0);
         expect(PropertySaiQuote.calculate(policy, 0.1, 100000, fixedAmount: fixed ? 1 : null,
             purpose: purpose, menuSelection: true), isNull);
       }

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Property;
 use App\Models\PropertyPlatformReceivable;
+use App\Models\SupportCase;
 use App\Models\SupportTask;
 use App\Models\SupportTaskEvent;
 use App\Models\User;
@@ -24,43 +25,30 @@ final class ReceivableFollowUpService
         private readonly PropertyGovernorates $governorates,
     ) {}
 
-    public function overview(?int $governorateId = null): array
+    public function overview(?int $governorateId = null, string $period = '30d'): array
     {
         $outstanding = $this->outstanding($governorateId);
-        $unassigned = (clone $outstanding)->whereNotExists(fn ($task) => $task->selectRaw('1')
+        $unassigned = (clone $outstanding)->brokerDebts()->whereExists(fn ($task) => $task->selectRaw('1')
             ->from('support_tasks')
             ->where('source_type', self::SOURCE_TYPE)
             ->whereColumn('source_id', 'property_platform_receivables.id')
-            ->whereNotNull('assigned_to_user_id')
-            ->whereExists($this->routing->eligibleAgents('payment_review')
-                ->whereColumn('team.id', 'support_tasks.support_team_id')
-                ->whereColumn('member.user_id', 'support_tasks.assigned_to_user_id')
-                ->selectRaw('1')))
+            ->whereNull('assigned_to_user_id')
+            ->whereIn('status', SupportTaskService::INBOX_STATUSES))
             ->orderBy('due_at')->orderBy('id');
-        $actionable = $this->firstAssignable($unassigned);
+        $rows = $this->workspaceRows((clone $unassigned)->limit(250)->get());
+        $actionable = $rows->first();
 
         return [
             'outstanding_amounts' => (object) CurrencyTotals::sum($outstanding->toBase(), 'amount_total - amount_paid'),
-            'unassigned_receivable_id' => $actionable?->id,
-            'unassigned_receivable_reference' => $actionable?->reference,
+            'confirmed_amounts' => (object) $this->confirmedAmounts([
+                'governorate_id' => $governorateId,
+                'period' => $period,
+            ]),
+            'unassigned_receivables_count' => $unassigned->count(),
+            'unassigned_receivables' => $rows,
+            'unassigned_receivable_id' => $actionable['id'] ?? null,
+            'unassigned_receivable_reference' => $actionable['reference'] ?? null,
         ];
-    }
-
-    private function firstAssignable(Builder $unassigned): ?PropertyPlatformReceivable
-    {
-        $teams = $this->routing->eligibleAgents('payment_review', true)
-            ->distinct()->get(['team.id', 'team.governorate_id', 'team.is_fallback']);
-        if ($teams->isEmpty()) return null;
-
-        if ($teams->contains('id', $this->routing->fallbackTeamId())) {
-            return $unassigned->first(['id', 'reference']);
-        }
-
-        $eligible = $teams->where('is_fallback', false)->whereNotNull('governorate_id')->keyBy('governorate_id');
-        if ($eligible->isEmpty()) return null;
-
-        return $unassigned->select(['id', 'reference', 'property_id'])->lazy(100)
-            ->first(fn (PropertyPlatformReceivable $due) => $eligible->has($this->governorateId($due)));
     }
 
     public function workspace(User $actor, array $filters): ?array
@@ -68,6 +56,8 @@ final class ReceivableFollowUpService
         if (!$this->isExecutive($actor)) return null;
 
         $outstanding = $this->outstanding(isset($filters['governorate_id']) ? (int) $filters['governorate_id'] : null)
+            ->when(!empty($filters['property_type']), fn (Builder $query) => $query
+                ->whereIn('property_id', Property::query()->where('type', $filters['property_type'])->select('id')))
             ->whereHas('financialTerm', function ($term) use ($filters): void {
                 if (!empty($filters['transaction_type'])) {
                     $term->where('transaction_type', $filters['transaction_type']);
@@ -76,16 +66,177 @@ final class ReceivableFollowUpService
                     $term->where('advertiser_type', $filters['advertiser_type']);
                 }
             });
-        $rows = (clone $outstanding)->with('advertiser:id,name')->orderBy('due_at')->orderBy('id')->limit(250)->get();
-
-        $tasks = SupportTask::query()->where('source_type', self::SOURCE_TYPE)
-            ->whereIn('source_id', $rows->modelKeys())->with('assignee:id,name')->get()->keyBy('source_id');
+        $visible = clone $outstanding;
+        if (($filters['debtor_group'] ?? null) === 'broker') $visible->brokerDebts();
+        if (($filters['debtor_group'] ?? null) === 'user') $visible->whereIn('debtor_role', ['buyer', 'renter']);
+        if (!empty($filters['receivable_status'])) $this->filterStatus($visible, $filters['receivable_status']);
+        $rows = $visible->orderBy('due_at')->orderBy('id')->limit(250)->get();
 
         return [
             'outstanding_amounts' => (object) CurrencyTotals::sum($outstanding->toBase(), 'amount_total - amount_paid'),
+            'outstanding_broker_amounts' => (object) CurrencyTotals::sum((clone $outstanding)->brokerDebts()->toBase(), 'amount_total - amount_paid'),
+            'outstanding_user_amounts' => (object) CurrencyTotals::sum((clone $outstanding)->whereIn('debtor_role', ['buyer', 'renter'])->toBase(), 'amount_total - amount_paid'),
             'confirmed_amounts' => (object) $this->confirmedAmounts($filters),
-            'receivables' => $rows->map(fn ($row) => $this->receivableData($row, $tasks->get($row->id)))->values(),
+            'receivables' => $this->workspaceRows($rows),
         ];
+    }
+
+    private function filterStatus(Builder $rows, string $status): void
+    {
+        $pending = $this->pendingPayments()->selectRaw('1')
+            ->whereColumn('deal_financial_term_id', 'property_platform_receivables.deal_financial_term_id');
+        if ($status === 'under_review') {
+            $rows->where(fn (Builder $row) => $row->where('status', 'under_review')->orWhereExists($pending));
+            return;
+        }
+        $rows->whereNotExists($pending);
+        if ($status === 'open') {
+            $rows->where('status', 'open')->where(fn (Builder $date) => $date->whereNull('due_at')->orWhere('due_at', '>', now()));
+        } elseif ($status === 'overdue') {
+            $rows->where(fn (Builder $row) => $row->where('status', 'overdue')
+                ->orWhere(fn (Builder $late) => $late->where('status', 'open')->where('due_at', '<=', now())));
+        } else {
+            $rows->where('status', $status);
+        }
+    }
+
+    public function supportWorkspace(User $actor): array
+    {
+        abort_unless($actor->isActive() && $actor->hasPermission('payments.review'), 403);
+        if (!$this->isExecutive($actor)) {
+            $this->routing->ensureSupportAgent($actor);
+            abort_unless($this->routing->eligibleAgents('payment_review')->where('member.user_id', $actor->id)->exists(), 403);
+        }
+
+        $rows = $this->outstanding(null)->where(function (Builder $query) use ($actor): void {
+            $query->whereIn('debtor_role', ['buyer', 'renter'])
+                ->orWhereExists(fn ($task) => $task->selectRaw('1')->from('support_tasks')
+                    ->where('source_type', self::SOURCE_TYPE)
+                    ->whereColumn('source_id', 'property_platform_receivables.id')
+                    ->when(!$this->isExecutive($actor), fn ($brokerTask) => $brokerTask->where(fn ($visible) => $visible
+                        ->where('assigned_to_user_id', $actor->id)
+                        ->orWhere(fn ($inbox) => $inbox->whereNull('assigned_to_user_id')->whereIn('status', SupportTaskService::INBOX_STATUSES)))));
+        })->orderByDesc('created_at')->limit(250)->get();
+
+        return $this->workspaceRows($rows, $actor)->all();
+    }
+
+    private function workspaceRows(\Illuminate\Database\Eloquent\Collection $rows, ?User $actor = null): \Illuminate\Support\Collection
+    {
+        $rows->load(['advertiser:id,name', 'debtor:id,name']);
+        $properties = Property::query()->whereIn('id', $rows->pluck('property_id'))->pluck('title', 'id');
+        $tasks = SupportTask::query()->where('source_type', self::SOURCE_TYPE)
+            ->whereIn('source_id', $rows->modelKeys())->with(['assignee:id,name', 'governorate:id,name_ar'])->get()->keyBy('source_id');
+        $pending = $this->pendingPayments()->whereIn('deal_financial_term_id', $rows->pluck('deal_financial_term_id'))
+            ->orderBy('id')->get(['id', 'deal_financial_term_id'])->pluck('id', 'deal_financial_term_id');
+        $receiptTasks = $this->reviewTasks($pending->values());
+
+        return $rows->map(function (PropertyPlatformReceivable $row) use ($tasks, $properties, $pending, $receiptTasks, $actor): array {
+            $paymentId = $pending->get($row->deal_financial_term_id);
+            $receiptTaskId = $this->visibleReceiptTaskId($receiptTasks->get($paymentId), $actor);
+
+            return $this->receivableData($row, $tasks->get($row->id)) + [
+                'property_title' => $properties->get($row->property_id),
+                'awaiting_review' => $paymentId !== null,
+                'pending_payment_id' => $paymentId,
+                'pending_payment_task_id' => $receiptTaskId,
+                'can_review_receipt' => $receiptTaskId !== null,
+            ];
+        });
+    }
+
+    private function pendingPayments(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('property_payments')->where('mode', 'platform_receivable')
+            ->whereIn('status', ['proof_submitted', 'under_review']);
+    }
+
+    private function reviewTasks(iterable $paymentIds): \Illuminate\Support\Collection
+    {
+        return SupportTask::query()->where('source_type', 'payment_review')->whereIn('source_id', $paymentIds)
+            ->get(['id', 'source_id', 'assigned_to_user_id', 'status'])->keyBy('source_id');
+    }
+
+    private function visibleReceiptTaskId(?SupportTask $task, ?User $actor): ?int
+    {
+        if (!$task) return null;
+        if (!$actor || $this->isExecutive($actor) || (int) $task->assigned_to_user_id === (int) $actor->id
+            || (!$task->assigned_to_user_id && in_array($task->status, SupportTaskService::INBOX_STATUSES, true))) {
+            return (int) $task->id;
+        }
+        return null;
+    }
+
+    /** The reminder transaction holds the receivable lock until the task and notification are saved. */
+    public function projectOverdue(PropertyPlatformReceivable $due): SupportTask
+    {
+        $task = $this->task($due)->lockForUpdate()->first();
+        if ($task) return $task;
+
+        $task = SupportTask::query()->create([
+            'source_type' => self::SOURCE_TYPE,
+            'source_id' => $due->id,
+            'source_reference' => $due->reference,
+            'subject' => 'متابعة مستحق '.$due->reference,
+            'requester_user_id' => $due->debtorId(),
+            'requester_name_snapshot' => ($due->debtor ?? $due->advertiser)?->name,
+            'status' => 'new',
+            'priority' => 'normal',
+            'governorate_id' => $this->governorateId($due),
+            'support_team_id' => $this->routing->fallbackTeamId(),
+            'sla_due_at' => now()->addHour(),
+            'last_activity_at' => now(),
+            'source_updated_at' => $due->updated_at,
+            'metadata' => [
+                'property_id' => $due->property_id,
+                'property_title' => Property::query()->whereKey($due->property_id)->value('title'),
+                'due_at' => $due->due_at?->toIso8601String(),
+                'currency' => $due->currency,
+                'initial_remaining_amount' => round($due->amount_total - $due->amount_paid, 2),
+            ],
+        ]);
+        $this->event($task, null, 'receivable_became_overdue', null, ['receivable_id' => $due->id]);
+
+        return $task;
+    }
+
+    public function remind(User $actor, PropertyPlatformReceivable $receivable, string $message, string $clientKey, Request $request): array
+    {
+        abort_unless($actor->isActive() && $actor->hasPermission('payments.review'), 403);
+        return DB::transaction(function () use ($actor, $receivable, $message, $clientKey, $request): array {
+            $due = PropertyPlatformReceivable::query()->lockForUpdate()->findOrFail($receivable->id);
+            $task = $this->task($due)->lockForUpdate()->firstOrFail();
+            abort_unless((int) $task->assigned_to_user_id === (int) $actor->id && $task->claimed_at
+                && $this->eligibleAgents((int) $task->support_team_id)->where('member.user_id', $actor->id)->exists(), 403);
+            abort_unless($this->isOutstanding($due) && $task->isActive(), 409);
+            $awaitingReview = $this->pendingPayments()->where('deal_financial_term_id', $due->deal_financial_term_id)->exists();
+            abort_if($awaitingReview, 409, 'إيصال سداد هذا المستحق قيد المراجعة.');
+
+            $case = SupportCase::query()->where('review_task_id', $task->id)->where('target_type', self::SOURCE_TYPE)
+                ->where('target_id', $due->id)->lockForUpdate()->firstOrFail();
+            $cases = app(SupportCaseService::class);
+            if (!$cases->sentMessage($case, $actor, $clientKey, $message)) {
+                $cases->staffReply($actor, $case, $message, $request, $clientKey, notify: false);
+                $this->sendReminderNotice($due, $task, $case, $message, $actor);
+                $task->forceFill(['last_activity_at' => now()])->save();
+                $this->event($task, $actor, 'receivable_reminder_sent', $task->status, ['support_case_id' => $case->id]);
+            }
+
+            return ['receivable_id' => $due->id, 'task_id' => $task->id, 'support_case_id' => $case->id];
+        }, 3);
+    }
+
+    public function sendReminderNotice(PropertyPlatformReceivable $due, SupportTask $task, SupportCase $case, string $message, ?User $sender = null): void
+    {
+        $this->notifications->create($due->debtorId(), 'platform_receivable_reminder', 'تذكير بمستحق المنصة',
+            $message, 'property_platform_receivable', $due->id, array_filter([
+                'receivable_id' => $due->id,
+                'follow_up_task_id' => $task->id,
+                'support_case_id' => $case->id,
+                'remaining_amount' => round($due->amount_total - $due->amount_paid, 2),
+                'currency' => $due->currency,
+                'sender_name' => $sender?->name,
+            ], fn ($value) => $value !== null));
     }
 
     private function confirmedAmounts(array $filters): array
@@ -99,6 +250,9 @@ final class ReceivableFollowUpService
         }
         if (!empty($filters['advertiser_type'])) {
             $payments->where('term.advertiser_type', $filters['advertiser_type']);
+        }
+        if (!empty($filters['property_type'])) {
+            $payments->whereIn('pay.property_id', Property::query()->where('type', $filters['property_type'])->select('id'));
         }
         if (isset($filters['governorate_id'])) {
             $payments->whereIn('pay.property_id', $this->governorates->ids([(int) $filters['governorate_id']]));
@@ -117,20 +271,28 @@ final class ReceivableFollowUpService
 
     public function detail(User $actor, PropertyPlatformReceivable $receivable): array
     {
-        $task = $this->task($receivable)->with('assignee:id,name')->first();
+        $task = $this->task($receivable)->with(['assignee:id,name', 'governorate:id,name_ar'])->first();
         $executive = $this->isExecutive($actor);
         $scopedManager = $task && $actor->hasPermission('payments.review')
             && in_array((int) $task->support_team_id, $this->routing->managedTeamIds($actor), true);
         $scopedAgent = $task && (int) $task->assigned_to_user_id === (int) $actor->id
             && $this->eligibleAgents((int) $task->support_team_id)->where('member.user_id', $actor->id)->exists();
-        abort_unless($actor->isActive() && ($executive || $scopedManager || $scopedAgent), 403);
+        $visibleUserDebt = $receivable->debtorRole() !== 'broker' && $actor->hasPermission('payments.review')
+            && $this->routing->eligibleAgents('payment_review')->where('member.user_id', $actor->id)->exists();
+        abort_unless($actor->isActive() && ($executive || $scopedManager || $scopedAgent || $visibleUserDebt), 403);
 
         $data = $this->receivableData($receivable, $task);
         $outstanding = $this->isOutstanding($receivable);
         $assigned = $task?->assigned_to_user_id
             && $this->eligibleAgents((int) $task->support_team_id)->where('member.user_id', $task->assigned_to_user_id)->exists();
+        $assignable = $executive && $outstanding && $task?->isActive() && !$assigned;
+        $pendingPaymentId = $this->pendingPayments()->where('deal_financial_term_id', $receivable->deal_financial_term_id)
+            ->latest('id')->value('id');
+        $receiptTaskId = $pendingPaymentId ? $this->visibleReceiptTaskId($this->reviewTasks([$pendingPaymentId])->get($pendingPaymentId), $actor) : null;
+        $canContactDebtor = $scopedAgent && $task->claimed_at !== null && $task->isActive()
+            && !empty($task->metadata['conversation_case_id']);
         $candidates = [];
-        if ($executive && $outstanding && !$assigned) {
+        if ($assignable) {
             $teamId = $this->routing->fallbackTeamId();
             $candidates = $this->eligibleAgents($teamId, true)
                 ->where('member.user_id', '<>', $actor->id)
@@ -143,12 +305,14 @@ final class ReceivableFollowUpService
             'amount_total' => $receivable->amount_total,
             'amount_paid' => $receivable->amount_paid,
             'status' => $receivable->status,
-            'awaiting_review' => DB::table('property_payments')
-                ->where('deal_financial_term_id', $receivable->deal_financial_term_id)
-                ->where('mode', 'platform_receivable')
-                ->whereIn('status', ['proof_submitted', 'under_review'])->exists(),
-            'can_assign' => $executive && $outstanding && !$assigned && $candidates !== [],
-            'assignment_unavailable' => $executive && $outstanding && !$assigned && $candidates === [],
+            'awaiting_review' => $pendingPaymentId !== null,
+            'pending_payment_id' => $pendingPaymentId,
+            'pending_payment_task_id' => $receiptTaskId,
+            'can_review_receipt' => $receiptTaskId !== null,
+            'can_contact_debtor' => $canContactDebtor,
+            'can_remind' => $canContactDebtor && $outstanding && $pendingPaymentId === null,
+            'can_assign' => $assignable && $candidates !== [],
+            'assignment_unavailable' => $assignable && $candidates === [],
             'can_message' => $executive && $outstanding && $task?->isActive() && $assigned
                 && (int) $task->assigned_to_user_id !== (int) $actor->id,
             'candidates' => $candidates,
@@ -173,7 +337,7 @@ final class ReceivableFollowUpService
                 }
             }
 
-            if (!$this->isOutstanding($due) || ($task && !$task->isActive())) {
+            if (!$this->isOutstanding($due) || !$task?->isActive()) {
                 throw new ConflictHttpException('المستحق غير متاح للإسناد.');
             }
 
@@ -184,15 +348,14 @@ final class ReceivableFollowUpService
                 ->first(['staff_user.id', 'staff_user.name']);
             abort_unless($employee, 422, 'اختر موظفًا مخوّلًا بمتابعة المستحق.');
 
-            $task ??= new SupportTask();
             $from = $task->status;
             $task->forceFill([
                 'source_type' => self::SOURCE_TYPE,
                 'source_id' => $due->id,
                 'source_reference' => $due->reference,
                 'subject' => 'متابعة مستحق '.$due->reference,
-                'requester_user_id' => $due->advertiser_user_id,
-                'requester_name_snapshot' => $due->advertiser?->name,
+                'requester_user_id' => $due->debtorId(),
+                'requester_name_snapshot' => ($due->debtor ?? $due->advertiser)?->name,
                 'status' => 'in_progress',
                 'priority' => $task->priority ?? 'normal',
                 'governorate_id' => $governorateId,
@@ -209,11 +372,18 @@ final class ReceivableFollowUpService
                 ]),
             ])->save();
 
+            SupportCase::query()->where('review_task_id', $task->id)->where('target_type', self::SOURCE_TYPE)
+                ->where('target_id', $due->id)->update([
+                    'assigned_to_user_id' => $employee->id,
+                    'assigned_to_name_snapshot' => $employee->name,
+                    'status' => 'in_progress',
+                    'updated_at' => now(),
+                ]);
             $this->event($task, $actor, 'assigned', $from, ['from_user_id' => $formerEmployeeId, 'to_user_id' => $employee->id]);
             $this->audit->record($actor, 'finance.receivable_followup_assigned', $task, [
                 'receivable_id' => $due->id,
                 'to_user_id' => $employee->id,
-            ], $request, $due->advertiser_user_id);
+            ], $request, $due->debtorId());
             $this->notifications->create((int) $employee->id, 'support_task_assigned',
                 'أُسندت إليك متابعة مستحق', 'افتح المهمة من قائمة المهام المسندة إليك.',
                 'support_task', $task->id, ['task_id' => $task->id, 'source_type' => self::SOURCE_TYPE, 'destination' => 'my_tasks']);
@@ -238,6 +408,7 @@ final class ReceivableFollowUpService
     /** Called by the existing payment confirmation transaction. */
     public function markSettled(PropertyPlatformReceivable $receivable, User $actor): void
     {
+        app(ExecutiveAccountRestrictionService::class)->liftPaid($receivable, $actor);
         $task = $this->task($receivable)->lockForUpdate()->first();
         if (!$task || !$task->isActive()) return;
 
@@ -250,6 +421,9 @@ final class ReceivableFollowUpService
             'sla_due_at' => null,
         ])->save();
         $this->event($task, $actor, 'receivable_paid', $from, ['receivable_id' => $receivable->id]);
+        SupportCase::query()->where('review_task_id', $task->id)->where('target_type', self::SOURCE_TYPE)
+            ->where('target_id', $receivable->id)->whereIn('status', SupportCaseService::ACTIVE_STATUSES)
+            ->update(['status' => 'resolved', 'resolved_at' => now(), 'updated_at' => now()]);
     }
 
     private function outstanding(?int $governorateId): Builder
@@ -289,21 +463,29 @@ final class ReceivableFollowUpService
         return [
             'id' => $receivable->id,
             'reference' => $receivable->reference,
-            'debtor_name' => $receivable->advertiser?->name,
+            'debtor_id' => $receivable->debtorId(),
+            'debtor_name' => ($receivable->debtor ?? $receivable->advertiser)?->name,
+            'debtor_role' => $receivable->debtorRole(),
+            'status' => $receivable->status,
             'remaining_amount' => round(max(0, $receivable->amount_total - $receivable->amount_paid), 2),
             'currency' => $receivable->currency,
             'due_at' => $receivable->due_at?->toIso8601String(),
+            'governorate_id' => $task?->governorate_id,
+            'governorate_name' => $task?->governorate?->name_ar,
             'task_id' => $task?->id,
+            'support_case_id' => $task?->metadata['conversation_case_id'] ?? null,
+            'assigned_to_user_id' => $task?->assigned_to_user_id,
+            'claimed_at' => $task?->claimed_at?->toIso8601String(),
             'assignee_name' => $task?->assignee?->name ?? $task?->assigned_to_name_snapshot,
         ];
     }
 
-    private function event(SupportTask $task, User $actor, string $action, ?string $from, array $metadata): void
+    private function event(SupportTask $task, ?User $actor, string $action, ?string $from, array $metadata): void
     {
         SupportTaskEvent::query()->create([
             'support_task_id' => $task->id,
-            'actor_user_id' => $actor->id,
-            'actor_name_snapshot' => $actor->name,
+            'actor_user_id' => $actor?->id,
+            'actor_name_snapshot' => $actor?->name,
             'event' => $action,
             'from_status' => $from,
             'to_status' => $task->status,

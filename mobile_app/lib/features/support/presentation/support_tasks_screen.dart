@@ -24,6 +24,7 @@ import '../domain/support_models.dart';
 import '../domain/support_workspace_models.dart';
 import 'account_verification_support_screen.dart';
 import 'support_payment_review_screen.dart';
+import 'support_receivables_screen.dart';
 import 'support_report_task_screen.dart';
 import 'support_evidence.dart';
 import 'support_customer_chat_screen.dart';
@@ -499,6 +500,15 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
             );
           }
           final task = _items[index];
+          if (!manager && task.sourceType == 'receivable_followup') {
+            return BrokerCollectionTaskCard(
+              key: ValueKey('support-task-${task.id}'),
+              task: task,
+              working: _claimingTaskId == task.id,
+              enabled: _claimingTaskId == null && !_openingChat,
+              onPressed: () => task.canClaim ? _claim(task) : _open(task, false),
+            );
+          }
           return _TaskCard(
             key: ValueKey('support-task-${task.id}'),
             task: task,
@@ -609,6 +619,10 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
         await _paymentReviewDialog(task);
         break;
       case 'receivable_followup':
+        if (!manager || widget.actingAsAgent) {
+          await openSupportReceivable(context, ref, task.sourceId);
+          break;
+        }
         final actor = ref.read(authControllerProvider).asData?.value?.id;
         if (actor == null) return;
         await Navigator.of(context).push<void>(MaterialPageRoute(

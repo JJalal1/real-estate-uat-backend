@@ -98,6 +98,12 @@ class Stage7AccessControlApiTest extends TestCase
             ->assertForbidden()->assertJsonPath('code','PERMISSION_DENIED');
         $this->assertTrue($target->fresh()->hasPermission('users.manage_roles'));
         $this->assertFalse($target->fresh()->hasPermission('audit.view'));
+
+        $this->withHeaders($ownerHeaders)->putJson('/api/admin/access/users/'.$target->id.'/permission-overrides', [
+            'overrides' => [],
+        ])->assertOk()->assertJsonPath('data.user.permission_overrides', []);
+        $this->assertFalse($target->fresh()->hasPermission('users.manage_roles'));
+        $this->assertTrue($target->fresh()->hasPermission('audit.view'));
     }
 
     public function test_login_failure_and_listing_mutations_are_written_to_audit_log(): void
@@ -152,14 +158,15 @@ class Stage7AccessControlApiTest extends TestCase
     {
         $log=AuditLog::query()->create(['action'=>'test.immutable','created_at'=>now()]);
         try {
-            DB::table('audit_logs')->where('id',$log->id)->update(['action'=>'tampered']);
+            // Let PostgreSQL roll back the rejected statement before the assertions query the row.
+            DB::transaction(fn () => DB::table('audit_logs')->where('id',$log->id)->update(['action'=>'tampered']));
             $this->fail('Audit update should have been blocked by database trigger.');
         } catch (QueryException) {
             $this->assertDatabaseHas('audit_logs',['id'=>$log->id,'action'=>'test.immutable']);
         }
 
         try {
-            DB::table('audit_logs')->where('id',$log->id)->delete();
+            DB::transaction(fn () => DB::table('audit_logs')->where('id',$log->id)->delete());
             $this->fail('Audit delete should have been blocked by database trigger.');
         } catch (QueryException) {
             $this->assertDatabaseHas('audit_logs',['id'=>$log->id,'action'=>'test.immutable']);
@@ -174,7 +181,7 @@ class Stage7AccessControlApiTest extends TestCase
         [$other]=$this->verifiedUser('other-owner@example.test','+967700000212');
 
         try {
-            DB::table('users')->where('id',$other->id)->update(['is_platform_owner'=>true]);
+            DB::transaction(fn () => DB::table('users')->where('id',$other->id)->update(['is_platform_owner'=>true]));
             $this->fail('A second platform owner should have been blocked by the database constraint.');
         } catch (QueryException) {
             $this->assertSame(1,User::query()->where('is_platform_owner',true)->count());
@@ -195,7 +202,7 @@ class Stage7AccessControlApiTest extends TestCase
         }
 
         try {
-            DB::table('users')->where('id',$owner->id)->delete();
+            DB::transaction(fn () => DB::table('users')->where('id',$owner->id)->delete());
             $this->fail('Platform owner deletion should have been blocked by database trigger.');
         } catch (QueryException) {
             $this->assertDatabaseHas('users',['id'=>$owner->id,'is_platform_owner'=>true]);

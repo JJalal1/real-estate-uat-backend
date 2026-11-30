@@ -132,7 +132,7 @@ void main() {
     expect(find.text('اختر السعي'), findsOneWidget);
     expect(find.byKey(const ValueKey('listing-sai-total')), findsNothing);
     await chooseSai(tester,false,'0%');
-    expect(find.text('حصة المنصة 100% وهي 55,000 ريال يمني جديد من سعي المعلن الذي هو 55,000 ريال يمني جديد'), findsOneWidget);
+    expect(find.text('مستحق المنصة 55,000 ريال يمني جديد على المشتري'), findsOneWidget);
     await finishWave6(tester);
   });
 

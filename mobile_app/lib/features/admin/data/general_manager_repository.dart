@@ -41,6 +41,16 @@ class GeneralManagerRepository {
         if (type != null) 'type': type,
       });
 
+  Future<Map<String, dynamic>> professionalVerificationRecords(int page,
+          {int? governorateId, String? state, String? search}) =>
+      _request('GET', '$_path/records', query: {
+        'metric': 'verifications',
+        'page': page,
+        if (governorateId != null) 'governorate_id': governorateId,
+        if (state != null) 'state': state,
+        if (search != null && search.isNotEmpty) 'search': search,
+      });
+
   Future<SupportTaskPage> decisions({int? governorateId, int page = 1}) async {
     final result = await _request('GET', '$_path/decisions', query: {
       'page': page,
@@ -84,8 +94,17 @@ class GeneralManagerRepository {
     return GeneralManagerInsights.fromJson(_map(result['data']));
   }
 
-  Future<GeneralManagerInsights> market() async {
-    final result = await _request('GET', '$_path/market');
+  Future<GeneralManagerInsights> market() => _loadMarket();
+
+  Future<GeneralManagerInsights> filteredMarket(String period,
+          {int? governorateId}) =>
+      _loadMarket(query: {
+        'period': period,
+        if (governorateId != null) 'governorate_id': governorateId,
+      });
+
+  Future<GeneralManagerInsights> _loadMarket({Map<String, dynamic>? query}) async {
+    final result = await _request('GET', '$_path/market', query: query);
     return GeneralManagerInsights.fromJson({'market': _map(result['data'])});
   }
 

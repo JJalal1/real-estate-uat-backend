@@ -61,8 +61,8 @@ Route::prefix('auth')->group(function () {
     Route::post('/password/reset', [AuthController::class, 'resetPassword'])->middleware('throttle:8,1');
 
     Route::middleware('auth.api')->group(function () {
-        Route::get('/me', [AuthController::class, 'me']);
-        Route::post('/logout', [AuthController::class, 'logout']);
+        Route::get('/me', [AuthController::class, 'me'])->name('auth.me');
+        Route::post('/logout', [AuthController::class, 'logout'])->name('auth.logout');
         Route::patch('/profile', [AuthController::class, 'updateProfile']);
         Route::post('/phone/request', [AuthController::class, 'requestPhoneVerification'])->middleware('throttle:6,1');
         Route::post('/phone/verify', [AuthController::class, 'verifyPhone'])->middleware('throttle:12,1');

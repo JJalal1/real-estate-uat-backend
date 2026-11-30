@@ -93,7 +93,7 @@ class FcmPushSender
 
     private function routeFor(UserNotification $notification): string
     {
-        if ($notification->type === 'listing_duplicate_rejected') {
+        if (in_array($notification->type, ['listing_duplicate_rejected', 'platform_receivable_reminder'], true)) {
             return '/notifications';
         }
         $id=(int)($notification->entity_id ?? 0);
@@ -104,6 +104,7 @@ class FcmPushSender
                 'support_staff_thread' => '/support/internal/'.$id,
                 'executive_support_task' => '/admin/general-manager/decisions/'.$id,
                 'broker_deal_outcome' => '/broker/deals/'.$id,
+                'property_platform_receivable' => '/finance/receivables/'.$id,
                 default => null,
             };
             if ($route !== null) return $route;

@@ -445,6 +445,13 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
                         onOpenDecision: item.isListingReviewDecision ? () => _open(
                           item, destination: '/support/listing-decision/${item.entityId}',
                         ) : null,
+                        onPayReceivable: item.isReceivableReminder &&
+                                notificationDestination(item) != null
+                            ? () => _open(item)
+                            : null,
+                        onOpenReminderSupport: item.reminderSupportCaseId != null
+                            ? () => _open(item, destination: '/support?case=${item.reminderSupportCaseId}')
+                            : null,
                       );
                     },
                   ),
@@ -542,6 +549,8 @@ class _NotificationCard extends StatelessWidget {
     required this.onTap,
     this.onOpenPrevious,
     this.onOpenDecision,
+    this.onPayReceivable,
+    this.onOpenReminderSupport,
     super.key,
   });
 
@@ -550,6 +559,8 @@ class _NotificationCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onOpenPrevious;
   final VoidCallback? onOpenDecision;
+  final VoidCallback? onPayReceivable;
+  final VoidCallback? onOpenReminderSupport;
 
   @override
   Widget build(BuildContext context) {
@@ -570,6 +581,52 @@ class _NotificationCard extends StatelessWidget {
         : item.body;
     final time = item.createdAt == null ? null : Text(_relativeTime(item.createdAt!),
         style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant));
+    if (item.isReceivableReminder) {
+      final amount = item.data['remaining_amount'];
+      final currency = item.data['currency'];
+      final sender = item.data['sender_name']?.toString();
+      return AppSurface(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(Icons.notifications_none_rounded, color: scheme.primary),
+          const SizedBox(width: 8),
+          Expanded(child: Text(title,
+              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800))),
+        ]),
+        Row(children: [
+          Expanded(child: Text(
+            sender == null || sender.isEmpty ? 'مركز الدعم' : '$sender • مركز الدعم',
+            style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          )),
+          if (time != null) time,
+        ]),
+        const Divider(),
+        if (body != null && body.isNotEmpty) Text(body),
+        if (amount != null && currency != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            decoration: BoxDecoration(
+              color: scheme.primaryContainer,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            padding: const EdgeInsets.all(10),
+            child: Row(children: [
+              const Expanded(child: Text('المبلغ المستحق')),
+              Expanded(child: Text(moneyLabel(amount, currency.toString()),
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(fontWeight: FontWeight.w800))),
+            ]),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          if (onPayReceivable != null)
+            AppButton(label: 'سداد المستحق', onPressed: pending ? null : onPayReceivable),
+          if (onOpenReminderSupport != null)
+            AppButton(label: 'محادثة الدعم', style: AppButtonStyle.outlined,
+                onPressed: pending ? null : onOpenReminderSupport),
+        ]),
+      ]));
+    }
     return Semantics(
       button: true,
       label: unread ? 'غير مقروء: $title' : 'مقروء: $title',

@@ -170,8 +170,9 @@ class AccountScreen extends ConsumerWidget {
                         Icons.payments_outlined,
                         () => Navigator.of(context).push<void>(
                           MaterialPageRoute<void>(
-                            builder: (_) => const FinancialAccountScreen(
+                            builder: (_) => FinancialAccountScreen(
                               showAccountSummary: false,
+                              showDuesEntry: !administrativeRole && user.isActive,
                             ),
                           ),
                         ),

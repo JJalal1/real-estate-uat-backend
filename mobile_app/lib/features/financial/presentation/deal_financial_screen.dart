@@ -210,7 +210,6 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
               ),
             ]),
             const SizedBox(height: 8),
-            _row('رقم العملية', payment.reference),
             _row('المبلغ', _money(payment.amount, payment.currency)),
             _row('العقار', payment.propertyTitle ?? deal.propertyTitle),
             if (payment.paymentMethod != null)
@@ -441,7 +440,6 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
     if (!_valid) return;
     final sender = TextEditingController();
     final phone = TextEditingController();
-    final reference = TextEditingController();
     String? pickedPath;
     final submitted = await showActorDialog<bool>(
       context: context, ref: ref,
@@ -471,13 +469,6 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
                         keyboardType: TextInputType.phone,
                         decoration:
                             const InputDecoration(labelText: 'رقم المرسل')),
-                  TextField(
-                    controller: reference,
-                    decoration: InputDecoration(
-                        labelText: method.requiresProviderReference
-                            ? 'رقم العملية أو الحوالة *'
-                            : 'رقم العملية أو الحوالة (إن وجد)'),
-                  ),
                   const SizedBox(height: 12),
                   EbrokerOutlinedButton.icon(
                     onPressed: () async {
@@ -508,9 +499,7 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
               EbrokerFilledButton(
                 onPressed: pickedPath == null ||
                         (method.requiresSenderPhone &&
-                            phone.text.trim().isEmpty) ||
-                        (method.requiresProviderReference &&
-                            reference.text.trim().isEmpty)
+                            phone.text.trim().isEmpty)
                     ? null
                     : () => Navigator.pop(dialogContext, true),
                 child: const Text('إرسال للتحقق'),
@@ -523,7 +512,6 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
     if (submitted != true || pickedPath == null || !_valid) {
       sender.dispose();
       phone.dispose();
-      reference.dispose();
       if (pickedPath != null) {
         try { await const Stage5MediaPicker().clearTemporaryFiles([pickedPath!]); } catch (_) { /* Do not mask the payment result with cache cleanup. */ }
       }
@@ -538,7 +526,6 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
             imagePath: pickedPath!,
             senderName: sender.text,
             senderPhone: phone.text,
-            providerReference: reference.text,
           );
       if (_valid) {
         _message(
@@ -550,7 +537,6 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
     } finally {
       sender.dispose();
       phone.dispose();
-      reference.dispose();
       if (pickedPath != null) {
         try { await const Stage5MediaPicker().clearTemporaryFiles([pickedPath!]); } catch (_) { /* Do not mask the payment result with cache cleanup. */ }
       }

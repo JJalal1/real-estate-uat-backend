@@ -54,13 +54,17 @@ class ListingSaiSection extends StatelessWidget {
     final selected = parseSaiNumber(input);
     final preserved = keepConfiguredShare || historicalFixed;
     final hasChoice = preserved || (choiceConfirmed && choices.contains(selected));
+    final zeroSelection = hasChoice && !historicalFixed &&
+        (fixed ? enteredAmount == 0 : rate == 0);
+    final currentZeroPolicy = zeroSelection && !preserved;
+    final customer = purpose == 'rent' ? 'المستأجر' : 'المشتري';
     final quote = current == null || basis == null || !hasChoice ||
         (fixed ? enteredAmount == null : rate == null)
         ? null : PropertySaiQuote.calculate(current, rate ?? 0, basis!, fixedAmount: enteredAmount,
             purpose: purpose, keepConfiguredShare: preserved, menuSelection: true);
     String percent(double value) => formatMoneyAmount(value, englishDigits: true);
     String amount(double value) => '${formatMoneyAmount(value, englishDigits: true)} ${currencyLabel(currency)}';
-    final fixedRate = preserved ? current?.effectiveFixedRate : 0.5;
+    final fixedRate = preserved ? current?.effectiveFixedRate : listingSaiFallbackRate(purpose);
     final fixedRateText = fixedRate == null ? '—' : percent(fixedRate);
     final zeroText = fixed ? '0' : '0%';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -108,18 +112,20 @@ class ListingSaiSection extends StatelessWidget {
             },
           ),
         ],
-        if (!historicalFixed) Padding(padding: const EdgeInsets.only(top: 8),
+        if (!historicalFixed && !currentZeroPolicy) Padding(padding: const EdgeInsets.only(top: 8),
           child: Text('حصة المنصة تحسب على ناشر الإعلان',
             style: theme.textTheme.bodySmall)),
         if (quote != null) ...[
           const SizedBox(height: 12),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Icon(Icons.info_outline, size: 16, color: theme.colorScheme.primary), const SizedBox(width: 6),
-            Expanded(child: Text('حصة المنصة ${percent(quote.platformPercent)}% وهي ${amount(quote.platform)} من سعي المعلن الذي هو ${amount(quote.total)}',
+            Expanded(child: Text(currentZeroPolicy
+              ? 'مستحق المنصة ${amount(quote.platform)} على $customer'
+              : 'حصة المنصة ${percent(quote.platformPercent)}% وهي ${amount(quote.platform)} من سعي المعلن الذي هو ${amount(quote.total)}',
               key: const ValueKey('listing-sai-total'), style: theme.textTheme.bodySmall)),
           ]),
         ],
-        if (hasChoice && !historicalFixed && (fixed ? enteredAmount == 0 : rate == 0)) ...[
+        if (zeroSelection) ...[
           const SizedBox(height: 8),
           Text('عند اختيار $zeroText تحتسب المنصة $fixedRateText% من ${purpose == 'rent' ? 'إيجار الشهر الأول' : 'سعر البيع'}، وتستحق المبلغ كاملًا.',
               style: theme.textTheme.bodySmall),

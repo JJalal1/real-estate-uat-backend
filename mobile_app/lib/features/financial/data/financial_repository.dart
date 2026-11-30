@@ -178,10 +178,20 @@ class FinancialRepository {
     String? transactionType,
     String? advertiserType,
     int? governorateId,
+    String? propertyType,
+    String? paymentStatus,
+    String? debtorGroup,
+    String? receivableStatus,
   }) async {
     final response = await _dio.get<Map<String, dynamic>>(
       '/admin/finance/workspace',
-      queryParameters: _adminFilters(period, transactionType, advertiserType, governorateId),
+      queryParameters: {
+        ..._adminFilters(period, transactionType, advertiserType, governorateId),
+        if (propertyType != null) 'property_type': propertyType,
+        if (paymentStatus != null) 'payment_status': paymentStatus,
+        if (debtorGroup != null) 'debtor_group': debtorGroup,
+        if (receivableStatus != null) 'receivable_status': receivableStatus,
+      },
       options: await _options(),
     );
     return _data(response.data);

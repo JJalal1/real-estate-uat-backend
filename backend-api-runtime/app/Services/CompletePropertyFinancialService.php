@@ -32,7 +32,7 @@ class CompletePropertyFinancialService extends PropertyFinancialService
         })->values()->all();
     }
 
-    public function createPayment(PropertyDealFinancialTerm $term, User $actor, string $mode, PropertyPaymentMethod $method, Request $request): PropertyPayment
+    public function createPayment(PropertyDealFinancialTerm $term, User $actor, string $mode, PropertyPaymentMethod $method, Request $request, ?float $requestedAmount = null): PropertyPayment
     {
         if ($mode === 'platform_full' && ! $method->allows_full_payment) {
             throw new ConflictHttpException('طريقة الدفع المختارة غير متاحة للدفع الكامل لهذه الصفقة.');
@@ -40,6 +40,6 @@ class CompletePropertyFinancialService extends PropertyFinancialService
         if (in_array($mode, ['platform_sai_only','platform_receivable'], true) && ! $method->allows_sai_only) {
             throw new ConflictHttpException('طريقة الدفع المختارة غير متاحة لسداد السعي أو مستحقات المنصة.');
         }
-        return parent::createPayment($term, $actor, $mode, $method, $request);
+        return parent::createPayment($term, $actor, $mode, $method, $request, $requestedAmount);
     }
 }

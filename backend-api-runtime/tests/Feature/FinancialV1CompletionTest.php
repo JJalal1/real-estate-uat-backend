@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Property;
 use App\Models\PropertyPaymentMethod;
 use App\Models\Role;
 use App\Models\User;
@@ -29,8 +30,9 @@ class FinancialV1CompletionTest extends TestCase
             ->getJson('/api/admin/finance/workspace?period=30d&transaction_type=sale&advertiser_type=owner')
             ->assertOk()
             ->assertJsonStructure(['data'=>[
-                'filters','summary','deals','payments','payouts','receivables','overdue','holds','refunds','disputes','audit_log',
+                'filters','summary','deals','payments','receivables','overdue','holds','refunds','disputes','audit_log',
             ]])
+            ->assertJsonMissingPath('data.payouts')
             ->assertJsonPath('data.filters.period', '30d')
             ->assertJsonPath('data.filters.transaction_type', 'sale')
             ->assertJsonPath('data.filters.advertiser_type', 'owner');
@@ -72,6 +74,57 @@ class FinancialV1CompletionTest extends TestCase
 
         $this->withHeaders($headers)->getJson('/api/admin/finance/workspace')->assertForbidden();
         $this->withHeaders($headers)->getJson('/api/admin/finance/payment-methods')->assertForbidden();
+    }
+
+    public function test_financial_audit_filters_event_dates_independently_of_the_deal_date(): void
+    {
+        [$reviewer, $headers] = $this->adminUser();
+        [$account] = $this->regularUser();
+        $property = Property::query()->create([
+            'user_id'=>$account->id,'title'=>'Finance audit listing','type'=>'apartment','purpose'=>'sale',
+            'price'=>100000,'currency'=>'YER','latitude'=>15.35,'longitude'=>44.2,
+        ]);
+        $old = now()->subMonths(2);
+        $termId = DB::table('property_deal_financial_terms')->insertGetId([
+            'property_id'=>$property->id,'buyer_user_id'=>$reviewer->id,'advertiser_user_id'=>$account->id,
+            'transaction_type'=>'sale','advertiser_type'=>'broker','sai_payer'=>'buyer','currency'=>'YER',
+            'base_amount'=>100000,'sai_total_amount'=>1000,'platform_share_amount'=>100,'advertiser_sai_share_amount'=>900,
+            'frozen_at'=>$old,
+        ]);
+        $paymentId = DB::table('property_payments')->insertGetId([
+            'reference'=>'PAY-AUDIT-DATE','deal_financial_term_id'=>$termId,'property_id'=>$property->id,
+            'payer_user_id'=>$account->id,'advertiser_user_id'=>$account->id,'mode'=>'platform_receivable',
+            'status'=>'confirmed','required_amount'=>100,'currency'=>'YER','created_at'=>$old,'confirmed_at'=>$old,
+        ]);
+
+        $recentIds = [];
+        foreach (['OLD'=>$old, 'RECENT'=>now()] as $label=>$date) {
+            $shared = ['created_at'=>$date,'updated_at'=>$date];
+            $ids = [
+                'holds'=>DB::table('property_financial_holds')->insertGetId($shared + [
+                    'user_id'=>$account->id,'reason'=>"AUDIT-$label",'started_at'=>$date,
+                ]),
+                'refunds'=>DB::table('property_refunds')->insertGetId($shared + [
+                    'reference'=>"RF-AUDIT-$label",'property_payment_id'=>$paymentId,'beneficiary_user_id'=>$account->id,
+                    'amount'=>10.5,'currency'=>'YER','reason'=>'Audit fixture',
+                ]),
+                'disputes'=>DB::table('property_financial_disputes')->insertGetId($shared + [
+                    'reference'=>"FD-AUDIT-$label",'deal_financial_term_id'=>$termId,'opened_by_user_id'=>$account->id,
+                    'reason'=>'Audit fixture',
+                ]),
+                'audit_log'=>DB::table('audit_logs')->insertGetId([
+                    'action'=>'finance.payment_reviewed','actor_user_id'=>$reviewer->id,'subject_id'=>$paymentId,'created_at'=>$date,
+                ]),
+            ];
+            if ($label === 'RECENT') $recentIds = $ids;
+        }
+
+        $response = $this->withHeaders($headers)->getJson('/api/admin/finance/workspace?period=7d&property_type=apartment')
+            ->assertOk()->assertJsonCount(0, 'data.deals');
+        foreach ($recentIds as $category=>$id) {
+            $response->assertJsonCount(1, 'data.'.$category)->assertJsonPath('data.'.$category.'.0.id', $id);
+        }
+        $response->assertJsonPath('data.refunds.0.amount', 10.5);
     }
 
     private function adminUser(): array

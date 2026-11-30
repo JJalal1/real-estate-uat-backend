@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
 import '../../../core/platform/client_request_key.dart';
@@ -281,13 +282,18 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
         details?.summary.subject ?? 'محادثة الدعم';
     final listingId = details?.summary.targetType == 'listing'
         ? details?.summary.targetId : null;
+    final linkedCollection = details?.summary.targetType == 'receivable_followup';
     return MessagingSystemNavigation(child: Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: colors.surfaceContainerLow,
         appBar: AppBar(
           titleSpacing: 0,
-          title: Row(children: [
+          title: linkedCollection ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(name, style: Theme.of(context).textTheme.titleSmall,
+              maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text('محادثة الدعم', style: Theme.of(context).textTheme.bodySmall),
+          ]) : Row(children: [
             MessageParticipantAvatar(userId: details?.requesterId ?? widget.caseId, radius: 17),
             const SizedBox(width: 8),
             Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -331,6 +337,9 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
                 if (listingId != null)
                   ListTile(dense: true, leading: const Icon(Icons.home_outlined),
                     title: Text(details.targetPreview?['title']?.toString() ?? 'إعلان رقم $listingId')),
+                if (linkedCollection)
+                  if (details.targetPreview case final preview?)
+                    _LinkedReceivableBanner(preview: preview),
                 Expanded(child: ListView.builder(
                   reverse: true,
                   padding: const EdgeInsets.all(14),
@@ -376,5 +385,43 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
               ]),
       ),
     ));
+  }
+}
+
+class _LinkedReceivableBanner extends StatelessWidget {
+  const _LinkedReceivableBanner({required this.preview});
+
+  final Map<String, dynamic> preview;
+
+  @override
+  Widget build(BuildContext context) {
+    final taskId = preview['task_id'];
+    final amount = preview['remaining_amount'];
+    final currency = preview['currency'];
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 11, 14, 2),
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: colors.primaryContainer,
+        border: Border.all(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const AppStatusBadge(label: 'متابعة مستحق', tone: AppStatusTone.info),
+          const SizedBox(height: 5),
+          Text(preview['title']?.toString() ?? 'مستحق المنصة',
+            style: const TextStyle(fontWeight: FontWeight.w700)),
+          if (amount != null && currency is String)
+            Text(moneyLabel(amount, currency), style: TextStyle(color: colors.onSurfaceVariant)),
+        ])),
+        if (taskId is int && taskId > 0)
+          TextButton(
+            onPressed: () => context.push('/support/workspace/tasks/$taskId'),
+            child: const Text('فتح المهمة'),
+          ),
+      ]),
+    );
   }
 }

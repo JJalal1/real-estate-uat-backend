@@ -58,7 +58,7 @@ class PropertyFinancialController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        abort_unless((int) $receivable->advertiser_user_id === (int) $user->id, 403);
+        abort_unless($receivable->debtorId() === (int) $user->id, 403);
         $term = PropertyDealFinancialTerm::query()->findOrFail($receivable->deal_financial_term_id);
         $payments = PropertyPayment::query()->with(['method', 'financialTerm', 'property'])
             ->where('deal_financial_term_id', $term->id)
@@ -69,11 +69,13 @@ class PropertyFinancialController extends Controller
         $data = $this->dealData($term, $user, false);
         $data['receivable'] = $this->receivableData($receivable);
         $remaining = $data['receivable']['remaining_amount'];
+        $amount = $request->validate(['amount'=>['sometimes','numeric','min:0.01','decimal:0,2','max:'.$remaining]])['amount'] ?? $remaining;
         $data['payment_methods'] = $remaining > 0 && $receivable->status !== 'paid'
-            ? $this->finance->paymentMethods($remaining, $receivable->currency, 'platform_receivable')
+            ? $this->finance->paymentMethods((float) $amount, $receivable->currency, 'platform_receivable')
             : [];
         $data['payments'] = $payments->map(fn (PropertyPayment $payment) => $this->paymentData($payment, $user))->values();
         $data['can_pay_full'] = false;
+        $data['can_pay_sai_only'] = false;
 
         return response()->json(['data' => $data]);
     }
@@ -81,11 +83,15 @@ class PropertyFinancialController extends Controller
     public function createReceivablePayment(Request $request, PropertyPlatformReceivable $receivable): JsonResponse
     {
         /** @var User $user */ $user=$request->user();
-        abort_unless((int)$receivable->advertiser_user_id===(int)$user->id,403);
-        $validated=$request->validate(['payment_method_id'=>['required','integer','exists:property_payment_methods,id']]);
+        abort_unless($receivable->debtorId()===(int)$user->id,403);
+        $validated=$request->validate([
+            'payment_method_id'=>['required','integer','exists:property_payment_methods,id'],
+            'amount'=>['sometimes','numeric','min:0.01','decimal:0,2'],
+        ]);
         $term=PropertyDealFinancialTerm::query()->findOrFail($receivable->deal_financial_term_id);
         $method=PropertyPaymentMethod::query()->findOrFail((int)$validated['payment_method_id']);
-        $payment=$this->finance->createPayment($term,$user,'platform_receivable',$method,$request);
+        $payment=$this->finance->createPayment($term,$user,'platform_receivable',$method,$request,
+            isset($validated['amount']) ? (float) $validated['amount'] : null);
         return response()->json(['message'=>'تم إنشاء عملية تسديد المستحق.','data'=>$this->paymentData($payment,$user)],201);
     }
 
@@ -97,22 +103,31 @@ class PropertyFinancialController extends Controller
         $requiresSenderPhone = $payment->mode !== 'platform_receivable' && $method->requires_sender_phone;
         $rules=[
             'proof'=>['required','file','image','mimes:jpg,jpeg,png,webp','max:10240'],
-            'provider_reference'=>['nullable','string','max:120'],
             'sender_name'=>['nullable','string','max:160'],
             'sender_phone'=>[$requiresSenderPhone?'required':'nullable','string','max:40'],
         ];
         $validated=$request->validate($rules);$file=$request->file('proof');
+        $fingerprint=hash_file('sha256',$file->getPathname());
         $path=$this->storage->storePrivate($file,'financial/payment-proofs/'.$payment->id);
         try {
-            $updated=$this->finance->submitProof($payment,$user,[
-                'provider_reference'=>$validated['provider_reference']??null,'sender_name'=>$validated['sender_name']??null,
-                'sender_phone'=>$validated['sender_phone']??null,'proof_path'=>$path,'proof_original_name'=>$file->getClientOriginalName(),
-                'proof_mime_type'=>$file->getMimeType(),'proof_size_bytes'=>$file->getSize(),
-            ],$request);
+            $updated = DB::transaction(function () use ($payment,$user,$validated,$file,$path,$fingerprint,$request): PropertyPayment {
+                // Keep the task-before-payment order used by review and inbox projection.
+                $task = SupportTask::query()->where('source_type', 'payment_review')->where('source_id', $payment->id)
+                    ->lockForUpdate()->first();
+                $result = $this->finance->submitProof($payment,$user,[
+                    'sender_name'=>$validated['sender_name']??null,'sender_phone'=>$validated['sender_phone']??null,
+                    'proof_path'=>$path,'proof_original_name'=>$file->getClientOriginalName(),
+                    'proof_mime_type'=>$file->getMimeType(),'proof_size_bytes'=>$file->getSize(),'proof_sha256'=>$fingerprint,
+                ],$request);
+                if (! $task || $result->proof_path === $path) {
+                    $this->supportTasks->projectPayment($result);
+                }
+                return $result;
+            }, 3);
         } catch (\Throwable $e) {
             $this->storage->deletePrivate($path);throw $e;
         }
-        $this->supportTasks->projectPayment($updated);
+        if ($updated->proof_path !== $path) $this->storage->deletePrivate($path);
         return response()->json(['message'=>'تم استلام إثبات الدفع وهو الآن بانتظار التحقق.','data'=>$this->paymentData($updated,$user)]);
     }
 
@@ -134,10 +149,20 @@ class PropertyFinancialController extends Controller
     public function financialAccount(Request $request): JsonResponse
     {
         /** @var User $user */ $user=$request->user();
-        abort_unless($user->canManageExistingListings(),403);
-        $receivables=PropertyPlatformReceivable::query()->where('advertiser_user_id',$user->id)->latest('id')->limit(250)->get();
+        $owned = PropertyPlatformReceivable::query()->owedBy((int) $user->id)->with(['debtor','advertiser','financialTerm.property']);
+        if ($restriction = $user->paymentOnlyRestriction()) {
+            $receivable = $owned->findOrFail($restriction->financial_receivable_id);
+
+            return response()->json(['data'=>[
+                'summary'=>$this->finance->financialSummaryFor($user, (int) $receivable->id),
+                'receivables'=>[$this->receivableData($receivable)],'payouts'=>[],'deals'=>[],
+            ]]);
+        }
+
+        $receivables=$owned->latest('id')->limit(250)->get();
         $payouts=DB::table('property_payouts')->where('advertiser_user_id',$user->id)->latest('id')->limit(250)->get();
-        $deals=PropertyDealFinancialTerm::query()->with('property')->where('advertiser_user_id',$user->id)->latest('id')->limit(250)->get();
+        $deals=PropertyDealFinancialTerm::query()->with('property')->where(fn ($q) => $q->where('advertiser_user_id',$user->id)
+            ->orWhereIn('id',$receivables->pluck('deal_financial_term_id')))->latest('id')->limit(250)->get();
         return response()->json(['data'=>[
             'summary'=>$this->finance->financialSummaryFor($user),
             'receivables'=>$receivables->map(fn($r)=>$this->receivableData($r))->values(),
@@ -327,6 +352,7 @@ class PropertyFinancialController extends Controller
         $data=[
             'id'=>$term->id,'agreement_id'=>$term->property_agreement_id,'property_id'=>$term->property_id,
             'property_title'=>$term->property?->title ?: 'العقار','transaction_type'=>$term->transaction_type,
+            'listing_price'=>$term->snapshot['listing_price'] ?? null,'listing_currency'=>$term->snapshot['listing_currency'] ?? null,
             'advertiser_type'=>$term->advertiser_type,'currency'=>$term->currency,'base_amount'=>(float)$term->base_amount,
             'monthly_rent'=>$term->monthly_basis_amount!==null?(float)$term->monthly_basis_amount:null,'rental_term_months'=>$term->rental_term_months,
             'advance_months'=>$term->advance_months,'sai_payer'=>$term->sai_payer,'sai_total_amount'=>(float)$term->sai_total_amount,
@@ -341,7 +367,8 @@ class PropertyFinancialController extends Controller
             $data['payment_methods']=$methodAmount>0?$this->finance->paymentMethods($methodAmount,$term->currency):[];
             $payments=PropertyPayment::query()->with(['method','financialTerm','property'])->where('deal_financial_term_id',$term->id)->latest('id')->limit(50)->get();
             $data['payments']=$payments->map(fn(PropertyPayment $p)=>$this->paymentData($p,$viewer))->values();
-            $receivable=PropertyPlatformReceivable::query()->where('deal_financial_term_id',$term->id)->latest('id')->first();
+            $receivable=PropertyPlatformReceivable::query()->where('deal_financial_term_id',$term->id)
+                ->owedBy((int) $viewer->id)->latest('id')->first();
             $data['receivable']=$receivable?$this->receivableData($receivable):null;
         }
         return $data;
@@ -358,8 +385,8 @@ class PropertyFinancialController extends Controller
                 'id'=>$payment->method->id,'key'=>$payment->method->key,'name_ar'=>$payment->method->name_ar,'asset_key'=>$payment->method->asset_key,
                 'beneficiary_name'=>$payment->method->beneficiary_name,'destination_label'=>$payment->method->destination_label,'destination_value'=>$payment->method->destination_value,
                 'instructions_ar'=>$payment->method->instructions_ar,'requires_sender_phone'=>$payment->method->requires_sender_phone,
-                'requires_provider_reference'=>$payment->method->requires_provider_reference,
-            ]:null,'provider_reference'=>$canSeeEvidence?$payment->provider_reference:null,'sender_name'=>$canSeeEvidence?$payment->sender_name:null,'sender_phone'=>$canSeeEvidence?$payment->sender_phone:null,
+                'requires_provider_reference'=>false,
+            ]:null,'provider_reference'=>null,'sender_name'=>$canSeeEvidence?$payment->sender_name:null,'sender_phone'=>$canSeeEvidence?$payment->sender_phone:null,
             'has_proof'=>$payment->proof_path!==null,'proof_url'=>$canSeeEvidence&&$payment->proof_path?'/api/finance/payments/'.$payment->id.'/proof':null,
             'review_note'=>$payment->review_note,'created_at'=>$payment->created_at?->toIso8601String(),'submitted_at'=>$payment->submitted_at?->toIso8601String(),'confirmed_at'=>$payment->confirmed_at?->toIso8601String(),
         ];
@@ -383,6 +410,13 @@ class PropertyFinancialController extends Controller
     private function receivableData(PropertyPlatformReceivable $r): array
     {
         $remaining=round(max(0,(float)$r->amount_total-(float)$r->amount_paid),2);
-        return ['id'=>$r->id,'reference'=>$r->reference,'property_id'=>$r->property_id,'amount_total'=>(float)$r->amount_total,'amount_paid'=>(float)$r->amount_paid,'remaining_amount'=>$remaining,'currency'=>$r->currency,'status'=>$r->status,'confirmed_direct_at'=>$r->confirmed_direct_at?->toIso8601String(),'due_at'=>$r->due_at?->toIso8601String(),'overdue'=>$remaining>0&&$r->due_at&&now()->gte($r->due_at)];
+        $r->loadMissing(['debtor','advertiser','financialTerm.property']);
+        $term = $r->financialTerm;
+        return ['id'=>$r->id,'reference'=>$r->reference,'property_id'=>$r->property_id,
+            'property_title'=>$term?->snapshot['property_title'] ?? $term?->property?->title,'transaction_type'=>$term?->transaction_type,
+            'basis_amount'=>$term?->base_amount,'broker_deal_outcome_id'=>$term?->broker_deal_outcome_id,
+            'advertiser_user_id'=>$r->advertiser_user_id,'advertiser_name'=>$term?->snapshot['advertiser_name'] ?? $r->advertiser?->name,
+            'debtor_id'=>$r->debtorId(),'debtor_name'=>($r->debtor ?? $r->advertiser)?->name,'debtor_role'=>$r->debtorRole(),
+            'amount_total'=>(float)$r->amount_total,'amount_paid'=>(float)$r->amount_paid,'remaining_amount'=>$remaining,'currency'=>$r->currency,'status'=>$r->status,'confirmed_direct_at'=>$r->confirmed_direct_at?->toIso8601String(),'due_at'=>$r->due_at?->toIso8601String(),'overdue'=>$remaining>0&&$r->due_at&&now()->gte($r->due_at)];
     }
 }

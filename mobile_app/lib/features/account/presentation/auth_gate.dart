@@ -14,6 +14,7 @@ class Stage6AuthGate extends ConsumerStatefulWidget {
     this.requireListingEligible = false,
     this.requireListingManagement = false,
     this.requireProfessional = false,
+    this.paymentReceivableId,
     this.guestIcon = Icons.lock_outline,
   });
 
@@ -23,6 +24,7 @@ class Stage6AuthGate extends ConsumerStatefulWidget {
   final bool requireListingEligible;
   final bool requireListingManagement;
   final bool requireProfessional;
+  final int? paymentReceivableId;
 
   @override
   ConsumerState<Stage6AuthGate> createState() => _Stage6AuthGateState();
@@ -68,7 +70,9 @@ class _Stage6AuthGateState extends ConsumerState<Stage6AuthGate> {
                 message: 'أعد فتح الصفحة من حسابك الحالي لحماية بيانات الحساب السابق.',
                 button: 'العودة للرئيسية', onPressed: () => context.go('/'));
             }
-            if (widget.requireActive && !user.isActive) {
+            final exactRestrictedPayment = widget.paymentReceivableId != null &&
+                user.paymentOnlyReceivableId == widget.paymentReceivableId;
+            if (widget.requireActive && !user.isActive && !exactRestrictedPayment) {
               return _GateMessage(
                 icon: Icons.verified_user_outlined,
                 title: 'تحقق من رقم واتساب',

@@ -91,10 +91,10 @@ class Wave5ListingRefinementTest extends TestCase
         $this->assertStringNotContainsString('50000', $challenge->json('data.text'));
         $this->assertDatabaseCount('broker_deal_outcomes', 0);
         $this->withHeaders($headers)->postJson("/api/properties/$id/sai-attestation", ['accepted'=>true, 'sai_term_id'=>$old->id])->assertOk();
+        $this->postJson("/api/broker/threads/$thread/deal-preview", ['basis_amount'=>110000])->assertOk()
+            ->assertJsonPath('data.listing_price',120000)->assertJsonPath('data.sai_amount',40000);
         $deal = (int) $this->withHeaders($headers)->postJson("/api/broker/customers/$thread/completed-deal", ['basis_amount'=>110000])
-            ->assertCreated()->json('data.id');
-        $this->assertDatabaseCount('property_deal_financial_terms', 0);
-        $this->withHeaders($customerHeaders)->postJson("/api/broker/deals/$deal/decision", ['confirmed'=>true])->assertOk();
+            ->assertCreated()->assertJsonPath('data.status','confirmed')->json('data.id');
         $this->assertDatabaseCount('property_deal_financial_terms', 1);
         $this->assertDatabaseMissing('broker_deal_outcomes', ['id'=>$deal, 'status'=>'pending_customer']);
         $this->assertDatabaseHas('property_deal_financial_terms', ['broker_deal_outcome_id'=>$deal,

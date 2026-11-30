@@ -1,5 +1,13 @@
 # Business Rules — REAL ESTATE
 
+## Alazzi manager workspace and completed deals
+
+The advertiser registers an app customer and previews the actual sale price or monthly rent before completing the deal. Preserve the listing price at registration as a separate snapshot. Use the recorded amount for percentage Sai, keep the configured amount for fixed Sai, and retain the existing amount and currency of historical outcomes.
+
+For positive Sai the broker owes the platform 10% of the frozen Sai, and the broker's share is the remaining 90%. With zero Sai a buyer owes 0.5% of the recorded sale price, and a renter owes 20% of the first month's recorded rent. Only the recorded debtor can start payment. The broker follow-up enters the support inbox after the 24-hour deadline and first reminder. Buyer and renter dues appear immediately in the user-receivables queue. Receipt review begins on submission for each payer role.
+
+Managers can restrict publication while eligible listings and existing-listing management continue. A debt-linked temporary account restriction allows the associated payment flow. Full approved payment closes its follow-up and lifts active debt-linked restrictions. Permanent account restrictions remove associated listings from publication and retain the audit history. Administrative reports use the same record for preview and history.
+
 ## October20 current card and login decisions
 
 Comparison selects exactly two properties; this supersedes older2–4 UI limits. Sai is hidden on discovery/map cards without changing calculation, consent, details or history. Compact cards retain factual compatible specifications and real prices. Default entry is Login via WhatsApp or email OTP without a name. A separate Create new account mode collects the full name and saves only after OTP proof; never rename a completed/identity-reviewed account at login. Login must reuse an existing identity rather than create an unknown account. Email OTP is an additional session entry, not proof of phone or professional status. Existing phone accounts must confirm a linked email while signed in before email login can use it; no automatic account merge or privilege grant. See `COMPACT_CARDS_EMAIL_LOGIN_AR.md`.

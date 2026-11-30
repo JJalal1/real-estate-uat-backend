@@ -151,6 +151,11 @@ class BrokerRepository {
     verify();
   }
   Future<BrokerDeal> reportDeal(int threadId, {double? amount}) async => BrokerDeal.fromJson(brokerMap((await _post('/broker/customers/$threadId/completed-deal', {if (amount != null) 'basis_amount': amount}))['data']));
+  Future<BrokerDeal> previewDeal(int threadId, {double? amount}) async =>
+      BrokerDeal.fromJson(brokerMap((await _post(
+        '/broker/threads/$threadId/deal-preview',
+        {if (amount != null) 'basis_amount': amount},
+      ))['data']));
   Future<BrokerPage<BrokerDeal>> activity({int? threadId, int page = 1}) async =>
     _page(await _get('/broker/activity', query: {'page': page, if (threadId != null) 'thread_id': threadId}), BrokerDeal.fromJson);
   Future<BrokerDeal> deal(int id) async => BrokerDeal.fromJson(brokerMap((await _get('/broker/deals/$id'))['data']));

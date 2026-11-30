@@ -220,18 +220,26 @@ class BrokerExperienceApiTest extends TestCase
         [, $buyerHeaders] = $this->actor('deal-result-buyer');
         $property = $this->listing($broker);
         $thread = $this->conversation($buyerHeaders, $property);
+        $preview = '/api/broker/threads/'.$thread.'/deal-preview';
+        $this->withHeaders($buyerHeaders)->postJson($preview, ['basis_amount'=>82000])->assertForbidden();
+        $this->withHeaders($brokerHeaders)->postJson($preview, ['basis_amount'=>82000])->assertOk()
+            ->assertJsonPath('data.listing_price', 100000)->assertJsonPath('data.sai_amount', 1640)
+            ->assertJsonPath('data.platform_share_amount', 164)->assertJsonPath('data.advertiser_sai_share_amount', 1476)
+            ->assertJsonPath('data.debtor_role', 'broker');
+        $this->assertDatabaseCount('broker_deal_outcomes', 0);
+        $this->assertDatabaseCount('property_platform_receivables', 0);
         $id = $this->withHeaders($brokerHeaders)->postJson('/api/broker/customers/'.$thread.'/completed-deal', [
             'basis_amount' => 82000,
-        ])->assertCreated()->assertJsonPath('data.price_confirmation_required', true)
-            ->assertJsonPath('data.status', 'pending_customer')->json('data.id');
+        ])->assertCreated()->assertJsonPath('data.price_confirmation_required', false)
+            ->assertJsonPath('data.status', 'confirmed')->json('data.id');
         $url = '/api/broker/deals/'.$id;
         $this->flushHeaders()->getJson('/api/properties/'.$property->id)->assertNotFound();
-        $this->assertDatabaseCount('property_platform_receivables', 0);
-        $this->assertDatabaseCount('support_cases', 1);
+        $this->assertDatabaseCount('property_platform_receivables', 1);
+        $this->assertDatabaseCount('support_cases', 0);
 
         // A later price edit must not change the original listing amount for this deal.
         $property->forceFill(['price' => 125000])->saveQuietly();
-        $this->withHeaders($buyerHeaders)->postJson($url.'/decision', ['confirmed' => true])->assertOk();
+        $this->withHeaders($buyerHeaders)->getJson($url)->assertOk()->assertJsonPath('data.receivable_id', null);
         $this->flushHeaders()->getJson('/api/properties/'.$property->id)->assertNotFound();
         $this->withHeaders($brokerHeaders)->getJson($url)->assertOk()
             ->assertJsonPath('data.listing_price', 100000)
@@ -272,6 +280,96 @@ class BrokerExperienceApiTest extends TestCase
         $this->assertDatabaseCount('broker_deal_outcomes', 3);
         $this->assertDatabaseCount('property_platform_receivables', 3);
         $this->assertDatabaseCount('support_cases', 0);
+    }
+
+    public function test_zero_sai_belongs_to_the_buyer_or_renter_and_receipt_reviews_settle_each_installment_once(): void
+    {
+        config(['services.supabase_storage.enabled'=>false]);
+        Storage::fake('local');
+        [$broker, $brokerHeaders] = $this->actor('zero-sai-broker', true);
+        [$customer, $customerHeaders] = $this->actor('zero-sai-customer');
+        [$reviewer, $reviewerHeaders] = $this->actor('zero-sai-reviewer');
+        $reviewer->roles()->attach(Role::query()->where('key', 'super_admin')->value('id'));
+
+        foreach ([['sale', 'buyer', 'villa', 82000, 410], ['rent', 'renter', 'apartment', 70000, 14000]] as [$purpose, $role, $type, $basis, $amount]) {
+            $property = $this->listing($broker, $purpose);
+            $property->forceFill(['type'=>$type])->saveQuietly();
+            $zeroTerm = $property->currentSaiTerm->replicate();
+            $zeroTerm->forceFill([
+                'version'=>2,
+                'source_mode'=>'platform_fallback','requested_broker_rate_percent'=>0,'sai_rate_percent'=>0.5,
+                'platform_share_percent'=>100,'broker_share_percent'=>0,'platform_terms_status'=>'not_required',
+            ])->saveQuietly();
+            $property->forceFill(['current_sai_term_id'=>$zeroTerm->id])->saveQuietly();
+            $thread = $this->conversation($customerHeaders, $property);
+            $this->withHeaders($brokerHeaders)->postJson("/api/broker/threads/$thread/deal-preview", ['basis_amount'=>$basis])
+                ->assertOk()->assertJsonPath('data.debtor_role',$role)->assertJsonPath('data.platform_share_amount',$amount);
+            $deal = $this->postJson("/api/broker/customers/$thread/completed-deal", ['basis_amount'=>$basis])
+                ->assertCreated()->assertJsonPath('data.status','confirmed')->assertJsonPath('data.receivable_id',null)
+                ->assertJsonPath('data.debtor_role',$role)->json('data.id');
+            $dueId = $this->withHeaders($customerHeaders)->getJson("/api/broker/deals/$deal")
+                ->assertOk()->assertJsonPath('data.platform_due_status','pending_payment')->json('data.receivable_id');
+            $due = PropertyPlatformReceivable::query()->findOrFail($dueId);
+            $this->assertEquals($customer->id, $due->debtorId());
+            $this->assertEquals($broker->id, $due->advertiser_user_id);
+            $this->assertEquals($amount, $due->amount_total);
+            $this->assertNull($due->due_at);
+            $this->assertDatabaseHas('user_notifications', ['user_id'=>$customer->id,'type'=>'platform_receivable_created','entity_id'=>$dueId]);
+            $this->withHeaders($brokerHeaders)->getJson("/api/finance/receivables/$dueId")->assertForbidden();
+            $this->withHeaders($customerHeaders)->getJson("/api/finance/receivables/$dueId")
+                ->assertOk()->assertJsonPath('data.receivable.debtor_role',$role)->assertJsonPath('data.receivable.remaining_amount',$amount);
+            $this->withHeaders($reviewerHeaders)->getJson('/api/admin/workspace/receivables')->assertOk()
+                ->assertJsonFragment(['id'=>$dueId,'debtor_role'=>$role]);
+
+            if ($purpose === 'sale') $saleDueId = $dueId;
+        }
+        $this->assertDatabaseCount('property_platform_receivables', 2);
+        $this->withHeaders($customerHeaders)->getJson('/api/finance/account')->assertOk()
+            ->assertJsonCount(2, 'data.receivables')->assertJsonPath('data.receivables.0.transaction_type','rent')
+            ->assertJsonPath('data.receivables.0.basis_amount',70000);
+
+        $methodId = DB::table('property_payment_methods')->where('key','jeeb')->value('id');
+        $paymentUrl = "/api/finance/receivables/$saleDueId/payments";
+        $attempt = ['payment_method_id'=>$methodId,'amount'=>100.25];
+        $firstId = $this->postJson($paymentUrl, $attempt)->assertCreated()
+            ->assertJsonPath('data.required_amount',100.25)->json('data.id');
+        $this->postJson($paymentUrl, $attempt)->assertCreated()->assertJsonPath('data.id',$firstId);
+        $proof = fn (int $size) => UploadedFile::fake()->image('receipt.png',$size,$size);
+        $this->post("/api/finance/payments/$firstId/proof", ['proof'=>$proof(10)])
+            ->assertOk()->assertJsonPath('data.status','proof_submitted');
+        $this->post("/api/finance/payments/$firstId/proof", ['proof'=>$proof(10)])
+            ->assertOk()->assertJsonPath('data.id',$firstId);
+        $this->assertSame(1, SupportTask::query()->where('source_type','payment_review')->where('source_id',$firstId)->count());
+        $supportRows = $this->withHeaders($reviewerHeaders)->getJson('/api/admin/workspace/receivables')->assertOk()->json('data');
+        $this->assertSame($firstId, collect($supportRows)->firstWhere('id',$saleDueId)['pending_payment_id']);
+
+        $workspace = '/api/admin/finance/workspace?period=all&property_type=villa';
+        $this->withHeaders($reviewerHeaders)->getJson($workspace.'&payment_status=under_review')->assertOk()
+            ->assertJsonCount(1,'data.payments')->assertJsonPath('data.payments.0.receivable_id',$saleDueId)
+            ->assertJsonPath('data.payments.0.required_amount',100.25)
+            ->assertJsonCount(1,'data.deals')->assertJsonPath('data.deals.0.listing_price',100000)
+            ->assertJsonPath('data.deals.0.base_amount',82000)->assertJsonPath('data.deals.0.debtor_id',$customer->id)
+            ->assertJsonPath('data.deals.0.sai_total_amount',410)->assertJsonPath('data.deals.0.platform_share_amount',410)
+            ->assertJsonPath('data.deals.0.advertiser_sai_share_amount',0);
+        foreach ([1, 2] as $retry) {
+            $this->postJson("/api/admin/finance/payments/$firstId/review", ['decision'=>'confirm'])
+                ->assertOk()->assertJsonPath('data.status','confirmed');
+        }
+        $this->assertDatabaseHas('property_platform_receivables', ['id'=>$saleDueId,'amount_paid'=>100.25,'status'=>'open']);
+        $this->getJson($workspace.'&payment_status=under_review')->assertOk()->assertJsonCount(0,'data.payments');
+        $this->getJson($workspace.'&payment_status=confirmed')->assertOk()->assertJsonCount(1,'data.payments')
+            ->assertJsonPath('data.receivables.0.amount_total',410)->assertJsonPath('data.receivables.0.amount_paid',100.25)
+            ->assertJsonPath('data.receivables.0.remaining_amount',309.75);
+
+        $secondId = $this->withHeaders($customerHeaders)->postJson($paymentUrl, ['payment_method_id'=>$methodId])
+            ->assertCreated()->assertJsonPath('data.required_amount',309.75)->json('data.id');
+        $this->post("/api/finance/payments/$secondId/proof", ['proof'=>$proof(10)])
+            ->assertUnprocessable()->assertJsonValidationErrors('proof');
+        $this->post("/api/finance/payments/$secondId/proof", ['proof'=>$proof(20)])->assertOk();
+        $this->withHeaders($reviewerHeaders)->postJson("/api/admin/finance/payments/$secondId/review", ['decision'=>'confirm'])->assertOk();
+        $this->assertDatabaseHas('property_platform_receivables', ['id'=>$saleDueId,'amount_paid'=>410,'status'=>'paid']);
+        $this->assertDatabaseCount('property_payouts', 0);
+        $this->assertDatabaseCount('property_payment_allocations', 2);
     }
 
     public function test_historical_pending_price_keeps_its_single_support_task_and_resolution(): void
@@ -332,6 +430,32 @@ class BrokerExperienceApiTest extends TestCase
         $this->assertDatabaseCount('property_platform_receivables', 1);
     }
 
+    public function test_finance_shows_the_completed_price_for_legacy_threads_without_any_sai(): void
+    {
+        [$broker, $brokerHeaders] = $this->actor('termless-deal-broker', true);
+        [, $customerHeaders] = $this->actor('termless-deal-customer');
+        [$reviewer, $reviewerHeaders] = $this->actor('termless-deal-reviewer');
+        $reviewer->roles()->attach(Role::query()->where('key','super_admin')->value('id'));
+        $property = $this->listing($broker);
+        $thread = $this->conversation($customerHeaders, $property);
+        DB::table('message_threads')->where('id',$thread)->update(['sai_term_id'=>null]);
+        $dealId = $this->withHeaders($brokerHeaders)->postJson("/api/broker/customers/$thread/completed-deal", ['basis_amount'=>95000])
+            ->assertCreated()->assertJsonPath('data.receivable_id',null)->json('data.id');
+
+        $this->withHeaders($reviewerHeaders)->getJson('/api/admin/finance/workspace?period=all&property_type=apartment')
+            ->assertOk()->assertJsonCount(1,'data.deals')
+            ->assertJsonPath('data.deals.0.broker_deal_outcome_id',$dealId)
+            ->assertJsonPath('data.deals.0.deal_financial_term_id',null)
+            ->assertJsonPath('data.deals.0.listing_price',100000)
+            ->assertJsonPath('data.deals.0.base_amount',95000)
+            ->assertJsonPath('data.deals.0.sai_total_amount',null)
+            ->assertJsonPath('data.deals.0.platform_share_amount',null)
+            ->assertJsonPath('data.deals.0.receivable_id',null)
+            ->assertJsonPath('data.summary.amounts_by_currency.gross_transaction_value.YER',95000);
+        $this->assertDatabaseCount('property_platform_receivables',0);
+        $this->assertDatabaseCount('property_deal_financial_terms',0);
+    }
+
     public function test_reported_price_freezes_existing_sai_and_reminds_the_advertiser_every_24_hours(): void
     {
         [$broker,$brokerHeaders]=$this->actor('confirmed',true);
@@ -341,12 +465,12 @@ class BrokerExperienceApiTest extends TestCase
         $property->forceFill(['price'=>120000])->saveQuietly();
         $thread=$this->conversation($customerHeaders,$property);
         $this->withHeaders($customerHeaders)->putJson('/api/advertisers/'.$broker->id.'/rating',['rating'=>5])->assertUnprocessable();
-        $result=$this->withHeaders($brokerHeaders)->postJson('/api/broker/customers/'.$thread.'/completed-deal',['basis_amount'=>100000])->assertCreated();
-        $id=(int)$result->json('data.id');
+        $id=$this->withHeaders($brokerHeaders)->postJson('/api/broker/customers/'.$thread.'/completed-deal',['basis_amount'=>100000])
+            ->assertCreated()->assertJsonPath('data.status','confirmed')->json('data.id');
         $this->withHeaders($outsiderHeaders)->getJson('/api/broker/deals/'.$id)->assertNotFound();
         $this->withHeaders($brokerHeaders)->postJson('/api/broker/deals/'.$id.'/decision',['confirmed'=>true])->assertForbidden();
-        $this->assertDatabaseCount('property_platform_receivables',0);
-        $this->assertDatabaseCount('support_cases',1);
+        $this->assertDatabaseCount('property_platform_receivables',1);
+        $this->assertDatabaseCount('support_cases',0);
         $this->assertDatabaseHas('properties',['id'=>$property->id,'availability_status'=>'sold']);
         $this->assertHiddenFromMarket($property);
         $this->withHeaders($customerHeaders)->postJson('/api/broker/deals/'.$id.'/decision',['confirmed'=>true])->assertOk()->assertJsonPath('data.status','confirmed');
@@ -355,7 +479,7 @@ class BrokerExperienceApiTest extends TestCase
         $this->assertDatabaseCount('property_agreements',0);
         $this->assertDatabaseCount('property_platform_receivables',1);
         $due=PropertyPlatformReceivable::query()->firstOrFail();
-        $this->assertSame(500.0,$due->amount_total);
+        $this->assertSame(200.0,$due->amount_total);
         $this->assertTrue($due->due_at->equalTo(now()->addHours(24)));
         $reminders = app(\App\Services\DeadlineReminderService::class);
         $notices = UserNotification::query()->where('type', 'platform_receivable_reminder')->where('user_id', $broker->id);
@@ -375,7 +499,7 @@ class BrokerExperienceApiTest extends TestCase
         $this->assertDatabaseHas('property_deal_financial_terms',['broker_deal_outcome_id'=>$id,'property_agreement_id'=>null,'buyer_user_id'=>$customer->id]);
         $this->withHeaders($customerHeaders)->putJson('/api/advertisers/'.$broker->id.'/rating',['rating'=>4])->assertCreated();
         $this->getJson('/api/advertisers/'.$broker->id.'/ratings/summary')->assertJsonPath('data.count',1)->assertJsonPath('data.average',4);
-        $this->withHeaders($brokerHeaders)->getJson('/api/broker/finance')->assertOk()->assertJsonPath('data.balances.0.open',500);
+        $this->withHeaders($brokerHeaders)->getJson('/api/broker/finance')->assertOk()->assertJsonPath('data.balances.0.open',200);
         $due->update(['status'=>'paid','amount_paid'=>$due->amount_total,'paid_at'=>now()]);
         $this->travel(24)->hours();
         $reminders->receivables();
@@ -581,8 +705,8 @@ class BrokerExperienceApiTest extends TestCase
         $method=\App\Models\PropertyPaymentMethod::query()->create(['key'=>'broker-test-bank','name_ar'=>'وسيلة الاختبار','asset_key'=>'bank',
             'beneficiary_name'=>'اختبار','destination_label'=>'الحساب','destination_value'=>'TEST-ACCOUNT','currency'=>'YER',
             'min_amount'=>0,'max_amount'=>9999999,'allows_full_payment'=>false,'allows_sai_only'=>true,'is_enabled'=>true,'sort_order'=>100]);
-        $this->withHeaders($bh)->postJson('/api/finance/receivables/'.$due->id.'/payments',['payment_method_id'=>$method->id])->assertCreated()->assertJsonPath('data.required_amount',500);
-        $this->assertDatabaseHas('property_payments',['deal_financial_term_id'=>$due->deal_financial_term_id,'required_amount'=>500,'mode'=>'platform_receivable']);
+        $this->withHeaders($bh)->postJson('/api/finance/receivables/'.$due->id.'/payments',['payment_method_id'=>$method->id])->assertCreated()->assertJsonPath('data.required_amount',200);
+        $this->assertDatabaseHas('property_payments',['deal_financial_term_id'=>$due->deal_financial_term_id,'required_amount'=>200,'mode'=>'platform_receivable']);
         $this->assertDatabaseCount('property_agreements',0);
     }
 
@@ -643,7 +767,7 @@ class BrokerExperienceApiTest extends TestCase
         [[$saleDue, $saleDeal, $salePayment], [$rentDue, $rentDeal]] = $attempts;
         $this->withHeaders($brokerHeaders)->getJson('/api/broker/finance')->assertOk()
             ->assertJsonCount(2, 'data.receivables')
-            ->assertJsonPath('data.balances.0.open', 1000)
+            ->assertJsonPath('data.balances.0.open', 400)
             ->assertJsonPath('data.balances.0.paid', 0)
             ->assertJsonPath('data.receivables.0.transaction_type', 'rent')
             ->assertJsonPath('data.receivables.0.monthly_basis_amount', 100000)
@@ -666,10 +790,11 @@ class BrokerExperienceApiTest extends TestCase
         $reviewUrl = "/api/admin/finance/payments/$salePayment/review";
         $this->withHeaders($reviewerHeaders)->postJson($reviewUrl, ['decision'=>'confirm'])
             ->assertOk()->assertJsonPath('data.status', 'confirmed');
-        $this->withHeaders($reviewerHeaders)->postJson($reviewUrl, ['decision'=>'confirm'])->assertConflict();
+        $this->withHeaders($reviewerHeaders)->postJson($reviewUrl, ['decision'=>'confirm'])->assertOk()
+            ->assertJsonPath('data.status', 'confirmed');
         $this->withHeaders($brokerHeaders)->getJson('/api/broker/finance')->assertOk()
             ->assertJsonCount(1, 'data.receivables')->assertJsonPath('data.receivables.0.id', $rentDue->id)
-            ->assertJsonPath('data.balances.0.open', 500)->assertJsonPath('data.balances.0.paid', 500);
+            ->assertJsonPath('data.balances.0.open', 200)->assertJsonPath('data.balances.0.paid', 200);
         for ($i=0; $i<2; $i++) {
             $activity = $this->withHeaders($brokerHeaders)->getJson('/api/broker/activity')->assertOk()
                 ->assertJsonCount(2, 'data')->json('data');

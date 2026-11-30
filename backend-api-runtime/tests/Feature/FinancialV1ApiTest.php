@@ -348,6 +348,20 @@ class FinancialV1ApiTest extends TestCase
 
         // An existing partial payment must leave only the currently outstanding amount.
         DB::table('property_platform_receivables')->where('id', $dueId)->update(['amount_paid' => 200_000]);
+        $reminders = app(\App\Services\DeadlineReminderService::class);
+        $followUp = app(\App\Services\ReceivableFollowUpService::class);
+        $reminders->receivables();
+        $this->assertSame(0, $followUp->overview()['unassigned_receivables_count']);
+        $this->withHeaders($executiveHeaders)->getJson($path)->assertOk()->assertJsonPath('data.can_assign', false);
+
+        $this->travel(24)->hours();
+        $reminders->receivables();
+        $reminders->receivables();
+        $this->assertSame(1, $followUp->overview()['unassigned_receivables_count']);
+        $this->assertSame($dueId, $followUp->overview()['unassigned_receivables']->first()['id']);
+        $this->assertSame(1, DB::table('user_notifications')->where('entity_id', $dueId)->where('type', 'platform_receivable_reminder')->count());
+        $this->travelBack();
+
         $this->withHeaders($executiveHeaders)->getJson($path)->assertOk()
             ->assertJsonPath('data.remaining_amount', 700_000)
             ->assertJsonPath('data.can_assign', true)
@@ -356,12 +370,39 @@ class FinancialV1ApiTest extends TestCase
         $this->withHeaders($executiveHeaders)->postJson($path.'/assign', ['employee_id' => $advertiser->id])->assertUnprocessable();
         $taskId = $this->postJson($path.'/assign', ['employee_id' => $assignee->id])->assertOk()
             ->assertJsonPath('data.can_assign', false)->assertJsonPath('data.can_message', true)->json('data.task_id');
+        $this->assertSame(0, $followUp->overview()['unassigned_receivables_count']);
+        $this->assertDatabaseHas('support_cases', [
+            'review_task_id' => $taskId, 'target_id' => $dueId, 'target_type' => 'receivable_followup',
+            'requester_user_id' => $advertiser->id, 'assigned_to_user_id' => $assignee->id,
+        ]);
+        $case = \App\Models\SupportCase::query()->where('review_task_id', $taskId)->firstOrFail();
         $this->postJson($path.'/assign', ['employee_id' => $assignee->id])->assertOk()->assertJsonPath('data.task_id', $taskId);
         $this->postJson($path.'/assign', ['employee_id' => $other->id])->assertConflict();
         $this->assertSame(1, DB::table('support_tasks')->where('source_type', 'receivable_followup')->where('source_id', $dueId)->count());
         $this->assertSame(1, DB::table('support_task_events')->where('support_task_id', $taskId)->where('event', 'assigned')->count());
         $this->withHeaders($otherHeaders)->getJson($path)->assertForbidden();
         $this->withHeaders($agentHeaders)->getJson($path)->assertOk()->assertJsonPath('data.task_id', $taskId);
+        $this->withHeaders($advertiserHeaders)->getJson("/api/support/cases/{$case->id}")->assertOk()
+            ->assertJsonPath('data.target_preview.id', $dueId)->assertJsonPath('data.assigned_to_user_id', $assignee->id);
+        $this->assertDatabaseHas('support_case_events', ['support_case_id' => $case->id, 'event' => 'requester_opened']);
+        $this->withHeaders($agentHeaders)->postJson("/api/admin/workspace/tasks/$taskId/claim")->assertOk();
+        $reminderRequest = ['body' => 'يرجى إرفاق إيصال السداد.', 'client_key' => 'receivable-reminder-test'];
+        $reminderPath = "/api/admin/workspace/receivables/$dueId/reminder";
+        $this->postJson($reminderPath, $reminderRequest)->assertOk()->assertJsonPath('data.support_case_id', $case->id);
+        $this->postJson($reminderPath, $reminderRequest)->assertOk();
+        $this->assertSame(2, DB::table('user_notifications')->where('entity_id', $dueId)->where('type', 'platform_receivable_reminder')->count());
+
+        $restrictionId = $this->withHeaders($executiveHeaders)
+            ->postJson("/api/admin/workspace/general-manager/accounts/{$advertiser->id}/restrictions", [
+                'kind' => 'debt_payment_only', 'reason' => 'لم يُعتمد سداد المستحق.',
+                'receivable_id' => $dueId, 'duration_days' => 7,
+            ])->assertCreated()->json('data.id');
+        $this->withHeaders($advertiserHeaders)->getJson('/api/auth/me')->assertOk()
+            ->assertJsonPath('data.user.payment_only_receivable_id', $dueId);
+        $this->getJson("/api/finance/receivables/$dueId")->assertOk();
+        $this->getJson('/api/finance/account')->assertOk()->assertJsonCount(1, 'data.receivables')
+            ->assertJsonPath('data.receivables.0.id', $dueId)->assertJsonCount(0, 'data.deals');
+        $this->getJson('/api/properties/mine/list')->assertForbidden()->assertJsonPath('code', 'ACCOUNT_PAYMENT_ONLY');
 
         $termId = DB::table('property_platform_receivables')->where('id', $dueId)->value('deal_financial_term_id');
         $payment = PropertyPayment::query()->create([
@@ -379,7 +420,7 @@ class FinancialV1ApiTest extends TestCase
         ]);
         $receiptTask = app(FinancialSupportTaskService::class)->projectPayment($payment);
         $this->assertNotEquals($taskId, $receiptTask->id);
-        $this->getJson($path)->assertOk()->assertJsonPath('data.awaiting_review', true);
+        $this->withHeaders($agentHeaders)->getJson($path)->assertOk()->assertJsonPath('data.awaiting_review', true);
         $this->withHeaders($executiveHeaders)->postJson("/api/admin/finance/payments/{$payment->id}/review", [
             'decision' => 'confirm',
         ])->assertOk();
@@ -394,6 +435,35 @@ class FinancialV1ApiTest extends TestCase
             'status' => 'completed',
             'assigned_to_user_id' => $assignee->id,
         ]);
+        $this->assertDatabaseHas('support_cases', ['id' => $case->id, 'status' => 'resolved']);
+        $this->withHeaders($executiveHeaders)
+            ->getJson('/api/admin/workspace/general-manager/restrictions?user_id='.$advertiser->id)
+            ->assertOk()->assertJsonPath('data.0.id', $restrictionId)
+            ->assertJsonPath('data.0.receivable_status', 'paid')
+            ->assertJsonPath('data.0.automatically_lifted', true)->assertJsonPath('data.0.active', false);
+        $this->withHeaders($advertiserHeaders)->getJson('/api/properties/mine/list')->assertOk();
+    }
+
+    public function test_publication_only_restriction_preserves_current_listing_and_records_manual_lift(): void
+    {
+        [$advertiser, $advertiserHeaders] = $this->user('publication-limited@example.test', '+967772000054');
+        [, $executiveHeaders] = $this->user('publication-manager@example.test', '+967772000055', ['super_admin']);
+        $property = $this->property($advertiser, 1_000_000, 'Existing public listing');
+        $base = '/api/admin/workspace/general-manager';
+        $id = $this->withHeaders($executiveHeaders)->postJson("$base/accounts/{$advertiser->id}/restrictions", [
+            'kind' => 'publication', 'reason' => 'مراجعة نشر الإعلانات الجديدة',
+        ])->assertCreated()->assertJsonPath('data.active', true)->json('data.id');
+        $this->flushHeaders();
+        $this->getJson("/api/properties/{$property->id}")->assertOk();
+        $this->withHeaders($advertiserHeaders)->getJson('/api/auth/me')->assertOk()
+            ->assertJsonPath('data.user.can_create_listing', false)->assertJsonPath('data.user.can_manage_existing_listings', true);
+        $this->getJson("/api/support/moderation/$id")->assertOk()
+            ->assertJsonPath('data.reason', 'مراجعة نشر الإعلانات الجديدة');
+        $this->postJson('/api/properties')->assertForbidden();
+        $this->withHeaders($executiveHeaders)->postJson("$base/restrictions/$id/lift", ['reason' => 'اكتملت المراجعة'])
+            ->assertOk()->assertJsonPath('data.active', false)->assertJsonPath('data.lift_reason', 'اكتملت المراجعة');
+        $this->withHeaders($advertiserHeaders)->getJson('/api/auth/me')->assertOk()->assertJsonPath('data.user.can_create_listing', true);
+        $this->getJson("/api/support/moderation/$id")->assertOk()->assertJsonPath('data.reason', 'اكتملت المراجعة');
     }
 
     public function test_payment_review_uses_the_shared_inbox_and_records_the_property_governorate(): void
@@ -562,13 +632,16 @@ class FinancialV1ApiTest extends TestCase
             ->assertJsonPath('data.collection.confirmed_amounts.YER', 500_000)
             ->assertJsonPath('data.collection.confirmed_amounts.USD', 100_000);
 
+        DB::table('property_platform_receivables')->whereIn('id', $dues)->update(['due_at' => now()->subMinute()]);
+        app(\App\Services\DeadlineReminderService::class)->receivables();
         $this->getJson('/api/admin/workspace/general-manager/operations?period=day&governorate_id='.$sanaa)->assertOk()
             ->assertJsonPath('data.finance_follow_up.outstanding_amounts.YER', 700_000)
-            ->assertJsonPath('data.finance_follow_up.unassigned_receivable_id', $dues['city']);
-        $taskId = $this->postJson('/api/admin/finance/receivables/'.$dues['city'].'/follow-up/assign', ['employee_id' => $agent->id])
+            ->assertJsonPath('data.finance_follow_up.unassigned_receivable_id', $dues['province'])
+            ->assertJsonPath('data.finance_follow_up.unassigned_receivables_count', 1);
+        $taskId = $this->postJson('/api/admin/finance/receivables/'.$dues['province'].'/follow-up/assign', ['employee_id' => $agent->id])
             ->assertOk()->json('data.task_id');
         $this->assertDatabaseHas('support_tasks', [
-            'id' => $taskId, 'source_id' => $dues['city'], 'source_type' => 'receivable_followup',
+            'id' => $taskId, 'source_id' => $dues['province'], 'source_type' => 'receivable_followup',
             'support_team_id' => $team, 'governorate_id' => $sanaa, 'assigned_to_user_id' => $agent->id,
         ]);
     }

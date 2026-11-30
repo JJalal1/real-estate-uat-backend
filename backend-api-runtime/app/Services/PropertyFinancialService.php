@@ -125,11 +125,11 @@ class PropertyFinancialService
             return round((float) $term->platform_share_amount, 2);
         }
         if ($mode === 'platform_receivable') {
-            abort_unless((int) $actor->id === (int) $term->advertiser_user_id, 403);
             $receivable = PropertyPlatformReceivable::query()->where('deal_financial_term_id', $term->id)->first();
             if (! $receivable || $receivable->status === 'paid') {
                 throw new ConflictHttpException('لا يوجد مستحق مفتوح للمنصة لهذه الصفقة.');
             }
+            abort_unless((int) $actor->id === $receivable->debtorId(), 403);
             return round(max(0, (float) $receivable->amount_total - (float) $receivable->amount_paid), 2);
         }
         throw ValidationException::withMessages(['mode'=>['طريقة التسوية غير مدعومة.']]);
@@ -148,24 +148,20 @@ class PropertyFinancialService
                     'beneficiary_name'=>$method->beneficiary_name,'destination_label'=>$method->destination_label,
                     'destination_value'=>$method->destination_value,'currency'=>$method->currency,
                     'instructions_ar'=>$method->instructions_ar,'requires_sender_phone'=>$method->requires_sender_phone,
-                    'requires_provider_reference'=>$method->requires_provider_reference,'available'=>$reason === null,
+                    'requires_provider_reference'=>false,'available'=>$reason === null,
+                    'min_amount'=>$method->min_amount,'max_amount'=>$method->max_amount,
                     'unavailable_reason'=>$reason,
                 ];
             })->values()->all();
     }
 
-    public function createPayment(PropertyDealFinancialTerm $term, User $actor, string $mode, PropertyPaymentMethod $method, Request $request): PropertyPayment
+    public function createPayment(PropertyDealFinancialTerm $term, User $actor, string $mode, PropertyPaymentMethod $method, Request $request, ?float $requestedAmount = null): PropertyPayment
     {
         if (! $method->is_enabled) throw new ConflictHttpException('طريقة الدفع غير متاحة حاليًا.');
         if (strtoupper($method->currency) !== strtoupper($term->currency)) throw new ConflictHttpException('طريقة الدفع لا تدعم عملة الصفقة.');
 
-        return DB::transaction(function () use ($term, $actor, $mode, $method, $request): PropertyPayment {
+        return DB::transaction(function () use ($term, $actor, $mode, $method, $request, $requestedAmount): PropertyPayment {
             PropertyDealFinancialTerm::query()->whereKey($term->id)->lockForUpdate()->firstOrFail();
-            $amount = $this->requiredAmount($term, $mode, $actor);
-            if ($amount <= 0) throw new ConflictHttpException('لا يوجد مبلغ مستحق للدفع بهذه الطريقة.');
-            if ($method->min_amount !== null && $amount < (float) $method->min_amount) throw new ConflictHttpException('المبلغ أقل من الحد الأدنى لطريقة الدفع.');
-            if ($method->max_amount !== null && $amount > (float) $method->max_amount) throw new ConflictHttpException('المبلغ أكبر من الحد الأعلى لطريقة الدفع.');
-
             $active = PropertyPayment::query()->where('deal_financial_term_id', $term->id)
                 ->where('payer_user_id', $actor->id)->where('mode', $mode)
                 ->whereIn('status', ['waiting_payment','proof_submitted','under_review','correction_required']);
@@ -173,12 +169,18 @@ class PropertyFinancialService
                 $active->orderByRaw("CASE WHEN status = 'waiting_payment' THEN 1 ELSE 0 END");
             }
             $current = $active->latest('id')->lockForUpdate()->first();
+            $balance = $this->requiredAmount($term, $mode, $actor);
+            $amount = $requestedAmount === null ? $balance : round($requestedAmount, 2);
+            if ($amount <= 0) throw new ConflictHttpException('لا يوجد مبلغ مستحق للدفع بهذه الطريقة.');
+            if ($amount > $balance) throw ValidationException::withMessages(['amount'=>['لا يمكن أن تتجاوز الدفعة الرصيد المتبقي.']]);
+
             if ($current) {
-                if ($mode !== 'platform_receivable' || (int) $current->payment_method_id === (int) $method->id) {
+                $sameAmount = $requestedAmount === null || (float) $current->required_amount === $amount;
+                if ($mode !== 'platform_receivable' || ((int) $current->payment_method_id === (int) $method->id && $sameAmount)) {
                     return $current;
                 }
                 if ($current->status !== 'waiting_payment' || $current->proof_path !== null) {
-                    throw new ConflictHttpException('يوجد إثبات سداد لهذه العملية. تابع المراجعة قبل تغيير وسيلة الدفع.');
+                    throw new ConflictHttpException('يوجد إثبات سداد لهذه العملية. تابع المراجعة قبل تغيير مبلغها أو وسيلة دفعها.');
                 }
                 // A replacement keeps the old transfer reference and its method
                 // out of future uploads, including a stale form on another device.
@@ -186,8 +188,11 @@ class PropertyFinancialService
                 $this->audit->record($actor, 'finance.payment_method_changed', $current, [
                     'old_payment_method_id'=>(int) $current->payment_method_id,
                     'new_payment_method_id'=>(int) $method->id,
+                    'old_amount'=>$current->required_amount,'new_amount'=>$amount,
                 ], $request, $term->advertiser_user_id);
             }
+            if ($method->min_amount !== null && $amount < (float) $method->min_amount) throw new ConflictHttpException('المبلغ أقل من الحد الأدنى لطريقة الدفع.');
+            if ($method->max_amount !== null && $amount > (float) $method->max_amount) throw new ConflictHttpException('المبلغ أكبر من الحد الأعلى لطريقة الدفع.');
 
             $payment = PropertyPayment::query()->create([
                 'reference'=>$this->reference('PAY'),'deal_financial_term_id'=>$term->id,'property_id'=>$term->property_id,
@@ -204,31 +209,31 @@ class PropertyFinancialService
     public function submitProof(PropertyPayment $payment, User $actor, array $proof, Request $request): PropertyPayment
     {
         abort_unless((int) $payment->payer_user_id === (int) $actor->id, 403);
-        if (! in_array($payment->status, ['waiting_payment','correction_required'], true)) {
-            throw new ConflictHttpException('لا يمكن رفع إثبات لهذه العملية في حالتها الحالية.');
-        }
 
         return DB::transaction(function () use ($payment, $actor, $proof, $request): PropertyPayment {
+            PropertyDealFinancialTerm::query()->whereKey($payment->deal_financial_term_id)->lockForUpdate()->firstOrFail();
             $locked = PropertyPayment::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail();
-            if (! in_array($locked->status, ['waiting_payment','correction_required'], true)) throw new ConflictHttpException('تم تحديث حالة عملية الدفع.');
-
-            $providerReference = trim((string) ($proof['provider_reference'] ?? '')) ?: null;
-            if ($providerReference !== null) {
-                $duplicate = PropertyPayment::query()->where('payment_method_id', $locked->payment_method_id)
-                    ->where('provider_reference', $providerReference)->whereKeyNot($locked->id)->exists();
-                if ($duplicate) throw ValidationException::withMessages(['provider_reference'=>['رقم العملية مستخدم في عملية دفع أخرى.']]);
+            $senderName = trim((string) ($proof['sender_name'] ?? '')) ?: null;
+            $senderPhone = trim((string) ($proof['sender_phone'] ?? '')) ?: null;
+            $fingerprint = $proof['proof_sha256'] ?? null;
+            if ($fingerprint && $locked->proof_sha256 === $fingerprint && $locked->sender_name === $senderName && $locked->sender_phone === $senderPhone) {
+                return $locked->load('method');
             }
+            if (! in_array($locked->status, ['waiting_payment','correction_required'], true)) throw new ConflictHttpException('لا يمكن رفع إثبات لهذه العملية في حالتها الحالية.');
+            $duplicate = $fingerprint && PropertyPayment::query()->where('deal_financial_term_id', $locked->deal_financial_term_id)
+                ->where('proof_sha256', $fingerprint)->whereKeyNot($locked->id)
+                ->whereNotIn('status', ['cancelled', 'rejected'])->exists();
+            if ($duplicate) throw ValidationException::withMessages(['proof'=>['هذا الإيصال مرتبط بدفعة أخرى للصفقة نفسها.']]);
 
             $locked->forceFill([
-                'status'=>'proof_submitted','provider_reference'=>$providerReference,
-                'sender_name'=>trim((string) ($proof['sender_name'] ?? '')) ?: null,
-                'sender_phone'=>trim((string) ($proof['sender_phone'] ?? '')) ?: null,
+                'status'=>'proof_submitted','proof_sha256'=>$fingerprint,
+                'sender_name'=>$senderName,'sender_phone'=>$senderPhone,
                 'proof_path'=>$proof['proof_path'],'proof_original_name'=>$proof['proof_original_name'],
                 'proof_mime_type'=>$proof['proof_mime_type'],'proof_size_bytes'=>$proof['proof_size_bytes'],
                 'submitted_at'=>now(),'reviewed_at'=>null,'reviewed_by_user_id'=>null,'reviewed_by_name_snapshot'=>null,'review_note'=>null,
             ])->save();
             $this->audit->record($actor, 'finance.payment_proof_submitted', $locked, [
-                'amount'=>(float) $locked->required_amount,'currency'=>$locked->currency,'has_provider_reference'=>$providerReference !== null,
+                'amount'=>(float) $locked->required_amount,'currency'=>$locked->currency,
             ], $request, $locked->advertiser_user_id);
             return $locked->fresh('method');
         });
@@ -243,11 +248,12 @@ class PropertyFinancialService
 
         return DB::transaction(function () use ($payment, $reviewer, $decision, $note, $request): PropertyPayment {
             if ($payment->mode === 'platform_receivable' && $decision === 'confirm') {
-                User::query()->whereKey($payment->advertiser_user_id)->lockForUpdate()->firstOrFail();
+                User::query()->whereKey($payment->payer_user_id)->lockForUpdate()->firstOrFail();
             }
             $locked = PropertyPayment::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail();
-            if (! in_array($locked->status, ['proof_submitted','under_review'], true)) throw new ConflictHttpException('عملية الدفع ليست جاهزة للمراجعة.');
             $next = match ($decision) { 'confirm'=>'confirmed', 'correction'=>'correction_required', default=>'rejected' };
+            if ($locked->status === $next) return $locked->load('method');
+            if (! in_array($locked->status, ['proof_submitted','under_review'], true)) throw new ConflictHttpException('عملية الدفع ليست جاهزة للمراجعة.');
             $locked->forceFill([
                 'status'=>$next,'reviewed_by_user_id'=>$reviewer->id,'reviewed_by_name_snapshot'=>$reviewer->name,
                 'review_note'=>$note,'reviewed_at'=>now(),'confirmed_at'=>$next === 'confirmed' ? now() : null,
@@ -313,13 +319,13 @@ class PropertyFinancialService
 
     public function hasOpenReceivable(int $advertiserUserId): bool
     {
-        return PropertyPlatformReceivable::query()->where('advertiser_user_id', $advertiserUserId)
+        return PropertyPlatformReceivable::query()->owedBy($advertiserUserId)->brokerDebts()
             ->outstanding()->exists();
     }
 
     public function hasOverdueReceivable(int $advertiserUserId): bool
     {
-        return PropertyPlatformReceivable::query()->where('advertiser_user_id', $advertiserUserId)
+        return PropertyPlatformReceivable::query()->owedBy($advertiserUserId)->brokerDebts()
             ->outstanding()->where('due_at', '<=', now())->exists();
     }
 
@@ -329,23 +335,24 @@ class PropertyFinancialService
         $ids=array_values(array_unique(array_filter(array_map('intval',$advertiserUserIds),fn ($id)=>$id>0)));
         if($ids===[]) return [];
         $overdue=PropertyPlatformReceivable::query()->whereIn('advertiser_user_id',$ids)
-            ->outstanding()->where('due_at', '<=', now())
+            ->brokerDebts()->outstanding()->where('due_at', '<=', now())
             ->pluck('advertiser_user_id')->map(fn ($id)=>(int)$id)->flip();
         return array_replace(array_fill_keys($ids,false),
             $overdue->map(fn () => true)->all());
     }
 
-    public function financialSummaryFor(User $user): array
+    public function financialSummaryFor(User $user, ?int $restrictedReceivableId = null): array
     {
-        $open = PropertyPlatformReceivable::query()->where('advertiser_user_id', $user->id)->outstanding()->toBase();
+        $open = PropertyPlatformReceivable::query()->owedBy((int) $user->id)->outstanding()
+            ->when($restrictedReceivableId !== null, fn ($query) => $query->whereKey($restrictedReceivableId))->toBase();
         $overdue = (clone $open)->where('due_at', '<=', now());
         $payouts = DB::table('property_payouts')->where('advertiser_user_id', $user->id);
 
         return CurrencyTotals::summary([
             'open_platform_due' => CurrencyTotals::sum($open, 'amount_total - amount_paid'),
             'overdue_platform_due' => CurrencyTotals::sum($overdue, 'amount_total - amount_paid'),
-            'pending_payouts' => CurrencyTotals::sum((clone $payouts)->where('status', 'pending'), 'amount'),
-            'paid_payouts' => CurrencyTotals::sum((clone $payouts)->where('status', 'paid'), 'amount'),
+            'pending_payouts' => $restrictedReceivableId !== null ? [] : CurrencyTotals::sum((clone $payouts)->where('status', 'pending'), 'amount'),
+            'paid_payouts' => $restrictedReceivableId !== null ? [] : CurrencyTotals::sum((clone $payouts)->where('status', 'paid'), 'amount'),
         ]) + [
             'listing_creation_blocked'=>false,
             'published_listings_hidden'=>false,
@@ -400,6 +407,7 @@ class PropertyFinancialService
         $brokerShare = (float) $term->advertiser_sai_share_amount;
         $buyerPaysSai = in_array($term->sai_payer, ['buyer','tenant'], true);
         $payout = 0.0;
+        $receivable = null;
 
         if ($payment->mode === 'platform_full') {
             $payout = round((float) $payment->required_amount - $platform, 2);
@@ -419,22 +427,25 @@ class PropertyFinancialService
             }
         } elseif ($payment->mode === 'platform_receivable') {
             $receivable = PropertyPlatformReceivable::query()->where('deal_financial_term_id',$term->id)->lockForUpdate()->firstOrFail();
+            abort_unless((int) $payment->payer_user_id === $receivable->debtorId(), 409, 'حساب دافع الإيصال لا يطابق حساب المستحق.');
             $remaining = max(0, (float)$receivable->amount_total - (float)$receivable->amount_paid);
             $applied = round((float)$payment->required_amount, 2);
             if ($applied > round($remaining, 2) || $applied <= 0) {
                 throw new ConflictHttpException('تغير رصيد المستحق بعد إنشاء عملية الدفع. راجع المبلغ قبل الاعتماد.');
             }
             $receivable->amount_paid = round((float)$receivable->amount_paid + $applied, 2);
-            $receivable->status = $receivable->amount_paid >= (float)$receivable->amount_total ? 'paid' : 'open';
+            $receivable->status = $receivable->amount_paid >= (float)$receivable->amount_total
+                ? 'paid'
+                : ($receivable->due_at?->isPast() ? 'overdue' : 'open');
             $receivable->paid_at = $receivable->status === 'paid' ? now() : null;
             $receivable->save();
             $this->allocation($payment, 'receivable_payment', null, $applied);
             if ($receivable->status === 'paid') {
                 app(ReceivableFollowUpService::class)->markSettled($receivable, $reviewer);
-                DB::table('property_financial_holds')->where('user_id',$term->advertiser_user_id)
+                DB::table('property_financial_holds')->where('user_id',$receivable->debtorId())
                     ->where('source_type','property_platform_receivable')->where('source_id',$receivable->id)->whereNull('released_at')
                     ->update(['released_at'=>now(),'released_by_user_id'=>$reviewer->id,'release_reason'=>'platform_receivable_paid','updated_at'=>now()]);
-                $this->notifications->create((int) $term->advertiser_user_id, 'platform_receivable_paid',
+                $this->notifications->create($receivable->debtorId(), 'platform_receivable_paid',
                     'تم سداد مستحق المنصة', 'تم تأكيد سداد مستحق المنصة.', 'property_platform_receivable',
                     $receivable->id, ['receivable_id' => $receivable->id]);
             }
@@ -443,8 +454,8 @@ class PropertyFinancialService
         $lines = [
             ['account_code'=>'payment_clearing','user_id'=>$payment->payer_user_id,'direction'=>'debit','amount'=>(float)$payment->required_amount,'currency'=>$payment->currency],
         ];
-        if ($payment->mode === 'platform_receivable') {
-            $lines[] = ['account_code'=>'advertiser_receivable','user_id'=>$term->advertiser_user_id,'direction'=>'credit','amount'=>(float)$payment->required_amount,'currency'=>$payment->currency];
+        if ($receivable) {
+            $lines[] = ['account_code'=>$receivable->ledgerAccount(),'user_id'=>$receivable->debtorId(),'direction'=>'credit','amount'=>(float)$payment->required_amount,'currency'=>$payment->currency];
         } else {
             $platformCredit = round((float)$payment->required_amount - $payout, 2);
             if ($platformCredit > 0) $lines[]=['account_code'=>'platform_revenue','user_id'=>null,'direction'=>'credit','amount'=>$platformCredit,'currency'=>$payment->currency];

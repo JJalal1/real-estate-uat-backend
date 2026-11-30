@@ -285,8 +285,8 @@ class SupportController extends Controller
             ->latest('id')->firstOrFail();
         $expiresAt = $action->expires_at;
         $expired = !$lifted && $expiresAt !== null && !$expiresAt->isFuture();
-        $history = $this->reportGroups->moderationHistory($action->task_id)[$action->id] ?? [];
-        $reason = $lifted ? ($history['lift_reason'] ?? $notice->body ?? $action->reason) : $action->reason;
+        $history = $action->task_id ? ($this->reportGroups->moderationHistory($action->task_id)[$action->id] ?? []) : [];
+        $reason = $lifted ? ($action->lift_reason ?? $history['lift_reason'] ?? $notice->body ?? $action->reason) : $action->reason;
         $propertyTitle = $history['property_title'] ?? null;
         if ($propertyTitle === null && $action->property_id !== null) {
             $propertyTitle = Property::query()->whereKey($action->property_id)->value('title');
@@ -414,8 +414,18 @@ class SupportController extends Controller
     {
         /** @var User $user */ $user=$request->user();
         abort_unless((int)$case->requester_user_id===(int)$user->id && $case->visibleToRequester(),404);
-        return DB::transaction(function () use ($case, $user): JsonResponse {
+        return DB::transaction(function () use ($case, $user, $request): JsonResponse {
             $current = SupportCase::query()->where('requester_user_id',$user->id)->lockForUpdate()->findOrFail($case->id);
+            if ($current->target_type === \App\Services\ReceivableFollowUpService::SOURCE_TYPE
+                && !SupportCaseEvent::query()->where('support_case_id', $current->id)->where('event', 'requester_opened')->exists()) {
+                SupportCaseEvent::query()->create([
+                    'support_case_id' => $current->id, 'actor_user_id' => $user->id, 'actor_name_snapshot' => $user->name,
+                    'event' => 'requester_opened', 'from_status' => $current->status, 'to_status' => $current->status,
+                    'metadata' => ['receivable_id' => $current->target_id], 'created_at' => now(),
+                ]);
+                $this->audit->record($user, 'finance.receivable_conversation_opened', $current,
+                    ['receivable_id' => $current->target_id, 'task_id' => $current->review_task_id], $request, $user->id);
+            }
             DB::table('user_notifications')->where('user_id',$user->id)->where('type','support_reply')
                 ->where('entity_type','support_case')->where('entity_id',$case->id)->whereNull('read_at')->update(['read_at'=>now()]);
             return response()->json(['data'=>$this->detail($current,false)]);
@@ -753,14 +763,28 @@ class SupportController extends Controller
                 'actor_name'=>$deletedActors->has($event->actor_user_id) ? null : $event->actor_name_snapshot,
                 'from_status'=>$event->from_status,'to_status'=>$event->to_status,'metadata'=>$event->metadata,'created_at'=>$event->created_at?->toIso8601String(),
             ])->values();
-            $data['target_preview']=$this->targetPreview($case);
-
+        }
+        if ($admin || $case->target_type === \App\Services\ReceivableFollowUpService::SOURCE_TYPE) {
+            $data['target_preview'] = $this->targetPreview($case);
         }
         return $data;
     }
 
     private function targetPreview(SupportCase $case): ?array
     {
+        if ($case->target_type === \App\Services\ReceivableFollowUpService::SOURCE_TYPE && $case->target_id) {
+            $due = PropertyPlatformReceivable::query()->owedBy($case->requester_user_id)->find($case->target_id);
+            return $due ? [
+                'type' => 'receivable_followup',
+                'id' => $due->id,
+                'title' => Property::query()->whereKey($due->property_id)->value('title'),
+                'reference' => $due->reference,
+                'status' => $due->status,
+                'remaining_amount' => round(max(0, $due->amount_total - $due->amount_paid), 2),
+                'currency' => $due->currency,
+                'task_id' => $case->review_task_id,
+            ] : null;
+        }
         if ($case->reason_code === BrokerDealService::PRICE_CONFIRMATION_REASON
             && $case->target_type === 'broker_deal_outcome' && $case->target_id) {
             $deal = BrokerDealOutcome::query()->find($case->target_id);

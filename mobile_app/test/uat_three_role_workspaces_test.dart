@@ -23,13 +23,14 @@ void main() {
   test('general manager has executive-only primary navigation', () {
     final shell = read('lib/features/app_shell/presentation/app_shell_screen.dart');
     expect(shell, contains('GeneralManagerOperationsScreen(GeneralManagerSection.home)'));
-    expect(shell, contains('GeneralManagerMarketScreen()'));
-    expect(shell, contains('GeneralManagerAdministrationFinancialHubScreen()'));
-    expect(shell, contains('GeneralManagerOperationsScreen(GeneralManagerSection.reports)'));
+    expect(shell, contains('ManagerMarketScreen()'));
+    expect(shell, contains('ManagerAdministrationScreen()'));
+    expect(shell, contains('GeneralManagerFinanceWorkspaceScreen()'));
     expect(shell, contains("label: 'الرئيسية'"));
     expect(shell, contains("label: 'السوق'"));
     expect(shell, contains("label: 'الإدارة'"));
-    expect(shell, contains("label: 'التقارير'"));
+    expect(shell, contains("label: 'المالية'"));
+    expect(shell, isNot(contains("label: 'التقارير'")));
     expect(shell, contains("roles.contains('super_admin')"));
     expect(shell, isNot(contains('PlatformReviewsScreen()')));
     expect(shell, isNot(contains('PlatformOperationsScreen()')));
@@ -39,9 +40,9 @@ void main() {
   });
 
   test('general manager command center is interactive and not a support queue', () {
-    final pages = read('lib/features/admin/presentation/general_manager_pages.dart');
+    final pages = read('lib/features/admin/presentation/manager_market_screen.dart');
     final operations = read('lib/features/admin/presentation/general_manager_operations_screen.dart');
-    final administration = read('lib/features/admin/presentation/general_manager_finance_hubs.dart');
+    final administration = read('lib/features/admin/presentation/manager_administration_screen.dart');
     final repo = read('lib/features/admin/data/general_manager_repository.dart');
     expect(repo, contains('/admin/workspace/general-manager'));
     expect(repo, contains('/operations'));
@@ -50,12 +51,14 @@ void main() {
     expect(operations, contains('يحتاج قرارك'));
     expect(operations, contains('إرسال القرار إلى الدعم'));
     expect(operations, contains('/support/internal'));
-    expect(pages, contains('توزيع العقارات حسب المحافظة'));
+    expect(pages, isNot(contains('توزيع العقارات حسب المحافظة')));
     expect(pages, contains('كل المحافظات'));
-    expect(pages, contains('DataTable('));
+    expect(pages, contains('الصفقات المكتملة'));
     expect(pages, isNot(contains('MapLibreMap(')));
     expect(administration, isNot(contains('فرق المحافظات')));
     expect(administration, contains('GeneralManagerAccountsScreen'));
+    expect(administration, contains('ManagerAuditScreen'));
+    expect(administration, isNot(contains('طرق الدفع')));
     expect(operations, contains('رحلة العقار'));
     expect(operations, contains('GeneralManagerFinanceWorkspaceScreen'));
     expect(operations, contains("'7d': '٧ أيام'"));

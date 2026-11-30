@@ -15,9 +15,10 @@ import '../../properties/data/property_repository.dart';
 import '../../account/domain/auth_user.dart';
 import '../../account/presentation/account_screen.dart';
 import '../../account/presentation/auth_gate.dart';
-import '../../admin/presentation/general_manager_finance_hubs.dart';
-import '../../admin/presentation/general_manager_pages.dart';
+import '../../admin/presentation/general_manager_finance_screens.dart';
 import '../../admin/presentation/general_manager_operations_screen.dart';
+import '../../admin/presentation/manager_administration_screen.dart';
+import '../../admin/presentation/manager_market_screen.dart';
 import '../../discovery/presentation/marketplace_categories_screen.dart';
 import '../../discovery/presentation/marketplace_home_screen.dart';
 import '../../messages/data/unread_inbox_repository.dart';
@@ -334,16 +335,16 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
         return const _ShellData(
           pages: [
             GeneralManagerOperationsScreen(GeneralManagerSection.home),
-            GeneralManagerMarketScreen(),
-            GeneralManagerAdministrationFinancialHubScreen(),
-            GeneralManagerOperationsScreen(GeneralManagerSection.reports),
+            ManagerMarketScreen(),
+            ManagerAdministrationScreen(),
+            GeneralManagerFinanceWorkspaceScreen(),
             AccountScreen(),
           ],
           items: [
             _NavItemData(label: 'الرئيسية', icon: Icons.space_dashboard_outlined),
-            _NavItemData(label: 'السوق', icon: Icons.query_stats_outlined),
+            _NavItemData(label: 'السوق', icon: Icons.storefront_outlined),
             _NavItemData(label: 'الإدارة', icon: Icons.account_tree_outlined),
-            _NavItemData(label: 'التقارير', icon: Icons.analytics_outlined),
+            _NavItemData(label: 'المالية', icon: Icons.wallet_outlined),
             _NavItemData(label: 'حسابي', icon: Icons.account_circle_outlined),
           ],
         );

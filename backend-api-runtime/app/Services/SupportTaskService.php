@@ -236,7 +236,7 @@ class SupportTaskService
                 $link->where(fn ($normal) => $normal
                     ->whereIn('support_tasks.source_type', ['support_ticket', 'support_question', 'report_contact'])
                     ->whereColumn('conversation.id', 'support_tasks.source_id'))
-                    ->orWhere(fn ($listing) => $listing->where('support_tasks.source_type', 'listing_review')
+                    ->orWhere(fn ($linked) => $linked->whereIn('support_tasks.source_type', ['listing_review', self::RECEIVABLE_FOLLOWUP])
                         ->whereColumn('conversation.review_task_id', 'support_tasks.id'));
             })
             ->where('message.is_internal', false)
@@ -281,7 +281,8 @@ class SupportTaskService
         if ($this->isSupportAgent($actor) || $actingAsAgent) {
             $query->where(fn (Builder $visible) => $visible
                 ->where('source_type', '!=', self::RECEIVABLE_FOLLOWUP)
-                ->orWhere('assigned_to_user_id', $actor->id));
+                ->orWhere('assigned_to_user_id', $actor->id)
+                ->orWhere(fn (Builder $inbox) => $inbox->whereNull('assigned_to_user_id')->whereIn('status', self::INBOX_STATUSES)));
         } elseif (!$actor->is_platform_owner && !$actor->hasRole('super_admin') && !$actor->hasPermission('payments.review')) {
             $query->where('source_type', '!=', self::RECEIVABLE_FOLLOWUP);
         }
@@ -298,9 +299,6 @@ class SupportTaskService
             User::query()->lockForUpdate()->findOrFail($actor->id);
             $locked=SupportTask::query()->lockForUpdate()->findOrFail($task->id);
             $this->assertTaskInActorScope($actor,$locked,$actingAsAgent);
-            if ($locked->source_type === self::RECEIVABLE_FOLLOWUP) {
-                abort_unless((int) $locked->assigned_to_user_id === (int) $actor->id, 403);
-            }
             if (!$locked->isActive()) throw new ConflictHttpException('هذه المهمة مغلقة ولا يمكن استلامها.');
             if ($locked->status === 'escalated') throw new ConflictHttpException('هذه المهمة مصعّدة وتحتاج معالجة المدير قبل استئنافها.');
             if ($locked->assigned_to_user_id && (int)$locked->assigned_to_user_id!==(int)$actor->id) {
@@ -324,6 +322,12 @@ class SupportTaskService
                 'status'=>$next,'waiting_since'=>$waitingForCorrection ? $locked->waiting_since : null,
                 'last_activity_at'=>now(),'metadata'=>$metadata,
             ])->save();
+            if ($locked->source_type === self::RECEIVABLE_FOLLOWUP) {
+                SupportCase::query()->where('review_task_id', $locked->id)->where('target_type', self::RECEIVABLE_FOLLOWUP)
+                    ->where('target_id', $locked->source_id)->whereIn('status', SupportCaseService::ACTIVE_STATUSES)
+                    ->update(['assigned_to_user_id' => $actor->id, 'assigned_to_name_snapshot' => $actor->name,
+                        'status' => 'in_progress', 'updated_at' => now()]);
+            }
             $this->event($locked,$actor,'claimed',$from,$next,['acting_as_agent'=>$actingAsAgent]);
             $this->audit->record($actor,'support_task.claimed',$locked,[
                 'source_type'=>$locked->source_type,'source_id'=>$locked->source_id,'acting_as_agent'=>$actingAsAgent,
@@ -586,6 +590,8 @@ class SupportTaskService
         $type = $case->taskSourceType();
         abort_if($type === null, 404);
         $task = match (true) {
+            $case->target_type === self::RECEIVABLE_FOLLOWUP => SupportTask::query()->where('source_type', self::RECEIVABLE_FOLLOWUP)
+                ->where('source_id', $case->target_id)->find($case->review_task_id),
             $case->review_task_id !== null => SupportTask::query()->where('source_type','listing_review')->find($case->review_task_id),
             default => SupportTask::query()->where('source_type', $type)->where('source_id', $case->id)->first() ?? $this->projectSupportCase($case),
         };
@@ -1201,6 +1207,10 @@ class SupportTaskService
     public function projectSupportCase(SupportCase|int $supportCase): ?SupportTask
     {
         $case=$supportCase instanceof SupportCase?$supportCase->fresh():SupportCase::query()->find($supportCase);if(!$case || $case->channel === 'assistant')return null;
+        if ($case->target_type === self::RECEIVABLE_FOLLOWUP) {
+            return SupportTask::query()->where('source_type', self::RECEIVABLE_FOLLOWUP)
+                ->where('source_id', $case->target_id)->find($case->review_task_id);
+        }
         if ($case->review_task_id) {
             $review = SupportTask::query()->where('source_type','listing_review')->find($case->review_task_id);
             if ($review) $review->forceFill(['metadata'=>array_merge($review->metadata ?? [], ['conversation_case_id'=>$case->id]),
@@ -1322,7 +1332,8 @@ class SupportTaskService
         if ($task->source_type === self::RECEIVABLE_FOLLOWUP) {
             abort_unless($actor->hasPermission('payments.review'), 403);
             if ($this->isSupportAgent($actor) || $actingAsAgent) {
-                abort_unless((int) $task->assigned_to_user_id === (int) $actor->id, 403);
+                abort_unless((int) $task->assigned_to_user_id === (int) $actor->id
+                    || (!$task->assigned_to_user_id && in_array($task->status, self::INBOX_STATUSES, true)), 403);
             }
         }
         if ($this->isSupportAgent($actor) || ($actingAsAgent && $actor->hasRole('support_agent'))) {

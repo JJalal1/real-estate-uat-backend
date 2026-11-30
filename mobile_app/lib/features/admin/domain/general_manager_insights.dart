@@ -21,6 +21,13 @@ class GeneralManagerOperations {
       _listOfMaps(marketReport['by_governorate']);
   Map<String, dynamic> get outstandingAmounts =>
       _mapOrEmpty(financeFollowUp['outstanding_amounts']);
+  Map<String, dynamic> get confirmedAmounts =>
+      _mapOrEmpty(financeFollowUp['confirmed_amounts']);
+  List<Map<String, dynamic>> get unassignedReceivables =>
+      _listOfMaps(financeFollowUp['unassigned_receivables']);
+  int get unassignedReceivablesCount =>
+      (financeFollowUp['unassigned_receivables_count'] as num?)?.toInt() ??
+      unassignedReceivables.length;
   int? get unassignedReceivableId =>
       (financeFollowUp['unassigned_receivable_id'] as num?)?.toInt();
   String? get unassignedReceivableReference =>

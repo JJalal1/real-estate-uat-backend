@@ -5,6 +5,7 @@ import '../features/discovery/presentation/assisted_search_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/account/data/auth_controller.dart';
 import '../features/account/presentation/access_control_screen.dart';
 import '../features/account/presentation/account_safety_screen.dart';
 import '../features/account/presentation/account_verification_admin_screen.dart';
@@ -33,6 +34,7 @@ import '../features/properties/domain/property_details.dart';
 import '../features/discovery/domain/smart_search_filters.dart';
 import '../features/discovery/presentation/marketplace_categories_screen.dart';
 import '../features/discovery/presentation/marketplace_section_screen.dart';
+import '../features/financial/presentation/receivable_payment_screen.dart';
 import '../features/properties/presentation/add_property_wizard_screen.dart';
 import '../features/properties/presentation/favorites_screen.dart';
 import '../features/properties/presentation/my_listings_screen.dart';
@@ -52,10 +54,17 @@ import '../features/support/presentation/support_workspace_screen.dart';
 import 'app_deep_links.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
-  return GoRouter(
+  final router = GoRouter(
     observers: [ref.watch(accountPopupObserverProvider)],
     initialLocation: '/',
-    redirect: (context, state) => internalLocationForAppLink(state.uri),
+    redirect: (context, state) {
+      final id = ref.read(authControllerProvider).asData?.value?.paymentOnlyReceivableId;
+      if (id != null && id > 0) {
+        final paymentPath = '/finance/receivables/$id';
+        return state.uri.toString() == paymentPath ? null : paymentPath;
+      }
+      return internalLocationForAppLink(state.uri);
+    },
     errorBuilder: (context, state) => const _RouteErrorScreen(),
     routes: [
       GoRoute(path: '/', builder: (context, state) => const AppShellScreen(), routes: [
@@ -99,6 +108,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         child: BrokerCustomersScreen(propertyId: int.tryParse(state.uri.queryParameters['property'] ?? ''), initialFilter: state.uri.queryParameters['filter'] ?? 'all'))),
       GoRoute(path: '/broker/availability', builder: (context, state) => Stage6AuthGate(requireListingManagement: true, child: BrokerAvailabilityScreen(initiallyDue: state.uri.queryParameters['due'] == '1'))),
       GoRoute(path: '/broker/finance', builder: (context, state) => const Stage6AuthGate(requireListingManagement: true, child: BrokerFinanceScreen())),
+      GoRoute(path: '/finance/receivables/:id', builder: (context, state) {
+        final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+        if (id <= 0) return const _RouteErrorScreen();
+        return Stage6AuthGate(
+          paymentReceivableId: id,
+          child: ReceivablePaymentScreen(receivableId: id),
+        );
+      }),
       GoRoute(path: '/broker/activity', builder: (_, __) => const Stage6AuthGate(child: BrokerActivityScreen())),
       GoRoute(path: '/broker/deals/:id', builder: (context, state) {
         final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
@@ -388,6 +405,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  ref.listen(authControllerProvider, (previous, next) {
+    if (previous?.asData?.value?.paymentOnlyReceivableId !=
+        next.asData?.value?.paymentOnlyReceivableId) {
+      router.refresh();
+    }
+  });
+  return router;
 });
 
 class _RouteErrorScreen extends StatelessWidget {

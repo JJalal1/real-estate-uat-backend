@@ -18,7 +18,7 @@ class ApiTokenService
         return DB::transaction(function () use ($user,$request,$name): array {
         $user=User::query()->whereKey($user->id)->lockForUpdate()->first();
         abort_if(!$user || in_array($user->account_status,[User::STATUS_SUSPENDED,User::STATUS_BANNED,User::STATUS_DELETED],true),403,'هذا الحساب غير متاح.');
-        $this->requireUnrestrictedAccount($user);
+        if ($user->supportAccountRestriction() && !$user->paymentOnlyRestriction()) $this->requireUnrestrictedAccount($user);
         $plain = 're6_'.Str::random(80);
         $expiresAt = now()->addDays(self::TOKEN_TTL_DAYS);
 
@@ -72,10 +72,11 @@ class ApiTokenService
             return null;
         }
 
-        if ($required) {
-            $this->requireUnrestrictedAccount($user);
-        } elseif ($user->supportAccountRestriction()) {
-            return null;
+        if ($user->supportAccountRestriction()) {
+            if (!$required) return null;
+            if (!app(PaymentOnlyAccountAccess::class)->allows($request, $user)) {
+                $this->requireUnrestrictedAccount($user);
+            }
         }
 
         if ($token->last_used_at === null || $token->last_used_at->lt(now()->subMinutes(5))) {
@@ -91,6 +92,16 @@ class ApiTokenService
     {
         $restriction = $user->supportAccountRestriction();
         if (!$restriction) return;
+
+        $paymentOnly = $user->paymentOnlyRestriction();
+        if ($paymentOnly) {
+            throw new HttpResponseException(response()->json([
+                'code' => 'ACCOUNT_PAYMENT_ONLY',
+                'message' => $paymentOnly->reason,
+                'reason' => $paymentOnly->reason,
+                'receivable_id' => $paymentOnly->financial_receivable_id,
+            ], 403));
+        }
 
         $until = $restriction->expires_at;
         $title = $until ? 'حسابك موقوف مؤقتًا حتى '.$until->copy()->setTimezone('Asia/Aden')->format('Y-m-d H:i') : 'حسابك محظور';

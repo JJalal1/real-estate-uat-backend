@@ -212,7 +212,7 @@ void main() {
     await chooseSai(tester,false,'0%');
     expect(
         find.text(
-            'حصة المنصة 100% وهي 200 ريال من سعي المعلن الذي هو 200 ريال'),
+            'مستحق المنصة 8,000 ريال على المستأجر'),
         findsOneWidget);
     await _preview(tester);
     expect(_key('listing-copy-text'), findsOneWidget);

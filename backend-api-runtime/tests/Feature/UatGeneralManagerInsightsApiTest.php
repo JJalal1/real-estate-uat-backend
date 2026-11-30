@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Role;
 use App\Models\User;
+use App\Models\AccountVerificationProfile;
 use App\Models\Property;
 use App\Models\SupportTask;
 use App\Models\BrokerDealOutcome;
@@ -93,6 +94,10 @@ class UatGeneralManagerInsightsApiTest extends TestCase
         $this->listing($advertiser, 'sale', [15.3694, 44.191])->forceFill([
             'availability_status' => 'sold', 'published_at' => now()->subDays(2),
         ])->save();
+        $pending = $this->listing($advertiser, 'rent', [15.3694, 44.191]);
+        DB::table('properties')->where('id', $pending->id)->update([
+            'status' => 'pending', 'review_status' => 'under_review', 'published_at' => null, 'submitted_at' => now()->subDays(14),
+        ]);
 
         foreach ([$city, $outer] as $unlinked) {
             $this->assertNull($unlinked->geo_cell_id);
@@ -103,12 +108,17 @@ class UatGeneralManagerInsightsApiTest extends TestCase
         $response = $this->withHeaders($headers)->getJson("$base/market")
             ->assertOk()->assertJsonPath('data.published_properties', 4)
             ->assertJsonPath('data.published_sale', 3)->assertJsonPath('data.published_rent', 1)
+            ->assertJsonPath('data.pending_listing_reviews', 1)
             ->assertJsonPath('data.by_type.0.total', 4);
         $rows = collect($response->json('data.by_governorate'));
         $this->assertSame(4, $rows->sum('total'));
         $this->assertSame(1, $rows->where('name', 'صنعاء')->count());
         $this->assertSame(['id' => $sanaa, 'name' => 'صنعاء', 'total' => 3, 'sale' => 2, 'rent' => 1], $rows->firstWhere('id', $sanaa));
         $this->assertSame(1, $rows->firstWhere('id', null)['total']);
+        $this->withHeaders($headers)->getJson("$base/market?period=day&governorate_id=$legacy")
+            ->assertOk()->assertJsonPath('data.period', 'day')->assertJsonPath('data.governorate_id', $sanaa)
+            ->assertJsonPath('data.published_properties', 3)->assertJsonPath('data.pending_listing_reviews', 1)
+            ->assertJsonCount(1, 'data.by_governorate');
 
         $this->withHeaders($headers)->getJson("$base/operations?period=day&governorate_id=$sanaa")
             ->assertOk()->assertJsonPath('data.totals.published', 3)
@@ -178,20 +188,134 @@ class UatGeneralManagerInsightsApiTest extends TestCase
         $this->withHeaders($headers)->getJson($url . "&governorate_id=$sanaa")->assertOk()
             ->assertJsonPath('data.market_report.conversations', 1)->assertJsonPath('data.market_report.sale', 1)
             ->assertJsonPath('data.market_report.rent', 1);
+
+        BrokerDealOutcome::query()->where('transaction_type', 'rent')->update(['confirmed_at' => now()->utc()->subDays(3)]);
+        $market = '/api/admin/workspace/general-manager/market';
+        $this->withHeaders($headers)->getJson("$market?period=day&governorate_id=$sanaa")
+            ->assertOk()->assertJsonPath('data.deals.total', 1)
+            ->assertJsonPath('data.deals.by_governorate.0', ['id' => $sanaa, 'name' => 'صنعاء', 'total' => 1, 'sale' => 1, 'rent' => 0]);
+        $this->withHeaders($headers)->getJson("$market?period=7d&governorate_id=$sanaa")
+            ->assertOk()->assertJsonPath('data.deals.total', 2)
+            ->assertJsonPath('data.deals.sale', 1)->assertJsonPath('data.deals.rent', 1);
+        $this->withHeaders($headers)->getJson("$market?period=7d&governorate_id=$dhamar")
+            ->assertOk()->assertJsonPath('data.deals.total', 0);
+    }
+
+    public function test_market_registration_dates_and_professional_review_filters_use_canonical_provinces(): void
+    {
+        $this->travelTo(now('Asia/Aden')->setTime(14, 0));
+        [, $headers] = $this->user('gm-registration@example.test', '+967733301028', ['super_admin']);
+        [$regular] = $this->user('gm-new-registrant@example.test', '+967733301029');
+        [$broker] = $this->user('gm-new-broker@example.test', '+967733301030');
+        [$office] = $this->user('gm-new-office@example.test', '+967733301031');
+        [$other] = $this->user('gm-review-office@example.test', '+967733301032');
+        $sanaa = $this->province('SANAA', 'صنعاء');
+        $legacy = $this->province(SanaaRegion::LEGACY_CODE, 'أمانة العاصمة');
+        $dhamar = $this->province('DHAMAR', 'ذمار');
+        $regular->forceFill(['marketplace_governorate' => 'أمانة العاصمة'])->save();
+        $broker->forceFill([
+            'created_at' => now()->subDays(40), 'broker_enrolled_at' => now(), 'marketplace_governorate' => 'محافظة صنعاء',
+        ])->save();
+        $office->forceFill(['created_at' => now()->subDays(40)])->save();
+        $brokerProfile = AccountVerificationProfile::query()->create([
+            'user_id' => $broker->id, 'type' => 'broker', 'status' => 'needs_more_info', 'details' => ['governorate' => 'أمانة العاصمة'],
+        ]);
+        AccountVerificationProfile::query()->create([
+            'user_id' => $office->id, 'type' => 'office', 'status' => 'approved', 'details' => ['governorate' => 'ذمار'],
+            'reviewed_at' => now()->subDays(2),
+        ]);
+        AccountVerificationProfile::query()->create([
+            'user_id' => $other->id, 'type' => 'office', 'status' => 'pending',
+            'details' => ['governorate' => 'ذمار', 'office_name' => 'مكتب الآفاق'],
+        ]);
+        $base = '/api/admin/workspace/general-manager';
+        $this->withHeaders($headers)->getJson("$base/market?period=day&governorate_id=$legacy")->assertOk()
+            ->assertJsonPath('data.registrations.by_governorate.0', [
+                'id' => $sanaa, 'name' => 'صنعاء', 'users' => 1, 'brokers' => 1, 'offices' => 0,
+            ])->assertJsonPath('data.pending_professional_verifications', 1);
+        $this->withHeaders($headers)->getJson("$base/market?period=day&governorate_id=$dhamar")->assertOk()
+            ->assertJsonPath('data.registrations.offices', 0);
+        $this->withHeaders($headers)->getJson("$base/market?period=7d&governorate_id=$dhamar")->assertOk()
+            ->assertJsonPath('data.registrations.offices', 1)
+            ->assertJsonPath('data.registrations.brokers', 0);
+        $search = strtr((string) $brokerProfile->id, ['0' => '٠', '1' => '١', '2' => '٢', '3' => '٣', '4' => '٤',
+            '5' => '٥', '6' => '٦', '7' => '٧', '8' => '٨', '9' => '٩']);
+        $this->withHeaders($headers)->getJson("$base/records?metric=verifications&state=needs_more_info&governorate_id=$legacy&search=".urlencode($search))
+            ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $brokerProfile->id)
+            ->assertJsonPath('data.0.type', 'broker');
+        $this->withHeaders($headers)->getJson("$base/records?metric=verifications&state=pending&governorate_id=$legacy")
+            ->assertOk()->assertJsonPath('meta.total', 0);
+        $this->withHeaders($headers)->getJson("$base/records?metric=verifications&state=pending&governorate_id=$dhamar&search=".urlencode('الآفاق'))
+            ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.title', 'مكتب الآفاق');
     }
 
     public function test_executive_activity_is_grounded_in_the_audit_log(): void
     {
+        $this->travelTo(now('Asia/Aden')->setTime(14, 0)->subDays(2));
         [$actor, $headers] = $this->user('gm-audit@example.test', '+967733301025', ['super_admin']);
+        [$target] = $this->user('gm-audit-target@example.test', '+967733301027');
         $audit = app(AuditLogService::class);
+        $prior = $audit->record($actor, 'account.status_changed', $target, ['before' => 'active', 'after' => 'suspended'], targetUserId: $target->id);
+        $this->travel(2)->days();
+        $actor->apiTokens()->update(['expires_at' => now()->addHour()]);
         $audit->record($actor, 'support_team.delegation_updated', metadata: ['manager' => true], targetUserId: $actor->id);
         $audit->record($actor, 'finance.payment_reviewed', metadata: ['status' => 'rejected']);
-        $payment = $audit->record($actor, 'finance.payment_reviewed', metadata: ['status' => 'confirmed']);
+        $audit->record($actor, 'finance.payment_reviewed', metadata: ['status' => 'confirmed']);
+        $change = $audit->record($actor, 'access.roles_changed', $target, ['before' => ['registered_user'], 'after' => ['broker']], targetUserId: $target->id);
 
-        $this->withHeaders($headers)->getJson('/api/admin/workspace/general-manager/activity')->assertOk()
-            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $payment->id)
+        $url = '/api/admin/workspace/general-manager/activity';
+        $this->withHeaders($headers)->getJson("$url?per_page=1")->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $change->id)
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('data.0.actor_user_id', $actor->id)
+            ->assertJsonPath('data.0.target_name', $target->name)
+            ->assertJsonPath('data.0.before', ['registered_user'])
+            ->assertJsonPath('data.0.after', ['broker'])
             ->assertJsonPath('data.0.day_in_yemen', now('Asia/Aden')->format('Y-m-d H:i'))
-            ->assertJsonMissingPath('data.0.manager_appointed');
+            ->assertJsonMissingPath('data.0.metadata');
+        $this->withHeaders($headers)->getJson("$url?period=day&target_user_id={$target->id}")->assertOk()
+            ->assertJsonPath('meta.total', 1);
+        $this->withHeaders($headers)->getJson("$url?period=7d&action=account.status_changed&actor_user_id={$actor->id}")->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $prior->id);
+    }
+
+    public function test_account_access_filters_use_account_categories_and_status(): void
+    {
+        [$actor, $headers] = $this->user('gm-category-admin@example.test', '+967733301033', ['super_admin']);
+        [$regular] = $this->user('gm-category-regular@example.test', '+967733301034', ['broker']);
+        [$broker] = $this->user('gm-category-broker@example.test', '+967733301035');
+        [$office] = $this->user('gm-category-office@example.test', '+967733301036');
+        $broker->forceFill(['broker_enrolled_at' => now()])->save();
+        $office->forceFill(['broker_enrolled_at' => now(), 'marketplace_is_office' => true, 'account_status' => User::STATUS_SUSPENDED])->save();
+
+        $url = '/api/admin/access/users?search=gm-category';
+        foreach (['user' => $regular, 'broker' => $broker, 'office' => $office] as $category => $account) {
+            $this->withHeaders($headers)->getJson("$url&type=$category")->assertOk()->assertJsonPath('meta.total', 1)
+                ->assertJsonPath('data.0.id', $account->id)->assertJsonPath('data.0.account_category', $category);
+        }
+        $this->withHeaders($headers)->getJson("$url&type=office&status=active")->assertOk()->assertJsonPath('meta.total', 0);
+        $this->withHeaders($headers)->getJson("$url&user_id={$office->id}&status=suspended")->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $office->id);
+
+        $restriction = $broker->moderationActions()->create([
+            'actor_user_id' => $actor->id, 'scope' => 'account', 'restriction_kind' => 'account_temporary',
+            'reason' => 'مدة محددة', 'expires_at' => now()->addDay(),
+        ]);
+        $regular->moderationActions()->create([
+            'actor_user_id' => $actor->id, 'scope' => 'publication', 'restriction_kind' => 'publication', 'reason' => 'النشر موقوف',
+        ]);
+        $this->withHeaders($headers)->getJson("$url&type=broker&status=suspended")->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.account_status', 'active')
+            ->assertJsonPath('data.0.effective_account_status', 'suspended');
+        $this->withHeaders($headers)->getJson("$url&type=user&status=active")->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.effective_account_status', 'active');
+        $restriction->forceFill(['lifted_at' => now()])->save();
+        $broker->moderationActions()->create([
+            'actor_user_id' => $actor->id, 'scope' => 'account', 'restriction_kind' => 'permanent', 'reason' => 'قيد دائم',
+        ]);
+        $this->withHeaders($headers)->getJson("$url&type=broker&status=banned")->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.account_status', 'active')
+            ->assertJsonPath('data.0.effective_account_status', 'banned');
     }
 
     public function test_place_search_requires_a_real_query(): void

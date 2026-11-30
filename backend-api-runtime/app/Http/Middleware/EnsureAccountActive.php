@@ -2,6 +2,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\User;
+use App\Services\PaymentOnlyAccountAccess;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,7 +16,7 @@ class EnsureAccountActive
         if (! $user instanceof User) {
             return new JsonResponse(['message'=>'Authentication required.','code'=>'AUTH_REQUIRED'],401);
         }
-        if (! $user->isActive()) {
+        if (! $user->isActive() && !app(PaymentOnlyAccountAccess::class)->allows($request, $user)) {
             return new JsonResponse([
                 'message'=>'Verify your phone before using protected listing operations.',
                 'code'=>'ACCOUNT_NOT_ACTIVE',

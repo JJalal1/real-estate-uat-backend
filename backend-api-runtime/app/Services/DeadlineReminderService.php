@@ -20,7 +20,7 @@ class DeadlineReminderService
         if ($date->isPast()) return false;
         return match ($notice->type) {
             'payment_due_reminder' => PropertyPlatformReceivable::query()->whereKey($notice->entity_id)
-                ->where('advertiser_user_id', $notice->user_id)->where('status', 'open')
+                ->owedBy($notice->user_id)->where('status', 'open')
                 ->whereColumn('amount_paid', '<', 'amount_total')->where('due_at', $date)->exists(),
             'entitlement_expiry_reminder' => ServiceEntitlement::query()->where('service_order_id', $notice->entity_id)
                 ->where('user_id', $notice->user_id)->where('status', 'active')->whereNull('revoked_at')
@@ -34,29 +34,33 @@ class DeadlineReminderService
     public function __construct(
         private readonly UserNotificationService $notices,
         private readonly BackgroundQueue $queues,
+        private readonly ReceivableFollowUpService $followUp,
+        private readonly SupportCaseService $cases,
     ) {}
 
     public function receivables(): void
     {
         $now = now();
-        $due = PropertyPlatformReceivable::query()->outstanding()->where('due_at', '<=', $now)
-            ->where(fn ($q) => $q->whereNull('last_reminded_at')->orWhere('last_reminded_at', '<=', $now->copy()->subDay()));
+        $due = PropertyPlatformReceivable::query()->outstanding()->brokerDebts()->where('due_at', '<=', $now)
+            ->whereIn('status', ['open', 'overdue'])
+            ->where(fn ($q) => $q->whereNull('last_reminded_at')->orWhere('last_reminded_at', '<=', $now->copy()->subDay()))
+            ->whereNotExists(fn ($payment) => $payment->selectRaw('1')->from('property_payments')
+                ->whereColumn('deal_financial_term_id', 'property_platform_receivables.deal_financial_term_id')
+                ->where('mode', 'platform_receivable')->whereIn('status', ['proof_submitted', 'under_review']));
         $ids = (clone $due)->orderBy('id')->limit(250)->pluck('id');
         foreach ($ids as $id) {
             DB::transaction(function () use ($due, $id, $now): void {
                 $row = (clone $due)->whereKey($id)->lockForUpdate()->first();
                 if (! $row) return;
                 $amount = round($row->amount_total - $row->amount_paid, 2);
-                $receiptPending = $row->status === 'under_review' || \App\Models\PropertyPayment::query()
-                    ->where('deal_financial_term_id', $row->deal_financial_term_id)->where('mode', 'platform_receivable')
-                    ->whereIn('status', ['proof_submitted', 'under_review'])->exists();
-                $text = $receiptPending
-                    ? 'إثبات سداد المستحق قيد المراجعة.'
-                    : "عليك مستحق للمنصة قدره {$amount} {$row->currency}. يرجى السداد.";
-                $this->notices->create($row->advertiser_user_id, 'platform_receivable_reminder',
-                    'تذكير بمستحق المنصة', $text, 'property_platform_receivable', $row->id,
-                    ['receivable_id' => $row->id]);
-                $row->forceFill(['last_reminded_at' => $now])->save();
+                $message = "عليك مستحق للمنصة قدره {$amount} {$row->currency}. يرجى السداد.";
+                $row->forceFill(['last_reminded_at' => $now, 'status' => 'overdue'])->save();
+                $task = $this->followUp->projectOverdue($row);
+                $case = $this->cases->receivableConversation($row, $task, $message);
+                if (empty($task->metadata['conversation_case_id'])) {
+                    $task->forceFill(['metadata' => array_merge($task->metadata ?? [], ['conversation_case_id' => $case->id])])->save();
+                }
+                $this->followUp->sendReminderNotice($row, $task, $case, $message);
             }, 3);
         }
     }

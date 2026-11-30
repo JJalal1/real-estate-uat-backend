@@ -90,6 +90,7 @@ class BrokerTestRepository implements BrokerRepository {
   String dealStatus = 'pending_customer';
   bool priceConfirmationRequired = false;
   String transactionType = 'sale';
+  bool renterOwesPlatform = false;
   @override
   Future<Map<String, dynamic>> workspace() async => brokerTestWorkspace();
   @override
@@ -121,11 +122,27 @@ class BrokerTestRepository implements BrokerRepository {
     return deal(4);
   }
   @override
+  Future<BrokerDeal> previewDeal(int threadId, {double? amount}) async =>
+      BrokerDeal(
+        id: 0, threadId: threadId, propertyId: 11, advertiserId: 1,
+        propertyTitle: 'شقة حدة', customerName: 'عميل تجريبي',
+        advertiserName: exampleBroker.name, status: 'preview', amount: amount ?? 100000000,
+        currency: 'YER', canConfirm: false, canRate: false, listingPrice: 100000000,
+        listingCurrency: 'YER', saiAmount: 0, platformShareAmount: 50000,
+        debtorRole: 'buyer', transactionType: transactionType,
+      );
+  @override
   Future<BrokerDeal> deal(int id) async => BrokerDeal(id: id, threadId: 19, propertyId: 11, advertiserId: 1, propertyTitle: 'شقة حدة',
     customerName: 'عميل تجريبي', advertiserName: exampleBroker.name, status: dealStatus, amount: 100000000, currency: 'YER',
     canConfirm: viewerId == 2 && dealStatus == 'pending_customer', canRate: viewerId == 2 && dealStatus == 'confirmed',
     advertiserViewRevision: viewerId == 1 ? dealViewRevision : null,
-    priceConfirmationRequired: priceConfirmationRequired, transactionType: transactionType);
+    priceConfirmationRequired: priceConfirmationRequired, transactionType: transactionType,
+    listingPrice: renterOwesPlatform ? 80000 : null,
+    listingCurrency: renterOwesPlatform ? 'YER' : null,
+    platformShareAmount: renterOwesPlatform ? 14000 : null,
+    debtorRole: renterOwesPlatform ? 'renter' : null,
+    platformDueStatus: renterOwesPlatform ? 'pending_payment' : null,
+    receivableId: renterOwesPlatform && viewerId == 2 ? 42 : null);
   @override
   Future<void> markDealSeen(int id, int revision) async {
     seenDeals.add((id, revision));
@@ -498,8 +515,11 @@ void main() {
       await tester.tap(find.text('إدخال المبلغ'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField), amount.toStringAsFixed(0));
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(AppButton, action));
+      final submit = find.widgetWithText(AppButton, action);
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
       await tester.pumpAndSettle();
       expect(repo.reportedDeals, [(19, amount)]);
       expect(find.text('التحديثات'), findsOneWidget);
@@ -542,6 +562,20 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(repo.seenDeals, [(4, 7)]);
   });
+
+  for (final actor in [1, 2]) {
+    testWidgets('deal shows renter dues and limits the payment button to their account ($actor)', (tester) async {
+      final repo = BrokerTestRepository(viewerId: actor)
+        ..dealStatus = 'confirmed'
+        ..transactionType = 'rent'
+        ..renterOwesPlatform = true;
+      await _pump(tester, const BrokerDealScreen(id: 4), repo, userId: actor);
+      expect(find.text('سعر الإعلان'), findsOneWidget);
+      expect(find.text('الإيجار الشهري المسجل'), findsOneWidget);
+      expect(find.text('على المستأجر'), findsOneWidget);
+      expect(find.text('الانتقال للسداد'), actor == 2 ? findsOneWidget : findsNothing);
+    });
+  }
   testWidgets('public profile leaves a small gap above the active listing filters', (tester) async {
     await _pump(tester, const BrokerPublicProfileScreen(id: 1), BrokerTestRepository());
     final heading = find.text('العقارات النشطة');
