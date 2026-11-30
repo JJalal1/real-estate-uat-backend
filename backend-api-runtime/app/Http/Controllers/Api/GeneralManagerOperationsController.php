@@ -131,7 +131,7 @@ class GeneralManagerOperationsController extends Controller
                 ->select('vp.id as id','u.name as title','vp.updated_at as happened_at','vp.status as state');
         } else {
             $tasks = SupportTask::query()->when($province !== null, fn ($query) => $query->where('governorate_id', $province))
-                ->whereNotIn('source_type',['contact_followup','account_verification']);
+                ->whereNotIn('source_type',['contact_followup','account_verification','report_contact']);
             $query = match ($metric) {
                 'received' => $tasks->where('created_at','>=',$from)->where('created_at','<',$until),
                 'completed' => $tasks->whereIn('status',SupportTaskService::CLOSED_STATUSES)->where('completed_at','>=',$from)->where('completed_at','<',$until),

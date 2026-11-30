@@ -20,6 +20,7 @@ import '../../broker/presentation/broker_activity.dart';
 import '../data/message_repository.dart';
 import '../data/message_typing_repository.dart';
 import '../data/unread_inbox_repository.dart';
+import '../../community/data/community_repository.dart';
 import '../../community/presentation/community_dialogs.dart';
 import '../../account/data/account_safety_repository.dart';
 import '../../account/data/auth_controller.dart';
@@ -342,18 +343,22 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     } finally { if (mounted && _scope.isCurrent) setState(() => _blocking = false); }
   }
 
-  Future<void> _report(MessageThreadSummary thread) async {
+  Future<void> _report(MessageThreadSummary thread, {bool account = false}) async {
     if (!mounted || !_scope.isCurrent) return;
-    final input = await showCommunityReportDialog(context, ref: ref, label: 'المحادثة',
-      target: thread.otherUserName, property: thread.reportedId == thread.operationalId ? thread.propertyTitle : null, conversation: true);
+    final input = await showCommunityReportDialog(context, ref: ref, label: account ? 'الحساب' : 'المحادثة',
+      target: thread.otherUserName, property: !account && thread.reportedId == thread.operationalId ? thread.propertyTitle : null, conversation: !account);
     if (input == null) return;
     try {
       if (!mounted || !_scope.isCurrent) return;
-      final report = await ref.read(messageRepositoryProvider).report(thread.reportedId,
-        reason: input.reason, details: input.details, attachment: input.attachment);
+      final report = account
+          ? await ref.read(communityRepositoryProvider).report(
+              targetType: 'advertiser', targetId: thread.otherUserId, conversationId: thread.reportedId,
+              reason: input.reason, details: input.details, attachment: input.attachment,
+            )
+          : await ref.read(messageRepositoryProvider).report(thread.reportedId,
+              reason: input.reason, details: input.details, attachment: input.attachment);
       if (mounted && _scope.isCurrent) {
-        await showReportReceipt(context, ref: ref,
-        caseId: report.supportCaseId ?? 0, reference: report.reference);
+        showReportReceipt(context, alreadyReceived: report);
       }
     } catch (error) {
       if (mounted && _scope.isCurrent) {
@@ -407,7 +412,9 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                 PopupMenuButton<String>(tooltip: 'أمان المحادثة', enabled: !_blocking,
                   icon: const Icon(Icons.shield_outlined),
                   itemBuilder: (_) => [
-                    const PopupMenuItem(value: 'report', child: Text('بلاغ')),
+                    const PopupMenuItem(value: 'report', child: Text('إبلاغ عن المحادثة')),
+                    if (thread.otherUserId > 0)
+                      const PopupMenuItem(value: 'report_account', child: Text('إبلاغ عن الحساب')),
                     if (thread.otherUserId > 0) PopupMenuItem(value: 'block',
                       child: Text(thread.blockedByMe ? 'إلغاء الحظر' : 'حظر الحساب')),
                     const PopupMenuItem(value: 'refresh', child: Text('تحديث')),
@@ -416,6 +423,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                     if (!_scope.isCurrent) return;
                     switch (action) {
                       case 'report': _report(thread);
+                      case 'report_account': _report(thread, account: true);
                       case 'block': _changeBlock();
                       case 'refresh': _load();
                     }

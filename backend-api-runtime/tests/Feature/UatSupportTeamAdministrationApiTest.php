@@ -19,8 +19,7 @@ class UatSupportTeamAdministrationApiTest extends TestCase
     {
         [$first, $firstHeaders] = $this->actor(21, ['support_agent'], 'صنعاء');
         [$second, $secondHeaders] = $this->actor(22, ['support_agent'], 'ذمار');
-        $caseId = $this->report();
-        $task = SupportTask::query()->where('source_type', 'report')->where('source_id', $caseId)->firstOrFail();
+        [$caseId, $task] = $this->report();
         $centerId = DB::table('support_teams')->where('code', 'general-support')->value('id');
         $this->assertSame((int) $centerId, (int) $task->support_team_id);
         $this->assertDatabaseCount('support_tasks', 1);
@@ -34,7 +33,7 @@ class UatSupportTeamAdministrationApiTest extends TestCase
         $this->withHeaders($firstHeaders)->postJson($claim)->assertOk()->assertJsonPath('data.assigned_to_user_id', $first->id);
         $this->withHeaders($secondHeaders)->postJson($claim)->assertConflict();
         $this->withHeaders($secondHeaders)->getJson($inbox)->assertOk()->assertJsonCount(0, 'data');
-        $this->withHeaders($secondHeaders)->getJson("/api/admin/support/cases/$caseId")->assertConflict();
+        $this->withHeaders($secondHeaders)->getJson("/api/admin/workspace/tasks/{$task->id}/reports")->assertConflict();
         $this->assertDatabaseMissing('support_tasks', ['id' => $task->id, 'assigned_to_user_id' => $second->id]);
     }
 
@@ -44,8 +43,7 @@ class UatSupportTeamAdministrationApiTest extends TestCase
         [$former, $formerHeaders] = $this->actor(23, ['support_manager', 'support_agent']);
         [$worker, $workerHeaders] = $this->actor(24, ['support_agent']);
         [, $directorHeaders] = $this->actor(25, ['super_admin']);
-        $caseId = $this->report();
-        $task = SupportTask::query()->where('source_type', 'report')->where('source_id', $caseId)->firstOrFail();
+        [$caseId, $task] = $this->report();
         $provinceTeam = DB::table('support_teams')->whereNotNull('governorate_id')->value('id');
         $task->forceFill(['support_team_id' => $provinceTeam, 'assigned_to_user_id' => $former->id,
             'assigned_to_name_snapshot' => $former->name, 'status' => 'in_progress', 'claimed_at' => now()])->save();
@@ -67,9 +65,10 @@ class UatSupportTeamAdministrationApiTest extends TestCase
         $this->withHeaders($formerHeaders)->postJson("/api/messages/threads/$thread/messages", [
             'body' => 'رسالة محفوظة في المحادثة',
         ])->assertCreated();
-        $complaint = $this->withHeaders($formerHeaders)->postJson("/api/messages/threads/$thread/report", [
+        $this->withHeaders($formerHeaders)->postJson("/api/messages/threads/$thread/report", [
             'reason' => 'abuse', 'details' => 'ملاحظة تحتاج إلى مراجعة المحادثة.',
-        ])->assertCreated()->json('data.id');
+        ])->assertCreated();
+        $complaint = \App\Models\ConversationReport::query()->sole()->id;
         $offer = ServiceOffering::query()->create([
             'code' => 'test_account_service', 'name_ar' => 'خدمة حساب', 'name_en' => 'Account service',
             'target_type' => 'account', 'duration_days' => 7, 'price_amount' => 100, 'currency' => 'YER', 'is_active' => true,
@@ -94,9 +93,11 @@ class UatSupportTeamAdministrationApiTest extends TestCase
             ->assertUnprocessable();
         $this->withHeaders($workerHeaders)->postJson("/api/admin/workspace/tasks/{$task->id}/claim")
             ->assertOk()->assertJsonPath('data.assigned_to_user_id', $worker->id);
-        $this->withHeaders($workerHeaders)->getJson("/api/admin/support/cases/$caseId")
-            ->assertOk()->assertJsonMissing(['actor_name' => $former->name])
-            ->assertJsonFragment(['body' => 'رسالة سابقة في البلاغ', 'actor_name' => null, 'actor_user_id' => null]);
+        $this->withHeaders($workerHeaders)->getJson("/api/admin/workspace/tasks/{$task->id}/reports")
+            ->assertOk()->assertJsonMissing(['actor_name' => $former->name]);
+        $this->withHeaders($workerHeaders)->postJson("/api/admin/workspace/tasks/{$task->id}/escalate", [
+            'reason' => 'مراجعة المحادثة المرفقة.',
+        ])->assertOk();
         $this->withHeaders($directorHeaders)->getJson("/api/admin/messages/reports/$complaint/content")->assertOk()
             ->assertJsonPath('data.report.reporter_name', 'مستخدم محذوف')
             ->assertJsonPath('data.messages.0.sender_name', null)
@@ -133,20 +134,24 @@ class UatSupportTeamAdministrationApiTest extends TestCase
             ->assertJsonPath('data.id', $threadId);
     }
 
-    private function report(): int
+    private function report(): array
     {
         [$advertiser] = $this->actor(29, []);
-        [, $reporter] = $this->actor(30, []);
         $listing = Property::query()->create([
             'user_id' => $advertiser->id, 'title' => 'إعلان اختبار', 'type' => 'apartment',
             'purpose' => 'sale', 'price' => 10000, 'latitude' => 15.36, 'longitude' => 44.19,
             'status' => 'published', 'review_status' => 'approved', 'published_at' => now(),
         ]);
 
-        return (int) $this->withHeaders($reporter)->postJson('/api/reports', [
-            'target_type' => 'listing', 'target_id' => $listing->id,
-            'reason' => 'misleading', 'details' => 'تفاصيل الإعلان تحتاج مراجعة.',
-        ])->assertCreated()->json('data.id');
+        foreach (range(30, 35) as $suffix) {
+            [, $reporter] = $this->actor($suffix, []);
+            $this->withHeaders($reporter)->postJson('/api/reports', [
+                'target_type' => 'listing', 'target_id' => $listing->id,
+                'reason' => 'misleading', 'details' => 'تفاصيل الإعلان تحتاج مراجعة.',
+            ])->assertCreated();
+        }
+
+        return [DB::table('support_cases')->min('id'), SupportTask::query()->where('source_type', 'report')->sole()];
     }
 
     private function actor(int $suffix, array $roles, ?string $governorate = null): array

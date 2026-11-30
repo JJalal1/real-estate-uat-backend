@@ -119,8 +119,7 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
       setState(() {
         _cases = <int, SupportCaseSummary>{
           if (append) for (final item in _cases) item.id: item,
-          for (final item in result.items)
-            if (item.channel != 'assistant') item.id: item,
+          for (final item in result.items) item.id: item,
         }.values.toList(growable: false);
         _page = result.currentPage;
         _hasMore = result.hasMore;

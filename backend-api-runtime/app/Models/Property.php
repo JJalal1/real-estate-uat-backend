@@ -82,10 +82,16 @@ class Property extends Model
         });
     }
 
+    public function moderationActions(): HasMany
+    {
+        return $this->hasMany(SupportModerationAction::class);
+    }
+
     public function scopePubliclyAvailable(Builder $query): Builder
     {
         return $query->where('status', 'published')->where('availability_status', 'available')
-            ->whereHas('user', fn (Builder $owner) => $owner->whereNull('support_publication_hold_case_id'));
+            ->whereHas('user', fn (Builder $owner) => $owner->whereNull('support_publication_hold_case_id')->withoutSupportAccountRestriction())
+            ->whereDoesntHave('moderationActions', fn (Builder $rule) => $rule->where('scope', 'listing')->effective());
     }
 
     public function scopePubliclyVisible(Builder $query): Builder
@@ -96,20 +102,12 @@ class Property extends Model
     public function isPubliclyAvailable(): bool
     {
         if ($this->status !== 'published' || ($this->availability_status ?? 'available') !== 'available') return false;
-        $owner = $this->relationLoaded('user') ? $this->getRelation('user') : null;
-        if ($owner && array_key_exists('support_publication_hold_case_id', $owner->getAttributes())) {
-            return $owner->support_publication_hold_case_id === null;
-        }
-
-        return $this->user()->whereNull('support_publication_hold_case_id')->exists();
+        return static::query()->whereKey($this->id)->publiclyAvailable()->exists();
     }
 
     public function isPubliclyVisible(): bool
     {
-        return $this->isPubliclyAvailable() && static::query()
-            ->whereKey($this->getKey())
-            ->publiclyVisible()
-            ->exists();
+        return $this->isPubliclyAvailable();
     }
 
     public function user(): BelongsTo { return $this->belongsTo(User::class); }

@@ -20,9 +20,6 @@ import 'package:real_estate_mobile/features/properties/data/listing_account_draf
 import 'package:real_estate_mobile/features/properties/domain/listing_account_draft.dart';
 import 'package:real_estate_mobile/features/properties/presentation/listing_draft_entry_screen.dart';
 import 'package:real_estate_mobile/features/properties/presentation/my_listings_screen.dart';
-import 'package:real_estate_mobile/features/support/data/support_repository.dart';
-import 'package:real_estate_mobile/features/support/domain/support_models.dart';
-import 'package:real_estate_mobile/features/support/presentation/support_admin_screen.dart';
 import 'package:real_estate_mobile/features/admin/data/admin_workspace_repository.dart';
 import 'package:real_estate_mobile/features/admin/domain/admin_workspace_models.dart';
 import 'package:real_estate_mobile/features/admin/presentation/admin_dashboard_screen.dart';
@@ -133,18 +130,6 @@ class _Drafts extends Wave6Drafts {
   final pending = Completer<ListingAccountDraft>();
   @override
   Future<ListingAccountDraft> get(String key) { calls++; return pending.future; }
-}
-class _Support implements SupportRepository {
-  Future<List<SupportCaseSummary>> Function()? onCases;
-  @override
-  Future<SupportAdminSummary> adminSummary() async => SupportAdminSummary.fromJson({'new_tickets': 7});
-  @override
-  Future<SupportCasePage> adminCases({int page = 1, int perPage = 40, String? kind, String? status, bool? escalated, bool assignedToMe = false, int? assignedToUserId}) async {
-    final rows = await onCases!();
-    return SupportCasePage(items: rows, currentPage: page, lastPage: 1, total: rows.length);
-  }
-  @override
-  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError('$invocation');
 }
 class _Admin implements AdminWorkspaceRepository {
   Future<AdminDashboardSummary> Function()? onDashboard;
@@ -496,23 +481,6 @@ void main() {
     final filter = find.text('منشورة');
     await tester.ensureVisible(filter); await tester.pumpAndSettle(); await tester.tap(filter); await tester.pumpAndSettle();
     expect(find.text('لا توجد إعلانات في هذه الحالة'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  }, timeout: const Timeout(Duration(seconds: 45)));
-
-  testWidgets('staff case refresh retains current rows on 503 and clears them at logout', (tester) async {
-    final repo = _Support()..onCases = () async => [SupportCaseSummary.fromJson({'id': 1,
-      'subject': 'تذكرة اصطناعية', 'reference': 'SYNTHETIC-1', 'status': 'open'})];
-    final auth = _Auth();
-    await tester.pumpWidget(ProviderScope(overrides: [authControllerProvider.overrideWith(() => auth),
-      supportRepositoryProvider.overrideWithValue(repo)], child: const MaterialApp(home: SupportAdminScreen())));
-    await tester.pumpAndSettle();
-    expect(find.text('تذكرة اصطناعية'), findsOneWidget);
-    repo.onCases = () async => throw _failure();
-    await tester.tap(find.byTooltip('تحديث طلبات الدعم')); await tester.pumpAndSettle();
-    expect(find.text('تذكرة اصطناعية'), findsOneWidget);
-    expect(find.text('إعادة المحاولة'), findsOneWidget);
-    auth.change(null); await tester.pumpAndSettle();
-    expect(find.text('تذكرة اصطناعية'), findsNothing);
     expect(tester.takeException(), isNull);
   }, timeout: const Timeout(Duration(seconds: 45)));
 

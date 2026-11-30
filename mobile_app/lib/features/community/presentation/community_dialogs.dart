@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../../core/platform/stage5_media_picker.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import '../../account/presentation/actor_scoped_page.dart';
@@ -81,19 +80,10 @@ Future<CommunityReportDialogResult?> showCommunityReportDialog(
   return result;
 }
 
-Future<void> showReportReceipt(BuildContext context, {required WidgetRef ref,
-    required int caseId, String? reference,
-    bool alreadyReceived = false}) async {
-  final follow = await showActorDialog<bool>(context: context, ref: ref, builder: (dialog) => AlertDialog(
-    title: Text(alreadyReceived ? 'وصل بلاغك سابقًا' : 'وصل بلاغك للدعم'),
-    content: reference == null || reference.isEmpty ? null : Text('رقم البلاغ $reference'),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('إغلاق')),
-      if (caseId > 0)
-        FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('متابعة البلاغ')),
-    ],
+void showReportReceipt(BuildContext context, {required bool alreadyReceived}) {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content: Text(alreadyReceived ? 'وصل بلاغك سابقًا' : 'وصل بلاغك'),
   ));
-  if (context.mounted && follow == true) await context.push<void>('/support?case=$caseId');
 }
 
 Future<void> clearReportEvidence(String? path) async {

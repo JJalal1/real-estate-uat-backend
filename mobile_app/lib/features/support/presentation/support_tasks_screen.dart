@@ -744,8 +744,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
                 ),
               if (manager &&
                   task.isClosed &&
-                  (task.sourceType == 'support_ticket' ||
-                      task.sourceType == 'report'))
+                  task.sourceType == 'support_ticket')
                 ListTile(
                   leading: const EbrokerIcon(Icons.restart_alt),
                   title: const Text('إعادة فتح المهمة'),

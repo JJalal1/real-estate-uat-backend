@@ -22,6 +22,9 @@ String? notificationDestination(AppNotificationItem item) {
   if (item.entityType == 'executive_support_task' && item.entityId != null) {
     return '/admin/general-manager/decisions/${item.entityId}';
   }
+  if (item.entityType == 'support_moderation' && item.entityId != null) {
+    return '/support/moderation/${item.entityId}';
+  }
   if (item.entityType == 'support_report_decision' && item.entityId != null) {
     return '/support/publication-hold/${item.entityId}';
   }

@@ -27,7 +27,6 @@ import 'package:real_estate_mobile/features/properties/presentation/my_listings_
 import 'package:real_estate_mobile/features/properties/presentation/saved_searches_screen.dart';
 import 'package:real_estate_mobile/features/reviews/presentation/listing_review_workspace_screen.dart';
 import 'package:real_estate_mobile/features/support/presentation/account_verification_support_screen.dart';
-import 'package:real_estate_mobile/features/support/presentation/support_admin_screen.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_center_screen.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_tasks_screen.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_users_screen.dart';
@@ -114,7 +113,6 @@ void main() {
     'SupportWorkLogScreen': () => const SupportWorkLogScreen(),
     'SupportAgentHomeScreen': () => const SupportAgentHomeScreen(),
     'SupportWorkspaceScreen': () => const SupportWorkspaceScreen(),
-    'SupportAdminScreen': () => const SupportAdminScreen(),
     'SupportCenterScreen': () => const SupportCenterScreen(),
     'SupportTasksScreen': () => const SupportTasksScreen(),
     'AccountVerificationSupportScreen': () => const AccountVerificationSupportScreen(),

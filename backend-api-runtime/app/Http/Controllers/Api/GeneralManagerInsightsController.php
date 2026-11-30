@@ -57,19 +57,23 @@ class GeneralManagerInsightsController extends Controller
         $week = now()->subDays(7);
         $month = now()->subDays(30);
         $row = DB::selectOne(<<<'SQL'
-WITH params AS (SELECT ?::timestamp AS today_start, ?::timestamp AS week_start, ?::timestamp AS month_start), market_inventory AS (SELECT p.* FROM properties p JOIN users owner ON owner.id=p.user_id WHERE p.status='published' AND p.availability_status='available' AND owner.support_publication_hold_case_id IS NULL)
+WITH params AS (SELECT ?::timestamp AS today_start, ?::timestamp AS week_start, ?::timestamp AS month_start), market_inventory AS (SELECT p.* FROM properties p JOIN users owner ON owner.id=p.user_id WHERE p.status='published' AND p.availability_status='available' AND owner.support_publication_hold_case_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM support_moderation_actions m WHERE m.scope='account' AND m.user_id=p.user_id
+    AND m.lifted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > CURRENT_TIMESTAMP))
+  AND NOT EXISTS (SELECT 1 FROM support_moderation_actions m WHERE m.scope='listing' AND m.property_id=p.id
+    AND m.lifted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > CURRENT_TIMESTAMP)))
 SELECT
  (SELECT COUNT(*) FROM users) users_total,
  (SELECT COUNT(*) FROM users WHERE created_at >= (SELECT today_start FROM params)) users_new_today,
  (SELECT COUNT(*) FROM users WHERE created_at >= (SELECT week_start FROM params)) users_new_7d,
  (SELECT COUNT(*) FROM users WHERE created_at >= (SELECT month_start FROM params)) users_new_30d,
- (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated')) open_support_tasks,
- (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated') AND sla_due_at IS NOT NULL AND sla_due_at <= CURRENT_TIMESTAMP) overdue_support_tasks,
- (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND status='escalated') escalated_support_tasks,
- (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated') AND source_type='report' AND severity='critical') critical_reports,
- (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND created_at >= (SELECT today_start FROM params)) support_tasks_today,
- (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND created_at >= (SELECT week_start FROM params)) support_tasks_7d,
- (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND created_at >= (SELECT month_start FROM params)) support_tasks_30d,
+ (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction','archived_report','report_contact') AND status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated')) open_support_tasks,
+ (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction','archived_report','report_contact') AND status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated') AND sla_due_at IS NOT NULL AND sla_due_at <= CURRENT_TIMESTAMP) overdue_support_tasks,
+ (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction','archived_report','report_contact') AND status='escalated') escalated_support_tasks,
+ (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction','archived_report','report_contact') AND status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated') AND source_type='report' AND severity='critical') critical_reports,
+ (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction','archived_report','report_contact') AND created_at >= (SELECT today_start FROM params)) support_tasks_today,
+ (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction','archived_report','report_contact') AND created_at >= (SELECT week_start FROM params)) support_tasks_7d,
+ (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction','archived_report','report_contact') AND created_at >= (SELECT month_start FROM params)) support_tasks_30d,
  (SELECT COUNT(*) FROM properties) properties_total,
  (SELECT COUNT(*) FROM market_inventory) published_properties,
  (SELECT COUNT(*) FROM market_inventory WHERE purpose='sale') published_sale,

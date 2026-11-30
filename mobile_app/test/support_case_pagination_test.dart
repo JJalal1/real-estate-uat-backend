@@ -14,7 +14,6 @@ import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
 import 'package:real_estate_mobile/features/messages/data/unread_inbox_repository.dart';
 import 'package:real_estate_mobile/features/support/data/support_repository.dart';
-import 'package:real_estate_mobile/features/support/presentation/support_admin_screen.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_center_screen.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_help_screen.dart';
 
@@ -93,8 +92,7 @@ Future<ProviderContainer> _open(WidgetTester tester, _Wire wire, {required bool 
   addTearDown(tester.view.resetDevicePixelRatio);
   final container = await _container(wire);
   await tester.pumpWidget(UncontrolledProviderScope(container: container,
-    child: MaterialApp(theme: AppTheme.light, home: admin
-      ? const SupportAdminScreen() : const SupportCenterScreen())));
+    child: MaterialApp(theme: AppTheme.light, home: const SupportCenterScreen())));
   await tester.pumpAndSettle();
   return container;
 }
@@ -108,14 +106,15 @@ Future<void> _next(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('help presents the FAQ, assistant and staff chat', (tester) async {
+  testWidgets('help routes new conversations to one support entry', (tester) async {
     await tester.pumpWidget(ProviderScope(
       overrides: [supportUnreadCountProvider.overrideWithValue(2)],
       child: const MaterialApp(home: SupportHelpScreen()),
     ));
     expect(find.text('الأسئلة الشائعة'), findsOneWidget);
-    expect(find.text('اسأل المساعد الذكي'), findsOneWidget);
-    expect(find.text('محادثات الدعم'), findsOneWidget);
+    expect(find.text('التواصل مع الدعم'), findsOneWidget);
+    expect(find.text('اسأل المساعد الذكي'), findsNothing);
+    expect(find.text('سجل المحادثات'), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
     expect(find.text('أرسل طلب للدعم'), findsNothing);
     expect(find.text('طلباتي'), findsNothing);
@@ -145,7 +144,7 @@ void main() {
     expect(wire.pages, [2, 2]);
   });
 
-  for (final admin in [false, true]) {
+  for (final admin in [false]) {
     final surface = admin ? 'admin cases' : 'my cases';
     test('$surface rejects missing and mismatched metadata', () async {
       var body = <String, dynamic>{'data': <Object>[]};
@@ -351,26 +350,4 @@ void main() {
     }
   }
 
-  phase23WidgetTest('admin filter change discards an earlier page two', (tester) async {
-    final pending = Completer<Map<String, dynamic>>();
-    final wire = _Wire((request) async {
-      if (request.queryParameters['page'] == 2) return pending.future;
-      return request.queryParameters['kind'] == 'report' ? _page(1, [_case(10)])
-        : _page(1, [_case(1)], last: 2, total: 2);
-    });
-    await _open(tester, wire, admin: true);
-    await _next(tester);
-    final filter = find.byType(DropdownButtonFormField<String?>).first;
-    await tester.ensureVisible(filter);
-    await tester.tap(filter);
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('البلاغات').last);
-    await tester.pump();
-    pending.complete(_page(2, [_case(99)], last: 2));
-    await tester.pumpAndSettle();
-    expect(wire.pages, [1, 2, 1]);
-    expect(wire.requests.where((r) => r.queryParameters.containsKey('page')).last.queryParameters['kind'], 'report');
-    expect(find.byKey(const ValueKey('support-case-10')), findsOneWidget);
-    expect(find.byKey(const ValueKey('support-case-99')), findsNothing);
-  });
 }

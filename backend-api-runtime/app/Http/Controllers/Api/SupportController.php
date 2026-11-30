@@ -6,6 +6,8 @@ use App\Models\AdvertiserRating;
 use App\Models\AuditLog;
 use App\Models\BrokerDealOutcome;
 use App\Models\ListingComment;
+use App\Models\MessageThread;
+use App\Models\SupportModerationAction;
 use App\Models\Property;
 use App\Models\SupportCase;
 use App\Models\SupportCaseMessage;
@@ -18,7 +20,7 @@ use App\Services\PlatformSettingsService;
 use App\Services\SupportCaseService;
 use App\Services\SupportCaseFiles;
 use App\Services\SupportHelpService;
-use App\Services\SupportReportDecisions;
+use App\Services\SupportReportGroups;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 use App\Services\SupportTaskService;
@@ -38,16 +40,14 @@ class SupportController extends Controller
         private readonly SupportTaskService $tasks,
         private readonly SupportCaseFiles $files,
         private readonly SupportHelpService $help,
-        private readonly SupportReportDecisions $reports,
+        private readonly SupportReportGroups $reportGroups,
     ) {}
 
     public function mine(Request $request): JsonResponse
     {
         /** @var User $user */ $user=$request->user();
-        $cases = SupportCase::query()->where('requester_user_id', $user->id);
-        if ($request->query('view') === 'conversations') {
-            $cases->where(fn ($query) => $query->whereNull('channel')->orWhere('channel', '<>', 'assistant'));
-        }
+        $cases = SupportCase::query()->where('requester_user_id', $user->id)
+            ->where(fn ($case) => $case->where('kind', '<>', 'report')->orWhereNotNull('report_contacted_at'));
         $unread = DB::table('user_notifications')->where('user_id',$user->id)->where('entity_type','support_case')
             ->where('type','support_reply')->whereNull('read_at');
         $public = SupportCaseMessage::query()->whereColumn('support_case_id','support_cases.id')->where('is_internal',false)->latest('id')->limit(1);
@@ -71,11 +71,12 @@ class SupportController extends Controller
     {
         $v = $request->validate([
             'channel' => ['required', Rule::in(['human', 'assistant'])],
-            'body' => ['required', 'string', 'min:2', 'max:5000'],
+            'body' => ['nullable', 'required_without:attachment', 'string', 'min:2', 'max:5000'],
             'client_key' => ['required', 'uuid'],
             'attachment' => SupportCaseFiles::RULES,
         ]);
         $user = $request->user();
+        $v['body'] ??= 'أحتاج مساعدة في المرفق.';
         $case = $this->files->withUpload($request->file('attachment'), function () use ($user, $v, $request): array {
             User::query()->lockForUpdate()->findOrFail($user->id);
             $existing = SupportCase::query()->where('requester_user_id', $user->id)
@@ -88,7 +89,7 @@ class SupportController extends Controller
             }
 
             $case = $this->support->create($user, 'support_ticket', 'محادثة مع الدعم', trim($v['body']), null,
-                null, 'other', 'normal', $request, channel: $v['channel'], intakeKey: $v['client_key']);
+                null, 'other', 'normal', $request, channel: 'assistant', intakeKey: $v['client_key']);
 
             return [$case, $this->files->lastMessage($case)];
         });
@@ -103,27 +104,45 @@ class SupportController extends Controller
 
     public function fileMine(Request $request, SupportCase $case, int $file): Response
     {
-        abort_unless((int) $case->requester_user_id === (int) $request->user()->id, 404);
+        abort_unless((int) $case->requester_user_id === (int) $request->user()->id && $case->visibleToRequester(), 404);
 
         return $this->files->response($case, $file, false);
     }
 
     public function fileAdmin(Request $request, SupportCase $case, int $file): Response
     {
-        $this->tasks->assertCaseAccess($request->user(), $case);
+        if ($case->kind === 'report' && !$case->report_contacted_at) {
+            $this->reportGroups->assertEvidenceAccess($request->user(), $case);
+        } else {
+            try {
+                $this->tasks->assertCaseAccess($request->user(), $case);
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
+                if ($case->kind !== 'report' || !$case->report_group_id) throw $error;
+                $this->reportGroups->assertEvidenceAccess($request->user(), $case);
+            }
+        }
 
         return $this->files->response($case, $file, true);
     }
 
-    public function reportDecision(Request $request, SupportCase $case): JsonResponse
+    public function restorePublication(Request $request, SupportCase $case): JsonResponse
     {
-        $v = $request->validate([
-            'decision' => ['required', Rule::in(['request_information', 'resolve', 'dismiss', 'pause_publication', 'restore_publication'])],
-            'reason' => ['required', 'string', 'min:3', 'max:2000'],
-        ]);
-        $case = $this->reports->decide($request->user(), $case, $v['decision'], trim($v['reason']), $request);
+        $actor = $request->user();
+        $input = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:2000']]);
+        abort_unless($case->target_type === 'publication_hold' && $case->reason_code === 'decision_review', 404);
+        DB::transaction(function () use ($actor, $case, $input, $request): void {
+            $owner = User::query()->lockForUpdate()->findOrFail($case->requester_user_id);
+            $appeal = SupportCase::query()->lockForUpdate()->findOrFail($case->id);
+            $this->tasks->assertCaseAccess($actor, $appeal);
+            abort_unless((int) $owner->support_publication_hold_case_id === (int) $appeal->target_id, 409, 'رُفع إيقاف النشر.');
+            $owner->forceFill(['support_publication_hold_case_id' => null])->save();
+            \App\Services\PropertyDiscoveryFilterService::refreshNearbyVisibilityAfterCommit();
+            app(\App\Services\UserNotificationService::class)->create($owner->id, 'support_publication_restored',
+                'أُعيد تفعيل النشر', trim($input['reason']), 'support_report_decision', $appeal->target_id);
+            $this->audit->record($actor, 'support.publication_restored', $appeal, ['reason' => trim($input['reason'])], $request, $owner->id);
+        });
 
-        return response()->json(['data' => $this->detail($case, true)]);
+        return response()->json(['message' => 'تم رفع إيقاف النشر.']);
     }
 
     public function suggestReply(Request $request, SupportCase $case): JsonResponse
@@ -155,24 +174,34 @@ class SupportController extends Controller
             'target_type'=>['required',Rule::in(['listing','comment','rating','advertiser'])],
             'target_id'=>['required','integer','min:1'],
             'property_id'=>['nullable','integer','min:1','prohibited_unless:target_type,advertiser'],
+            'conversation_id'=>['nullable','integer','min:1','prohibited_unless:target_type,advertiser'],
             'reason'=>['required',Rule::in(['spam','fraud','abuse','misleading','duplicate','privacy','other'])],
             'details'=>['required','string','min:5','max:5000'],
             'attachment' => SupportCaseFiles::RULES,
         ]);
-        [, $targetOwner]=$this->validateReportTarget($validated['target_type'],(int)$validated['target_id']);
-        if($targetOwner!==null && (int)$targetOwner===(int)$user->id) throw ValidationException::withMessages(['target_id'=>['You cannot report your own content/account.']]);
+        $targetId = (int) $validated['target_id'];
+        if (isset($validated['conversation_id'])) {
+            MessageThread::query()->whereHas('participants', fn ($participant) => $participant->where('user_id', $user->id))
+                ->whereHas('participants', fn ($participant) => $participant->where('user_id', $targetId))
+                ->findOrFail($validated['conversation_id']);
+            $targetOwner = $targetId;
+        } else {
+            [, $targetOwner] = $this->validateReportTarget($validated['target_type'], $targetId);
+        }
+        abort_if($targetOwner === null, 404);
+        if ((int) $targetOwner === (int) $user->id) throw ValidationException::withMessages(['target_id' => ['ما تقدر تبلغ عن حسابك أو محتواك.']]);
         $propertyId = isset($validated['property_id']) ? (int) $validated['property_id'] : null;
         if ($propertyId !== null) {
             abort_unless(Property::query()->publiclyAvailable()->where('user_id', $targetOwner)->whereKey($propertyId)->exists(), 404);
         }
-        $case=$this->files->withUpload($request->file('attachment'), function()use($user,$validated,$request,$propertyId): array {
-            User::query()->lockForUpdate()->findOrFail($user->id);
+        $this->files->withUpload($request->file('attachment'), function()use($user,$validated,$request,$propertyId,$targetOwner): array {
+            $target = User::query()->lockForUpdate()->findOrFail($targetOwner);
             $duplicate=SupportCase::query()->where('kind','report')->where('requester_user_id',$user->id)
                 ->where('target_type',$validated['target_type'])->where('target_id',(int)$validated['target_id'])
-                ->whereNotIn('status',SupportCaseService::CLOSED_STATUSES)->latest('id')->first();
+                ->whereIn('report_group_id', DB::table('support_report_groups')->where('reported_user_id', $target->id)->whereNull('closed_at')->select('id'))
+                ->latest('id')->first();
             if ($duplicate) throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
-                'code'=>'report_already_received','message'=>'وصل بلاغك سابقًا ويمكنك متابعته من الدعم.',
-                'data'=>['id'=>$duplicate->id,'reference'=>$duplicate->reference,'status'=>$duplicate->status],
+                'code' => 'report_already_received', 'message' => 'وصل بلاغك سابقًا.',
             ],409));
             $priority=in_array($validated['reason'],['fraud','abuse','privacy'],true)?'high':'normal';
             $subject = match ($validated['target_type']) {
@@ -184,10 +213,25 @@ class SupportController extends Controller
             $case = $this->support->create($user, 'report', $subject, trim($validated['details']),
                 $validated['target_type'], (int) $validated['target_id'], $validated['reason'], $priority, $request,
                 contextPropertyId: $propertyId);
+            $this->reportGroups->register($case, $target);
 
             return [$case, $this->files->lastMessage($case)];
         });
-        return response()->json(['message'=>'Report submitted to support.','data'=>$this->detail($case,false)],201);
+        return response()->json(['message' => 'تم إرسال البلاغ.'], 201);
+    }
+
+    public function moderationNotice(Request $request, SupportModerationAction $action): JsonResponse
+    {
+        abort_unless((int) $action->user_id === (int) $request->user()->id, 404);
+        $notice = \App\Models\UserNotification::query()->where('user_id', $action->user_id)
+            ->where('entity_type', 'support_moderation')->where('entity_id', $action->id)->latest('id')->firstOrFail();
+        $ends = $action->expires_at?->copy()->setTimezone('Asia/Aden')->format('Y-m-d H:i');
+
+        return response()->json(['data' => [
+            'title' => $notice->title, 'reason' => $notice->body,
+            'until' => !$action->lifted_at && $action->expires_at?->isFuture() ? $ends : null,
+            'can_request_review' => false,
+        ]])->header('Cache-Control', 'private, no-store');
     }
 
     public function listingDecision(Request $request, Property $property): JsonResponse
@@ -217,7 +261,7 @@ class SupportController extends Controller
             if ($existing) return response()->json(['data' => $this->detail($existing, false)]);
         }
         $data = $request->validate([
-            'body' => ['required', 'string', 'min:2', 'max:5000'],
+            'body' => ['nullable', 'required_without:attachment', 'string', 'min:2', 'max:5000'],
             'client_key' => ['required', 'uuid'],
             'attachment' => SupportCaseFiles::RULES,
         ], [
@@ -302,7 +346,7 @@ class SupportController extends Controller
     public function showMine(Request $request, SupportCase $case): JsonResponse
     {
         /** @var User $user */ $user=$request->user();
-        abort_unless((int)$case->requester_user_id===(int)$user->id,404);
+        abort_unless((int)$case->requester_user_id===(int)$user->id && $case->visibleToRequester(),404);
         return DB::transaction(function () use ($case, $user): JsonResponse {
             $current = SupportCase::query()->where('requester_user_id',$user->id)->lockForUpdate()->findOrFail($case->id);
             DB::table('user_notifications')->where('user_id',$user->id)->where('type','support_reply')
@@ -314,8 +358,9 @@ class SupportController extends Controller
     public function replyMine(Request $request, SupportCase $case): JsonResponse
     {
         /** @var User $user */ $user=$request->user();
-        abort_unless((int) $case->requester_user_id === (int) $user->id, 404);
-        $v = $request->validate(['body' => ['required', 'string', 'min:2', 'max:5000'], 'client_key'=>['nullable','string','max:90'], 'attachment' => SupportCaseFiles::RULES]);
+        abort_unless((int) $case->requester_user_id === (int) $user->id && $case->visibleToRequester(), 404);
+        $v = $request->validate(['body' => ['nullable', 'required_without:attachment', 'string', 'min:2', 'max:5000'], 'client_key'=>['nullable','string','max:90'], 'attachment' => SupportCaseFiles::RULES]);
+        $v['body'] ??= 'أحتاج مساعدة في المرفق.';
         $case = $this->files->withUpload($request->file('attachment'), function () use ($user, $case, $v, $request): array {
             $case = SupportCase::query()->where('requester_user_id',$user->id)->lockForUpdate()->findOrFail($case->id);
             $key = $v['client_key'] ?? null;
@@ -482,7 +527,7 @@ class SupportController extends Controller
                 'can_restore_financial_hold'=>false,
             ],
             'support_cases'=>$cases->map(fn(SupportCase $case)=>$this->summary($case))->values(),
-            'counts'=>['tickets'=>$cases->where('kind','support_ticket')->count(),'reports'=>$cases->where('kind','report')->count(),'open'=>$cases->whereIn('status',SupportCaseService::ACTIVE_STATUSES)->count()],
+            'counts'=>['tickets'=>$cases->where('kind','support_ticket')->count(),'open'=>$cases->whereIn('status',SupportCaseService::ACTIVE_STATUSES)->count()],
         ]]);
     }
 
@@ -527,7 +572,7 @@ class SupportController extends Controller
             'waiting_requester'=>(clone $cases)->where('status','waiting_requester')->count(),
             'escalated'=>(clone $cases)->whereNotNull('escalated_at')->whereIn('status',$active)->count(),
             'overdue_unescalated'=>(clone $cases)->whereIn('status',['open','in_progress'])->whereNull('escalated_at')->where('sla_due_at','<=',now())->count(),
-            'new_reports'=>(clone $cases)->where('kind','report')->where('status','open')->count(),
+            'new_reports'=>$this->tasks->queryFor($actor, ['type' => 'report', 'scope' => 'inbox'])->count(),
             'sla_warning'=>(clone $cases)->whereIn('status',['open','in_progress'])->whereNull('escalated_at')->whereBetween('sla_due_at',[now(),now()->addHours($warningHours)])->count(),
         ];
         if($actor->hasPermission('support.view_team_metrics')){
@@ -560,7 +605,8 @@ class SupportController extends Controller
 
     private function listingTarget(int $id): array
     {
-        $item=Property::query()->findOrFail($id);abort_unless($item->status==='published',404);return ['listing #'.$id,(int)$item->user_id];
+        $item = Property::query()->publiclyAvailable()->findOrFail($id);
+        return ['listing #'.$id, (int) $item->user_id];
     }
     private function commentTarget(int $id): array
     {
@@ -573,7 +619,7 @@ class SupportController extends Controller
     private function advertiserTarget(int $id): array
     {
         $item = User::query()->findOrFail($id);
-        abort_unless(Property::query()->where('user_id', $id)->where('status', 'published')->exists()
+        abort_unless(Property::query()->where('user_id', $id)->publiclyAvailable()->exists()
             || app(\App\Services\BrokerRankingService::class)->query(null, false, true)->where('users.id', $id)->exists(), 404);
         return ['advertiser #'.$id, (int) $item->id];
     }
@@ -588,9 +634,9 @@ class SupportController extends Controller
     private function summary(SupportCase $case): array
     {
         return [
-            'id'=>$case->id,'reference'=>$case->reference,'kind'=>$case->kind,'channel'=>$case->channel,'subject'=>$case->subject === 'Conversation complaint' ? 'بلاغ عن محادثة' : $case->subject,
+            'id'=>$case->id,'reference'=>$case->reference,'kind'=>$case->report_contacted_at ? 'support_ticket' : $case->kind,'channel'=>$case->channel,'subject'=>$case->report_contacted_at ? 'تواصل من مركز الدعم' : $case->subject,
             'last_message_preview'=>mb_substr((string)$case->last_message_preview,0,150),'last_message_actor_role'=>$case->last_message_actor_role,'unread_count'=>(int)$case->unread_count,
-            'target_type'=>$case->target_type,'target_id'=>$case->target_id,'reason_code'=>$case->reason_code,
+            'target_type'=>$case->report_contacted_at ? null : $case->target_type,'target_id'=>$case->report_contacted_at ? null : $case->target_id,'reason_code'=>$case->reason_code,
             'status'=>$case->status,'priority'=>$case->priority,'assigned_to_user_id'=>$case->assigned_to_user_id,
             'assigned_to_name'=>$case->assigned_to_name_snapshot,'sla_due_at'=>$case->sla_due_at?->toIso8601String(),
             'first_response_at'=>$case->first_response_at?->toIso8601String(),'resolved_at'=>$case->resolved_at?->toIso8601String(),
@@ -625,20 +671,7 @@ class SupportController extends Controller
                 'from_status'=>$event->from_status,'to_status'=>$event->to_status,'metadata'=>$event->metadata,'created_at'=>$event->created_at?->toIso8601String(),
             ])->values();
             $data['target_preview']=$this->targetPreview($case);
-            if ($case->kind === 'report') {
-                $target = User::query()->find($this->reports->reportedUserId($case));
-                $thread = $case->target_type === 'conversation_thread'
-                    ? \App\Models\MessageThread::query()->find($case->target_id) : null;
-                $propertyId = $case->context_property_id
-                    ?? ($case->target_type === 'listing' ? $case->target_id : $thread?->property_id);
-                $data['report'] = [
-                    'reported_name' => $target?->name,
-                    'property_title' => $propertyId === null ? null : Property::query()->whereKey($propertyId)->value('title'),
-                    'conversation_report_id' => \App\Models\ConversationReport::query()->where('support_case_id', $case->id)->value('id'),
-                    'may_manage_publication' => $target !== null && $this->reports->canManagePublication(request()->user()),
-                    'publication_paused_for_report' => $target !== null && (int) $target->support_publication_hold_case_id === (int) $case->id,
-                ];
-            }
+
         }
         return $data;
     }

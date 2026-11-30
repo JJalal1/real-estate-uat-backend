@@ -8,6 +8,7 @@ import '../../account/data/account_request_scope.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 import '../../support/data/support_workspace_repository.dart';
 import '../../support/domain/support_workspace_models.dart';
+import '../../support/presentation/support_report_task_screen.dart';
 import '../data/general_manager_repository.dart';
 import '../domain/general_manager_insights.dart';
 import 'general_manager_finance_screens.dart';
@@ -457,6 +458,9 @@ class _DecisionDetailsState extends ConsumerState<_DecisionDetails> {
                   }));
             }
             final (task, events) = snapshot.data!;
+            if (task.sourceType == 'report') {
+              return SupportReportTaskScreen(task: task, manager: true);
+            }
             return ListView(padding: const EdgeInsets.all(16), children: [
               Wrap(spacing: 8, children: [
                 if (task.awaitingExecutiveDecision)

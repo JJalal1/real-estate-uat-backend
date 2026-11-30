@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Property;
+use App\Models\SupportModerationAction;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +27,10 @@ class PropertyDiscoveryFilterService
 
     public static function nearbyVisibilityGeneration(): string
     {
-        return (string) DB::table('market_inventory_state')->where('id', 1)->value('revision');
+        $revision = (int) DB::table('market_inventory_state')->where('id', 1)->value('revision');
+        $elapsed = SupportModerationAction::query()->where('expires_at', '<=', now())->count();
+
+        return (string) ($revision + $elapsed);
     }
 
     public static function refreshNearbyVisibilityAfterCommit(): void

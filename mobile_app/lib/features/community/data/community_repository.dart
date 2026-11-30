@@ -105,31 +105,28 @@ class CommunityRepository {
     );
   }
 
-  Future<ReportReceipt> report({
+  Future<bool> report({
     required String targetType, required int targetId, required String reason, required String details,
-    String? attachment, int? propertyId,
+    String? attachment, int? propertyId, int? conversationId,
   }) async {
-    Map<String, dynamic>? body;
     var alreadyReceived = false;
     try {
       final fields = {
         'target_type': targetType, 'target_id': targetId, 'reason': reason, 'details': details.trim(),
         if (propertyId != null) 'property_id': propertyId,
+        if (conversationId != null) 'conversation_id': conversationId,
       };
       final data = attachment == null ? fields
           : FormData.fromMap({...fields, 'attachment': await MultipartFile.fromFile(attachment)});
-      final response = await _dio.post<Map<String, dynamic>>('/reports', data: data, options: await _sessionOptions());
-      body = response.data;
+      await _dio.post<void>('/reports', data: data, options: await _sessionOptions());
     } on DioException catch (error) {
       final data = error.response?.data;
       if (error.response?.statusCode != 409 || data is! Map<String, dynamic> || data['code'] != 'report_already_received') rethrow;
-      body = data; alreadyReceived = true;
+      alreadyReceived = true;
     }
     if (_currentActor != null && (_actorId == null || _currentActor() != _actorId)) throw StateError('ACCOUNT_CHANGED');
     _requestScope?.verify();
-    final data = body?['data'];
-    if (data is! Map<String, dynamic>) throw StateError('Invalid report response');
-    return ReportReceipt.fromJson(data, alreadyReceived: alreadyReceived);
+    return alreadyReceived;
   }
 
   ListingCommentItem _comment(Map<String, dynamic>? body) {
