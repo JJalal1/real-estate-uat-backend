@@ -53,13 +53,29 @@ class SupportRepository {
     return _details(response.data);
   }
 
-  Future<SupportCaseDetails> reply(int caseId, String body, {String? attachment, String? clientKey}) =>
-      _casePost('/support/cases/$caseId/messages',
-          data: {'body': body.trim(), if (clientKey != null) 'client_key': clientKey}, attachment: attachment);
+  Future<SupportCaseDetails> reply(int caseId, String body, {
+    String? attachment,
+    String? clientKey,
+    bool deferAssistant = false,
+  }) => _casePost('/support/cases/$caseId/messages', data: {
+        'body': body.trim(),
+        if (clientKey != null) 'client_key': clientKey,
+        if (deferAssistant) 'defer_assistant': attachment == null ? true : 1,
+      }, attachment: attachment);
 
-  Future<SupportCaseDetails> openInteraction(String channel, String body, String clientKey,
-      {String? attachment}) => _casePost('/support/interactions',
-        data: {'channel': channel, 'body': body.trim(), 'client_key': clientKey}, attachment: attachment);
+  Future<SupportCaseDetails> openInteraction(String channel, String body, String clientKey, {
+    String? attachment,
+    bool deferAssistant = false,
+  }) => _casePost('/support/interactions', data: {
+        'channel': channel,
+        'body': body.trim(),
+        'client_key': clientKey,
+        if (deferAssistant) 'defer_assistant': attachment == null ? true : 1,
+      }, attachment: attachment);
+
+  Future<SupportCaseDetails> assistantReply(int caseId, int messageId) =>
+      _casePost('/support/cases/$caseId/assistant-reply',
+          data: {'message_id': messageId});
 
   Future<SupportCaseDetails> handoff(int caseId) =>
       _casePost('/support/cases/$caseId/handoff');

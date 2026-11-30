@@ -601,32 +601,8 @@ class _ConversationListingPreview extends StatelessWidget {
   }
 }
 
-class _TypingIndicator extends StatefulWidget {
+class _TypingIndicator extends StatelessWidget {
   const _TypingIndicator();
-
-  @override
-  State<_TypingIndicator> createState() => _TypingIndicatorState();
-}
-
-class _TypingIndicatorState extends State<_TypingIndicator> with SingleTickerProviderStateMixin {
-  late final AnimationController _motion = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 900));
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _motion.stop();
-    } else if (!_motion.isAnimating) {
-      _motion.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _motion.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -639,16 +615,7 @@ class _TypingIndicatorState extends State<_TypingIndicator> with SingleTickerPro
         margin: const EdgeInsets.only(right: 14),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(18)),
-        child: AnimatedBuilder(animation: _motion, builder: (context, _) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < 3; i++)
-              Container(width: 6, height: 6, margin: const EdgeInsets.symmetric(horizontal: 2),
-                decoration: BoxDecoration(shape: BoxShape.circle,
-                  color: scheme.onSurface.withValues(alpha: _motion.isAnimating &&
-                    (_motion.value * 3).floor() != i ? .35 : .75))),
-          ],
-        )),
+        child: const ConversationTypingDots(),
       ),
     );
   }

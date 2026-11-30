@@ -162,6 +162,8 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::get('/support/help', [SupportController::class, 'help']);
     Route::post('/support/interactions', [SupportController::class, 'openInteraction'])->middleware('throttle:20,1,support-interactions');
     Route::post('/support/cases/{case}/handoff', [SupportController::class, 'handoff']);
+    Route::post('/support/cases/{case}/assistant-reply', [SupportController::class, 'assistantReply'])
+        ->middleware('throttle:30,1,support-assistant-reply');
     Route::get('/support/cases/{case}/files/{file}', [SupportController::class, 'fileMine'])->whereNumber('file');
     Route::get('/support/listing-decisions/{property}', [SupportController::class, 'listingDecision']);
     Route::post('/support/listing-decisions/{property}/review', [SupportController::class, 'reviewListingDecision']);

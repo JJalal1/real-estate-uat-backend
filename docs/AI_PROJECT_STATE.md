@@ -1,3 +1,13 @@
+# Support conversation follow-up after UAT 1864
+
+Support can use its own Gemini model and reasoning level through `GEMINI_SUPPORT_MODEL` and `GEMINI_SUPPORT_THINKING_LEVEL`. The candidate is `gemini-3.8-flash` at `MEDIUM` reasoning. The model receives the user's latest intent, prior attempts and verified app rules for the next step. The shared Gemini profile remains the default when the support override is unset.
+
+Run `php artisan support:ai-eval --list` to review the synthetic Yemeni Arabic cases. With authorized access to the existing provider and a disposable in-memory SQLite connection, `--run` sends the same cases to Flash-Lite and the candidate. Review correctness, clarifications and unsupported claims alongside reply latency before setting the support override.
+
+The support chat displays an outgoing message during delivery. The app can opt in to a fast acknowledgement that saves the message and returns its identifier. The assistant replies separately, with a writing indicator in the same conversation. A saved request can resume on reopening without creating a duplicate message. The API keeps synchronous replies for existing app versions.
+
+The assistant uses recent messages to interpret Yemeni Arabic follow-ups, including references to the price and percentage already supplied for a Sai estimate. The backend calculates eligible estimates using the existing Sai policy and calculator. At today's custom sale rate of 4% on 60,000,000, the estimate is 2,400,000 total, 240,000 for the platform and 2,160,000 for the advertiser. Listing-specific estimates require ownership and use the stored term. The configured provider receives a bounded conversation and verified guidance when a question needs interpretation.
+
 # Alazzi support and reports after UAT 1863
 
 The «التواصل مع الدعم» conversation starts with the assistant. It uses verified app guidance and current Sai choices, answers eligible listing-status questions for the owner, and can interpret an attached screenshot through the configured Gemini provider. An explicit request for staff, a failed resolution, or a second unresolved turn forwards the same conversation and its attachments to one human support task. The customer's history includes assistant and staff conversations.
