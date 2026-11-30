@@ -115,7 +115,8 @@ class PropertyFinanceAdminController extends Controller
             ->leftJoin('property_platform_receivables as r', fn ($join) => $join
                 ->on('r.deal_financial_term_id','=','pay.deal_financial_term_id')->where('pay.mode','platform_receivable'))
             ->select(['pay.id','pay.reference','pay.property_id','p.title as property_title','p.type as property_type','pay.mode','pay.status','pay.required_amount','pay.currency','m.name_ar as payment_method','pay.submitted_at','pay.reviewed_at','pay.confirmed_at','pay.created_at','pay.payer_user_id','payer.name as payer_name','r.id as receivable_id','r.debtor_role'])
-            ->orderByRaw('COALESCE(pay.submitted_at, pay.created_at) DESC')->orderByDesc('pay.id')->limit(250)->get();
+            ->orderByRaw('COALESCE(pay.submitted_at, pay.created_at) DESC')->orderByDesc('pay.id')->limit(250)->get()
+            ->map(fn (object $payment) => $this->numericAmounts($payment, 'required_amount'));
 
         $receivables=DB::table('property_platform_receivables as r')
             ->leftJoin('users as u','u.id','=','r.advertiser_user_id')
@@ -123,9 +124,10 @@ class PropertyFinanceAdminController extends Controller
             ->leftJoin('properties as p','p.id','=','r.property_id')
             ->whereIn('r.deal_financial_term_id',$matchingTermIds)
             ->selectRaw("r.id,r.reference,r.deal_financial_term_id,r.property_id,p.title property_title,p.type property_type,r.advertiser_user_id,u.name advertiser_name,COALESCE(r.debtor_user_id,r.advertiser_user_id) debtor_id,COALESCE(debtor.name,u.name) debtor_name,COALESCE(r.debtor_role,'broker') debtor_role,r.amount_total,r.amount_paid,(r.amount_total-r.amount_paid) remaining_amount,r.currency,r.status,r.confirmed_direct_at,r.due_at,r.paid_at,r.created_at")
-            ->orderByDesc('r.id')->limit(250)->get();
+            ->orderByDesc('r.id')->limit(250)->get()
+            ->map(fn (object $receivable) => $this->numericAmounts($receivable, 'amount_total', 'amount_paid', 'remaining_amount'));
 
-        $overdue=$receivables->filter(fn($r)=>(float)$r->remaining_amount>0 && $r->due_at && Carbon::parse($r->due_at)->lte(now()))->values();
+        $overdue=$receivables->filter(fn($r)=>$r->remaining_amount>0 && $r->due_at && Carbon::parse($r->due_at)->lte(now()))->values();
 
         $holds=DB::table('property_financial_holds as h')
             ->leftJoin('users as u','u.id','=','h.user_id')
@@ -140,7 +142,8 @@ class PropertyFinanceAdminController extends Controller
             ->whereIn('pay.deal_financial_term_id',$matchingTermIds)
             ->when($since, fn (Builder $q) => $q->where('rf.created_at','>=',$since))
             ->select(['rf.id','rf.reference','rf.property_payment_id','rf.beneficiary_user_id','u.name as beneficiary_name','rf.amount','rf.currency','rf.status','rf.reason','rf.refunded_at','rf.created_at'])
-            ->orderByDesc('rf.id')->limit(250)->get();
+            ->orderByDesc('rf.id')->limit(250)->get()
+            ->map(fn (object $refund) => $this->numericAmounts($refund, 'amount'));
 
         $disputes=DB::table('property_financial_disputes as fd')
             ->leftJoin('users as u','u.id','=','fd.opened_by_user_id')
@@ -263,7 +266,18 @@ class PropertyFinanceAdminController extends Controller
         $deal->property_type = $snapshot['property_type'] ?? $deal->property_type;
         $deal->property_title = $snapshot['property_title'] ?? $deal->property_title;
         unset($deal->snapshot);
-        return $deal;
+        return $this->numericAmounts($deal, 'listing_price', 'base_amount', 'sai_total_amount', 'platform_share_amount', 'advertiser_sai_share_amount');
+    }
+
+    private function numericAmounts(object $row, string ...$fields): object
+    {
+        foreach ($fields as $field) {
+            if ($row->$field !== null) {
+                $row->$field = (float) $row->$field;
+            }
+        }
+
+        return $row;
     }
 
     private function receiptQuery(array $filters, Builder $termIds, string $status = 'all'): Builder

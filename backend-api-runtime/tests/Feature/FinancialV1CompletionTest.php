@@ -106,7 +106,7 @@ class FinancialV1CompletionTest extends TestCase
                 ]),
                 'refunds'=>DB::table('property_refunds')->insertGetId($shared + [
                     'reference'=>"RF-AUDIT-$label",'property_payment_id'=>$paymentId,'beneficiary_user_id'=>$account->id,
-                    'amount'=>10,'currency'=>'YER','reason'=>'Audit fixture',
+                    'amount'=>10.5,'currency'=>'YER','reason'=>'Audit fixture',
                 ]),
                 'disputes'=>DB::table('property_financial_disputes')->insertGetId($shared + [
                     'reference'=>"FD-AUDIT-$label",'deal_financial_term_id'=>$termId,'opened_by_user_id'=>$account->id,
@@ -124,6 +124,7 @@ class FinancialV1CompletionTest extends TestCase
         foreach ($recentIds as $category=>$id) {
             $response->assertJsonCount(1, 'data.'.$category)->assertJsonPath('data.'.$category.'.0.id', $id);
         }
+        $response->assertJsonPath('data.refunds.0.amount', 10.5);
     }
 
     private function adminUser(): array

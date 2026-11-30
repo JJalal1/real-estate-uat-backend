@@ -330,9 +330,9 @@ class BrokerExperienceApiTest extends TestCase
 
         $methodId = DB::table('property_payment_methods')->where('key','jeeb')->value('id');
         $paymentUrl = "/api/finance/receivables/$saleDueId/payments";
-        $attempt = ['payment_method_id'=>$methodId,'amount'=>100];
+        $attempt = ['payment_method_id'=>$methodId,'amount'=>100.25];
         $firstId = $this->postJson($paymentUrl, $attempt)->assertCreated()
-            ->assertJsonPath('data.required_amount',100)->json('data.id');
+            ->assertJsonPath('data.required_amount',100.25)->json('data.id');
         $this->postJson($paymentUrl, $attempt)->assertCreated()->assertJsonPath('data.id',$firstId);
         $proof = fn (int $size) => UploadedFile::fake()->image('receipt.png',$size,$size);
         $this->post("/api/finance/payments/$firstId/proof", ['proof'=>$proof(10)])
@@ -346,18 +346,23 @@ class BrokerExperienceApiTest extends TestCase
         $workspace = '/api/admin/finance/workspace?period=all&property_type=villa';
         $this->withHeaders($reviewerHeaders)->getJson($workspace.'&payment_status=under_review')->assertOk()
             ->assertJsonCount(1,'data.payments')->assertJsonPath('data.payments.0.receivable_id',$saleDueId)
+            ->assertJsonPath('data.payments.0.required_amount',100.25)
             ->assertJsonCount(1,'data.deals')->assertJsonPath('data.deals.0.listing_price',100000)
-            ->assertJsonPath('data.deals.0.base_amount',82000)->assertJsonPath('data.deals.0.debtor_id',$customer->id);
+            ->assertJsonPath('data.deals.0.base_amount',82000)->assertJsonPath('data.deals.0.debtor_id',$customer->id)
+            ->assertJsonPath('data.deals.0.sai_total_amount',410)->assertJsonPath('data.deals.0.platform_share_amount',410)
+            ->assertJsonPath('data.deals.0.advertiser_sai_share_amount',0);
         foreach ([1, 2] as $retry) {
             $this->postJson("/api/admin/finance/payments/$firstId/review", ['decision'=>'confirm'])
                 ->assertOk()->assertJsonPath('data.status','confirmed');
         }
-        $this->assertDatabaseHas('property_platform_receivables', ['id'=>$saleDueId,'amount_paid'=>100,'status'=>'open']);
+        $this->assertDatabaseHas('property_platform_receivables', ['id'=>$saleDueId,'amount_paid'=>100.25,'status'=>'open']);
         $this->getJson($workspace.'&payment_status=under_review')->assertOk()->assertJsonCount(0,'data.payments');
-        $this->getJson($workspace.'&payment_status=confirmed')->assertOk()->assertJsonCount(1,'data.payments');
+        $this->getJson($workspace.'&payment_status=confirmed')->assertOk()->assertJsonCount(1,'data.payments')
+            ->assertJsonPath('data.receivables.0.amount_total',410)->assertJsonPath('data.receivables.0.amount_paid',100.25)
+            ->assertJsonPath('data.receivables.0.remaining_amount',309.75);
 
         $secondId = $this->withHeaders($customerHeaders)->postJson($paymentUrl, ['payment_method_id'=>$methodId])
-            ->assertCreated()->assertJsonPath('data.required_amount',310)->json('data.id');
+            ->assertCreated()->assertJsonPath('data.required_amount',309.75)->json('data.id');
         $this->post("/api/finance/payments/$secondId/proof", ['proof'=>$proof(10)])
             ->assertUnprocessable()->assertJsonValidationErrors('proof');
         $this->post("/api/finance/payments/$secondId/proof", ['proof'=>$proof(20)])->assertOk();
@@ -443,6 +448,8 @@ class BrokerExperienceApiTest extends TestCase
             ->assertJsonPath('data.deals.0.deal_financial_term_id',null)
             ->assertJsonPath('data.deals.0.listing_price',100000)
             ->assertJsonPath('data.deals.0.base_amount',95000)
+            ->assertJsonPath('data.deals.0.sai_total_amount',null)
+            ->assertJsonPath('data.deals.0.platform_share_amount',null)
             ->assertJsonPath('data.deals.0.receivable_id',null)
             ->assertJsonPath('data.summary.amounts_by_currency.gross_transaction_value.YER',95000);
         $this->assertDatabaseCount('property_platform_receivables',0);
