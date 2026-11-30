@@ -38,17 +38,22 @@ class Wave2PublishedSuggestionsTest extends TestCase
             ->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.total', 0);
     }
 
-    public function test_drafts_rejected_and_unavailable_listings_are_excluded_before_suggestion_pagination(): void
+    public function test_suggestions_keep_reminded_listings_visible_and_exclude_non_public_listings(): void
     {
         $owner = $this->owner();
         $public = $this->listing($owner, ['title' => 'شقة متاحة']);
         foreach (['draft', 'rejected', 'pending', 'archived'] as $status) {
             $this->listing($owner, ['title' => 'شقة خاصة', 'status' => $status, 'review_status' => $status === 'rejected' ? 'rejected' : 'draft']);
         }
-        $this->listing($owner, ['title' => 'شقة انتهى توفرها', 'availability_status' => 'confirmation_paused']);
-        $this->listing($owner, ['title' => 'شقة تجاوزت المهلة', 'availability_notified_at' => now()->subDays(3)]);
-        $this->getJson('/api/properties?'.http_build_query(['search' => 'ش', 'per_page' => 6]))
-            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $public->id);
+        $this->listing($owner, ['title' => 'شقة موقوفة يدويًا', 'availability_status' => 'paused']);
+        $reminded = $this->listing($owner, [
+            'title' => 'شقة لم يتجدد تأكيد توفرها',
+            'availability_due_at' => now()->subDays(4),
+            'availability_notified_at' => now()->subDays(3),
+        ]);
+        $response = $this->getJson('/api/properties?'.http_build_query(['search' => 'ش', 'per_page' => 6]))
+            ->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('meta.total', 2);
+        $this->assertEqualsCanonicalizing([$public->id, $reminded->id], array_column($response->json('data'), 'id'));
     }
 
     public function test_purpose_type_governorate_and_visible_bounds_use_one_public_filter_contract(): void
