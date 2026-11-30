@@ -47,6 +47,7 @@ class _Tasks implements SupportWorkspaceRepository {
     String? category,
     String? status,
     String? priority,
+    String? governorate,
     String? severity,
     int? assigneeId,
     DateTime? createdFrom,
@@ -72,11 +73,15 @@ class _Tasks implements SupportWorkspaceRepository {
   }
 
   final decisions = <(int, String)>[];
+  final reportQueries = <(int, String?)>[];
 
   @override
-  Future<Map<String, dynamic>> reportGroup(int id, {int page = 1}) async => {
+  Future<Map<String, dynamic>> reportGroup(int id, {int page = 1, String? type}) async {
+    reportQueries.add((page, type));
+    return {
     'target': {'id': 99, 'name': 'Synthetic reported account', 'status': 'active'},
     'total_reports': 6, 'distinct_reporters': 6, 'last_page': 1,
+    'filtered_total': type == null ? 6 : 1,
     'status': completed ? 'rejected' : 'in_progress',
     'permissions': {'decide': !completed, 'contact': !completed, 'listing': true, 'account': true},
     'reports': [
@@ -86,7 +91,8 @@ class _Tasks implements SupportWorkspaceRepository {
         'files': <Object>[]},
     ],
     'actions': <Object>[],
-  };
+    };
+  }
 
   @override
   Future<void> decideReportGroup(int id, Map<String, dynamic> decision) async {
@@ -155,6 +161,22 @@ Future<ProviderContainer> _openTasks(
 }
 
 void main() {
+  testWidgets('grouped report filter keeps the group total separate from results',
+      (tester) async {
+    final tasks = _Tasks(report: true);
+    final container = await _openTasks(tester, _Reviews(), tasks: tasks);
+    addTearDown(container.dispose);
+    await tester.tap(find.text('فتح'));
+    await tester.pumpAndSettle();
+    expect(find.text('٦ بلاغات من ٦ حسابات مختلفة'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'إعلانات'));
+    await tester.pumpAndSettle();
+    expect(tasks.reportQueries, [(1, null), (1, 'listing')]);
+    expect(find.text('نتائج التصفية · ١'), findsOneWidget);
+    expect(find.text('٦ بلاغات من ٦ حسابات مختلفة'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('report decision requires an explanation and targets the owned case',
       (tester) async {
     final tasks = _Tasks(report: true);
@@ -164,8 +186,10 @@ void main() {
     await tester.tap(find.text('فتح'));
     await tester.pumpAndSettle();
     expect(find.text('Synthetic reported account'), findsOneWidget);
-    await tester.ensureVisible(find.text('رفض البلاغات'));
-    await tester.tap(find.text('رفض البلاغات'));
+    final dismiss = find.text('رفض البلاغات');
+    await tester.scrollUntilVisible(dismiss, 220,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(dismiss);
     await tester.pumpAndSettle();
     await tester.tap(find.text('حفظ'));
     await tester.pumpAndSettle();

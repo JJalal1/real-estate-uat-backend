@@ -111,6 +111,52 @@ Future<void> _next(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('report inbox uses server counts and keeps filters on later pages',
+      (tester) async {
+    final wire = _Wire((request) async {
+      final page = request.queryParameters['page'] as int;
+      if (request.queryParameters['category'] != 'report') {
+        return _page(page, [_task(11)]);
+      }
+      return _page(page, [{
+        ..._task(page + 20),
+        'source_type': 'report',
+        'subject': 'بلاغات عن حساب',
+        'priority': 'urgent',
+        'reported_governorate': 'عدن',
+        'metadata': {'total_reports': 8, 'distinct_reporters': 6},
+      }], last: 2, total: 2);
+    });
+    await _open(tester, wire);
+    await tester.tap(find.text('بلاغ'));
+    await tester.pumpAndSettle();
+    expect(find.text('٨ بلاغات من ٦ حسابات مختلفة'), findsOneWidget);
+    expect(find.text('عاجل'), findsOneWidget);
+    expect(find.text('محافظة الحساب · عدن'), findsOneWidget);
+
+    await tester.tap(find.text('كل الأولويات'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'عاجل'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('كل المحافظات'));
+    await tester.pumpAndSettle();
+    final aden = find.widgetWithText(PopupMenuItem<String>, 'عدن');
+    await tester.ensureVisible(aden);
+    await tester.tap(aden);
+    await tester.pumpAndSettle();
+    await _next(tester);
+    await tester.pumpAndSettle();
+    expect(wire.requests.last.queryParameters, containsPair('page', 2));
+    expect(wire.requests.last.queryParameters, containsPair('priority', 'urgent'));
+    expect(wire.requests.last.queryParameters, containsPair('governorate', 'عدن'));
+
+    await tester.tap(find.text('الكل'));
+    await tester.pumpAndSettle();
+    expect(wire.requests.last.queryParameters, isNot(contains('priority')));
+    expect(wire.requests.last.queryParameters, isNot(contains('governorate')));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('visible inbox picks up newly sent human support conversations',
       (tester) async {
     var sent = false;
@@ -499,8 +545,8 @@ void main() {
     });
     await _open(tester, wire);
     await _next(tester);
-    await tester.ensureVisible(find.text('تحقق إعلان'));
-    await tester.tap(find.text('تحقق إعلان'));
+    await tester.ensureVisible(find.text('مراجعة إعلان'));
+    await tester.tap(find.text('مراجعة إعلان'));
     await tester.pump();
     pending.complete(_page(2, [_task(99)], last: 2));
     await tester.pumpAndSettle();

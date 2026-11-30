@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Property;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 
 class BrokerRankingService
@@ -15,6 +16,13 @@ class BrokerRankingService
         .' WHEN '.self::PROFILE_GOVERNORATE." = 'سقطرى' THEN 'أرخبيل سقطرى' ELSE ".self::PROFILE_GOVERNORATE.' END';
     public const IS_OFFICE = "COALESCE(users.marketplace_is_office, CASE WHEN reviewed_profile.type = 'office' THEN TRUE ELSE FALSE END)";
     public const OFFICE_NAME = "CASE WHEN users.marketplace_is_office IS NULL AND reviewed_profile.type = 'office' THEN reviewed_profile.office_name ELSE users.marketplace_office_name END";
+
+    public function approvedPublicProfiles(): QueryBuilder
+    {
+        return DB::table('account_verification_profiles')
+            ->where('status', 'approved')->whereNotNull('reviewed_at')
+            ->select(['user_id', 'type', 'details->governorate as governorate', 'details->office_name as office_name']);
+    }
 
     public function query(?string $governorate = null, bool $brokersOnly = true, bool $includePublicIndividuals = false): Builder
     {
@@ -37,12 +45,9 @@ class BrokerRankingService
                 .'AND (availability_confirmed_at >= ? OR published_at >= ?) THEN 1 ELSE 0 END) AS recent_activity',
                 [now()->subDays(2), now()->subDays(30), now()->subDays(30)]);
         $closed=DB::table('properties')->whereIn('availability_status',['sold','rented'])->groupBy('user_id')->selectRaw("user_id, SUM(CASE WHEN availability_status = 'sold' THEN 1 ELSE 0 END) AS sold_listings, SUM(CASE WHEN availability_status = 'rented' THEN 1 ELSE 0 END) AS rented_listings");
-        $reviewedProfiles = DB::table('account_verification_profiles')
-            ->where('status', 'approved')->whereNotNull('reviewed_at')
-            ->select(['user_id', 'type', 'details->governorate as governorate', 'details->office_name as office_name']);
         $query = User::query()->where('users.account_status','active')->whereNotNull('users.phone_verified_at')
             ->withoutSupportAccountRestriction()
-            ->leftJoinSub($reviewedProfiles, 'reviewed_profile', fn ($join) => $join->on('reviewed_profile.user_id', '=', 'users.id'))
+            ->leftJoinSub($this->approvedPublicProfiles(), 'reviewed_profile', fn ($join) => $join->on('reviewed_profile.user_id', '=', 'users.id'))
             ->where(function ($eligible) use ($brokersOnly, $includePublicIndividuals): void {
                 $eligible->whereNotNull('users.broker_enrolled_at')
                     ->orWhere(fn ($legacy) => $legacy->where('users.account_type', User::ACCOUNT_TYPE_BROKER)

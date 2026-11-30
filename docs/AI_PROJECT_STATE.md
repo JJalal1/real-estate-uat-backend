@@ -1,3 +1,11 @@
+# Alazzi reporting and support candidate 1866
+
+The 1866 changes are based on `feb46c37`, the 1865 source. An eligible incoming chat message can be reported in its original conversation and listing context. New reports save the relevant evidence as received. Private conversation evidence ends at the report cutoff and requires an active claimed or escalated task, the existing private-review permission, and an audit record. Legacy reports indicate when a historical snapshot cannot be verified. The six distinct reporters rule, one active task per account, and report outreach after the first staff message still apply.
+
+The shared inbox shows report counts, priority, and the reported account's public governorate. Inbox and report-type filters run before pagination. Staff review keeps reported evidence, reporter outreach, listing/account restrictions, and review completion in their existing workflows. The user support history continues to open the original conversation, including after assistant handoff.
+
+The API migrations store evidence snapshots, allow complete conversation closure reasons, and retain listing titles and lift reasons in the moderation ledger. Notifications link to the owner-only details and carry a short prompt. The details show the complete public reason and the temporary end time in Yemen. Apply the migrations with the test API before accepting the matching app; source review, deployment, and installer acceptance are separate.
+
 # Support conversation follow-up after UAT 1864
 
 Support can use its own Gemini model and reasoning level through `GEMINI_SUPPORT_MODEL` and `GEMINI_SUPPORT_THINKING_LEVEL`. The candidate is `gemini-3.8-flash` at `MEDIUM` reasoning. The model receives the user's latest intent, prior attempts and verified app rules for the next step. The shared Gemini profile remains the default when the support override is unset.

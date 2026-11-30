@@ -157,10 +157,11 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
     if (ref.watch(authControllerProvider).asData?.value == null) {
       return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
     }
+    final colors = Theme.of(context).colorScheme;
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: widget.embedded ? null : AppBar(title: const Text('محادثات الدعم')),
+        appBar: widget.embedded ? null : const AppAppBar(title: 'سجل المحادثات'),
         body: RefreshIndicator(
           onRefresh: _load,
           child: ListView(
@@ -188,7 +189,7 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
                 const Card(
                   child: Padding(
                     padding: EdgeInsets.all(24),
-                    child: Text('لا توجد محادثات دعم أو بلاغات بعد.'),
+                    child: Text('لا توجد محادثات دعم بعد.'),
                   ),
                 )
               else
@@ -201,6 +202,13 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
                     lastMessageIsMine: item.lastMessageActorRole == 'requester',
                     lastMessageAt: item.lastActivityAt,
                     unreadCount: item.unreadCount,
+                    unreadLabel: 'غير مقروء',
+                    leading: CircleAvatar(
+                      radius: 20,
+                      backgroundColor: colors.primaryContainer,
+                      foregroundColor: colors.onPrimaryContainer,
+                      child: const Icon(Icons.support_agent_outlined),
+                    ),
                     onTap: () => _openDetails(item.id),
                   ),
                   const SizedBox(height: 8),

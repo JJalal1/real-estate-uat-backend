@@ -20,6 +20,7 @@ use App\Services\PlatformSettingsService;
 use App\Services\SupportCaseService;
 use App\Services\SupportCaseFiles;
 use App\Services\SupportHelpService;
+use App\Services\SupportReportEvidence;
 use App\Services\SupportReportGroups;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -56,6 +57,7 @@ class SupportController extends Controller
             ->addSelect(['last_message_preview'=>(clone $public)->select('body'), 'visible_activity_at'=>(clone $public)->select('created_at'),
                 'last_message_actor_role'=>(clone $public)->select('actor_role'),
                 'unread_count'=>(clone $unread)->selectRaw('count(*)')->whereColumn('entity_id','support_cases.id')])
+            ->withCasts(['visible_activity_at' => 'datetime'])
             ->orderByDesc('visible_activity_at')->latest('id')->paginate(max(1,min((int)$request->input('per_page',30),50)));
         return response()->json([
             'data'=>collect($page->items())->map(fn(SupportCase $case)=>$this->summary($case))->values(),
@@ -149,15 +151,10 @@ class SupportController extends Controller
 
     public function fileAdmin(Request $request, SupportCase $case, int $file): Response
     {
-        if ($case->kind === 'report' && !$case->report_contacted_at) {
+        if ($case->kind === 'report' && (!$case->report_contacted_at || $this->files->isOriginalReportAttachment($case, $file))) {
             $this->reportGroups->assertEvidenceAccess($request->user(), $case);
         } else {
-            try {
-                $this->tasks->assertCaseAccess($request->user(), $case);
-            } catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
-                if ($case->kind !== 'report' || !$case->report_group_id) throw $error;
-                $this->reportGroups->assertEvidenceAccess($request->user(), $case);
-            }
+            $this->tasks->assertCaseAccess($request->user(), $case);
         }
 
         return $this->files->response($case, $file, true);
@@ -217,40 +214,60 @@ class SupportController extends Controller
             'details'=>['required','string','min:5','max:5000'],
             'attachment' => SupportCaseFiles::RULES,
         ]);
+        $targetType = $validated['target_type'];
         $targetId = (int) $validated['target_id'];
-        if (isset($validated['conversation_id'])) {
+        $conversationId = $validated['conversation_id'] ?? null;
+        if ($conversationId !== null) {
             MessageThread::query()->whereHas('participants', fn ($participant) => $participant->where('user_id', $user->id))
                 ->whereHas('participants', fn ($participant) => $participant->where('user_id', $targetId))
-                ->findOrFail($validated['conversation_id']);
+                ->findOrFail($conversationId);
             $targetOwner = $targetId;
         } else {
-            [, $targetOwner] = $this->validateReportTarget($validated['target_type'], $targetId);
+            [, $targetOwner] = $this->validateReportTarget($targetType, $targetId);
         }
         abort_if($targetOwner === null, 404);
         if ((int) $targetOwner === (int) $user->id) throw ValidationException::withMessages(['target_id' => ['ما تقدر تبلغ عن حسابك أو محتواك.']]);
         $propertyId = isset($validated['property_id']) ? (int) $validated['property_id'] : null;
-        if ($propertyId !== null) {
-            abort_unless(Property::query()->publiclyAvailable()->where('user_id', $targetOwner)->whereKey($propertyId)->exists(), 404);
-        }
-        $this->files->withUpload($request->file('attachment'), function()use($user,$validated,$request,$propertyId,$targetOwner): array {
+        $this->files->withUpload($request->file('attachment'), function () use (
+            $user, $validated, $request, $propertyId, $targetOwner, $targetType, $targetId, $conversationId,
+        ): array {
             $target = User::query()->lockForUpdate()->findOrFail($targetOwner);
+            [$content, $currentOwner] = $conversationId !== null
+                ? [$target, (int) $target->id] : $this->validateReportTarget($targetType, $targetId);
+            abort_unless($currentOwner === (int) $target->id, 404);
+            $contextPropertyId = match ($targetType) {
+                'listing' => $targetId,
+                'comment' => $content->property_id,
+                'rating' => $content->source_property_id,
+                default => $propertyId,
+            };
+            $listing = match ($targetType) {
+                'listing' => $content,
+                'comment', 'rating' => $contextPropertyId !== null
+                    ? Property::query()->publiclyAvailable()->find($contextPropertyId, ['id', 'title']) : null,
+                default => $propertyId !== null ? Property::query()->publiclyAvailable()
+                    ->where('user_id', $target->id)->findOrFail($propertyId, ['id', 'title']) : null,
+            };
             $duplicate=SupportCase::query()->where('kind','report')->where('requester_user_id',$user->id)
-                ->where('target_type',$validated['target_type'])->where('target_id',(int)$validated['target_id'])
+                ->where('target_type',$targetType)->where('target_id',$targetId)
                 ->whereIn('report_group_id', DB::table('support_report_groups')->where('reported_user_id', $target->id)->whereNull('closed_at')->select('id'))
                 ->latest('id')->first();
             if ($duplicate) throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
                 'code' => 'report_already_received', 'message' => 'وصل بلاغك سابقًا.',
             ],409));
             $priority=in_array($validated['reason'],['fraud','abuse','privacy'],true)?'high':'normal';
-            $subject = match ($validated['target_type']) {
+            $subject = match ($targetType) {
                 'advertiser' => 'بلاغ عن معلن',
                 'comment' => 'بلاغ عن تعليق',
                 'rating' => 'بلاغ عن تقييم',
                 default => 'بلاغ عن إعلان',
             };
             $case = $this->support->create($user, 'report', $subject, trim($validated['details']),
-                $validated['target_type'], (int) $validated['target_id'], $validated['reason'], $priority, $request,
-                contextPropertyId: $propertyId);
+                $targetType, $targetId, $validated['reason'], $priority, $request,
+                contextPropertyId: $contextPropertyId);
+            $case->forceFill(['evidence_snapshot' => SupportReportEvidence::publicContent(
+                $case, $listing, $content instanceof ListingComment || $content instanceof AdvertiserRating ? $content : null,
+            )]);
             $this->reportGroups->register($case, $target);
 
             return [$case, $this->files->lastMessage($case)];
@@ -261,13 +278,24 @@ class SupportController extends Controller
     public function moderationNotice(Request $request, SupportModerationAction $action): JsonResponse
     {
         abort_unless((int) $action->user_id === (int) $request->user()->id, 404);
+        $lifted = $action->lifted_at !== null;
         $notice = \App\Models\UserNotification::query()->where('user_id', $action->user_id)
-            ->where('entity_type', 'support_moderation')->where('entity_id', $action->id)->latest('id')->firstOrFail();
-        $ends = $action->expires_at?->copy()->setTimezone('Asia/Aden')->format('Y-m-d H:i');
+            ->where('entity_type', 'support_moderation')->where('entity_id', $action->id)
+            ->where('title', $lifted ? '=' : '<>', SupportModerationAction::LIFT_NOTICE_TITLE)
+            ->latest('id')->firstOrFail();
+        $expiresAt = $action->expires_at;
+        $expired = !$lifted && $expiresAt !== null && !$expiresAt->isFuture();
+        $reason = $lifted ? ($action->lift_reason ?? $notice->body ?? $action->reason) : $action->reason;
+        $propertyTitle = $action->property_title_snapshot;
+        if ($propertyTitle === null && $action->property_id !== null) {
+            $propertyTitle = Property::query()->whereKey($action->property_id)->value('title');
+        }
 
         return response()->json(['data' => [
-            'title' => $notice->title, 'reason' => $notice->body,
-            'until' => !$action->lifted_at && $action->expires_at?->isFuture() ? $ends : null,
+            'title' => $notice->title, 'reason' => $reason,
+            'scope' => $action->scope, 'property_id' => $action->property_id, 'property_title' => $propertyTitle,
+            'lifted' => $lifted, 'expired' => $expired,
+            'until' => !$lifted && !$expired ? $expiresAt?->copy()->setTimezone('Asia/Aden')->format('Y-m-d H:i') : null,
             'can_request_review' => false,
         ]])->header('Cache-Control', 'private, no-store');
     }
@@ -649,22 +677,25 @@ class SupportController extends Controller
     private function listingTarget(int $id): array
     {
         $item = Property::query()->publiclyAvailable()->findOrFail($id);
-        return ['listing #'.$id, (int) $item->user_id];
+        return [$item, (int) $item->user_id];
     }
     private function commentTarget(int $id): array
     {
-        $item=ListingComment::query()->findOrFail($id);abort_unless($item->status==='visible',404);return ['comment #'.$id,$item->author_user_id?(int)$item->author_user_id:null];
+        $item = ListingComment::query()->where('status', 'visible')
+            ->whereHas('property', fn ($property) => $property->publiclyAvailable())->findOrFail($id);
+        return [$item, $item->author_user_id ? (int) $item->author_user_id : null];
     }
     private function ratingTarget(int $id): array
     {
-        $item=AdvertiserRating::query()->findOrFail($id);abort_unless($item->status==='visible',404);return ['rating #'.$id,(int)$item->rater_user_id];
+        $item = AdvertiserRating::query()->where('status', 'visible')->findOrFail($id);
+        return [$item, (int) $item->rater_user_id];
     }
     private function advertiserTarget(int $id): array
     {
         $item = User::query()->findOrFail($id);
         abort_unless(Property::query()->where('user_id', $id)->publiclyAvailable()->exists()
             || app(\App\Services\BrokerRankingService::class)->query(null, false, true)->where('users.id', $id)->exists(), 404);
-        return ['advertiser #'.$id, (int) $item->id];
+        return [$item, (int) $item->id];
     }
 
     private function queueSummary(SupportCase $case): array
@@ -684,7 +715,8 @@ class SupportController extends Controller
             'assigned_to_name'=>$case->assigned_to_name_snapshot,'sla_due_at'=>$case->sla_due_at?->toIso8601String(),
             'first_response_at'=>$case->first_response_at?->toIso8601String(),'resolved_at'=>$case->resolved_at?->toIso8601String(),
             'escalated_at'=>$case->escalated_at?->toIso8601String(),'escalation_level'=>(int)$case->escalation_level,
-            'created_at'=>$case->created_at?->toIso8601String(),'last_activity_at'=>$case->visible_activity_at ?? $case->last_activity_at?->toIso8601String(),
+            'created_at'=>$case->created_at?->toIso8601String(),
+            'last_activity_at'=>($case->visible_activity_at ?? $case->last_activity_at)?->toIso8601String(),
         ];
     }
 

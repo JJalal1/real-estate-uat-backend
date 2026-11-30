@@ -20,10 +20,12 @@ class SupportReportTaskScreen extends ConsumerStatefulWidget {
     super.key,
     required this.task,
     this.manager = false,
+    this.actingAsAgent = false,
   });
 
   final SupportTaskItem task;
   final bool manager;
+  final bool actingAsAgent;
 
   @override
   ConsumerState<SupportReportTaskScreen> createState() =>
@@ -36,6 +38,7 @@ class _SupportReportTaskScreenState
   late Future<Map<String, dynamic>> _data;
   final _requestKeys = <String, String>{};
   int _page = 1;
+  String? _reportTypeFilter;
   bool _busy = false;
 
   SupportWorkspaceRepository get _repo =>
@@ -49,7 +52,8 @@ class _SupportReportTaskScreenState
   }
 
   void _load() {
-    _data = _repo.reportGroup(widget.task.id, page: _page);
+    _data =
+        _repo.reportGroup(widget.task.id, page: _page, type: _reportTypeFilter);
     _data.ignore();
   }
 
@@ -204,12 +208,13 @@ class _SupportReportTaskScreenState
                 )),
       );
 
-  Future<void> _openConversation(int reportId) async {
+  Future<void> _openConversation(
+      int reportId, int caseId, List<SupportAttachment> files) async {
     final proceed = await showActorDialog<bool>(
       context: context,
       ref: ref,
       builder: (dialog) => AlertDialog(
-        title: const Text('فتح المحادثة المبلّغ عنها'),
+        title: const Text('عرض أدلة المحادثة'),
         content:
             const Text('يُسجَّل اطلاعك على محتوى المحادثة الخاصة لهذا البلاغ.'),
         actions: [
@@ -218,7 +223,7 @@ class _SupportReportTaskScreenState
               child: const Text('إلغاء')),
           FilledButton(
               onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('فتح المحادثة')),
+              child: const Text('عرض الأدلة')),
         ],
       ),
     );
@@ -232,14 +237,42 @@ class _SupportReportTaskScreenState
         context: context,
         ref: ref,
         builder: (dialog) => AlertDialog(
-          title: const Text('المحادثة المبلّغ عنها'),
+          title: const Text('أدلة البلاغ'),
           content: SizedBox(
               width: 480,
               child: ListView(shrinkWrap: true, children: [
+                const AppStatusBadge(
+                    label: 'الاطلاع للمراجع المخوّل',
+                    tone: AppStatusTone.info,
+                    icon: Icons.lock_outline),
+                const SizedBox(height: 8),
+                if (content.evidenceStatus == 'unavailable')
+                  const Text('تعذّر إثبات محتوى المحادثة وقت البلاغ.')
+                else if (content.evidenceMode == 'message')
+                  const Text('الرسالة المحددة وقت البلاغ')
+                else if (content.evidenceStatus != null)
+                  const Text('رسائل المحادثة حتى وقت البلاغ'),
+                if (_date(content.reportedAt) case final String reportedAt)
+                  Text('وقت البلاغ · $reportedAt'),
+                if (content.evidencePropertyTitle case final String title)
+                  Text(title),
                 for (final message in content.messages)
                   ListTile(
                       title: Text(message.senderName),
-                      subtitle: Text(message.body)),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(message.body),
+                          if (_date(message.createdAt) case final String time)
+                            Text(time),
+                        ],
+                      )),
+                if (files.isNotEmpty) ...[
+                  const AppSectionHeader(title: 'المرفقات المحفوظة مع البلاغ'),
+                  for (final file in files)
+                    SupportAttachmentButton(
+                        caseId: caseId, file: file, staff: true),
+                ],
               ])),
           actions: [
             TextButton(
@@ -262,18 +295,22 @@ class _SupportReportTaskScreenState
           ref: ref,
           builder: (dialog) => AlertDialog(
                 scrollable: true,
-                title: Text(listing['title'].toString()),
+                title: const Text('تفاصيل الإعلان'),
                 content: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (listing['historical_listing']
+                          case final Map<String, dynamic> historical) ...[
+                        const AppSectionHeader(title: 'وقت البلاغ'),
+                        ..._listingText(historical),
+                        const SizedBox(height: 12),
+                      ],
+                      const AppSectionHeader(title: 'بيانات الإعلان الحالية'),
+                      ..._listingText(listing),
                       Text('إعلان رقم ${listing['id']}'),
                       if (listing['visible'] != true)
                         const Text('الإعلان غير معروض حاليًا'),
-                      if (listing['address'] case final String address)
-                        Text(address),
-                      Text('${listing['price']} ${listing['currency']}'),
-                      Text(listing['description']?.toString() ?? ''),
                       for (final (index, image)
                           in _rows(listing['images']).indexed)
                         TextButton.icon(
@@ -292,6 +329,15 @@ class _SupportReportTaskScreenState
       _notice(friendlyApiError(error));
     }
   }
+
+  List<Widget> _listingText(Map<String, dynamic> listing) => [
+        if (listing['title'] case final String title) Text(title),
+        if (listing['address'] case final String address) Text(address),
+        if (listing['price'] != null)
+          Text('${listing['price']} ${listing['currency'] ?? ''}'),
+        if (listing['description'] case final String description)
+          Text(description),
+      ];
 
   Future<void> _listingImage(int caseId, Map<String, dynamic> image) async {
     try {
@@ -360,6 +406,15 @@ class _SupportReportTaskScreenState
                 final rights = data['permissions'] as Map<String, dynamic>;
                 final open = rights['decide'] == true;
                 final last = data['last_page'] as int;
+                final reports = _rows(data['reports']);
+                final actions = _rows(data['actions']);
+                final canEscalateEvidence = open &&
+                    rights['conversation'] != true &&
+                    !widget.manager &&
+                    widget.task.isMine &&
+                    data['status'] != 'escalated' &&
+                    reports.any(
+                        (report) => report['conversation_report_id'] != null);
                 return RefreshIndicator(
                   onRefresh: () async {
                     setState(_load);
@@ -376,29 +431,37 @@ class _SupportReportTaskScreenState
                         leading: const Icon(Icons.person_outline),
                         title: Text(account['name']?.toString() ??
                             'الحساب المبلّغ عنه'),
-                        subtitle: Text(
-                            '${data['total_reports']} بلاغ من ${data['distinct_reporters']} حساب مختلف'),
+                        subtitle: Text(supportReportCount(
+                            data['total_reports'] as int,
+                            data['distinct_reporters'] as int)),
                         trailing: const Icon(Icons.chevron_left),
                         onTap: () => _profile(account),
                       )),
-                      if (open && rights['account'] == true)
-                        Wrap(spacing: 8, children: [
-                          OutlinedButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () =>
-                                      _decision('ban_account', 'حظر المستخدم'),
-                              child: const Text('حظر المستخدم')),
-                          OutlinedButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () => _decision('suspend_account',
-                                      'إيقاف المستخدم وإعلاناته مؤقتًا'),
-                              child: const Text('إيقاف المستخدم مؤقتًا')),
-                        ]),
+                      if ((open && rights['account'] == true) ||
+                          actions.any((action) =>
+                              action['scope'] == 'account' &&
+                              action['effective'] == true))
+                        _accountActions(rights, actions),
                       const AppSectionHeader(title: 'البلاغات المجمّعة'),
-                      for (final report in _rows(data['reports']))
-                        _reportCard(report, rights),
+                      _reportTypeChips(),
+                      if (_reportTypeFilter != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(arabicDigits(
+                              'نتائج التصفية · ${data['filtered_total'] ?? reports.length}')),
+                        ),
+                      if (canEscalateEvidence)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton.icon(
+                            onPressed: _busy ? null : _escalateEvidence,
+                            icon: const Icon(Icons.lock_outline),
+                            label: const Text('تصعيد لمراجعة أدلة المحادثة'),
+                          ),
+                        ),
+                      if (reports.isEmpty)
+                        const Text('لا توجد بلاغات من هذا النوع.'),
+                      ..._reportCards(reports, rights, actions),
                       if (last > 1)
                         Row(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -421,10 +484,9 @@ class _SupportReportTaskScreenState
                                           }),
                                   child: const Text('التالي')),
                             ]),
-                      if (_rows(data['actions']).isNotEmpty)
-                        const AppSectionHeader(title: 'الإجراءات المسجّلة'),
-                      for (final action in _rows(data['actions']))
-                        _actionCard(action, rights),
+                      if (actions.isNotEmpty)
+                        const AppSectionHeader(title: 'سجل الإجراءات'),
+                      for (final action in actions) _actionCard(action, rights),
                       if (open)
                         Wrap(spacing: 8, children: [
                           FilledButton(
@@ -451,11 +513,97 @@ class _SupportReportTaskScreenState
     );
   }
 
-  Widget _reportCard(Map<String, dynamic> report, Map<String, dynamic> rights) {
+  Widget _reportTypeChips() => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          for (final option in _reportTypes.entries)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 6),
+              child: ChoiceChip(
+                label: Text(option.value),
+                selected: option.key == _reportTypeFilter,
+                onSelected: _busy
+                    ? null
+                    : (_) {
+                        if (option.key == _reportTypeFilter) return;
+                        setState(() {
+                          _reportTypeFilter = option.key;
+                          _page = 1;
+                          _load();
+                        });
+                      },
+              ),
+            ),
+        ]),
+      );
+
+  Widget _accountActions(
+    Map<String, dynamic> rights,
+    List<Map<String, dynamic>> actions,
+  ) =>
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('إجراءات الحساب',
+                style: Theme.of(context).textTheme.titleSmall),
+            for (final action in actions)
+              if (action['scope'] == 'account' && action['effective'] == true)
+                _activeActionBadge(action),
+            if (rights['decide'] == true && rights['account'] == true)
+              Wrap(spacing: 8, children: [
+                OutlinedButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _decision('ban_account', 'حظر المستخدم'),
+                  child: const Text('حظر المستخدم'),
+                ),
+                OutlinedButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _decision(
+                          'suspend_account', 'إيقاف المستخدم وإعلاناته مؤقتًا'),
+                  child: const Text('إيقاف المستخدم مؤقتًا'),
+                ),
+              ]),
+          ]),
+        ),
+      );
+
+  Iterable<Widget> _reportCards(
+    List<Map<String, dynamic>> reports,
+    Map<String, dynamic> rights,
+    List<Map<String, dynamic>> actions,
+  ) sync* {
+    String? previousType;
+    for (final report in reports) {
+      final type = report['type']?.toString();
+      if (_reportTypeFilter == null && type != previousType) {
+        yield Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(4, 12, 4, 4),
+          child: Text(_reportTypes[type] ?? 'بلاغات أخرى',
+              style: Theme.of(context).textTheme.titleSmall),
+        );
+      }
+      previousType = type;
+      yield _reportCard(report, rights, actions);
+    }
+  }
+
+  Widget _reportCard(
+    Map<String, dynamic> report,
+    Map<String, dynamic> rights,
+    List<Map<String, dynamic>> actions,
+  ) {
     final property = report['property'] as Map<String, dynamic>?;
     final caseId = report['id'] as int;
-    final files = _rows(report['files']).map(SupportAttachment.fromJson);
+    final files =
+        _rows(report['files']).map(SupportAttachment.fromJson).toList();
     final conversation = report['conversation_report_id'] as int?;
+    final evidence = report['evidence'] as Map<String, dynamic>?;
+    final historicalListing = evidence?['listing'];
+    final historicalBody = evidence?['body'];
     final canModerateListing = rights['decide'] == true &&
         rights['listing'] == true &&
         property?['belongs_to_target'] == true;
@@ -469,6 +617,16 @@ class _SupportReportTaskScreenState
         if (_date(report['created_at']) case final String date) Text(date),
         const SizedBox(height: 8),
         Text(report['details']?.toString() ?? ''),
+        if (historicalListing is Map<String, dynamic> ||
+            historicalBody is String)
+          _reportSnapshot([
+            if (historicalListing is Map<String, dynamic>)
+              ..._listingText(historicalListing),
+            if (historicalBody is String) Text(historicalBody),
+          ]),
+        if (evidence == null &&
+            const {'listing', 'comment'}.contains(report['type']))
+          const Text('تعذّر إثبات لقطة تاريخية لهذا البلاغ.'),
         for (final file in files)
           SupportAttachmentButton(caseId: caseId, file: file, staff: true),
         if (property != null)
@@ -476,6 +634,7 @@ class _SupportReportTaskScreenState
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.home_outlined),
             title: Text(property['title'].toString()),
+            subtitle: const Text('بيانات الإعلان الحالية'),
             trailing: const Icon(Icons.chevron_left),
             onTap: () => _listing(caseId),
           ),
@@ -484,8 +643,8 @@ class _SupportReportTaskScreenState
               rights['conversation'] == true &&
               rights['decide'] == true)
             TextButton(
-                onPressed: () => _openConversation(conversation),
-                child: const Text('فتح المحادثة المبلّغ عنها')),
+                onPressed: () => _openConversation(conversation, caseId, files),
+                child: const Text('عرض الأدلة')),
           if (report['reporter_id'] != null &&
               (report['can_open_chat'] == true ||
                   (rights['contact'] == true && report['contacted'] != true)))
@@ -495,7 +654,18 @@ class _SupportReportTaskScreenState
                   ? 'فتح المحادثة مع المبلّغ'
                   : 'مراسلة المبلّغ'),
             ),
-          if (canModerateListing) ...[
+        ]),
+        if (property != null)
+          for (final action in actions)
+            if (action['scope'] == 'listing' &&
+                action['property_id'] == property['id'] &&
+                action['effective'] == true)
+              _activeActionBadge(action),
+        if (canModerateListing) ...[
+          const Divider(),
+          Text('إجراءات الإعلان',
+              style: Theme.of(context).textTheme.titleSmall),
+          Wrap(spacing: 8, children: [
             OutlinedButton(
               onPressed: _busy
                   ? null
@@ -510,27 +680,51 @@ class _SupportReportTaskScreenState
                       propertyId: property!['id'] as int),
               child: const Text('إيقاف الإعلان مؤقتًا'),
             ),
-          ],
-        ]),
+          ]),
+        ],
       ]),
     ));
+  }
+
+  Widget _reportSnapshot(List<Widget> children) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('وقت البلاغ', style: Theme.of(context).textTheme.titleSmall),
+          ...children,
+        ]),
+      );
+
+  Widget _activeActionBadge(Map<String, dynamic> action) {
+    final until = _date(action['expires_at']);
+    return AppStatusBadge(
+      label: until == null ? 'حظر قائم' : 'إيقاف قائم حتى $until',
+      tone: AppStatusTone.warning,
+    );
   }
 
   Widget _actionCard(Map<String, dynamic> action, Map<String, dynamic> rights) {
     final listing = action['scope'] == 'listing';
     final allowed = rights[listing ? 'listing' : 'account'] == true;
+    final created = _date(action['created_at']);
     final until = _date(action['expires_at']);
+    final lifted = _date(action['lifted_at']);
     final active = action['effective'] == true;
+    final propertyTitle = action['property_title']?.toString();
     return Card(
         child: ListTile(
       title: Text(listing
-          ? 'إجراء على إعلان رقم ${action['property_id'] ?? 'محذوف'}'
+          ? propertyTitle ??
+              'إجراء على إعلان رقم ${action['property_id'] ?? 'محذوف'}'
           : 'إجراء على الحساب وإعلاناته'),
       subtitle: Text([
         action['reason'].toString(),
-        if (!active) 'انتهى الإجراء',
-        if (active && until != null) 'ينتهي $until',
+        if (created != null) 'سُجّل $created',
+        if (!active && lifted == null) 'انتهى الإجراء',
+        if (until != null) 'موعد انتهاء الإيقاف $until',
         if (active && until == null) 'حظر قائم',
+        if (lifted != null) 'رُفع الإجراء $lifted',
+        if (action['lift_reason'] case final String reason)
+          'سبب الرفع: $reason',
       ].join('\n')),
       trailing: active && allowed
           ? TextButton(
@@ -542,6 +736,17 @@ class _SupportReportTaskScreenState
             )
           : null,
     ));
+  }
+
+  Future<void> _escalateEvidence() async {
+    final input =
+        await _prompt('سبب تصعيد أدلة المحادثة', field: 'سبب التصعيد');
+    if (input == null || !mounted || !_scope.isCurrent) return;
+    await _run(() async {
+      await _repo.escalate(widget.task.id, input.$1,
+          actingAsAgent: widget.actingAsAgent);
+      _notice('تم تصعيد المهمة إلى المدير العام.');
+    });
   }
 
   Future<void> _returnToSupport() async {
@@ -556,6 +761,15 @@ class _SupportReportTaskScreenState
 
 List<Map<String, dynamic>> _rows(Object? data) =>
     data is List ? data.whereType<Map<String, dynamic>>().toList() : const [];
+
+const _reportTypes = <String?, String>{
+  null: 'جميع البلاغات',
+  'listing': 'إعلانات',
+  'conversation_thread': 'محادثات',
+  'advertiser': 'الحساب',
+  'comment': 'تعليقات',
+  'rating': 'تقييمات',
+};
 
 String? _date(Object? raw) {
   final instant = DateTime.tryParse(raw?.toString() ?? '');

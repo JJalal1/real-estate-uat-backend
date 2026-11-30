@@ -1,3 +1,12 @@
+import '../../../core/formatters/money.dart';
+
+String supportReportCount(int total, int reporters) {
+  final totalLabel = total >= 3 && total <= 10 ? 'بلاغات' : 'بلاغًا';
+  final reportersLabel =
+      reporters >= 3 && reporters <= 10 ? 'حسابات مختلفة' : 'حسابًا مختلفًا';
+  return arabicDigits('$total $totalLabel من $reporters $reportersLabel');
+}
+
 class SupportTaskPage {
   const SupportTaskPage({
     required this.items,
@@ -42,6 +51,7 @@ class SupportTaskItem {
     this.supportTeamName,
     this.governorateId,
     this.governorateName,
+    this.reportedGovernorate,
     this.assignedToUserId,
     this.assignedToName,
     this.createdAt,
@@ -78,6 +88,7 @@ class SupportTaskItem {
   final String? supportTeamName;
   final int? governorateId;
   final String? governorateName;
+  final String? reportedGovernorate;
   final int? assignedToUserId;
   final String? assignedToName;
   final DateTime? createdAt;
@@ -92,6 +103,8 @@ class SupportTaskItem {
   final bool canClaim;
   final bool isOverdue;
   final Map<String, dynamic> metadata;
+  int? get totalReports => _nullableInt(metadata['total_reports']);
+  int? get distinctReporters => _nullableInt(metadata['distinct_reporters']);
   bool get awaitingExecutiveDecision =>
       status == 'escalated' && metadata['executive_escalation'] is Map;
 
@@ -130,6 +143,7 @@ class SupportTaskItem {
       supportTeamName: _text(json['support_team_name']),
       governorateId: _nullableInt(json['governorate_id']),
       governorateName: _text(json['governorate_name']),
+      reportedGovernorate: _text(json['reported_governorate']),
       assignedToUserId: _nullableInt(json['assigned_to_user_id']),
       assignedToName: _text(json['assigned_to_name']),
       createdAt: _date(json['created_at']),

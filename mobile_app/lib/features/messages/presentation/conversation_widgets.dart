@@ -8,6 +8,7 @@ class ConversationMessageBubble extends StatelessWidget {
     this.createdAt,
     this.beforeBody,
     this.afterBody,
+    this.onLongPressStart,
   });
 
   final String body;
@@ -15,6 +16,7 @@ class ConversationMessageBubble extends StatelessWidget {
   final DateTime? createdAt;
   final Widget? beforeBody;
   final Widget? afterBody;
+  final GestureLongPressStartCallback? onLongPressStart;
 
   @override
   Widget build(BuildContext context) {
@@ -27,40 +29,43 @@ class ConversationMessageBubble extends StatelessWidget {
     final time = local == null ? null
         : '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
 
+    final bubble = Container(
+      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .74),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: fill,
+        border: Border.all(color: colors.outlineVariant, width: .5),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (beforeBody != null)
+            DefaultTextStyle.merge(style: TextStyle(color: foreground), child: beforeBody!),
+          if (body.isNotEmpty) ...[
+            if (beforeBody != null) const SizedBox(height: 8),
+            Text(body, style: TextStyle(fontSize: 14, height: 1.3, color: foreground)),
+          ],
+          if (afterBody != null)
+            TextButtonTheme(
+              data: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: foreground)),
+              child: afterBody!,
+            ),
+          if (time != null) ...[
+            const SizedBox(height: 4),
+            Text(time, textDirection: TextDirection.ltr, style: theme.textTheme.labelSmall
+                ?.copyWith(color: mine ? foreground : colors.onSurfaceVariant)),
+          ],
+        ],
+      ),
+    );
     return Align(
       alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-      child: Container(
-        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .74),
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: fill,
-          border: Border.all(color: colors.outlineVariant, width: .5),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (beforeBody != null)
-              DefaultTextStyle.merge(style: TextStyle(color: foreground), child: beforeBody!),
-            if (body.isNotEmpty) ...[
-              if (beforeBody != null) const SizedBox(height: 8),
-              Text(body, style: TextStyle(fontSize: 14, height: 1.3, color: foreground)),
-            ],
-            if (afterBody != null)
-              TextButtonTheme(
-                data: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: foreground)),
-                child: afterBody!,
-              ),
-            if (time != null) ...[
-              const SizedBox(height: 4),
-              Text(time, textDirection: TextDirection.ltr, style: theme.textTheme.labelSmall
-                  ?.copyWith(color: mine ? foreground : colors.onSurfaceVariant)),
-            ],
-          ],
-        ),
-      ),
+      child: onLongPressStart == null
+          ? bubble
+          : GestureDetector(onLongPressStart: onLongPressStart, child: bubble),
     );
   }
 }

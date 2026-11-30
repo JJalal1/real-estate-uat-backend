@@ -14,11 +14,14 @@ class SupportCase extends Model
         'resolved_at','escalated_at','escalation_level','last_activity_at','channel','intake_key','context_property_id','review_task_id','source_thread_id',
     ];
 
+    protected $hidden = ['evidence_snapshot'];
+
     protected function casts(): array
     {
         return [
             'sla_due_at'=>'datetime','first_response_at'=>'datetime','resolved_at'=>'datetime',
             'report_contacted_at'=>'datetime','escalated_at'=>'datetime','last_activity_at'=>'datetime','escalation_level'=>'integer',
+            'evidence_snapshot' => 'array',
         ];
     }
 

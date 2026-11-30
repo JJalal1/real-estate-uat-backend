@@ -88,6 +88,14 @@ class SupportCaseFiles
         }
     }
 
+    public function isOriginalReportAttachment(SupportCase $case, int $fileId): bool
+    {
+        $intake = $case->messages()->where('actor_role', 'requester')->select('id')->limit(1);
+
+        return DB::table('support_case_files')->where('id', $fileId)
+            ->where('support_case_message_id', $intake)->exists();
+    }
+
     public function response(SupportCase $case, int $fileId, bool $staff): Response
     {
         $file = DB::table('support_case_files as f')

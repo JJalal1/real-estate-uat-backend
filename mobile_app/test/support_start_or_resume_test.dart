@@ -161,6 +161,10 @@ Future<void> _openSupport(
     GoRoute(
         path: '/support/listing-decision/91',
         builder: (_, __) => const SupportDecisionScreen(id: 91)),
+    GoRoute(
+      path: '/support/moderation/91',
+      builder: (_, __) => const SupportDecisionScreen(id: 91, moderation: true),
+    ),
   ]);
   final container = ProviderContainer(overrides: [
     authControllerProvider.overrideWith(_Auth.new),
@@ -193,6 +197,56 @@ Future<void> _send(WidgetTester tester, String body) async {
 }
 
 void main() {
+  testWidgets('moderation notice shows the exact listing, Yemen time and full reason',
+      (tester) async {
+    final reason = List.filled(2000, 'س').join();
+    final api = _SupportApi(respond: (request) {
+      expect(request.path, '/support/moderation/91');
+      return {
+        'data': {
+          'scope': 'listing',
+          'property_id': 72,
+          'property_title': 'شقة للإيجار في صنعاء',
+          'title': 'أُوقف إعلانك مؤقتًا',
+          'until': '2026-12-03 18:00',
+          'reason': reason,
+          'can_request_review': false,
+          'lifted': false,
+          'expired': false,
+        },
+      };
+    });
+    await _openSupport(tester, api, _Drafts(),
+        initialLocation: '/support/moderation/91');
+
+    expect(find.text('قرار مركز الدعم'), findsOneWidget);
+    expect(find.text('شقة للإيجار في صنعاء'), findsOneWidget);
+    expect(find.textContaining('6:00 PM'), findsOneWidget);
+    expect(find.textContaining('بتوقيت اليمن'), findsOneWidget);
+    expect(find.text(reason), findsOneWidget);
+    expect(find.text('تواصل مع الدعم'), findsNothing);
+  });
+
+  testWidgets('lifting an account restriction displays its own reason and no deadline',
+      (tester) async {
+    final api = _SupportApi(respond: (_) => {
+          'data': {
+            'scope': 'account',
+            'title': 'رُفع الإجراء',
+            'reason': 'تحقّق الموظف من المستندات.',
+            'lifted': true,
+            'can_request_review': false,
+          },
+        });
+    await _openSupport(tester, api, _Drafts(),
+        initialLocation: '/support/moderation/91');
+
+    expect(find.text('الحساب وإعلاناته'), findsOneWidget);
+    expect(find.text('سبب رفع الإجراء'), findsOneWidget);
+    expect(find.text('تحقّق الموظف من المستندات.'), findsOneWidget);
+    expect(find.text('ينتهي الإيقاف'), findsNothing);
+  });
+
   testWidgets('correction contact opens a linked composer and resumes after send',
       (tester) async {
     final api = _SupportApi();
@@ -233,6 +287,7 @@ void main() {
     await _tap(tester, find.byTooltip('Back'));
 
     await _tap(tester, find.text('محادثة جديدة'));
+    expect(find.text('مع المساعد الذكي'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'مسودة أُغلقت قبل الإرسال');
     await _tap(tester, find.byTooltip('Back'));
     expect(api.sends, hasLength(1));

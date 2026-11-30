@@ -9,11 +9,16 @@ use App\Models\PrivateMessage;
 use App\Models\PrivateMessageAccessEvent;
 use App\Models\Property;
 use App\Models\SupportCase;
+use App\Models\SupportReportGroup;
+use App\Models\SupportTask;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\AuditLogService;
 use App\Services\DirectConversationService;
+use App\Services\SupportCaseFiles;
 use App\Services\SupportCaseService;
+use App\Services\SupportReportEvidence;
+use App\Services\SupportReportGroups;
 use App\Services\UserMessagingBlockService;
 use App\Services\UserNotificationService;
 use Illuminate\Http\JsonResponse;
@@ -325,15 +330,27 @@ class MessagingController extends Controller
         $v = $request->validate([
             'reason' => ['required', Rule::in(['abuse','fraud','privacy','harassment','spam','other'])],
             'details' => ['required','string','min:5','max:5000'],
-            'attachment' => \App\Services\SupportCaseFiles::RULES,
+            'message_id' => ['nullable', 'integer', 'min:1'],
+            'attachment' => SupportCaseFiles::RULES,
         ]);
-        $files = app(\App\Services\SupportCaseFiles::class);
+        $files = app(SupportCaseFiles::class);
         $files->withUpload($request->file('attachment'), function () use ($files, $thread, $user, $v, $request): array {
-            $targetId = MessageThreadParticipant::query()->where('thread_id', $thread->id)
-                ->where('user_id', '<>', $user->id)->value('user_id');
+            $targetId = $thread->participants()->where('user_id', '<>', $user->id)->value('user_id');
             $target = User::query()->lockForUpdate()->findOrFail($targetId);
-            $duplicate = ConversationReport::query()->where('thread_id', $thread->id)->where('reporter_user_id', $user->id)
-                ->whereIn('status', ['open', 'under_review'])->first();
+            $message = null;
+            $context = $thread;
+            if (isset($v['message_id'])) {
+                $contexts = $this->direct->contexts($thread, $user)
+                    ->whereHas('participants', fn ($participant) => $participant->where('user_id', $target->id))
+                    ->has('participants', '=', 2);
+                $message = PrivateMessage::query()->whereIn('thread_id', (clone $contexts)->select('id'))
+                    ->where('sender_user_id', $target->id)->findOrFail($v['message_id']);
+                abort_if(str_starts_with((string) $message->client_message_id, 'sys-'), 404);
+                $context = $contexts->findOrFail($message->thread_id);
+            }
+
+            $duplicate = ConversationReport::query()->where('thread_id', $context->id)->where('reporter_user_id', $user->id)
+                ->whereIn('status', ['open', 'under_review'])->exists();
             if ($duplicate) {
                 throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
                     'code' => 'report_already_received',
@@ -341,16 +358,20 @@ class MessagingController extends Controller
                 ], 409));
             }
             $priority = in_array($v['reason'], ['abuse','fraud','privacy'], true) ? 'high' : 'normal';
-            $case = $this->support->create($user, 'report', 'بلاغ عن محادثة', trim($v['details']),
-                'conversation_thread', $thread->id, $v['reason'], $priority, $request,
-                contextPropertyId: $thread->property_id);
-            app(\App\Services\SupportReportGroups::class)->register($case, $target);
+            $subject = $message ? 'بلاغ عن رسالة' : 'بلاغ عن محادثة';
+            $snapshot = SupportReportEvidence::captureConversation($context, $message);
+            $case = $this->support->create($user, 'report', $subject, trim($v['details']),
+                'conversation_thread', $context->id, $v['reason'], $priority, $request,
+                contextPropertyId: $context->property_id);
+            $case->forceFill(['evidence_snapshot' => $snapshot]);
+            app(SupportReportGroups::class)->register($case, $target);
             $report = ConversationReport::query()->create([
-                'thread_id'=>$thread->id,'support_case_id'=>$case->id,'reporter_user_id'=>$user->id,
+                'thread_id'=>$context->id,'support_case_id'=>$case->id,'reporter_user_id'=>$user->id,
                 'reporter_name_snapshot'=>$user->name,'reason_code'=>$v['reason'],'details'=>trim($v['details']),'status'=>'open',
             ]);
             $this->audit->record($user,'messages.conversation_reported',$report,[
-                'thread_id'=>$thread->id,'support_case_id'=>$case->id,'reason'=>$v['reason'],
+                'thread_id'=>$context->id,'support_case_id'=>$case->id,'reason'=>$v['reason'],
+                'message_id' => $message?->id,
             ],$request);
 
             return [$case, $files->lastMessage($case)];
@@ -360,21 +381,58 @@ class MessagingController extends Controller
 
     public function adminOpenReportedContent(Request $request, ConversationReport $report): JsonResponse
     {
-        /** @var User $actor */ $actor=$request->user();
-        abort_unless(in_array($report->status,['open','under_review'],true),409,'Only active complaints can authorize private conversation access.');
-        app(\App\Services\SupportReportGroups::class)->assertEvidenceAccess(
-            $actor, SupportCase::query()->findOrFail($report->support_case_id),
-        );
-        $thread=MessageThread::query()->with(['property:id,user_id,title,status,availability_status,availability_notified_at','participants'])->findOrFail($report->thread_id);
-        if($report->status==='open')$report->forceFill(['status'=>'under_review'])->save();
-        PrivateMessageAccessEvent::query()->create(['conversation_report_id'=>$report->id,'thread_id'=>$thread->id,'actor_user_id'=>$actor->id,'actor_name_snapshot'=>$actor->name,'action'=>'opened_reported_private_content','created_at'=>now()]);
-        $this->audit->record($actor,'conversations.private_content_opened',$report,['thread_id'=>$thread->id,'support_case_id'=>$report->support_case_id,'workflow'=>'conversation_complaint'],$request,$report->reporter_user_id);
-        $messages=PrivateMessage::query()->where('thread_id',$thread->id)->orderByDesc('id')->limit(500)->get()->sortBy('id')->values();
-        return response()->json(['data'=>[
-            'report'=>$this->reportSummary($report->fresh()),
-            'thread'=>['id'=>$thread->id,'context_type'=>str_starts_with((string)$thread->conversation_key,'broker:')?'broker':'property','property_id'=>$thread->property_id,'property_title'=>$thread->property?->title,'participants'=>$thread->participants->map(fn($p)=>['user_id'=>$p->user_id,'name'=>$p->user_name_snapshot])->values()],
-            'messages'=>$messages->map(fn(PrivateMessage $m)=>['id'=>$m->id,'sender_user_id'=>$m->sender_user_id,'sender_name'=>$m->sender_name_snapshot,'body'=>$m->body,'created_at'=>$m->created_at?->toIso8601String()])->values(),
-        ]]);
+        $actor = $request->user();
+        $data = DB::transaction(function () use ($actor, $report, $request): array {
+            $case = SupportCase::query()->findOrFail($report->support_case_id);
+            abort_unless($case->kind === 'report' && $case->target_type === 'conversation_thread' && $case->report_group_id, 404);
+
+            // Match the lock order used by report closure before reading or changing report status.
+            $group = SupportReportGroup::query()->lockForUpdate()->findOrFail($case->report_group_id);
+            $task = SupportTask::query()->where('source_type', 'report')->where('source_id', $group->id)
+                ->lockForUpdate()->firstOrFail();
+            app(SupportReportGroups::class)->assertEvidenceAccess($actor, $case, $task);
+            $lockedReport = ConversationReport::query()->where('support_case_id', $case->id)
+                ->where('thread_id', $case->target_id)->lockForUpdate()->findOrFail($report->id);
+            abort_unless($group->closed_at === null && $task->isActive()
+                && in_array($lockedReport->status, ['open', 'under_review'], true), 409, 'مراجعة البلاغات مغلقة.');
+
+            $thread = MessageThread::query()->with(['property:id,title', 'participants'])->findOrFail($lockedReport->thread_id);
+            $content = SupportReportEvidence::conversationContent($case, $lockedReport, $thread);
+            if ($lockedReport->status === 'open') {
+                $lockedReport->forceFill(['status' => 'under_review'])->save();
+            }
+            PrivateMessageAccessEvent::query()->create([
+                'conversation_report_id' => $lockedReport->id,
+                'thread_id' => $thread->id,
+                'actor_user_id' => $actor->id,
+                'actor_name_snapshot' => $actor->name,
+                'action' => 'opened_reported_private_content',
+                'created_at' => now(),
+            ]);
+            $this->audit->record($actor, 'conversations.private_content_opened', $lockedReport, [
+                'thread_id' => $thread->id,
+                'support_case_id' => $case->id,
+                'workflow' => 'conversation_complaint',
+                'message_id' => $content['evidence']['message_id'],
+            ], $request, $lockedReport->reporter_user_id);
+
+            return [
+                'report' => $this->reportSummary($lockedReport->setRelation('thread', $thread)),
+                'thread' => [
+                    'id' => $thread->id,
+                    'context_type' => str_starts_with((string) $thread->conversation_key, 'broker:') ? 'broker' : 'property',
+                    'property_id' => $thread->property_id,
+                    'property_title' => $thread->property?->title,
+                    'participants' => $thread->participants->map(fn ($participant) => [
+                        'user_id' => $participant->user_id,
+                        'name' => $participant->user_name_snapshot,
+                    ])->values(),
+                ],
+                ...$content,
+            ];
+        }, 3);
+
+        return response()->json(['data' => $data])->header('Cache-Control', 'private, no-store');
     }
 
     private function participant(MessageThread $thread, User $user): MessageThreadParticipant

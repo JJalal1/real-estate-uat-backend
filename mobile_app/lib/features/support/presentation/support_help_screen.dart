@@ -13,6 +13,7 @@ import '../../account/data/auth_controller.dart';
 import '../../messages/data/unread_inbox_repository.dart';
 import '../../../core/platform/client_request_key.dart';
 import '../../../core/platform/stage5_media_picker.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../messages/presentation/conversation_widgets.dart';
@@ -29,39 +30,58 @@ class SupportHelpScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final unread = ref.watch(supportUnreadCountProvider);
     return Scaffold(
-        appBar: const AppAppBar(title: 'الدعم'),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            _option(
-                'التواصل مع الدعم',
-                Icons.support_agent_outlined,
-                () => _open(context, const SupportHelpConversationScreen())),
-            _option(
-                'سجل المحادثات',
-                Icons.history_outlined,
-                () => context.push('/support?view=cases'),
-                unread: unread),
-            _option('الأسئلة الشائعة', Icons.help_outline,
-                () => _open(context, const _SupportFaqScreen())),
-          ],
-        ),
-      );
+      appBar: const AppAppBar(title: 'الدعم'),
+      body: ListView(
+        padding: const EdgeInsets.all(AppSpacing.s16),
+        children: [
+          AppButton(
+            label: 'التواصل مع الدعم',
+            expand: true,
+            onPressed: () => _open(context, const SupportHelpConversationScreen()),
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          _option(
+            'سجل المحادثات',
+            Icons.history_outlined,
+            () => context.push('/support?view=cases'),
+            unread: unread,
+          ),
+          const SizedBox(height: AppSpacing.s4),
+          _option(
+            'الأسئلة الشائعة',
+            Icons.help_outline,
+            () => _open(context, const _SupportFaqScreen()),
+          ),
+        ],
+      ),
+    );
   }
 
   void _open(BuildContext context, Widget page) => Navigator.of(context)
       .push<void>(MaterialPageRoute(builder: (_) => page));
 
-  Widget _option(String title, IconData icon, VoidCallback onTap, {int unread = 0}) =>
+  Widget _option(
+    String title,
+    IconData icon,
+    VoidCallback onTap, {
+    int unread = 0,
+  }) =>
       Card(
-          child: ListTile(
-        leading: Icon(icon),
-        title: Text(title),
-        trailing: unread == 0
-            ? const Icon(Icons.chevron_left)
-            : Badge(label: Text('$unread')),
-        onTap: onTap,
-      ));
+        child: ListTile(
+          leading: Icon(icon),
+          title: Text(title),
+          trailing: unread > 0
+              ? ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 128),
+                  child: AppStatusBadge(
+                    label: '$unread غير مقروءة',
+                    tone: AppStatusTone.info,
+                  ),
+                )
+              : const Icon(Icons.chevron_left),
+          onTap: onTap,
+        ),
+      );
 }
 
 class _SupportFaqScreen extends ConsumerStatefulWidget {
@@ -486,6 +506,12 @@ class _SupportHelpConversationScreenState
     final pendingReply = assistant && data?.assistantPendingMessageId != null;
     final typing = pendingReply && outgoing == null && !_replyNeedsRetry;
     final latestRows = (outgoing == null ? 0 : 1) + (typing ? 1 : 0);
+    final status = summary != null
+        ? _caseStatus(summary)
+        : assistant
+            ? 'مع المساعد الذكي'
+            : null;
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppAppBar(title: title),
       body: _loading
@@ -493,6 +519,22 @@ class _SupportHelpConversationScreenState
           : _error != null && data == null
               ? AppErrorState(message: _error!, onRetry: _refresh)
               : Column(children: [
+                  if (status != null)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          AppSpacing.s16,
+                          AppSpacing.s4,
+                          AppSpacing.s16,
+                          AppSpacing.s8,
+                        ),
+                        child: AppStatusBadge(
+                          label: status,
+                          tone: AppStatusTone.info,
+                        ),
+                      ),
+                    ),
                   if (linkedListing != null)
                     ListTile(
                       leading: const Icon(Icons.home_outlined),
@@ -504,12 +546,6 @@ class _SupportHelpConversationScreenState
                     const Padding(
                       padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
                       child: Text('يرد عليك المساعد الذكي أولًا. تقدر ترسل لقطة شاشة، وإذا احتجت موظفًا تستمر المحادثة نفسها مع مركز الدعم.'),
-                    ),
-                  if (summary != null)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 4),
-                      child: Text(_caseStatus(summary),
-                        style: Theme.of(context).textTheme.bodySmall),
                     ),
                   Expanded(
                     child: messages.isEmpty && latestRows == 0
@@ -592,6 +628,12 @@ class _SupportHelpConversationScreenState
                     ),
                   if (assistant && summary != null && !summary.isClosed)
                     TextButton(
+                      style: TextButton.styleFrom(
+                        side: BorderSide(color: scheme.outline),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(AppRadii.control),
+                        ),
+                      ),
                       onPressed: _busy || outgoing != null
                           ? null
                           : () => _handoff(summary.id),
@@ -769,6 +811,8 @@ class _SupportDecisionScreenState extends ConsumerState<SupportDecisionScreen> {
           if (data == null) {
             return const AppLoadingState(label: 'جارٍ تحميل القرار…');
           }
+          if (widget.moderation) return _ModerationDecision(data: data);
+
           final candidate = data['previous_property_id'];
           final status = data['status'];
           final needsCorrection = status == 'returned_for_correction';
@@ -787,7 +831,7 @@ class _SupportDecisionScreenState extends ConsumerState<SupportDecisionScreen> {
             Card(
                 child: ListTile(
                     title: Text(data['title']?.toString() ?? 'الإعلان'),
-                    subtitle: widget.publicationHold || widget.moderation ? null : Text(label))),
+                     subtitle: widget.publicationHold ? null : Text(label))),
             if (data['reason'] case final String reason)
               Card(
                   child: ListTile(
@@ -817,5 +861,71 @@ class _SupportDecisionScreenState extends ConsumerState<SupportDecisionScreen> {
         },
       ),
     );
+  }
+}
+
+class _ModerationDecision extends StatelessWidget {
+  const _ModerationDecision({required this.data});
+
+  final Map<String, dynamic> data;
+
+  @override
+  Widget build(BuildContext context) {
+    final propertyId = data['property_id'];
+    final propertyTitle = data['property_title'] as String?;
+    final scope = switch (data['scope']) {
+      'listing' => propertyTitle?.trim().isNotEmpty == true
+          ? propertyTitle
+          : propertyId is int
+              ? 'إعلان رقم $propertyId'
+              : 'الإعلان المعني',
+      'account' => 'الحساب وإعلاناته',
+      _ => null,
+    };
+    final lifted = data['lifted'] == true;
+    final expired = data['expired'] == true && !lifted;
+    final title = expired
+        ? 'انتهت مدة الإيقاف'
+        : data['title']?.toString() ?? 'قرار مركز الدعم';
+    final reason = data['reason'];
+    final until = data['until'];
+    return ListView(
+      padding: const EdgeInsets.all(AppSpacing.s16),
+      children: [
+        Card(
+          child: ListTile(
+            leading: Icon(lifted ? Icons.check_circle_outline : Icons.flag_outlined),
+            title: Text(title),
+            subtitle: scope == null ? null : Text(scope),
+          ),
+        ),
+        if (until is String && until.isNotEmpty && !lifted && !expired)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.schedule_outlined),
+              title: const Text('ينتهي الإيقاف'),
+              subtitle: Text('${_formatUntil(context, until)} بتوقيت اليمن'),
+            ),
+          ),
+        if (reason is String && reason.isNotEmpty)
+          Card(
+            child: ListTile(
+              title: Text(lifted ? 'سبب رفع الإجراء' : 'سبب القرار'),
+              subtitle: Text(reason),
+            ),
+          ),
+      ],
+    );
+  }
+
+  String _formatUntil(BuildContext context, String until) {
+    // The API already expresses this date in Yemen's local time.
+    final date = DateTime.tryParse('${until.trim()}Z');
+    if (date == null) return until;
+
+    final material = MaterialLocalizations.of(context);
+    final day = material.formatFullDate(date);
+    final time = material.formatTimeOfDay(TimeOfDay.fromDateTime(date));
+    return '$day، $time';
   }
 }

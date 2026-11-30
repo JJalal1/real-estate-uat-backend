@@ -307,19 +307,35 @@ class ConversationReportSummary {
 }
 
 class ReportedConversationContent {
-  const ReportedConversationContent(
-      {required this.report, required this.messages});
+  const ReportedConversationContent({
+    required this.report,
+    required this.messages,
+    this.evidenceStatus,
+    this.evidenceMode,
+    this.evidencePropertyTitle,
+    this.reportedAt,
+  });
   final ConversationReportSummary report;
   final List<PrivateMessageItem> messages;
+  final String? evidenceStatus;
+  final String? evidenceMode;
+  final String? evidencePropertyTitle;
+  final DateTime? reportedAt;
 
   factory ReportedConversationContent.fromJson(Map<String, dynamic> json) {
     final reportJson = json['report'];
     final rows = json['messages'] as List<dynamic>? ?? const <dynamic>[];
+    final evidence = json['evidence'];
+    final listing = evidence is Map ? evidence['listing'] : null;
     if (reportJson is! Map<String, dynamic>) {
       throw StateError('Invalid reported conversation response.');
     }
     return ReportedConversationContent(
       report: ConversationReportSummary.fromJson(reportJson),
+      evidenceStatus: evidence is Map ? _nullable(evidence['status']) : null,
+      evidenceMode: evidence is Map ? _nullable(evidence['mode']) : null,
+      evidencePropertyTitle: listing is Map ? _nullable(listing['title']) : null,
+      reportedAt: evidence is Map ? _date(evidence['reported_at']) : null,
       messages: rows.whereType<Map<String, dynamic>>().map((row) {
         return PrivateMessageItem(
           id: _asInt(row['id']) ?? 0,

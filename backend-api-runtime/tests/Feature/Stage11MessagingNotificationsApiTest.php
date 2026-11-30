@@ -38,7 +38,7 @@ class Stage11MessagingNotificationsApiTest extends TestCase
 
     public function test_private_content_admin_access_requires_report_permission_and_is_logged(): void
     {
-        [$advertiser]=$this->user('s11-report-ad@example.test','+967730000004');
+        [$advertiser, $advertiserHeaders]=$this->user('s11-report-ad@example.test','+967730000004');
         [$buyer, $buyerHeaders]=$this->user('s11-report-buyer@example.test','+967730000005');
         [, $agentHeaders]=$this->user('s11-report-agent@example.test','+967730000006',['support_agent']);
         [, $managerHeaders]=$this->user('s11-report-manager@example.test','+967730000007',['super_admin']);
@@ -48,6 +48,9 @@ class Stage11MessagingNotificationsApiTest extends TestCase
         $this->withHeaders($buyerHeaders)->postJson("/api/messages/threads/$threadId/report", [
             'reason' => 'abuse', 'details' => 'I need support to review this conversation.',
         ])->assertCreated()->assertJsonMissingPath('data');
+        $this->withHeaders($advertiserHeaders)->postJson("/api/messages/threads/$threadId/messages", [
+            'body' => 'This message was sent after the report.',
+        ])->assertCreated();
         $report = \App\Models\ConversationReport::query()->sole();
         $url = "/api/admin/messages/reports/{$report->id}/content";
         $this->withHeaders($agentHeaders)->getJson($url)->assertForbidden();
@@ -65,12 +68,14 @@ class Stage11MessagingNotificationsApiTest extends TestCase
         $this->withHeaders($agentHeaders)->getJson($url)->assertForbidden();
         $this->withHeaders($managerHeaders)->getJson($url)->assertConflict();
         $this->withHeaders($agentHeaders)->postJson("$base/escalate", ['reason' => 'مراجعة أدلة المحادثة.'])->assertOk();
-        $this->withHeaders($managerHeaders)->getJson($url)->assertOk()->assertJsonPath('data.messages.0.body', 'Private smoke-worthy message.');
+        $this->withHeaders($managerHeaders)->getJson($url)->assertOk()->assertJsonCount(1, 'data.messages')
+            ->assertJsonPath('data.messages.0.body', 'Private smoke-worthy message.');
         $this->assertDatabaseHas('audit_logs', ['action' => 'conversations.private_content_opened', 'subject_id' => $report->id]);
         $this->assertDatabaseHas('private_message_access_events', ['conversation_report_id' => $report->id, 'action' => 'opened_reported_private_content']);
         $this->withHeaders($managerHeaders)->postJson("$base/report-decision", [
             'action' => 'resolve', 'reason' => 'تمت مراجعة الأدلة.', 'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertOk();
+        $this->withHeaders($managerHeaders)->getJson($url)->assertConflict();
         $this->assertDatabaseHas('conversation_reports', ['id' => $report->id, 'status' => 'resolved']);
         $this->assertDatabaseMissing('user_notifications', ['user_id' => $buyer->id, 'type' => 'conversation_report_closed']);
         $this->withHeaders($buyerHeaders)->getJson('/api/support/cases/mine')->assertOk()->assertJsonCount(0, 'data');
