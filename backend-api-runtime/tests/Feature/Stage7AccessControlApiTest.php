@@ -158,14 +158,15 @@ class Stage7AccessControlApiTest extends TestCase
     {
         $log=AuditLog::query()->create(['action'=>'test.immutable','created_at'=>now()]);
         try {
-            DB::table('audit_logs')->where('id',$log->id)->update(['action'=>'tampered']);
+            // Let PostgreSQL roll back the rejected statement before the assertions query the row.
+            DB::transaction(fn () => DB::table('audit_logs')->where('id',$log->id)->update(['action'=>'tampered']));
             $this->fail('Audit update should have been blocked by database trigger.');
         } catch (QueryException) {
             $this->assertDatabaseHas('audit_logs',['id'=>$log->id,'action'=>'test.immutable']);
         }
 
         try {
-            DB::table('audit_logs')->where('id',$log->id)->delete();
+            DB::transaction(fn () => DB::table('audit_logs')->where('id',$log->id)->delete());
             $this->fail('Audit delete should have been blocked by database trigger.');
         } catch (QueryException) {
             $this->assertDatabaseHas('audit_logs',['id'=>$log->id,'action'=>'test.immutable']);
@@ -180,7 +181,7 @@ class Stage7AccessControlApiTest extends TestCase
         [$other]=$this->verifiedUser('other-owner@example.test','+967700000212');
 
         try {
-            DB::table('users')->where('id',$other->id)->update(['is_platform_owner'=>true]);
+            DB::transaction(fn () => DB::table('users')->where('id',$other->id)->update(['is_platform_owner'=>true]));
             $this->fail('A second platform owner should have been blocked by the database constraint.');
         } catch (QueryException) {
             $this->assertSame(1,User::query()->where('is_platform_owner',true)->count());
@@ -201,7 +202,7 @@ class Stage7AccessControlApiTest extends TestCase
         }
 
         try {
-            DB::table('users')->where('id',$owner->id)->delete();
+            DB::transaction(fn () => DB::table('users')->where('id',$owner->id)->delete());
             $this->fail('Platform owner deletion should have been blocked by database trigger.');
         } catch (QueryException) {
             $this->assertDatabaseHas('users',['id'=>$owner->id,'is_platform_owner'=>true]);
