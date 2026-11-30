@@ -101,11 +101,11 @@ class SupportCaseService
 
     private function notifyRequesterMessage(SupportCase $case, User $requester, SupportCaseMessage $message): void
     {
-        if ($case->channel === 'assistant' || !$case->visibleToRequester()) return;
+        if ($case->channel === 'assistant') return;
 
         $task = $case->review_task_id
             ? SupportTask::find($case->review_task_id)
-            : SupportTask::query()->where('source_type', $case->taskSourceType())
+            : SupportTask::query()->where('source_type', $case->kind === 'report' ? 'report' : 'support_ticket')
                 ->where('source_id', $case->id)->first();
         if (!$task?->support_team_id) return;
 
@@ -277,7 +277,6 @@ class SupportCaseService
     public function escalateOverdue(?Request $request=null): int
     {
         $ids=SupportCase::query()
-            ->where(fn ($case) => $case->where('kind', '<>', 'report')->orWhereNotNull('report_contacted_at'))
             ->whereIn('status',['open','in_progress'])
             ->where(fn ($cases) => $cases->whereNull('channel')->orWhere('channel', '!=', 'assistant'))
             ->whereNull('escalated_at')

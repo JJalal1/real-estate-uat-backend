@@ -8,7 +8,7 @@ class SupportTask extends Model
 {
     protected static function booted(): void
     {
-        static::addGlobalScope('operational', fn ($query) => $query->whereNotIn('support_tasks.source_type', ['archived_correction', 'archived_report']));
+        static::addGlobalScope('operational', fn ($query) => $query->where('support_tasks.source_type','<>','archived_correction'));
     }
 
     protected $fillable = [

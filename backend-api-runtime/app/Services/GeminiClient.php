@@ -22,15 +22,6 @@ class GeminiClient
         return $this->generateObject($instruction, $input, $schema, $audio === null ? [] : [$audio], $audio !== null);
     }
 
-    public function objectWithImage(string $instruction, array $input, array $schema, string $jpeg): array
-    {
-        if ($jpeg === '' || strlen($jpeg) > 3 * 1024 * 1024) $this->unavailable(413);
-
-        return $this->generateObject($instruction, $input, $schema, [
-            ['mimeType' => 'image/jpeg', 'data' => base64_encode($jpeg)],
-        ]);
-    }
-
     public function comparePhotos(string $instruction, array $input, array $schema, string $firstJpeg, string $secondJpeg): array
     {
         $attachments = [];

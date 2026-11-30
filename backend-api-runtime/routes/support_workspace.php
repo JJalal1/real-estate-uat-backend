@@ -4,7 +4,6 @@ use App\Http\Controllers\Api\GeneralManagerDashboardController;
 use App\Http\Controllers\Api\GeneralManagerInsightsController;
 use App\Http\Controllers\Api\GeneralManagerOperationsController;
 use App\Http\Controllers\Api\SupportStaffMessageController;
-use App\Http\Controllers\Api\SupportReportWorkspaceController;
 use App\Http\Controllers\Api\SupportWorkspaceController;
 use Illuminate\Support\Facades\Route;
 
@@ -27,11 +26,6 @@ Route::post('/staff-messages/{threadId}', [SupportStaffMessageController::class,
     ->whereNumber('threadId')->middleware('throttle:60,1,staff-message-send');
 Route::get('/support-messages', [SupportWorkspaceController::class, 'messages']);
 Route::get('/tasks/{taskId}', [SupportWorkspaceController::class, 'show'])->whereNumber('taskId');
-Route::get('/tasks/{task}/reports', [SupportReportWorkspaceController::class, 'show']);
-Route::get('/tasks/{task}/reports/{case}/listing', [SupportReportWorkspaceController::class, 'listing']);
-Route::get('/tasks/{task}/reports/{case}/listing/photos/{image}', [SupportReportWorkspaceController::class, 'listingPhoto']);
-Route::post('/tasks/{task}/reports/{case}/contact', [SupportReportWorkspaceController::class, 'contact'])->middleware('throttle:30,1,report-contact');
-Route::post('/tasks/{task}/report-decision', [SupportReportWorkspaceController::class, 'decide']);
 Route::post('/tasks/{task}/claim', [SupportWorkspaceController::class, 'claim']);
 Route::post('/tasks/{task}/release', [SupportWorkspaceController::class, 'release']);
 Route::put('/tasks/{task}/assign', [SupportWorkspaceController::class, 'assign']);

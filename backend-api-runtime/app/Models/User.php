@@ -2,7 +2,6 @@
 namespace App\Models;
 
 use Database\Factories\UserFactory;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -82,26 +81,9 @@ class User extends Authenticatable
     public function messageParticipants(): HasMany { return $this->hasMany(MessageThreadParticipant::class, 'user_id'); }
     public function appNotifications(): HasMany { return $this->hasMany(UserNotification::class, 'user_id'); }
 
-    public function moderationActions(): HasMany
-    {
-        return $this->hasMany(SupportModerationAction::class);
-    }
-
-    public function scopeWithoutSupportAccountRestriction(Builder $query): Builder
-    {
-        return $query->whereDoesntHave('moderationActions', fn (Builder $rule) => $rule->where('scope', 'account')->effective());
-    }
-
-    public function supportAccountRestriction(): ?SupportModerationAction
-    {
-        return $this->moderationActions()->where('scope', 'account')->effective()
-            ->orderByRaw('CASE WHEN expires_at IS NULL THEN 0 ELSE 1 END')->orderByDesc('expires_at')->latest('id')->first();
-    }
-
     public function isActive(): bool
     {
-        return $this->account_status === self::STATUS_ACTIVE && $this->phone_verified_at !== null
-            && $this->supportAccountRestriction() === null;
+        return $this->account_status === self::STATUS_ACTIVE && $this->phone_verified_at !== null;
     }
 
     public function publicAvatarUrl(): ?string

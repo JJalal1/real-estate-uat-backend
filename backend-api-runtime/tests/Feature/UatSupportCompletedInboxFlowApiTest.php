@@ -68,14 +68,14 @@ class UatSupportCompletedInboxFlowApiTest extends TestCase
 
         $caseId = $this->withHeaders($requester)->postJson('/api/support/interactions', [
             'channel' => 'human',
-            'body' => 'أريد أكلم موظف. أحتاج مساعدة بخصوص الإعلان.',
+            'body' => 'أحتاج مساعدة بخصوص الإعلان.',
             'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertCreated()->json('data.id');
         $task = SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $caseId)->sole();
         $task->forceFill(['created_at' => now()->subMinutes(59)])->save();
         $this->withHeaders($worker)->getJson('/api/admin/workspace/tasks?scope=inbox')
             ->assertOk()->assertJsonPath('data.0.id', $task->id)
-            ->assertJsonPath('data.0.last_message_preview', 'حوّلنا محادثتك إلى الدعم. بانتظار موظف الدعم.');
+            ->assertJsonPath('data.0.last_message_preview', 'أحتاج مساعدة بخصوص الإعلان.');
         SupportTask::query()->create([
             'source_type' => 'account_verification', 'source_id' => 987,
             'subject' => 'طلب تحقق قديم', 'status' => 'new', 'priority' => 'normal', 'support_team_id' => $team,

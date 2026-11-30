@@ -60,34 +60,6 @@ class SupportCaseFiles
             ])->all())->all();
     }
 
-    public function assistantImage(SupportCaseMessage $message): ?string
-    {
-        $file = DB::table('support_case_files')->where('support_case_message_id', $message->id)
-            ->whereIn('mime', ['image/jpeg', 'image/png', 'image/webp'])->first(['private_path']);
-        if (!$file) return null;
-
-        try {
-            $bytes = $this->storage->readBytes($file->private_path, true, 5);
-            $size = @getimagesizefromstring($bytes);
-            if (!$size || $size[0] * $size[1] > 18_000_000) return null;
-            $image = @imagecreatefromstring($bytes);
-            if (!$image) return null;
-            if (max($size[0], $size[1]) > 1800) {
-                $ratio = 1800 / max($size[0], $size[1]);
-                $image = imagescale($image, max(1, (int) ($size[0] * $ratio)), max(1, (int) ($size[1] * $ratio)));
-                if (!$image) return null;
-            }
-            ob_start();
-            try {
-                return imagejpeg($image, null, 82) ? ob_get_contents() : null;
-            } finally {
-                ob_end_clean();
-            }
-        } catch (\Throwable) {
-            return null;
-        }
-    }
-
     public function response(SupportCase $case, int $fileId, bool $staff): Response
     {
         $file = DB::table('support_case_files as f')

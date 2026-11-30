@@ -25,10 +25,6 @@ class UserMessagingBlockService
             $mine=(int)$row->user_id===$actor;$other=$mine?(int)$row->blocked_user_id:(int)$row->user_id;
             $states[$other]['can_send']=false;if($mine)$states[$other]['blocked_by_me']=true;
         }
-        $restricted = User::query()->whereKey($others)->whereHas('moderationActions',
-            fn ($action) => $action->where('scope', 'account')->effective())->pluck('id');
-        foreach ($restricted as $id) $states[$id]['can_send'] = false;
-
         return $states;
     }
     public function canSend(int $first,int $second):bool { return $this->statesFor($first,[$second])[$second]['can_send']; }

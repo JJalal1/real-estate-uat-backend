@@ -165,7 +165,6 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::get('/support/cases/{case}/files/{file}', [SupportController::class, 'fileMine'])->whereNumber('file');
     Route::get('/support/listing-decisions/{property}', [SupportController::class, 'listingDecision']);
     Route::post('/support/listing-decisions/{property}/review', [SupportController::class, 'reviewListingDecision']);
-    Route::get('/support/moderation/{action}', [SupportController::class, 'moderationNotice']);
     Route::get('/support/publication-holds/{case}', [SupportController::class, 'publicationHold']);
     Route::post('/support/publication-holds/{case}/review', [SupportController::class, 'reviewPublicationHold']);
     Route::get('/support/cases/mine', [SupportController::class, 'mine']);
@@ -226,7 +225,9 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::patch('/admin/settings', [AdminWorkspaceController::class, 'updateSettings'])->middleware('permission:settings.manage');
 
     Route::prefix('admin/messages')->group(function () {
+        Route::get('/reports', [MessagingController::class, 'adminReports'])->middleware('permission:support.handle_reports');
         Route::get('/reports/{report}/content', [MessagingController::class, 'adminOpenReportedContent'])->middleware('permission:conversations.review_private');
+        Route::patch('/reports/{report}/resolve', [MessagingController::class, 'adminResolveReport'])->middleware('permission:support.manage');
     });
 
     Route::prefix('admin/developments')->group(function () {
@@ -269,8 +270,7 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
         Route::get('/cases', [SupportController::class, 'queue'])->middleware('permission:support.handle_reports');
         Route::get('/cases/{case}/files/{file}', [SupportController::class, 'fileAdmin'])->whereNumber('file')->middleware('permission:support.handle_reports');
         Route::get('/cases/{case}/suggestion', [SupportController::class, 'suggestReply'])->middleware(['permission:support.handle_reports', 'throttle:20,1,support-suggestions']);
-        Route::post('/cases/{case}/restore-publication', [SupportController::class, 'restorePublication'])
-            ->middleware(['permission:support.handle_reports', 'permission:users.manage_status']);
+        Route::post('/cases/{case}/report-decision', [SupportController::class, 'reportDecision'])->middleware('permission:support.handle_reports');
         Route::get('/cases/{case}', [SupportController::class, 'showAdmin'])->middleware('permission:support.handle_reports');
         Route::post('/cases/{case}/start', [SupportController::class, 'start'])->middleware('permission:support.handle_reports');
         Route::post('/cases/{case}/reply', [SupportController::class, 'replyAdmin'])->middleware('permission:support.handle_reports');

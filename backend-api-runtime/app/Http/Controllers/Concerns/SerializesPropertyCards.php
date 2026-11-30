@@ -10,11 +10,10 @@ use Illuminate\Http\Request;
 
 trait SerializesPropertyCards
 {
-    private function summaryData(Property $property, Request $request, bool $knownPublic = false): array
+    private function summaryData(Property $property, Request $request): array
     {
         $property->loadMissing('images');
         $mainImage = $property->images->first();
-        $public = $knownPublic || $property->isPubliclyAvailable();
 
         $data = [
             'id' => $property->id,
@@ -39,7 +38,7 @@ trait SerializesPropertyCards
             'address' => $property->address,
             'latitude' => (float) $property->latitude,
             'longitude' => (float) $property->longitude,
-            'status' => $property->status === 'published' && !$public ? 'unavailable' : $property->status,
+            'status' => $property->status === 'published' && !$property->isPubliclyAvailable() ? 'unavailable' : $property->status,
             'published_at' => $property->published_at?->toIso8601String(),
             'availability_status' => $property->availability_status ?? 'available',
             'availability_confirmed_at' => $property->availability_confirmed_at?->toIso8601String(),
@@ -49,7 +48,7 @@ trait SerializesPropertyCards
             'image_urls' => $property->images->take(12)->map(fn ($image) => $this->imageUrl($image, $request, 'card'))->values(),
             'image_count' => $property->images->count(),
             'floor_number' => in_array($property->type, ['apartment', 'floor', 'office', 'shop'], true) ? $property->floor_number : null,
-            'is_spotlight' => $public && $property->spotlight_until?->isFuture() === true,
+            'is_spotlight' => $property->isPubliclyAvailable() && $property->spotlight_until?->isFuture() === true,
             ...CategoryListingFeatures::facts($property),
         ];
         return array_intersect_key(app(\App\Services\DynamicPropertySchema::class)->facts($data,true),$data);
