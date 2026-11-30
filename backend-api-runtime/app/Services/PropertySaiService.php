@@ -496,7 +496,7 @@ class PropertySaiService
         return $this->maximumFixedAmount((string) $property->purpose, $this->listingBasis($property));
     }
 
-    private function listingBasis(Property $property): float
+    public function listingBasis(Property $property): float
     {
         $basis = $property->price;
         if ($property->purpose === 'rent') {

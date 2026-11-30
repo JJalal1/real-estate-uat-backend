@@ -21,6 +21,7 @@ use App\Services\SupportCaseService;
 use App\Services\SupportCaseFiles;
 use App\Services\SupportHelpService;
 use App\Services\SupportReportGroups;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 use App\Services\SupportTaskService;
@@ -73,6 +74,7 @@ class SupportController extends Controller
             'channel' => ['required', Rule::in(['human', 'assistant'])],
             'body' => ['nullable', 'required_without:attachment', 'string', 'min:2', 'max:5000'],
             'client_key' => ['required', 'uuid'],
+            'defer_assistant' => ['sometimes', 'boolean'],
             'attachment' => SupportCaseFiles::RULES,
         ]);
         $user = $request->user();
@@ -94,7 +96,43 @@ class SupportController extends Controller
             return [$case, $this->files->lastMessage($case)];
         });
 
-        return response()->json(['data' => $this->detail($this->help->respond($case, $user), false)], 201);
+        return $this->interactionResponse($case, $user, $request->boolean('defer_assistant'), 201);
+    }
+
+    public function assistantReply(Request $request, SupportCase $case): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless((int) $case->requester_user_id === (int) $user->id && $case->visibleToRequester(), 404);
+        $input = $request->validate(['message_id' => ['required', 'integer', 'min:1']]);
+        $updated = $this->answerPendingInteraction($case, $user, (int) $input['message_id']);
+
+        return response()->json(['data' => $this->detail($updated, false)])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function interactionResponse(SupportCase $case, User $user, bool $deferAssistant, int $status = 200): JsonResponse
+    {
+        if (!$deferAssistant) {
+            $case = $this->answerPendingInteraction($case, $user);
+        }
+
+        return response()->json(['data' => $this->detail($case, false)], $status)
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function answerPendingInteraction(SupportCase $case, User $user, ?int $expectedMessageId = null): SupportCase
+    {
+        if ($case->channel !== 'assistant' || in_array($case->status, SupportCaseService::CLOSED_STATUSES, true)) {
+            return $case;
+        }
+
+        $answered = Cache::lock('support:assistant:case:'.$case->id, 60)->get(function () use ($case, $user, $expectedMessageId): SupportCase {
+            $current = $case->fresh();
+            return $this->help->respond($current, $user, $expectedMessageId);
+        });
+
+        // Another request can be generating this reply. A GET can still read the persisted conversation.
+        return $answered ?: $case->fresh();
     }
 
     public function handoff(Request $request, SupportCase $case): JsonResponse
@@ -359,7 +397,12 @@ class SupportController extends Controller
     {
         /** @var User $user */ $user=$request->user();
         abort_unless((int) $case->requester_user_id === (int) $user->id && $case->visibleToRequester(), 404);
-        $v = $request->validate(['body' => ['nullable', 'required_without:attachment', 'string', 'min:2', 'max:5000'], 'client_key'=>['nullable','string','max:90'], 'attachment' => SupportCaseFiles::RULES]);
+        $v = $request->validate([
+            'body' => ['nullable', 'required_without:attachment', 'string', 'min:2', 'max:5000'],
+            'client_key' => ['nullable', 'string', 'max:90'],
+            'attachment' => SupportCaseFiles::RULES,
+            'defer_assistant' => ['sometimes', 'boolean'],
+        ]);
         $v['body'] ??= 'أحتاج مساعدة في المرفق.';
         $case = $this->files->withUpload($request->file('attachment'), function () use ($user, $case, $v, $request): array {
             $case = SupportCase::query()->where('requester_user_id',$user->id)->lockForUpdate()->findOrFail($case->id);
@@ -370,7 +413,7 @@ class SupportController extends Controller
             return [$updated, $this->files->lastMessage($updated)];
         });
 
-        return response()->json(['data' => $this->detail($this->help->respond($case, $user), false)]);
+        return $this->interactionResponse($case, $user, $request->boolean('defer_assistant'));
     }
 
     public function queue(Request $request): JsonResponse
@@ -652,7 +695,12 @@ class SupportController extends Controller
         $actorIds = $messages->pluck('actor_user_id')->merge($events->pluck('actor_user_id'))->filter()->unique()->all();
         $deletedActors = User::query()->whereKey($actorIds)->where('account_status', User::STATUS_DELETED)->pluck('id')->flip();
         $attachments = $this->files->forMessages($messages->modelKeys());
+        $last = $messages->last();
+        $pending = !$admin && $case->channel === 'assistant'
+            && !in_array($case->status, SupportCaseService::CLOSED_STATUSES, true)
+            && $last?->actor_role === 'requester' ? (int) $last->id : null;
         $data=array_merge($this->summary($case),[
+            'assistant_pending_message_id' => $pending,
             'description'=>$case->description,
             'requester'=>['id'=>$case->requester_user_id,'name'=>$case->requester_name_snapshot,'email'=>$case->requester_email_snapshot],
             'messages'=>$messages->map(fn(SupportCaseMessage $message)=>[
@@ -660,6 +708,7 @@ class SupportController extends Controller
                 'actor_user_id'=>$deletedActors->has($message->actor_user_id) ? null : $message->actor_user_id,
                 'actor_name'=>$deletedActors->has($message->actor_user_id) ? null : $message->actor_name_snapshot,
                 'actor_role'=>$message->actor_role,'is_internal'=>(bool)$message->is_internal,'body'=>$message->body,
+                'client_key' => !$admin && $message->actor_role === 'requester' ? $message->client_key : null,
                 'attachments'=>$attachments[$message->id] ?? [],'action_path'=>$message->action_path,
                 'created_at'=>$message->created_at?->toIso8601String(),
             ])->values(),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import 'package:real_estate_mobile/core/offline/offline_store.dart';
 import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
+import 'package:real_estate_mobile/features/support/data/support_repository.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_center_screen.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_help_screen.dart';
 
@@ -67,9 +69,22 @@ Map<String, dynamic> _conversation(int id, String subject, String body) => {
     };
 
 class _SupportApi {
-  _SupportApi() {
-    dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+  _SupportApi({FutureOr<Map<String, dynamic>?> Function(RequestOptions)? respond}) {
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) async {
       requests.add(request);
+      if (respond != null) {
+        try {
+          final custom = await respond(request);
+          if (custom != null) {
+            handler.resolve(Response<Map<String, dynamic>>(
+                requestOptions: request, statusCode: 200, data: custom));
+            return;
+          }
+        } on DioException catch (error) {
+          handler.reject(error);
+          return;
+        }
+      }
       if (request.path == '/support/cases/42/messages') {
         handler.reject(DioException(
             requestOptions: request, type: DioExceptionType.connectionError));
@@ -257,6 +272,201 @@ void main() {
     expect(api.sends, hasLength(3));
   });
 
+  testWidgets('assistant chat shows the message immediately and types after intake',
+      (tester) async {
+    const body = 'أين أجد إعلاناتي؟';
+    const answer = 'افتح تبويب إعلاناتي في أسفل الشاشة.';
+    final intake = Completer<Map<String, dynamic>>();
+    final reply = Completer<Map<String, dynamic>>();
+    final api = _SupportApi(respond: (request) => switch (request.path) {
+          '/support/interactions' => intake.future,
+          '/support/cases/42/assistant-reply' => reply.future,
+          _ => null,
+        });
+    final drafts = _Drafts()..pauseWrite = Completer<void>();
+    await _openSupport(tester, api, drafts);
+    await _tap(tester, find.text('محادثة جديدة'));
+    await tester.enterText(find.byType(TextField), body);
+    await tester.tap(find.byTooltip('إرسال الرسالة'));
+    await tester.pump();
+
+    expect(find.text(body), findsOneWidget);
+    expect(find.text('جارٍ الإرسال…'), findsOneWidget);
+    expect(find.text('المساعد يكتب…'), findsNothing);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '');
+    expect(api.sends, isEmpty);
+
+    drafts.pauseWrite!.complete();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(api.sends.single.data, containsPair('defer_assistant', true));
+    final accepted = {
+      ..._conversation(42, 'محادثة المساعد', body),
+      'channel': 'assistant',
+      'assistant_pending_message_id': 42,
+    };
+    intake.complete({'data': accepted});
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text(body), findsOneWidget);
+    expect(find.text('جارٍ الإرسال…'), findsNothing);
+    expect(find.text('المساعد يكتب…'), findsOneWidget);
+    expect(api.sends.last.path, '/support/cases/42/assistant-reply');
+    expect(api.sends.last.data, {'message_id': 42});
+    expect(
+      tester.widget<TextButton>(
+        find.widgetWithText(TextButton, 'تواصل مع موظف الدعم'),
+      ).onPressed,
+      isNotNull,
+    );
+
+    reply.complete({
+      'data': {
+        ...accepted,
+        'assistant_pending_message_id': null,
+        'messages': [
+          {'id': 42, 'actor_role': 'requester', 'body': body},
+          {'id': 43, 'actor_role': 'assistant', 'body': answer},
+        ],
+      },
+    });
+    await tester.pumpAndSettle();
+    expect(find.text(body), findsOneWidget);
+    expect(find.text(answer), findsOneWidget);
+    expect(find.text('المساعد يكتب…'), findsNothing);
+    expect(api.sends, hasLength(2));
+  });
+
+  testWidgets('a lost acknowledgement reconciles the message and retries only the reply',
+      (tester) async {
+    const body = 'لم أجد طريقة تعديل الإعلان';
+    const draftId = 'support:6:41';
+    var replyAttempts = 0;
+    var apiCase = {
+      ..._conversation(41, 'محادثة المساعد', 'سجل رسائل المحادثة السابقة'),
+      'channel': 'assistant',
+    };
+    final api = _SupportApi(respond: (request) {
+      switch (request.path) {
+        case '/support/cases/41/messages':
+          final requestData = request.data as Map;
+          apiCase = {
+            ..._conversation(41, 'محادثة المساعد', body),
+            'channel': 'assistant',
+            'assistant_pending_message_id': 42,
+            'messages': [
+              {
+                'id': 42,
+                'actor_role': 'requester',
+                'body': body,
+                'client_key': requestData['client_key'],
+              },
+            ],
+          };
+          throw DioException(
+              requestOptions: request,
+              type: DioExceptionType.connectionError);
+        case '/support/cases/41':
+          return {'data': apiCase};
+        case '/support/cases/41/assistant-reply':
+          if (replyAttempts++ == 0) {
+            throw DioException(
+                requestOptions: request,
+                type: DioExceptionType.connectionError);
+          }
+          return {
+            'data': {
+              ...apiCase,
+              'assistant_pending_message_id': null,
+              'messages': [
+                ...(apiCase['messages'] as List),
+                {'id': 43, 'actor_role': 'assistant', 'body': 'افتح إعلاناتي.'},
+              ],
+            },
+          };
+      }
+      return null;
+    });
+    final drafts = _Drafts();
+    await _openSupport(tester, api, drafts, initialLocation: '/support?case=41');
+    await _send(tester, body);
+    expect(drafts.rows.containsKey(draftId), isTrue);
+    expect(api.sends, hasLength(1));
+    expect(api.sends.single.data, containsPair('defer_assistant', true));
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(drafts.rows.containsKey(draftId), isFalse);
+    expect(find.text(body), findsOneWidget);
+    expect(find.text('إعادة محاولة رد المساعد'), findsOneWidget);
+
+    await _tap(tester, find.text('إعادة محاولة رد المساعد'));
+    expect(find.text('افتح إعلاناتي.'), findsOneWidget);
+    expect(find.text(body), findsOneWidget);
+    expect(
+      api.sends.map((request) => request.path),
+      [
+        '/support/cases/41/messages',
+        '/support/cases/41/assistant-reply',
+        '/support/cases/41/assistant-reply',
+      ],
+    );
+    expect(api.sends.last.data, {'message_id': 42});
+  });
+
+  testWidgets('staff handoff supersedes a late assistant response',
+      (tester) async {
+    const firstQuestion = 'أحتاج مساعدة في الإعلان';
+    const followup = 'هذا توضيح للموظف';
+    final reply = Completer<Map<String, dynamic>>();
+    final accepted = {
+      ..._conversation(42, 'محادثة الدعم', firstQuestion),
+      'channel': 'assistant',
+      'assistant_pending_message_id': 42,
+    };
+    final handedOff = {
+      ...accepted,
+      'channel': 'human',
+      'assistant_pending_message_id': null,
+    };
+    final api = _SupportApi(respond: (request) => switch (request.path) {
+          '/support/interactions' => {'data': accepted},
+          '/support/cases/42/assistant-reply' => reply.future,
+          '/support/cases/42/handoff' => {'data': handedOff},
+          '/support/cases/42/messages' => {
+              'data': {
+                ...handedOff,
+                'messages': [
+                  ...(handedOff['messages'] as List),
+                  {'id': 43, 'actor_role': 'requester', 'body': followup},
+                ],
+              },
+            },
+          _ => null,
+        });
+    await _openSupport(tester, api, _Drafts());
+    await _tap(tester, find.text('محادثة جديدة'));
+    await tester.enterText(find.byType(TextField), firstQuestion);
+    await tester.tap(find.byTooltip('إرسال الرسالة'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('المساعد يكتب…'), findsOneWidget);
+
+    await _tap(tester, find.text('تواصل مع موظف الدعم'));
+    expect(find.text('المساعد يكتب…'), findsNothing);
+    expect(find.text('بانتظار موظف الدعم'), findsOneWidget);
+    await _send(tester, followup);
+    expect(api.sends.last.path, '/support/cases/42/messages');
+    expect(api.sends.last.data, isNot(contains('defer_assistant')));
+
+    reply.complete({'data': accepted});
+    await tester.pumpAndSettle();
+    expect(find.text('بانتظار موظف الدعم'), findsOneWidget);
+    expect(find.text(firstQuestion), findsOneWidget);
+    expect(find.text(followup), findsOneWidget);
+    expect(find.text('المساعد يكتب…'), findsNothing);
+  });
+
   testWidgets('a pending first send cannot use a replacement session',
       (tester) async {
     final api = _SupportApi();
@@ -271,5 +481,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(drafts.rows, isEmpty);
     expect(api.sends, isEmpty);
+  });
+
+  test('deferring a reply with evidence uses a valid multipart boolean', () async {
+    final directory = await Directory.systemTemp.createTemp('support-evidence');
+    addTearDown(() => directory.delete(recursive: true));
+    final image = await File('${directory.path}/screenshot.png').writeAsBytes([0]);
+    final api = _SupportApi(
+      respond: (_) => {'data': _conversation(42, 'محادثة المساعد', 'صورة')},
+    );
+    addTearDown(api.dio.close);
+    final repository = SupportRepository(api.dio, _Credentials());
+    await repository.openInteraction('assistant', 'صورة', 'draft-one',
+        attachment: image.path, deferAssistant: true);
+    await repository.reply(42, 'صورة أخرى',
+        attachment: image.path, deferAssistant: true);
+
+    expect(api.sends, hasLength(2));
+    for (final request in api.sends) {
+      final form = request.data as FormData;
+      expect(Map.fromEntries(form.fields), containsPair('defer_assistant', '1'));
+      expect(form.files.single.key, 'attachment');
+    }
   });
 }

@@ -111,6 +111,7 @@ class SupportMessageItem {
     this.actorUserId,
     this.actorName,
     this.createdAt,
+    this.clientKey,
     this.actionPath,
     this.attachments = const [],
   });
@@ -121,6 +122,7 @@ class SupportMessageItem {
   final String actorRole;
   final bool isInternal;
   final String body;
+  final String? clientKey;
   final String? actionPath;
   final List<SupportAttachment> attachments;
   final DateTime? createdAt;
@@ -133,6 +135,7 @@ class SupportMessageItem {
       actorRole: json['actor_role']?.toString() ?? 'requester',
       isInternal: json['is_internal'] == true || json['is_internal'] == 1,
       body: json['body']?.toString() ?? '',
+      clientKey: _nullable(json['client_key']),
       actionPath: _nullable(json['action_path']),
       attachments: (json['attachments'] as List? ?? const [])
           .whereType<Map<String, dynamic>>().map(SupportAttachment.fromJson).toList(growable: false),
@@ -152,6 +155,7 @@ class SupportCaseDetails {
     this.requesterId,
     this.requesterName,
     this.requesterEmail,
+    this.assistantPendingMessageId,
   });
 
   final SupportCaseSummary summary;
@@ -159,6 +163,7 @@ class SupportCaseDetails {
   final int? requesterId;
   final String? requesterName;
   final String? requesterEmail;
+  final int? assistantPendingMessageId;
   final List<SupportMessageItem> messages;
   final List<SupportEventItem> events;
   final Map<String, dynamic>? targetPreview;
@@ -178,6 +183,7 @@ class SupportCaseDetails {
       requesterId: _nullableInt(requesterMap['id']),
       requesterName: _nullable(requesterMap['name']),
       requesterEmail: _nullable(requesterMap['email']),
+      assistantPendingMessageId: _nullableInt(json['assistant_pending_message_id']),
       messages: rows
           .whereType<Map<String, dynamic>>()
           .map(SupportMessageItem.fromJson)

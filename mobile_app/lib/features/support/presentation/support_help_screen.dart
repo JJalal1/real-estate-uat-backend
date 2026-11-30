@@ -138,13 +138,20 @@ class SupportHelpConversationScreen extends ConsumerStatefulWidget {
       _SupportHelpConversationScreenState();
 }
 
+typedef _OutgoingMessage = ({
+  String body,
+  String key,
+  String draftId,
+  String? attachment,
+});
+
 class _SupportHelpConversationScreenState
     extends ConsumerState<SupportHelpConversationScreen> with WidgetsBindingObserver {
   final _composer = TextEditingController();
+  final _messagesScroll = ScrollController();
   final _picker = const Stage5MediaPicker();
   late final AccountRequestScope _scope;
   late final int _sessionEpoch;
-  String _clientKey = newClientRequestKey();
   SupportCaseDetails? _case;
   String? _attachment;
   String? _error;
@@ -156,9 +163,13 @@ class _SupportHelpConversationScreenState
   int _revision = 0;
   late final OfflineStore _draftStore;
   late final String _draftPrefix;
-  String? _restoredDraftId;
-  bool _pending = false;
-  bool _savingDraft = false;
+  _OutgoingMessage? _outgoing;
+  bool _replyInProgress = false;
+  int? _lastReplyAttempt;
+  bool _replyNeedsRetry = false;
+
+  bool get _assistant => (_case?.summary.channel ??
+      (widget.listingId == null ? widget.channel : 'human')) == 'assistant';
 
   String get _draftId {
     final caseId = _case?.summary.id ?? widget.caseId;
@@ -180,17 +191,31 @@ class _SupportHelpConversationScreenState
         if (row != null || !mounted || !_isCurrent) break;
       }
     }
-    if (!mounted || !_isCurrent || row == null || _composer.text.isNotEmpty) return;
-    if (row['body'] is! String || row['key'] is! String) return;
-    final draft = row;
-    setState(() {
-      _restoredDraftId = source;
-      _composer.text = draft['body'] as String;
-      _clientKey = draft['key'] as String;
-      _attachment = draft['file'] as String?;
-      _pending = true;
-    });
+    if (!mounted || !_isCurrent || row == null || _outgoing != null ||
+        _composer.text.isNotEmpty || _attachment != null) {
+      return;
+    }
+    final body = row['body'];
+    final key = row['key'];
+    if (body is! String || key is! String) return;
+    final foundFile = row['file'];
+    final outgoing = (
+      body: body,
+      key: key,
+      draftId: source,
+      attachment: foundFile is String ? foundFile : null,
+    );
+    if (_containsOutgoing(_case, outgoing)) {
+      _discardAcceptedDraft(outgoing);
+    } else {
+      setState(() => _outgoing = outgoing);
+    }
   }
+
+  bool _containsOutgoing(SupportCaseDetails? data, _OutgoingMessage outgoing) =>
+      data?.messages.any((message) =>
+          message.actorRole == 'requester' && message.clientKey == outgoing.key) ??
+      false;
 
   @override
   void initState() {
@@ -220,7 +245,8 @@ class _SupportHelpConversationScreenState
     WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     _composer.dispose();
-    if (!_pending && !_busy && _attachment != null) {
+    _messagesScroll.dispose();
+    if (_attachment != null) {
       _picker.clearTemporaryFiles([_attachment!]).ignore();
     }
     super.dispose();
@@ -236,20 +262,31 @@ class _SupportHelpConversationScreenState
 
   Future<void> _refresh({bool silent = false}) async {
     final id = _case?.summary.id ?? widget.caseId;
-    if (_busy || _refreshing || id == null || !_isCurrent) return;
+    if (_busy || (_assistant && _replyInProgress) ||
+        _refreshing || id == null || !_isCurrent) {
+      return;
+    }
     _refreshing = true;
     final revision = ++_revision;
     try {
       final data = await ref.read(supportRepositoryProvider).details(id);
       if (mounted && _isCurrent && revision == _revision) {
+        final outgoing = _outgoing;
+        final accepted = outgoing != null && _containsOutgoing(data, outgoing);
+        if (accepted) _discardAcceptedDraft(outgoing);
         if (_case?.messages.length != data.messages.length) {
           ref.read(unreadInboxRevisionProvider.notifier).state++;
         }
         setState(() {
           _case = data;
+          if (accepted) _outgoing = null;
           _error = null;
           _loading = false;
+          if (data.assistantPendingMessageId != _lastReplyAttempt) {
+            _replyNeedsRetry = false;
+          }
         });
+        unawaited(_requestAssistantReply());
       }
     } catch (error) {
       if (mounted && _isCurrent && revision == _revision && !silent) {
@@ -267,7 +304,7 @@ class _SupportHelpConversationScreenState
     try {
       final selected = await _picker.pickSupportEvidence();
       if (selected == null) return;
-      if (!mounted || !_isCurrent || _pending) {
+      if (!mounted || !_isCurrent || _busy || _outgoing != null) {
         await _picker.clearTemporaryFiles([selected]);
         return;
       }
@@ -284,85 +321,152 @@ class _SupportHelpConversationScreenState
       .showSnackBar(SnackBar(content: Text(message)));
 
   Future<void> _send() async {
+    final pending = _outgoing;
+    if (_busy || !_isCurrent || (_case == null && widget.caseId != null) ||
+        (_assistant && (_replyInProgress ||
+            (pending == null && _case?.assistantPendingMessageId != null)))) {
+      return;
+    }
+    final file = pending?.attachment ?? _attachment;
     final text = _composer.text.trim();
-    final body = text.isEmpty && _attachment != null
-        ? 'أحتاج مساعدة في المرفق.'
-        : text;
+    final body = pending?.body ??
+        (text.isEmpty && file != null ? 'أحتاج مساعدة في المرفق.' : text);
     if (body.length < 2) {
       _show('اكتب رسالتك أولًا.');
       return;
     }
-    if (_busy || _savingDraft || !_isCurrent || (_case == null && widget.caseId != null)) return;
-    setState(() => _savingDraft = true);
-    final file = _attachment;
-    final draftId = _restoredDraftId ?? _draftId;
-    _pending = true;
+    final outgoing = pending ??
+        (body: body, key: newClientRequestKey(), draftId: _draftId, attachment: file);
+    final revision = ++_revision;
+    setState(() {
+      _outgoing = outgoing;
+      _composer.clear();
+      _attachment = null;
+      _busy = true;
+    });
+    if (_messagesScroll.hasClients) _messagesScroll.jumpTo(0);
+
     try {
-      await _draftStore.write('outbox', draftId, {'body': body,'key': _clientKey,'file': file},
-          private: true, current: () => _isCurrent);
+      await _draftStore.write('outbox', outgoing.draftId, {
+        'body': outgoing.body,
+        'key': outgoing.key,
+        'file': outgoing.attachment,
+      }, private: true, current: () => _isCurrent);
     } catch (_) {
-      // A device without local storage can still send a live message.
+      // An unavailable local store should not prevent a live send.
     }
-    if (!mounted) return;
-    setState(() => _savingDraft = false);
-    if (!_isCurrent) return;
-    await _change(
-        (repo) {
-          final existing = _case;
-          if (existing != null) {
-            return repo.reply(existing.summary.id, body, attachment: file, clientKey: _clientKey);
-          }
-          final listingId = widget.listingId;
-          return listingId == null
-              ? repo.openInteraction(widget.channel, body, _clientKey, attachment: file)
-              : repo.reviewListingDecision(listingId, body, _clientKey, attachment: file);
-        },
-        onSuccess: () async {
-          await _forgetPending(draftId);
-          if (!mounted || !_isCurrent) return;
-          ref.read(unreadInboxRevisionProvider.notifier).state++;
-          _composer.clear();
-          setState(() => _attachment = null);
-          if (file != null) _picker.clearTemporaryFiles([file]).ignore();
-        },
-        onFailure: (error) async {
-          final status = error is DioException ? error.response?.statusCode : null;
-          if (error is FileSystemException || const {400, 413, 415, 422}.contains(status)) {
-            await _forgetPending(draftId);
-          }
+
+    try {
+      if (!mounted || !_isCurrent) return;
+      final repo = ref.read(supportRepositoryProvider);
+      final existing = _case;
+      final listingId = widget.listingId;
+      final data = await (existing != null
+          ? repo.reply(existing.summary.id, body, attachment: file, clientKey: outgoing.key,
+              deferAssistant: _assistant)
+          : listingId != null
+              ? repo.reviewListingDecision(listingId, body, outgoing.key, attachment: file)
+              : repo.openInteraction(widget.channel, body, outgoing.key, attachment: file,
+                  deferAssistant: _assistant));
+      if (!mounted || !_isCurrent || revision != _revision) return;
+      _discardAcceptedDraft(outgoing);
+      setState(() {
+        _case = data;
+        _outgoing = null;
+        _error = null;
+        _busy = false;
+        _replyNeedsRetry = false;
+      });
+      ref.read(unreadInboxRevisionProvider.notifier).state++;
+      unawaited(_requestAssistantReply());
+    } catch (error) {
+      if (!mounted || !_isCurrent || revision != _revision) return;
+      final status = error is DioException ? error.response?.statusCode : null;
+      if (error is FileSystemException || const {400, 413, 415, 422}.contains(status)) {
+        unawaited(_forgetDraft(outgoing.draftId));
+        setState(() {
+          _outgoing = null;
+          _composer.text = body;
+          _attachment = error is FileSystemException ? null : file;
         });
-    if (!mounted && !_pending && file != null) _picker.clearTemporaryFiles([file]).ignore();
+        _show(friendlyApiError(error));
+      }
+    } finally {
+      if (mounted && revision == _revision && _busy) {
+        setState(() => _busy = false);
+      }
+    }
   }
 
-  Future<void> _forgetPending(String draftId) async {
-    await _draftStore.forget('outbox', draftId).catchError((Object _) {});
-    _pending = false;
-    _restoredDraftId = null;
-    _clientKey = newClientRequestKey();
+  Future<void> _forgetDraft(String id) =>
+      _draftStore.forget('outbox', id).catchError((Object _) {});
+
+  void _discardAcceptedDraft(_OutgoingMessage outgoing) {
+    unawaited(_forgetDraft(outgoing.draftId));
+    if (outgoing.attachment case final file?) {
+      _picker.clearTemporaryFiles([file]).ignore();
+    }
   }
 
-  Future<void> _change(
-      Future<SupportCaseDetails> Function(SupportRepository) action,
-      {FutureOr<void> Function()? onSuccess,
-      FutureOr<void> Function(Object)? onFailure}) async {
+  Future<void> _requestAssistantReply({bool retry = false}) async {
+    final snapshot = _case;
+    final messageId = snapshot?.assistantPendingMessageId;
+    if (snapshot == null || messageId == null || !_assistant || _busy ||
+        _outgoing != null || _replyInProgress || !_foreground || !_isCurrent ||
+        snapshot.summary.isClosed || (!retry && _lastReplyAttempt == messageId)) {
+      return;
+    }
+    final revision = ++_revision;
+    setState(() {
+      _lastReplyAttempt = messageId;
+      _replyInProgress = true;
+      _replyNeedsRetry = false;
+    });
+    try {
+      final data = await ref.read(supportRepositoryProvider)
+          .assistantReply(snapshot.summary.id, messageId);
+      if (!mounted || !_isCurrent || revision != _revision) return;
+      setState(() {
+        _case = data;
+        _replyNeedsRetry = data.assistantPendingMessageId == messageId;
+      });
+      ref.read(unreadInboxRevisionProvider.notifier).state++;
+    } catch (_) {
+      if (mounted && _isCurrent && revision == _revision) {
+        setState(() => _replyNeedsRetry = true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _replyInProgress = false);
+        if (_isCurrent && revision == _revision &&
+            _case?.assistantPendingMessageId != messageId) {
+          unawaited(_requestAssistantReply());
+        }
+      }
+    }
+  }
+
+  Future<void> _handoff(int caseId) async {
     if (_busy || !_isCurrent) return;
     ++_revision;
     setState(() => _busy = true);
     try {
-      final data = await action(ref.read(supportRepositoryProvider));
+      final data = await ref.read(supportRepositoryProvider).handoff(caseId);
       if (!mounted || !_isCurrent) return;
       setState(() {
         _case = data;
         _error = null;
       });
-      await onSuccess?.call();
+      ref.read(unreadInboxRevisionProvider.notifier).state++;
     } catch (error) {
-      if (mounted && _isCurrent) {
-        await onFailure?.call(error);
-        if (mounted && _isCurrent && !_pending) _show(friendlyApiError(error));
-      }
+      if (mounted && _isCurrent) _show(friendlyApiError(error));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _replyNeedsRetry = _isCurrent && _case?.assistantPendingMessageId != null;
+        });
+      }
     }
   }
 
@@ -372,13 +476,16 @@ class _SupportHelpConversationScreenState
     if (!_isCurrent) return const SizedBox.shrink();
     final data = _case;
     final summary = data?.summary;
-    final assistant = (summary?.channel ?? (widget.listingId == null ? widget.channel : 'human')) == 'assistant';
+    final assistant = _assistant;
     const title = 'التواصل مع الدعم';
     final linkedListing = (summary?.targetType == 'listing' && summary?.kind != 'report')
         ? summary?.targetId
         : widget.listingId;
     final messages = data?.messages ?? const <SupportMessageItem>[];
-    final sending = _busy || _savingDraft;
+    final outgoing = _outgoing;
+    final pendingReply = assistant && data?.assistantPendingMessageId != null;
+    final typing = pendingReply && outgoing == null && !_replyNeedsRetry;
+    final latestRows = (outgoing == null ? 0 : 1) + (typing ? 1 : 0);
     return Scaffold(
       appBar: AppAppBar(title: title),
       body: _loading
@@ -393,7 +500,7 @@ class _SupportHelpConversationScreenState
                       trailing: const Icon(Icons.chevron_left),
                       onTap: () => context.push('/support/listing-decision/$linkedListing'),
                     ),
-                  if (summary == null && assistant)
+                  if (summary == null && assistant && outgoing == null)
                     const Padding(
                       padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
                       child: Text('يرد عليك المساعد الذكي أولًا. تقدر ترسل لقطة شاشة، وإذا احتجت موظفًا تستمر المحادثة نفسها مع مركز الدعم.'),
@@ -405,7 +512,7 @@ class _SupportHelpConversationScreenState
                         style: Theme.of(context).textTheme.bodySmall),
                     ),
                   Expanded(
-                    child: messages.isEmpty
+                    child: messages.isEmpty && latestRows == 0
                         ? Align(
                             alignment: AlignmentDirectional.bottomStart,
                             child: data?.description.isNotEmpty == true
@@ -419,11 +526,40 @@ class _SupportHelpConversationScreenState
                                 : null,
                           )
                         : ListView.builder(
+                            controller: _messagesScroll,
                             reverse: true,
                             padding: const EdgeInsets.all(12),
-                            itemCount: messages.length,
+                            itemCount: messages.length + latestRows,
                             itemBuilder: (context, index) {
-                              final message = messages[messages.length - index - 1];
+                              if (typing && index == 0) {
+                                return const _AssistantTypingIndicator();
+                              }
+                              if (outgoing != null && index == (typing ? 1 : 0)) {
+                                final colors = Theme.of(context).colorScheme;
+                                return ConversationMessageBubble(
+                                  key: const ValueKey('support-outgoing-message'),
+                                  body: outgoing.body,
+                                  mine: true,
+                                  afterBody: DefaultTextStyle.merge(
+                                    style: TextStyle(
+                                      color: colors.brightness == Brightness.dark
+                                        ? colors.onPrimaryContainer
+                                        : colors.onPrimary,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        if (outgoing.attachment case final path?)
+                                          Text(path.split('/').last),
+                                        Text(_busy
+                                          ? 'جارٍ الإرسال…'
+                                          : 'لم تُرسل الرسالة. اضغط إرسال لإعادة المحاولة.'),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }
+                              final message = messages[messages.length - (index - latestRows) - 1];
                               return ConversationMessageBubble(
                                 key: ValueKey(message.id),
                                 body: message.body,
@@ -448,28 +584,27 @@ class _SupportHelpConversationScreenState
                             },
                           ),
                   ),
+                  if (pendingReply && _replyNeedsRetry && !_replyInProgress)
+                    TextButton.icon(
+                      onPressed: _busy ? null : () => _requestAssistantReply(retry: true),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('إعادة محاولة رد المساعد'),
+                    ),
                   if (assistant && summary != null && !summary.isClosed)
                     TextButton(
-                      onPressed: sending || _pending
+                      onPressed: _busy || outgoing != null
                           ? null
-                          : () => _change((repo) => repo.handoff(summary.id), onSuccess: () {
-                              ref.read(unreadInboxRevisionProvider.notifier).state++;
-                            }),
+                          : () => _handoff(summary.id),
                       child: const Text('تواصل مع موظف الدعم'),
                     ),
                   if (summary?.isClosed != true) ...[
-                    if (_pending && !sending)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 12),
-                        child: Text('الرسالة معلّقة. اضغط إرسال لإعادة المحاولة.'),
-                      ),
                     if (_attachment case final file?)
                       ListTile(
                         dense: true,
                         title: Text(file.split('/').last),
                         trailing: IconButton(
                           icon: const Icon(Icons.close),
-                          onPressed: sending || _pending ? null : () {
+                          onPressed: _busy || outgoing != null ? null : () {
                             _picker.clearTemporaryFiles([file]).ignore();
                             setState(() => _attachment = null);
                           },
@@ -478,13 +613,13 @@ class _SupportHelpConversationScreenState
                     ConversationComposer(
                       controller: _composer,
                       enabled: true,
-                      sending: sending,
-                      readOnly: _pending,
-                      onSend: _send,
+                      sending: _busy,
+                      readOnly: outgoing != null,
+                      onSend: pendingReply && outgoing == null ? null : _send,
                       maxLength: 5000,
                       leading: IconButton(
                         tooltip: 'إرفاق دليل',
-                        onPressed: sending || _pending ? null : _pick,
+                        onPressed: _busy || outgoing != null ? null : _pick,
                         icon: const Icon(Icons.attach_file),
                       ),
                     ),
@@ -502,6 +637,33 @@ class _SupportHelpConversationScreenState
         ('open', _) => 'بانتظار موظف الدعم',
         _ => 'مع موظف الدعم',
       };
+}
+
+class _AssistantTypingIndicator extends StatelessWidget {
+  const _AssistantTypingIndicator();
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Semantics(
+      liveRegion: true,
+      child: ConversationMessageBubble(
+        key: const ValueKey('support-assistant-typing'),
+        body: '',
+        mine: false,
+        beforeBody: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Flexible(child: Text('المساعد يكتب…')),
+            const SizedBox(width: 8),
+            ExcludeSemantics(
+              child: ConversationTypingDots(diameter: 5, color: color),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class SupportDecisionScreen extends ConsumerStatefulWidget {

@@ -65,6 +65,67 @@ class ConversationMessageBubble extends StatelessWidget {
   }
 }
 
+class ConversationTypingDots extends StatefulWidget {
+  const ConversationTypingDots({super.key, this.diameter = 6, this.color});
+
+  final double diameter;
+  final Color? color;
+
+  @override
+  State<ConversationTypingDots> createState() => _ConversationTypingDotsState();
+}
+
+class _ConversationTypingDotsState extends State<ConversationTypingDots>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _motion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _motion.stop();
+    } else if (!_motion.isAnimating) {
+      _motion.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _motion.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.color ?? Theme.of(context).colorScheme.onSurface;
+    return AnimatedBuilder(
+      animation: _motion,
+      builder: (context, _) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < 3; i++)
+            Container(
+              width: widget.diameter,
+              height: widget.diameter,
+              margin: const EdgeInsets.symmetric(horizontal: 2),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: color.withValues(
+                  alpha: _motion.isAnimating && (_motion.value * 3).floor() != i
+                      ? .35
+                      : .75,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class ConversationComposer extends StatelessWidget {
   const ConversationComposer({
     super.key,

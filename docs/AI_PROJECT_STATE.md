@@ -1,3 +1,9 @@
+# Support conversation follow-up after UAT 1864
+
+The support chat displays an outgoing message during delivery. The app can opt in to a fast acknowledgement that saves the message and returns its identifier. The assistant replies separately, with a writing indicator in the same conversation. A saved request can resume on reopening without creating a duplicate message. The API keeps synchronous replies for existing app versions.
+
+The assistant uses recent messages to interpret Yemeni Arabic follow-ups, including references to the price and percentage already supplied for a Sai estimate. The backend calculates eligible estimates using the existing Sai policy and calculator. At today's custom sale rate of 4% on 60,000,000, the estimate is 2,400,000 total, 240,000 for the platform and 2,160,000 for the advertiser. Listing-specific estimates require ownership and use the stored term. The configured provider receives a bounded conversation and verified guidance when a question needs interpretation.
+
 # Alazzi support and reports after UAT 1863
 
 The «التواصل مع الدعم» conversation starts with the assistant. It uses verified app guidance and current Sai choices, answers eligible listing-status questions for the owner, and can interpret an attached screenshot through the configured Gemini provider. An explicit request for staff, a failed resolution, or a second unresolved turn forwards the same conversation and its attachments to one human support task. The customer's history includes assistant and staff conversations.
