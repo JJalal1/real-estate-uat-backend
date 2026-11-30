@@ -1,4 +1,4 @@
-name: Probe Gemini response metadata on synthetic UAT cases
+name: Check lower reasoning for Gemini 3.8 Flash
 on:
   push:
     branches:
@@ -107,8 +107,8 @@ jobs:
 
           $output = new Symfony\Component\Console\Output\ConsoleOutput();
           $exit = 0;
-          foreach (['confirm-map-point', 'screenshot-returned-listing'] as $case) {
-              $result = $kernel->call('support:ai-eval', ['--run' => true, '--case' => $case, '--repeat' => '1'], $output);
+          foreach (['fee-correction-and-context', 'screenshot-returned-listing'] as $case) {
+              $result = $kernel->call('support:ai-eval', ['--run' => true, '--case' => $case, '--repeat' => '1', '--candidate-thinking' => 'LOW'], $output);
               $exit = max($exit, $result);
           }
           exit($exit);

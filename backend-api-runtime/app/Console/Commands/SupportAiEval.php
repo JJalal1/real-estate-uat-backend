@@ -16,7 +16,8 @@ class SupportAiEval extends Command
         {--list : List the synthetic cases without calling Gemini}
         {--run : Send the synthetic cases to both Gemini profiles}
         {--case= : Measure a single case by its ID}
-        {--repeat=1 : Times to run each case per model, from 1 to 3}';
+        {--repeat=1 : Times to run each case per model, from 1 to 3}
+        {--candidate-thinking=MEDIUM : Reasoning for the candidate, LOW, MEDIUM or HIGH}';
 
     protected $description = 'Compare support Gemini profiles on synthetic Yemeni Arabic conversations';
 
@@ -41,11 +42,18 @@ class SupportAiEval extends Command
             $this->error('Choose --repeat=1, 2 or 3.');
             return self::INVALID;
         }
+        $level = strtoupper((string) $this->option('candidate-thinking'));
+        if (!in_array($level, ['LOW', 'MEDIUM', 'HIGH'], true)) {
+            $this->error('Choose LOW, MEDIUM or HIGH for --candidate-thinking.');
+            return self::INVALID;
+        }
+        $profiles = self::PROFILES;
+        $profiles['candidate']['thinking'] = $level;
         $run = $this->option('run') && !$this->option('list');
         $this->emit([
             'type' => 'plan',
             'network' => $run,
-            'profiles' => self::PROFILES,
+            'profiles' => $profiles,
             'case_count' => count($cases),
             'repeats' => (int) $repeats,
             'max_requests_with_retries' => $run ? 4 * count($cases) * (int) $repeats : 0,
@@ -80,21 +88,21 @@ class SupportAiEval extends Command
                 $table->date('day')->primary();
                 $table->unsignedInteger('request_count')->default(0);
             });
-            return $this->compare($support, array_values($cases), (int) $repeats);
+            return $this->compare($support, array_values($cases), (int) $repeats, $profiles);
         } finally {
             DB::purge($database);
             config($original);
         }
     }
 
-    private function compare(SupportHelpService $support, array $cases, int $repeats): int
+    private function compare(SupportHelpService $support, array $cases, int $repeats, array $modelProfiles): int
     {
         $user = (new User)->forceFill(['broker_enrolled_at' => now()]);
         $results = [];
         for ($repeat = 1; $repeat <= $repeats; $repeat++) {
             foreach ($cases as $index => $case) {
                 $jpeg = ($case['screenshot'] ?? false) ? file_get_contents(resource_path('evals/returned-listing.jpg')) : null;
-                $profiles = ($repeat + $index) % 2 === 1 ? self::PROFILES : array_reverse(self::PROFILES, true);
+                $profiles = ($repeat + $index) % 2 === 1 ? $modelProfiles : array_reverse($modelProfiles, true);
                 foreach ($profiles as $name => $profile) {
                     config(['gemini.support_model' => $profile['model'], 'gemini.support_thinking_level' => $profile['thinking']]);
                     $start = hrtime(true);
