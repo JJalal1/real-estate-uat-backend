@@ -19,6 +19,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 class BrokerDealService
 {
     public const PRICE_CONFIRMATION_REASON = 'deal_price_confirmation';
+    private const CURRENT_RECEIVABLE_POLICY = 'completed_deal';
 
     public function __construct(
         private readonly BrokerAvailabilityService $availability,
@@ -30,29 +31,37 @@ class BrokerDealService
         private readonly SupportTaskService $tasks,
     ) {}
 
+    public function preview(User $actor, MessageThread $thread, ?float $amount): array
+    {
+        abort_unless($actor->canManageExistingListings(), 403);
+        $property = Property::query()->withoutGlobalScopes()->findOrFail($thread->property_id);
+        $customerId = $this->assertParties($actor, $property, $thread);
+        $this->assertListingOpen($property);
+        [$listingPrice, $basis] = $this->dealBasis($property, $amount);
+        $term = $this->frozenTerm($property, $thread);
+        $charges = $term ? $this->sai->completedDealCharges($term, $basis) : [];
+
+        return [
+            'property_id'=>$property->id,'property_title'=>$property->title,'customer_name'=>User::query()->findOrFail($customerId)->name,
+            'transaction_type'=>$property->purpose,'basis_amount'=>$basis,'currency'=>$property->currency,
+            'listing_price'=>$listingPrice,'listing_currency'=>$property->currency,
+            'sai_amount'=>$charges['total_sai'] ?? null,'sai_rate_percent'=>$charges['sai_rate_percent'] ?? null,
+            'sai_payer'=>$charges['sai_payer'] ?? null,'platform_share_amount'=>$charges['platform_share'] ?? null,
+            'advertiser_sai_share_amount'=>$charges['broker_share'] ?? null,'debtor_role'=>$charges['debtor_role'] ?? null,
+        ];
+    }
+
     public function report(User $actor, MessageThread $thread, ?float $amount, Request $request): BrokerDealOutcome
     {
         abort_unless($actor->canManageExistingListings(), 403);
         return DB::transaction(function () use ($actor, $thread, $amount, $request): BrokerDealOutcome {
             $property = Property::query()->withoutGlobalScopes()->lockForUpdate()->findOrFail($thread->property_id);
             $thread = MessageThread::query()->lockForUpdate()->findOrFail($thread->id);
-            abort_unless((int) $property->user_id === (int) $actor->id, 403);
-            $customerId = (int) $thread->started_by_user_id;
-            abort_unless($customerId !== (int) $actor->id && $customerId > 0
-                && $thread->participants()->where('user_id',$actor->id)->exists()
-                && $thread->participants()->where('user_id',$customerId)->exists(), 409);
+            $customerId = $this->assertParties($actor, $property, $thread);
             $existing = BrokerDealOutcome::query()->where('message_thread_id',$thread->id)->first();
             if ($existing) return $existing;
-            abort_if(BrokerDealOutcome::query()->where('property_id', $property->id)
-                ->whereIn('status', ['pending_customer', 'disputed'])->exists(),
-                409, 'هناك طلب صفقة لهذا الإعلان قيد المراجعة.');
-            abort_if(in_array($property->availability_status, ['sold', 'rented'], true),
-                409, 'سبق إغلاق هذا الإعلان.');
-            $frozenTerm = $thread->sai_term_id ? PropertySaiTerm::query()->find($thread->sai_term_id) : null;
-            $currency = $frozenTerm?->selection_currency ?? $frozenTerm?->fixed_sai_currency;
-            if ($currency !== null && $currency !== $property->currency) {
-                throw new ConflictHttpException('عملة الصفقة لا تطابق عملة مبلغ السعي المحفوظ لهذه المحادثة.');
-            }
+            $this->assertListingOpen($property);
+            $frozenTerm = $this->frozenTerm($property, $thread);
             if ($frozenTerm && $frozenTerm->platform_terms_status === 'pending' && ! $this->sai->hasPlatformConsent($frozenTerm)) {
                 throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
                     'message'=>'راجع إقرار السعي المحفوظ لهذه المحادثة قبل تسجيل إتمام الصفقة.', 'code'=>'sai_consent_required',
@@ -60,13 +69,7 @@ class BrokerDealService
                         'text'=>$this->finance->attestationText($property,$frozenTerm)],
                 ],409));
             }
-            $listingPrice = round($property->purpose === 'rent'
-                ? (float) ($property->monthly_rent ?: $property->price)
-                : (float) $property->price, 2);
-            $basis = round($amount ?? $listingPrice, 2);
-            abort_unless($listingPrice > 0, 422, 'أضف سعر الإعلان قبل تسجيل نتيجة الصفقة.');
-            abort_unless($basis > 0, 422, 'أدخل مبلغ صفقة صحيحًا.');
-            $needsConfirmation = $basis < $listingPrice;
+            [$listingPrice, $basis] = $this->dealBasis($property, $amount);
             $customer = User::query()->findOrFail($customerId);
             $outcome = BrokerDealOutcome::query()->create([
                 'reference'=>'DEAL-'.strtoupper(Str::random(12)), 'property_id'=>$property->id,
@@ -77,31 +80,65 @@ class BrokerDealService
                     'customer_name'=>$customer->name,
                     'listing_price'=>$listingPrice > 0 ? $listingPrice : null,
                     'listing_currency'=>$listingPrice > 0 ? $property->currency : null,
+                    'property_type'=>$property->type,
                     'record_kind'=>'app_customer_transaction_result','basis'=>$property->purpose === 'rent' ? 'monthly_rent' : 'sale_price',
-                    'price_confirmation_required'=>$needsConfirmation, 'closed_at_report'=>true],
+                    'price_confirmation_required'=>false, 'closed_at_report'=>true,
+                    'receivable_policy'=>self::CURRENT_RECEIVABLE_POLICY],
                 'advertiser_confirmed_at'=>now(),
                 'advertiser_attention_revision'=>1,
             ]);
             $this->closeListing($actor, $property, $outcome, $request);
-            if ($needsConfirmation) {
-                $case = $this->support->create($customer, 'support_ticket', 'تأكيد مبلغ صفقة عقارية',
-                    'سجّل المعلن إتمام الصفقة بمبلغ أقل من سعر الإعلان. يرجى مراجعة المبلغ وتأكيده.',
-                    'broker_deal_outcome', $outcome->id, self::PRICE_CONFIRMATION_REASON, 'normal', $request,
-                    initiator: $actor);
-                $outcome->forceFill(['support_case_id' => $case->id])->save();
-                $this->notifications->create($customerId, 'broker_deal_confirmation', 'أكّد مبلغ الصفقة',
-                    'راجع المبلغ الذي سجله المعلن في محادثة العقار.', 'broker_deal_outcome', $outcome->id,
-                    $this->notificationData($outcome));
-            } else {
-                $this->confirmOutcome($outcome, $request);
-                $this->notifications->create($customerId, 'broker_deal_result', 'تم تسجيل صفقة العقار',
-                    'سُجلت صفقة العقار المرتبطة بمحادثتك ويمكنك مراجعة تفاصيلها.', 'broker_deal_outcome',
-                    $outcome->id, $this->notificationData($outcome));
-            }
+            $this->confirmOutcome($outcome, $request);
+            $this->notifications->create($customerId, 'broker_deal_result', 'تم تسجيل صفقة العقار',
+                'سُجلت صفقة العقار المرتبطة بمحادثتك ويمكنك مراجعة تفاصيلها.', 'broker_deal_outcome',
+                $outcome->id, $this->notificationData($outcome));
             $this->audit->record($actor,'broker.deal_reported',$outcome,
                 ['thread_id'=>$thread->id,'status'=>$outcome->status],$request,$customerId);
             return $outcome;
         }, 3);
+    }
+
+    private function assertParties(User $actor, Property $property, MessageThread $thread): int
+    {
+        abort_unless((int) $property->user_id === (int) $actor->id, 403);
+        $customerId = (int) $thread->started_by_user_id;
+        abort_unless($customerId !== (int) $actor->id && $customerId > 0
+            && $thread->participants()->where('user_id',$actor->id)->exists()
+            && $thread->participants()->where('user_id',$customerId)->exists(), 409);
+
+        return $customerId;
+    }
+
+    private function assertListingOpen(Property $property): void
+    {
+        abort_if(BrokerDealOutcome::query()->where('property_id', $property->id)
+            ->whereIn('status', ['pending_customer', 'disputed'])->exists(),
+            409, 'هناك طلب صفقة لهذا الإعلان قيد المراجعة.');
+        abort_if(in_array($property->availability_status, ['sold', 'rented'], true), 409, 'سبق إغلاق هذا الإعلان.');
+    }
+
+    private function frozenTerm(Property $property, MessageThread $thread): ?PropertySaiTerm
+    {
+        $term = $thread->sai_term_id ? PropertySaiTerm::query()->findOrFail($thread->sai_term_id) : null;
+        $currency = $term?->selection_currency ?? $term?->fixed_sai_currency;
+        if ($currency !== null && $currency !== $property->currency) {
+            throw new ConflictHttpException('عملة الصفقة لا تطابق عملة مبلغ السعي المحفوظ لهذه المحادثة.');
+        }
+        if ($term && ((int) $term->property_id !== (int) $property->id || $term->purpose !== $property->purpose)) {
+            throw new ConflictHttpException('نسخة شروط السعي المحفوظة لا تطابق العقار.');
+        }
+
+        return $term;
+    }
+
+    private function dealBasis(Property $property, ?float $amount): array
+    {
+        $listingPrice = round($this->sai->listingBasis($property), 2);
+        $basis = round($amount ?? $listingPrice, 2);
+        abort_unless($listingPrice > 0, 422, 'أضف سعر الإعلان قبل تسجيل نتيجة الصفقة.');
+        abort_unless($basis > 0, 422, 'أدخل مبلغ صفقة صحيحًا.');
+
+        return [$listingPrice, $basis];
     }
 
     public function decide(User $actor, BrokerDealOutcome $outcome, bool $confirmed, Request $request): BrokerDealOutcome
@@ -278,32 +315,41 @@ class BrokerDealService
             throw new ConflictHttpException('نسخة شروط السعي المحفوظة لا تطابق العقار.');
         }
         $this->sai->assertSettlementConsent($sai);
-        $amounts = $this->sai->calculateSaiAmount($sai, (float)$outcome->basis_amount);
+        $currentPolicy = ($outcome->snapshot['receivable_policy'] ?? null) === self::CURRENT_RECEIVABLE_POLICY;
+        $basisAmount = (float) $outcome->basis_amount;
+        $amounts = $currentPolicy
+            ? $this->sai->completedDealCharges($sai, $basisAmount)
+            : $this->sai->calculateSaiAmount($sai, $basisAmount);
+        $debtorRole = $amounts['debtor_role'] ?? 'broker';
+        $debtorId = $debtorRole === 'broker' ? (int) $outcome->advertiser_user_id : (int) $outcome->customer_user_id;
+        $recordedRate = $sai->sai_amount_type === 'fixed' ? null : ($amounts['sai_rate_percent'] ?? $sai->sai_rate_percent);
         $term = PropertyDealFinancialTerm::query()->create([
             'broker_deal_outcome_id'=>$outcome->id,'property_agreement_id'=>null,'property_agreement_revision_id'=>null,
             'property_id'=>$outcome->property_id,'buyer_user_id'=>$outcome->customer_user_id,'advertiser_user_id'=>$outcome->advertiser_user_id,
             'transaction_type'=>$outcome->transaction_type,'advertiser_type'=>$sai->advertiser_type,'currency'=>$outcome->currency,
             'base_amount'=>$outcome->basis_amount,'monthly_basis_amount'=>$outcome->transaction_type === 'rent' ? $outcome->basis_amount : null,
-            'sai_payer'=>$sai->payer,'sai_total_amount'=>$amounts['total_sai'],'platform_share_amount'=>$amounts['platform_share'],
+            'sai_payer'=>$amounts['sai_payer'] ?? $sai->payer,'sai_total_amount'=>$amounts['total_sai'],'platform_share_amount'=>$amounts['platform_share'],
             'advertiser_sai_share_amount'=>$amounts['broker_share'],'snapshot'=>array_merge($outcome->snapshot,
                 ['deal_reference'=>$outcome->reference,'sai_term_id'=>$sai->id,'sai_version'=>$sai->version,
                     'sai_amount_type'=>$sai->sai_amount_type,'fixed_sai_amount'=>$sai->fixed_sai_amount,
-                    'sai_rate_percent'=>$sai->sai_amount_type === 'fixed' ? null : $sai->sai_rate_percent,
+                    'sai_rate_percent'=>$recordedRate,
                     'fixed_sai_currency'=>$sai->fixed_sai_currency]),'frozen_at'=>now(),
         ]);
         if ($amounts['platform_share'] <= 0) return false;
         $due = PropertyPlatformReceivable::query()->create([
             'reference'=>'DUE-'.strtoupper(Str::random(12)),'deal_financial_term_id'=>$term->id,'property_id'=>$outcome->property_id,
             'advertiser_user_id'=>$outcome->advertiser_user_id,'amount_total'=>$amounts['platform_share'],'amount_paid'=>0,
-            'currency'=>$outcome->currency,'status'=>'open','confirmed_direct_at'=>now(),'due_at'=>now()->addHours(24),
+            'debtor_user_id'=>$currentPolicy ? $debtorId : null,'debtor_role'=>$currentPolicy ? $debtorRole : null,
+            'currency'=>$outcome->currency,'status'=>'open','confirmed_direct_at'=>now(),
+            'due_at'=>$debtorRole === 'broker' ? now()->addHours(24) : null,
         ]);
         $this->finance->postLedger('platform_receivable_created','property_platform_receivable',$due->id,null,'مستحق المنصة من صفقة مؤكدة',[
-            ['account_code'=>'advertiser_receivable','user_id'=>$outcome->advertiser_user_id,'direction'=>'debit','amount'=>$amounts['platform_share'],'currency'=>$outcome->currency],
+            ['account_code'=>$due->ledgerAccount(),'user_id'=>$debtorId,'direction'=>'debit','amount'=>$amounts['platform_share'],'currency'=>$outcome->currency],
             ['account_code'=>'platform_revenue','user_id'=>null,'direction'=>'credit','amount'=>$amounts['platform_share'],'currency'=>$outcome->currency],
         ]);
-        $this->notifications->create((int)$outcome->advertiser_user_id,'platform_receivable_created','مستحق للمنصة',
-            'المستحق محسوب من نسخة شروط السعي المحفوظة لهذه المحادثة. سدده خلال 24 ساعة وفق السياسة الحالية.',
-            'property_platform_receivable',$due->id,['receivable_id'=>$due->id,'due_at'=>$due->due_at->toIso8601String()]);
+        $this->notifications->create($debtorId,'platform_receivable_created','مستحق للمنصة',
+            $due->due_at ? 'يمكنك سداد مستحق المنصة لهذه الصفقة خلال 24 ساعة.' : 'يمكنك سداد مستحق المنصة لهذه الصفقة من تفاصيل المستحق.',
+            'property_platform_receivable',$due->id,['receivable_id'=>$due->id,'due_at'=>$due->due_at?->toIso8601String()]);
         return true;
     }
 }

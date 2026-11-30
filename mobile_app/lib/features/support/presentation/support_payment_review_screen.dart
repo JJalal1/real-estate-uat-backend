@@ -138,7 +138,7 @@ class _SupportPaymentReviewScreenState
               style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
           _fact(
-            payment.mode == 'platform_receivable' ? 'المعلن' : 'الدافع',
+            'الدافع',
             widget.advertiserName,
           ),
           Text(payment.statusLabel),
@@ -147,7 +147,6 @@ class _SupportPaymentReviewScreenState
           _fact('مرجع المستحق', payment.receivableReference),
           _fact('مرجع الدفع', payment.reference),
           _fact('طريقة الدفع', payment.paymentMethod),
-          _fact('رقم العملية', payment.providerReference),
           _fact('اسم المرسل', payment.senderName),
           _fact('رقم المرسل', payment.senderPhone),
           if (date != null)

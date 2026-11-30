@@ -18,6 +18,7 @@ Route::middleware(['auth.api','account.active'])->group(function (): void {
     Route::get('/broker/customers/{thread}/followup', [BrokerExperienceController::class,'customerFollowup']);
     Route::patch('/broker/customers/{thread}/followup', [BrokerExperienceController::class,'saveCustomerFollowup']);
     Route::post('/broker/customers/{thread}/completed-deal', [BrokerExperienceController::class,'reportDeal']);
+    Route::post('/broker/threads/{thread}/deal-preview', [BrokerExperienceController::class,'previewDeal'])->whereNumber('thread');
     Route::get('/broker/listings/availability', [BrokerExperienceController::class,'listingAvailability']);
     Route::post('/broker/listings/availability', [BrokerExperienceController::class,'changeAvailability']);
     Route::get('/broker/activity', [BrokerExperienceController::class,'activity']);

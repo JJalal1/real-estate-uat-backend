@@ -21,7 +21,7 @@ class PushSessionState(private val context: Context) {
         fun hash(value: String): String = MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
         fun allowedRoute(route: String): Boolean = route == "/notifications" ||
-            Regex("^/(properties|messages|support/internal|support/workspace/tasks|admin/general-manager/decisions|broker/deals)/[1-9][0-9]{0,18}$").matches(route) ||
+            Regex("^/(properties|messages|support/internal|support/workspace/tasks|admin/general-manager/decisions|broker/deals|finance/receivables)/[1-9][0-9]{0,18}$").matches(route) ||
             Regex("^/support\\?case=[1-9][0-9]{0,18}$").matches(route)
     }
 

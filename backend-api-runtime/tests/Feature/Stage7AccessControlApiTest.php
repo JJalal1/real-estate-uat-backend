@@ -98,6 +98,12 @@ class Stage7AccessControlApiTest extends TestCase
             ->assertForbidden()->assertJsonPath('code','PERMISSION_DENIED');
         $this->assertTrue($target->fresh()->hasPermission('users.manage_roles'));
         $this->assertFalse($target->fresh()->hasPermission('audit.view'));
+
+        $this->withHeaders($ownerHeaders)->putJson('/api/admin/access/users/'.$target->id.'/permission-overrides', [
+            'overrides' => [],
+        ])->assertOk()->assertJsonPath('data.user.permission_overrides', []);
+        $this->assertFalse($target->fresh()->hasPermission('users.manage_roles'));
+        $this->assertTrue($target->fresh()->hasPermission('audit.view'));
     }
 
     public function test_login_failure_and_listing_mutations_are_written_to_audit_log(): void

@@ -1,39 +1,64 @@
 import 'package:flutter/material.dart';
-import '../../account/presentation/actor_scoped_page.dart';
-import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/widgets/app_components.dart';
+import '../../account/data/account_request_scope.dart';
 import '../../account/data/access_control_repository.dart';
 import '../../account/data/auth_controller.dart';
 import '../../account/domain/access_models.dart';
-import '../../account/presentation/access_control_screen.dart';
+import '../../account/domain/auth_user.dart';
+import '../../account/presentation/actor_scoped_page.dart';
+import '../data/manager_administration_repository.dart';
+import 'manager_administration_widgets.dart';
+import 'manager_restrictions_screen.dart';
 
-class GeneralManagerAccountsScreen extends ConsumerWidget {
+final _accounts = FutureProvider.autoDispose.family<
+    AdministrationPage<AccessUserSummary>, (String, String, String, int)>(
+  (ref, filter) => ref.watch(managerAdministrationRepositoryProvider).accounts(
+        search: filter.$1,
+        type: filter.$2.isEmpty ? null : filter.$2,
+        status: filter.$3.isEmpty ? null : filter.$3,
+        page: filter.$4,
+      ),
+);
+
+final _account = FutureProvider.autoDispose.family<AccessUserSummary?, int>(
+  (ref, id) async {
+    final result = await ref
+        .watch(managerAdministrationRepositoryProvider)
+        .accounts(userId: id);
+    return result.items.where((user) => user.id == id).firstOrNull;
+  },
+);
+
+final _catalog = FutureProvider.autoDispose(
+  (ref) => ref.watch(accessControlRepositoryProvider).catalog(),
+);
+
+class GeneralManagerAccountsScreen extends StatelessWidget {
   const GeneralManagerAccountsScreen({super.key});
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ActorBoundPage(
-    title: 'الحسابات والصلاحيات', builder: (_) => const _GeneralManagerAccountsScreenBody());
-}
-class _GeneralManagerAccountsScreenBody extends ConsumerStatefulWidget {
-  const _GeneralManagerAccountsScreenBody();
-  @override
-  ConsumerState<_GeneralManagerAccountsScreenBody> createState() => _GeneralManagerAccountsScreenState();
+  Widget build(BuildContext context) => ActorBoundPage(
+        title: 'الحسابات والأدوار',
+        builder: (_) => const _AccountsBody(),
+      );
 }
 
-class _GeneralManagerAccountsScreenState
-    extends ConsumerState<_GeneralManagerAccountsScreenBody> {
+class _AccountsBody extends ConsumerStatefulWidget {
+  const _AccountsBody();
+
+  @override
+  ConsumerState<_AccountsBody> createState() => _AccountsBodyState();
+}
+
+class _AccountsBodyState extends ConsumerState<_AccountsBody> {
   final _search = TextEditingController();
-  List<AccessUserSummary> _users = const [];
-  AccessCatalog? _catalog;
-  bool _loading = true;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    Future.microtask(_load);
-  }
+  var _query = '';
+  var _type = '';
+  var _status = '';
+  var _page = 1;
 
   @override
   void dispose() {
@@ -41,405 +66,543 @@ class _GeneralManagerAccountsScreenState
     super.dispose();
   }
 
-  Future<void> _load() async {
-    if (!mounted) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final repo = ref.read(accessControlRepositoryProvider);
-      final results = await Future.wait<dynamic>([
-        repo.users(search: _search.text),
-        repo.catalog(),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _users = results[0] as List<AccessUserSummary>;
-        _catalog = results[1] as AccessCatalog;
-        _loading = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = friendlyApiError(error);
-      });
-    }
+  Future<void> _openAccount(AccessUserSummary account) async {
+    final actor = ref.read(authControllerProvider).asData?.value;
+    if (actor == null) return;
+    final scope = ref.read(accountRequestScopeProvider);
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => ActorBoundPage(
+        title: 'إدارة الحساب',
+        actorId: actor.id,
+        requestScope: scope,
+        builder: (_) => _ManageAccount(account.id),
+      ),
+    ));
+    if (mounted) ref.invalidate(_accounts);
   }
 
   @override
   Widget build(BuildContext context) {
-    final current = ref.watch(authControllerProvider).asData?.value;
+    final filter = (_query, _type, _status, _page);
+    final result = ref.watch(_accounts(filter));
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(
-          title: const Text('الحسابات والأدوار'),
-          actions: [
-            IconButton(
-              tooltip: 'أدوات الصلاحيات المتقدمة',
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const AccessControlScreen()),
-              ),
-              icon: const EbrokerIcon(Icons.settings_suggest_outlined),
-            ),
-            IconButton(
-              tooltip: 'تحديث',
-              onPressed: _loading ? null : _load,
-              icon: const EbrokerIcon(Icons.refresh),
-            ),
-          ],
+        backgroundColor: administrationBackground(context),
+        appBar: AppAppBar(
+          title: 'الحسابات والأدوار',
+          centerTitle: true,
+          leading: administrationBackButton(context),
         ),
-        body: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null
-                ? _errorState()
-                : RefreshIndicator(
-                    onRefresh: _load,
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-                      children: [
-                        const _DirectoryIntro(),
-                        const SizedBox(height: 14),
-                        TextField(
-                          controller: _search,
-                          textInputAction: TextInputAction.search,
-                          onSubmitted: (_) => _load(),
-                          decoration: InputDecoration(
-                            labelText: 'ابحث بالاسم أو الهاتف أو البريد',
-                            prefixIcon: const EbrokerIcon(Icons.search),
-                            suffixIcon: IconButton(
-                              tooltip: 'بحث',
-                              onPressed: _load,
-                              icon: const EbrokerIcon(Icons.arrow_back),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          '${_users.length} حسابًا في النتائج',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 8),
-                        ..._users.map((user) => _userCard(current, user)),
-                      ],
-                    ),
-                  ),
-      ),
-    );
-  }
-
-  Widget _userCard(dynamic current, AccessUserSummary user) {
-    final adminRole = _primaryAdministrativeRole(user);
-    final professional = _professionalLabel(user);
-    final canManage = current?.isPlatformOwner == true && !user.isPlatformOwner;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        body: Column(
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CircleAvatar(
-                  child: EbrokerIcon(user.isPlatformOwner
-                      ? Icons.shield_outlined
-                      : adminRole == null
-                          ? Icons.person_outline
-                          : Icons.badge_outlined),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(user.name,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w600, fontSize: 16)),
-                      const SizedBox(height: 2),
-                      Text(
-                        user.isPlatformOwner
-                            ? 'المدير العام'
-                            : adminRole ?? professional ?? 'مستخدم',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                      if ((user.phone ?? '').trim().isNotEmpty)
-                        Text(user.phone!,
-                            textDirection: TextDirection.ltr,
-                            style: Theme.of(context).textTheme.bodySmall),
-                      if (user.email.trim().isNotEmpty)
-                        Text(user.email,
-                            style: Theme.of(context).textTheme.bodySmall),
-                    ],
-                  ),
-                ),
-                _StatusChip(user.accountStatus),
-              ],
-            ),
-            if (user.roles.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: _visibleRoleLabels(user.roles)
-                    .map((label) => Chip(
-                          visualDensity: VisualDensity.compact,
-                          label: Text(label),
-                        ))
-                    .toList(growable: false),
-              ),
-            ],
-            if (professional != null && adminRole != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                'الصفة العقارية: $professional',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-            if (canManage) ...[
-              const Divider(height: 22),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              child: Column(
                 children: [
-                  EbrokerOutlinedButton.icon(
-                    onPressed: () => _editRole(user),
-                    icon: const EbrokerIcon(Icons.workspace_premium_outlined),
-                    label: const Text('تغيير الدور الإداري'),
+                  AdministrationSearch(
+                    controller: _search,
+                    hint: 'ابحث بالاسم أو الهاتف أو البريد',
+                    onSearch: () => setState(() {
+                      _query = _search.text.trim();
+                      _page = 1;
+                    }),
                   ),
-                  EbrokerOutlinedButton.icon(
-                    onPressed: () => _editStatus(user),
-                    icon: const EbrokerIcon(Icons.manage_accounts_outlined),
-                    label: const Text('حالة الحساب'),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                          child: AdministrationFilter(
+                        value: _type,
+                        options: const {
+                          '': 'نوع الحساب',
+                          'user': 'مستخدم',
+                          'broker': 'دلال',
+                          'office': 'مكتب عقاري',
+                          'owner': 'مالك عقار',
+                          'staff': 'الإداريون وموظفو الدعم',
+                        },
+                        onChanged: (value) => setState(() {
+                          _type = value;
+                          _page = 1;
+                        }),
+                      )),
+                      const SizedBox(width: 10),
+                      Expanded(
+                          child: AdministrationFilter(
+                        value: _status,
+                        options: const {
+                          '': 'الحالة',
+                          ...administrationAccountStatuses
+                        },
+                        onChanged: (value) => setState(() {
+                          _status = value;
+                          _page = 1;
+                        }),
+                      )),
+                    ],
                   ),
                 ],
               ),
-            ],
+            ),
+            Expanded(
+                child: result.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (error, _) => AppErrorState(
+                message: friendlyApiError(error),
+                onRetry: () => ref.invalidate(_accounts(filter)),
+              ),
+              data: (data) => data.items.isEmpty && _page == 1
+                  ? const AppEmptyState(
+                      title: 'لا توجد حسابات مطابقة',
+                      message: 'يمكنك تعديل البحث أو اختيار فلتر آخر.',
+                      icon: Icons.people_outline,
+                    )
+                  : RefreshIndicator(
+                      onRefresh: () async {
+                        ref.invalidate(_accounts(filter));
+                        await ref.read(_accounts(filter).future).then<void>(
+                            (_) {},
+                            onError: (Object _, StackTrace __) {});
+                      },
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                        children: [
+                          if (data.items.isNotEmpty)
+                            AdministrationCard(
+                                child: Column(
+                              children: [
+                                for (final (index, account)
+                                    in data.items.indexed) ...[
+                                  if (index > 0)
+                                    const Divider(
+                                        height: 1, indent: 11, endIndent: 11),
+                                  _AccountIdentity(account,
+                                      onTap: () => _openAccount(account)),
+                                ],
+                              ],
+                            )),
+                          AdministrationPagination(
+                            page: _page,
+                            hasNext: data.hasNext,
+                            onChanged: (page) => setState(() => _page = page),
+                          ),
+                        ],
+                      ),
+                    ),
+            )),
           ],
         ),
       ),
     );
   }
+}
 
-  Future<void> _editRole(AccessUserSummary user) async {
-    final catalog = _catalog;
-    if (catalog == null) return;
+class _ManageAccount extends ConsumerStatefulWidget {
+  const _ManageAccount(this.userId);
 
-    const managed = <String>{
-      'support_agent',
-      'platform_admin',
-    };
-    var selected = user.roles.firstWhere(
-      managed.contains,
-      orElse: () => 'none',
+  final int userId;
+
+  @override
+  ConsumerState<_ManageAccount> createState() => _ManageAccountState();
+}
+
+class _ManageAccountState extends ConsumerState<_ManageAccount> {
+  var _saving = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = _account(widget.userId);
+    final loaded = ref.watch(provider);
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: administrationBackground(context),
+        appBar: AppAppBar(
+          title: 'إدارة الحساب',
+          centerTitle: true,
+          leading: administrationBackButton(context),
+        ),
+        body: loaded.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, _) => AppErrorState(
+            message: friendlyApiError(error),
+            onRetry: () => ref.invalidate(provider),
+          ),
+          data: (user) => user == null
+              ? const AppEmptyState(
+                  title: 'الحساب غير متاح',
+                  message: 'قد يكون الحساب حُذف مؤخرًا.',
+                  icon: Icons.person_off_outlined,
+                )
+              : _details(user, isRefreshing: loaded.isLoading),
+        ),
+      ),
     );
-    final options = catalog.roles
-        .where((role) => managed.contains(role.key))
-        .toList(growable: false);
+  }
 
-    final accepted = await showActorDialog<bool>(
-      context: context, ref: ref,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: Text('الدور الإداري لـ ${user.name}'),
+  Widget _details(AccessUserSummary user, {required bool isRefreshing}) {
+    final actor = ref.watch(authControllerProvider).asData?.value;
+    final catalog = ref.watch(_catalog).valueOrNull;
+    final canEdit = !_saving && !isRefreshing;
+    final roles = user.roles
+        .where((key) => key != 'registered_user' && key != 'broker')
+        .map((key) =>
+            administrationRoleLabel(key) ??
+            catalog?.roles.where((role) => role.key == key).firstOrNull?.nameAr)
+        .whereType<String>()
+        .join('، ');
+    final labels = MaterialLocalizations.of(context);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+      children: [
+        if (_saving || isRefreshing) const LinearProgressIndicator(),
+        AdministrationCard(child: _AccountIdentity(user)),
+        const SizedBox(height: 16),
+        AdministrationCard(
+          child: Column(
+            children: [
+              _detailTile(
+                icon: Icons.admin_panel_settings_outlined,
+                title: 'الدور الإداري',
+                subtitle: roles.isEmpty ? 'بدون دور إداري' : roles,
+                onTap: canEdit &&
+                        actor != null &&
+                        actor.hasPermission('users.manage_roles') &&
+                        (!user.isPlatformOwner || actor.isPlatformOwner)
+                    ? () => _editRoles(user, actor)
+                    : null,
+              ),
+              const Divider(height: 1, indent: 14, endIndent: 14),
+              _detailTile(
+                icon: Icons.key_outlined,
+                title: 'الصلاحيات المباشرة',
+                subtitle: user.permissionOverrides.isEmpty
+                    ? 'حسب الدور'
+                    : '${labels.formatDecimal(user.permissionOverrides.length)} صلاحيات مباشرة',
+                onTap: canEdit &&
+                        !user.isPlatformOwner &&
+                        actor?.hasPermission('users.manage_permissions') == true
+                    ? () => _editPermissions(user)
+                    : null,
+              ),
+              const Divider(height: 1, indent: 14, endIndent: 14),
+              _detailTile(
+                icon: Icons.tune,
+                title: 'حالة الحساب والقيود',
+                onTap: canEdit ? () => _openRestrictions(user) : null,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        AdministrationCard(
+          child: _detailTile(
+            icon: Icons.contact_phone_outlined,
+            title: 'بيانات التواصل',
+            onTap: () => _contact(user),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _detailTile({
+    required IconData icon,
+    required String title,
+    String? subtitle,
+    VoidCallback? onTap,
+  }) =>
+      ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        leading:
+            Icon(icon, color: Theme.of(context).colorScheme.primary, size: 27),
+        title: Text(title, style: Theme.of(context).textTheme.titleSmall),
+        subtitle: subtitle == null
+            ? null
+            : Text(subtitle,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    )),
+        trailing: onTap == null
+            ? null
+            : const Icon(Icons.chevron_left, textDirection: TextDirection.ltr),
+        onTap: onTap,
+      );
+
+  Future<void> _openRestrictions(AccessUserSummary user) async {
+    final actor = ref.read(authControllerProvider).asData?.value;
+    if (actor == null) return;
+    final scope = ref.read(accountRequestScopeProvider);
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => ActorBoundPage(
+        title: 'حالة الحساب والقيود',
+        actorId: actor.id,
+        requestScope: scope,
+        builder: (_) => ManagerAccountRestrictionsScreen(user: user),
+      ),
+    ));
+    if (mounted) ref.invalidate(_account(user.id));
+  }
+
+  Future<void> _contact(AccessUserSummary user) => showActorDialog<void>(
+        context: context,
+        ref: ref,
+        builder: (dialog) => AlertDialog(
+          title: const Text('بيانات التواصل'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              RadioListTile<String>(
-                value: 'none',
-                groupValue: selected,
-                title: const Text('بدون دور إداري'),
-                onChanged: (value) => setLocal(() => selected = value ?? 'none'),
-              ),
-              ...options.map((role) => RadioListTile<String>(
-                    value: role.key,
-                    groupValue: selected,
-                    title: Text(_friendlyRole(role.key, fallback: role.nameAr)),
-                    onChanged: (value) => setLocal(() => selected = value ?? 'none'),
-                  )),
+              const Text('الهاتف'),
+              SelectableText(
+                  user.phone?.trim().isNotEmpty == true
+                      ? user.phone!
+                      : 'غير مسجل',
+                  textDirection: TextDirection.ltr),
+              const SizedBox(height: 12),
+              const Text('البريد الإلكتروني'),
+              SelectableText(user.email.isNotEmpty ? user.email : 'غير مسجل',
+                  textDirection: TextDirection.ltr),
             ],
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('إلغاء')),
-            EbrokerFilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('حفظ')),
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('إغلاق'))
           ],
         ),
-      ),
-    );
-    if (accepted != true) return;
+      );
 
-    final preserved = user.roles.where((role) => !managed.contains(role)).toList();
-    if (selected != 'none') preserved.add(selected);
-    await _mutate(() => ref
-        .read(accessControlRepositoryProvider)
-        .updateRoles(user.id, preserved.toSet().toList()));
-  }
-
-  Future<void> _editStatus(AccessUserSummary user) async {
-    var status = user.accountStatus;
+  Future<void> _editRoles(AccessUserSummary user, AuthUser actor) async {
+    final catalog = await _loadCatalog();
+    if (!mounted || catalog == null) return;
+    final selected = user.roles.toSet();
     final accepted = await showActorDialog<bool>(
-      context: context, ref: ref,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: Text('حالة حساب ${user.name}'),
-          content: DropdownButtonFormField<String>(
-            value: status,
-            decoration: const InputDecoration(labelText: 'الحالة'),
-            items: const [
-              DropdownMenuItem(value: 'active', child: Text('نشط')),
-              DropdownMenuItem(
-                  value: 'pending_verification', child: Text('قيد التحقق')),
-              DropdownMenuItem(value: 'suspended', child: Text('موقوف')),
-              DropdownMenuItem(value: 'banned', child: Text('محظور')),
-            ],
-            onChanged: (value) => setLocal(() => status = value ?? status),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('إلغاء')),
-            EbrokerFilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('حفظ')),
-          ],
-        ),
-      ),
+      context: context,
+      ref: ref,
+      builder: (_) => StatefulBuilder(
+          builder: (dialog, setLocal) => AlertDialog(
+                title: const Text('الدور الإداري'),
+                content: SizedBox(
+                  width: 360,
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final role in catalog.roles)
+                        CheckboxListTile(
+                          title: Text(
+                              administrationRoleLabel(role.key) ?? role.nameAr),
+                          value: selected.contains(role.key),
+                          onChanged: role.key == 'registered_user' ||
+                                  (role.key == 'super_admin' &&
+                                      (!actor.isPlatformOwner ||
+                                          user.isPlatformOwner))
+                              ? null
+                              : (value) => setLocal(() {
+                                    if (value == true) {
+                                      selected.add(role.key);
+                                    } else {
+                                      selected.remove(role.key);
+                                    }
+                                  }),
+                        ),
+                    ],
+                  ),
+                ),
+                actions: _editActions(dialog),
+              )),
     );
-    if (accepted != true) return;
-    await _mutate(() => ref
-        .read(accessControlRepositoryProvider)
-        .updateStatus(user.id, status));
+    if (accepted != true || !mounted) return;
+    if (selected.length == user.roles.length &&
+        selected.containsAll(user.roles)) {
+      return;
+    }
+    await _mutate(
+        user.id, (repo) => repo.updateRoles(user.id, selected.toList()));
   }
 
-  Future<void> _mutate(Future<void> Function() action) async {
-    if (!mounted) return;
+  Future<void> _editPermissions(AccessUserSummary user) async {
+    final catalog = await _loadCatalog();
+    if (!mounted || catalog == null) return;
+    final original = {
+      for (final item in user.permissionOverrides)
+        item.permissionKey: item.effect
+    };
+    final effects = Map<String, String>.of(original);
+    final accepted = await showActorDialog<bool>(
+      context: context,
+      ref: ref,
+      builder: (_) => StatefulBuilder(
+          builder: (dialog, setLocal) => AlertDialog(
+                title: const Text('الصلاحيات المباشرة'),
+                content: SizedBox(
+                  width: 390,
+                  height: 440,
+                  child: ListView(
+                    children: [
+                      for (final permission in catalog.permissions)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: AdministrationFilter(
+                            value: effects[permission.key] ?? 'inherit',
+                            icon: Icons.key_outlined,
+                            options: {
+                              'inherit': '${permission.nameAr} · حسب الدور',
+                              'allow': '${permission.nameAr} · سماح مباشر',
+                              'deny': '${permission.nameAr} · منع مباشر',
+                            },
+                            onChanged: (value) => setLocal(() {
+                              if (value == 'inherit') {
+                                effects.remove(permission.key);
+                              } else {
+                                effects[permission.key] = value;
+                              }
+                            }),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                actions: _editActions(dialog),
+              )),
+    );
+    if (accepted != true || !mounted) return;
+    if (effects.length == original.length &&
+        effects.entries.every((entry) => original[entry.key] == entry.value)) {
+      return;
+    }
+    await _mutate(
+        user.id, (repo) => repo.updatePermissionOverrides(user.id, effects));
+  }
+
+  List<Widget> _editActions(BuildContext dialog) => [
+        TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('إلغاء')),
+        FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('حفظ')),
+      ];
+
+  Future<AccessCatalog?> _loadCatalog() async {
     try {
-      await action();
-      await ref.read(authControllerProvider.notifier).refresh();
-      await _load();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم حفظ التغيير وتسجيله.')),
-        );
-      }
+      if (ref.read(_catalog).hasError) ref.invalidate(_catalog);
+      return await ref.read(_catalog.future);
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
+      if (mounted) _notify(friendlyApiError(error));
+      return null;
     }
   }
 
-  Widget _errorState() => Center(
+  Future<void> _mutate(
+      int userId, Future<void> Function(AccessControlRepository) save) async {
+    if (_saving) return;
+    final scope = ref.read(accountRequestScopeProvider);
+    final actor = ref.read(authControllerProvider).asData?.value;
+    setState(() => _saving = true);
+    try {
+      await save(ref.read(accessControlRepositoryProvider));
+      if (!mounted || !scope.isCurrent) return;
+      ref.invalidate(_account(userId));
+      _notify('تم حفظ التغيير وتسجيله.');
+      if (actor?.id == userId) {
+        await ref.read(authControllerProvider.notifier).refresh();
+      }
+    } catch (error) {
+      if (mounted && scope.isCurrent) _notify(friendlyApiError(error));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _notify(String message) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(message)));
+}
+
+class _AccountIdentity extends StatelessWidget {
+  const _AccountIdentity(this.account, {this.onTap});
+
+  final AccessUserSummary account;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final accountStatus =
+        account.effectiveAccountStatus ?? account.accountStatus;
+    final status = AdministrationBadge(
+      administrationStatusLabel(accountStatus),
+      tone: switch (accountStatus) {
+        'active' => 'success',
+        'pending_verification' || 'suspended' => 'warning',
+        'banned' => 'error',
+        _ => null,
+      },
+    );
+    final label = account.isPlatformOwner
+        ? 'المدير العام'
+        : account.roles
+                .where((key) => key != 'broker' && key != 'registered_user')
+                .map(administrationRoleLabel)
+                .whereType<String>()
+                .firstOrNull ??
+            switch (account.accountCategory ?? account.verificationType) {
+              'owner' => 'مالك عقار',
+              'broker' =>
+                account.verificationStatus == 'approved' ? 'دلال موثق' : 'دلال',
+              'office' => 'مكتب عقاري',
+              _ => account.accountType == 'broker' ? 'دلال' : 'مستخدم',
+            };
+    final icon = account.isPlatformOwner
+        ? Icons.admin_panel_settings_outlined
+        : Icons.person_outline;
+    if (onTap == null) {
+      return Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             children: [
-              const EbrokerIcon(Icons.cloud_off_outlined, size: 48),
-              const SizedBox(height: 12),
-              Text(_error!, textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              EbrokerFilledButton.icon(
-                onPressed: _load,
-                icon: const EbrokerIcon(Icons.refresh),
-                label: const Text('إعادة المحاولة'),
-              ),
+              AdministrationIcon(icon, size: 60),
+              const SizedBox(height: 7),
+              Text(account.name,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 8),
+              status,
             ],
           ),
         ),
       );
-}
-
-class _DirectoryIntro extends StatelessWidget {
-  const _DirectoryIntro();
-  @override
-  Widget build(BuildContext context) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const EbrokerIcon(Icons.account_tree_outlined),
-              const SizedBox(width: 10),
-              Expanded(
+    }
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            Icon(icon, size: 27, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 10),
+            Expanded(
+                flex: 2,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('إدارة الناس بصورة إدارية',
-                        style: TextStyle(fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 4),
-                    Text(
-                      'الأدوار الأساسية تظهر بأسماء مفهومة. الصلاحيات التقنية التفصيلية موجودة في زر الأدوات المتقدمة عند الحاجة.',
-                      style: TextStyle(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant),
-                    ),
+                    Text(account.name,
+                        style: Theme.of(context).textTheme.titleMedium),
+                    Text(label, style: Theme.of(context).textTheme.bodySmall),
                   ],
-                ),
-              ),
-            ],
-          ),
+                )),
+            const SizedBox(width: 6),
+            Expanded(
+                child: Align(
+                    alignment: AlignmentDirectional.centerEnd, child: status)),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_left,
+                size: 20, textDirection: TextDirection.ltr),
+          ],
         ),
-      );
+      ),
+    );
+  }
 }
-
-class _StatusChip extends StatelessWidget {
-  const _StatusChip(this.status);
-  final String status;
-  @override
-  Widget build(BuildContext context) => Chip(
-        visualDensity: VisualDensity.compact,
-        label: Text(switch (status) {
-          'active' => 'نشط',
-          'pending_verification' => 'قيد التحقق',
-          'suspended' => 'موقوف',
-          'banned' => 'محظور',
-          _ => status,
-        }),
-      );
-}
-
-String? _primaryAdministrativeRole(AccessUserSummary user) {
-  if (user.isPlatformOwner || user.roles.contains('super_admin')) return 'المدير العام';
-  if (user.roles.contains('platform_admin')) return 'مدير إداري';
-  if (user.roles.contains('support_agent')) return 'موظف دعم';
-  return null;
-}
-
-String? _professionalLabel(AccessUserSummary user) => switch (user.verificationType) {
-      'owner' => 'مالك عقار${user.verificationStatus == 'approved' ? ' موثق' : ''}',
-      'broker' => 'دلال${user.verificationStatus == 'approved' ? ' موثق' : ''}',
-      'office' => 'مكتب عقاري${user.verificationStatus == 'approved' ? ' موثق' : ''}',
-      _ => null,
-    };
-
-List<String> _visibleRoleLabels(List<String> roles) {
-  const hiddenTechnical = <String>{
-    'permissions_manager',
-    'regions_manager',
-    'content_moderator',
-  };
-  return roles
-      .where((role) => !hiddenTechnical.contains(role))
-      .map((role) => _friendlyRole(role))
-      .toSet()
-      .toList(growable: false);
-}
-
-String _friendlyRole(String key, {String? fallback}) => switch (key) {
-      'super_admin' => 'المدير العام',
-      'platform_admin' => 'مدير إداري',
-      'support_agent' => 'موظف دعم',
-      'broker' => 'دلال',
-      'registered_user' => 'مستخدم',
-      _ => fallback ?? key,
-    };

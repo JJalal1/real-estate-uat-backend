@@ -21,14 +21,15 @@ Route::middleware(['auth.api', 'account.active'])->group(function (): void {
 
     Route::get('/finance/payments/mine', [PropertyFinancialController::class, 'paymentsMine']);
     Route::get('/finance/sai-attestations/pending', [PropertyFinancialController::class, 'pendingSaiAttestations']);
-    Route::get('/finance/account', [PropertyFinancialController::class, 'financialAccount']);
+    Route::get('/finance/account', [PropertyFinancialController::class, 'financialAccount'])->name('finance.account');
     Route::get('/finance/agreements/{agreement}', [PropertyFinancialController::class, 'deal']);
     Route::post('/finance/agreements/{agreement}/payments', [PropertyFinancialController::class, 'createPayment']);
     Route::post('/finance/agreements/{agreement}/direct-confirmation', [PropertyFinancialController::class, 'confirmDirect']);
-    Route::get('/finance/receivables/{receivable}', [PropertyFinancialController::class, 'receivable']);
-    Route::post('/finance/receivables/{receivable}/payments', [PropertyFinancialController::class, 'createReceivablePayment']);
-    Route::post('/finance/payments/{payment}/proof', [PropertyFinancialController::class, 'submitProof'])->middleware('throttle:8,1');
-    Route::get('/finance/payments/{payment}/proof', [PropertyFinancialController::class, 'proof']);
+    Route::get('/finance/receivables/{receivable}', [PropertyFinancialController::class, 'receivable'])->name('finance.receivable.show');
+    Route::post('/finance/receivables/{receivable}/payments', [PropertyFinancialController::class, 'createReceivablePayment'])->name('finance.receivable.pay');
+    Route::post('/finance/payments/{payment}/proof', [PropertyFinancialController::class, 'submitProof'])
+        ->name('finance.payment.proof.submit')->middleware('throttle:8,1');
+    Route::get('/finance/payments/{payment}/proof', [PropertyFinancialController::class, 'proof'])->name('finance.payment.proof.show');
     Route::post('/properties/{property}/sai-attestation', [PropertyFinancialController::class, 'attestSai']);
 
     Route::get('/admin/finance/summary', [PropertyFinanceAdminController::class, 'summary'])->middleware('permission:finance.view');

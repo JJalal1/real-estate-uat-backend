@@ -37,18 +37,28 @@ class BrokerDeal {
     required this.amount, required this.currency, required this.canConfirm, required this.canRate, this.canViewSupportCase = false, this.supportCaseId,
     this.advertiserViewRevision, this.listingPrice, this.listingCurrency, this.saiAmount, this.saiCurrency,
     this.saiRatePercent, this.saiPaymentStatus, this.confirmedAt, this.platformDueStatus, this.transactionType,
+    this.platformShareAmount, this.advertiserSaiShareAmount, this.debtorRole, this.receivableId,
     this.priceConfirmationRequired = false});
   final int id, threadId, propertyId, advertiserId;
   final String propertyTitle, customerName, advertiserName, status, currency;
   final double amount;
   final double? listingPrice, saiAmount, saiRatePercent;
+  final double? platformShareAmount, advertiserSaiShareAmount;
   final String? listingCurrency, saiCurrency, saiPaymentStatus, platformDueStatus, transactionType;
+  final String? debtorRole;
+  final int? receivableId;
   final DateTime? confirmedAt;
   final bool canConfirm, canRate, priceConfirmationRequired;
   final bool canViewSupportCase;
   final int? supportCaseId;
   final int? advertiserViewRevision;
   String otherPartyName(int? viewerId) => viewerId == advertiserId ? customerName : advertiserName;
+  String? get debtorLabel => switch (debtorRole) {
+    'broker' => 'الدلال',
+    'buyer' => 'المشتري',
+    'renter' => 'المستأجر',
+    _ => null,
+  };
   String get resultActionLabel => switch ((canConfirm, priceConfirmationRequired)) {
     (true, true) => 'تأكيد مبلغ الصفقة',
     (true, false) => 'تأكيد نتيجة الصفقة',
@@ -71,6 +81,10 @@ class BrokerDeal {
     listingPrice: _recordedNumber(j['listing_price']), listingCurrency: j['listing_currency']?.toString(),
     saiAmount: _recordedNumber(j['sai_amount']), saiCurrency: j['sai_currency']?.toString(),
     saiRatePercent: _recordedNumber(j['sai_rate_percent']), saiPaymentStatus: j['sai_payment_status']?.toString(),
+    platformShareAmount: _recordedNumber(j['platform_share_amount']),
+    advertiserSaiShareAmount: _recordedNumber(j['advertiser_sai_share_amount']),
+    debtorRole: j['debtor_role']?.toString(),
+    receivableId: int.tryParse('${j['receivable_id'] ?? ''}'),
     platformDueStatus: j['platform_due_status']?.toString(), transactionType: j['transaction_type']?.toString(),
     priceConfirmationRequired: j['price_confirmation_required'] == true,
     confirmedAt: DateTime.tryParse('${j['confirmed_at'] ?? ''}'));

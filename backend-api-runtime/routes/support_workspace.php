@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\GeneralManagerDashboardController;
+use App\Http\Controllers\Api\ExecutiveAccountRestrictionController;
+use App\Http\Controllers\Api\SupportReceivableController;
 use App\Http\Controllers\Api\GeneralManagerInsightsController;
 use App\Http\Controllers\Api\GeneralManagerOperationsController;
 use App\Http\Controllers\Api\SupportStaffMessageController;
@@ -14,6 +16,13 @@ Route::get('/general-manager/records', [GeneralManagerOperationsController::clas
 Route::get('/general-manager/operations', [GeneralManagerOperationsController::class, 'overview']);
 Route::get('/general-manager/market', [GeneralManagerOperationsController::class, 'market']);
 Route::get('/general-manager/activity', [GeneralManagerOperationsController::class, 'activity']);
+Route::get('/general-manager/restrictions', [ExecutiveAccountRestrictionController::class, 'index']);
+Route::get('/general-manager/accounts/{user}/restriction-receivables', [ExecutiveAccountRestrictionController::class, 'receivables'])->whereNumber('user');
+Route::post('/general-manager/accounts/{user}/restrictions', [ExecutiveAccountRestrictionController::class, 'apply'])->whereNumber('user');
+Route::post('/general-manager/restrictions/{restriction}/lift', [ExecutiveAccountRestrictionController::class, 'lift'])->whereNumber('restriction');
+Route::get('/receivables', [SupportReceivableController::class, 'index']);
+Route::post('/receivables/{receivable}/reminder', [SupportReceivableController::class, 'remind'])
+    ->whereNumber('receivable')->middleware('throttle:20,1,receivable-reminder');
 Route::get('/general-manager/decisions', [GeneralManagerOperationsController::class, 'decisions']);
 Route::get('/general-manager/decisions/{task}', [GeneralManagerOperationsController::class, 'decision'])->whereNumber('task');
 Route::post('/general-manager/decisions/{task}/resolve', [GeneralManagerOperationsController::class, 'resolve'])->whereNumber('task');

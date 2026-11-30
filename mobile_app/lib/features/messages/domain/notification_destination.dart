@@ -30,7 +30,9 @@ String? notificationDestination(AppNotificationItem item) {
   }
   if (item.entityType == 'broker_deal_outcome' && item.entityId != null) return '/broker/deals/${item.entityId}';
   if (item.type == 'broker_availability_due') return '/broker/availability?due=1';
-  if (item.entityType == 'property_platform_receivable') return '/broker/finance';
+  if (item.entityType == 'property_platform_receivable' && item.entityId != null) {
+    return '/finance/receivables/${item.entityId}';
+  }
   if (item.entityType == 'support_task') {
     final taskId = item.entityId ?? item.supportTaskId;
     if (taskId == null || taskId <= 0) return '/support/workspace';

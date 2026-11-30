@@ -9,6 +9,7 @@ import '../../account/data/auth_controller.dart';
 import '../../regions/presentation/platform_regions_screen.dart';
 import '../data/support_workspace_repository.dart';
 import '../domain/support_workspace_models.dart';
+import 'support_receivables_screen.dart';
 import 'support_tasks_screen.dart';
 
 class SupportAgentHomeScreen extends ConsumerWidget {
@@ -18,6 +19,8 @@ class SupportAgentHomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final canReviewPayments = ref.watch(authControllerProvider).asData?.value
+        ?.hasPermission('payments.review') == true;
     return _DashboardFrame(
       title: 'مركز الدعم',
       load: () {
@@ -26,10 +29,22 @@ class SupportAgentHomeScreen extends ConsumerWidget {
       },
       actingAsAgent: actingAsAgent,
       showHero: false,
-      topAction: returnToManager == null ? null : EbrokerOutlinedButton.icon(
-        onPressed: returnToManager,
-        icon: const EbrokerIcon(Icons.groups_outlined),
-        label: const Text('العودة إلى لوحة الدعم'),
+      topAction: returnToManager == null && !canReviewPayments ? null : Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (returnToManager != null)
+            EbrokerOutlinedButton.icon(
+              onPressed: returnToManager,
+              icon: const EbrokerIcon(Icons.groups_outlined),
+              label: const Text('العودة إلى لوحة الدعم'),
+            ),
+          if (canReviewPayments)
+            EbrokerOutlinedButton.icon(
+              onPressed: () => openSupportReceivables(context, ref),
+              icon: const EbrokerIcon(Icons.receipt_long_outlined),
+              label: const Text('مستحقات المستخدمين'),
+            ),
+        ],
       ),
       cards: const [
         _DashboardCardSpec('assigned', 'المهام المسندة إليك', Icons.assignment_ind_outlined, _DashboardAction.assigned),

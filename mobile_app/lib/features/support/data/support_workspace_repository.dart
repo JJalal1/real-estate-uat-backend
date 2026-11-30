@@ -26,6 +26,16 @@ class SupportWorkspaceRepository {
   final AuthRepository _auth;
   final AccountRequestScope? _requestScope;
 
+  Future<List<Map<String, dynamic>>> receivables() async {
+    final rows = await _workspaceData('GET', '/admin/workspace/receivables');
+    return (rows as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<void> remindReceivable(int id, String body, String clientKey) async {
+    await _workspaceData('POST', '/admin/workspace/receivables/$id/reminder',
+      body: {'body': body, 'client_key': clientKey});
+  }
+
   Future<List<SupportStaffContact>> staffContacts() async {
     final rows = await _workspaceData('GET', '/admin/workspace/staff-contacts');
     return (rows as List).whereType<Map<String, dynamic>>().map(SupportStaffContact.fromJson).toList(growable: false);

@@ -87,6 +87,8 @@ class AuthUser {
     this.listingEligible,
     this.listingManagementEligible,
     this.publicationHoldCaseId,
+    this.paymentOnlyReceivableId,
+    this.paymentOnlyReason,
   });
 
   final int id;
@@ -110,6 +112,8 @@ class AuthUser {
   final bool? listingEligible;
   final bool? listingManagementEligible;
   final int? publicationHoldCaseId;
+  final int? paymentOnlyReceivableId;
+  final String? paymentOnlyReason;
   final bool isPlatformOwner;
   final List<String> roles;
   final List<String> permissions;
@@ -199,6 +203,8 @@ class AuthUser {
             : null,
         listingManagementEligible: json['can_manage_existing_listings'] as bool?,
         publicationHoldCaseId: int.tryParse(json['publication_hold_case_id']?.toString() ?? ''),
+        paymentOnlyReceivableId: int.tryParse(json['payment_only_receivable_id']?.toString() ?? ''),
+        paymentOnlyReason: _nullable(json['payment_only_reason']),
         isPlatformOwner: json['is_platform_owner'] == true,
         roles: _strings(json['roles']),
         permissions: _strings(json['permissions']),

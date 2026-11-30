@@ -10,6 +10,7 @@ trait SerializesSessionUser
     private function userData(User $user): array
     {
         $user->loadMissing(['roles','permissionOverrides.permission','accountVerificationProfile.documents']);
+        $paymentOnly = $user->paymentOnlyRestriction();
         return [
             'id'=>(int)$user->id,
             'name'=>$user->name,
@@ -29,6 +30,8 @@ trait SerializesSessionUser
             'can_create_listing'=>$user->canCreateListings(),
             'can_manage_existing_listings'=>$user->canManageExistingListings(),
             'publication_hold_case_id'=>$user->support_publication_hold_case_id,
+            'payment_only_receivable_id'=>$paymentOnly?->financial_receivable_id,
+            'payment_only_reason'=>$paymentOnly?->reason,
             'broker_verification_note'=>$user->broker_verification_note,
             'last_login_at'=>$user->last_login_at?->toIso8601String(),
             'created_at'=>$user->created_at?->toIso8601String(),

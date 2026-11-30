@@ -16,7 +16,7 @@ class SupportTeamRoutingService
     {
         return match ($type) {
             'listing_review' => 'review_listings',
-            'payment_review' => 'review_payments',
+            'payment_review', ReceivableFollowUpService::SOURCE_TYPE => 'review_payments',
             default => 'review_reports',
         };
     }
@@ -34,6 +34,10 @@ class SupportTeamRoutingService
             ->join('users as staff_user', 'staff_user.id', '=', 'member.user_id')
             ->where('team.is_active', true)->where('member.member_role', 'agent')
             ->where('staff_user.account_status', 'active')->whereNotNull('staff_user.phone_verified_at')
+            ->whereNotExists(fn ($restriction) => $restriction->selectRaw('1')->from('support_moderation_actions as restriction')
+                ->whereColumn('restriction.user_id', 'staff_user.id')->where('restriction.scope', 'account')
+                ->whereNull('restriction.lifted_at')
+                ->where(fn ($active) => $active->whereNull('restriction.expires_at')->orWhere('restriction.expires_at', '>', now())))
             ->when($available, fn ($staff) => $staff->where('member.is_available', true))
             ->where(fn ($staff) => $staff->whereNull('member.'.$field)->orWhere('member.'.$field, true))
             ->whereExists(fn ($roles) => $roles->selectRaw('1')->from('user_role as ur')->join('roles as r', 'r.id', '=', 'ur.role_id')

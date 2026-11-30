@@ -9,12 +9,18 @@ use App\Models\User;
 use App\Services\AccessControlService;
 use App\Services\ApiTokenService;
 use App\Services\AuditLogService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 class AccessControlController extends Controller
 {
+    private const STAFF_ROLES = [
+        'super_admin', 'platform_admin', 'permissions_manager', 'support_manager',
+        'support_agent', 'regions_manager', 'content_moderator',
+    ];
+
     public function __construct(
         private readonly AccessControlService $access,
         private readonly AuditLogService $audit,
@@ -30,11 +36,25 @@ class AccessControlController extends Controller
 
     public function users(Request $request): JsonResponse
     {
-        $v=$request->validate(['search'=>['nullable','string','max:120'],'per_page'=>['nullable','integer','min:1','max:50']]);
+        $v = $request->validate([
+            'search' => ['nullable', 'string', 'max:120'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],
+            'user_id' => ['nullable', 'integer', 'min:1'],
+            'type' => ['nullable', Rule::in(['user', 'broker', 'office', 'owner', 'staff'])],
+            'status' => ['nullable', Rule::in([User::STATUS_ACTIVE, User::STATUS_PENDING_VERIFICATION, User::STATUS_SUSPENDED, User::STATUS_BANNED])],
+        ]);
         $query=User::query()
             ->with(['roles.permissions:id,key','permissionOverrides.permission:id,key','accountVerificationProfile'])
+            ->withExists($this->accountRestrictionFlags())
             ->where('account_status', '<>', User::STATUS_DELETED)
-            ->where('email','<>','stage5-owner@local.invalid');
+            ->where('email','<>','stage5-owner@local.invalid')
+            ->when(isset($v['user_id']), fn (Builder $query) => $query->whereKey($v['user_id']));
+        if (isset($v['status'])) {
+            $this->filterUserStatus($query, $v['status']);
+        }
+        if (isset($v['type'])) {
+            $this->filterUserType($query, $v['type']);
+        }
         $search=trim((string)($v['search'] ?? ''));
         if ($search !== '') $query->where(fn($q)=>$q->where('name','like','%'.$search.'%')->orWhere('email','like','%'.$search.'%')->orWhere('phone','like','%'.$search.'%'));
         $page=$query->orderByDesc('is_platform_owner')->orderBy('id')->paginate((int)($v['per_page'] ?? 25));
@@ -43,6 +63,66 @@ class AccessControlController extends Controller
             'data'=>collect($page->items())->map(fn(User $u)=>$this->userData($u,$allPermissionKeys))->values(),
             'meta'=>['current_page'=>$page->currentPage(),'last_page'=>$page->lastPage(),'total'=>$page->total()],
         ]);
+    }
+
+    private function accountRestrictionFlags(): array
+    {
+        return [
+            'moderationActions as has_account_restriction' => fn (Builder $action) => $this->accountRestrictions($action),
+            'moderationActions as has_permanent_account_restriction' => fn (Builder $action) => $this->accountRestrictions($action, permanent: true),
+        ];
+    }
+
+    private function accountRestrictions(Builder $action, bool $permanent = false): Builder
+    {
+        return $action->where('scope', 'account')->effective()
+            ->when($permanent, fn (Builder $query) => $query->where(fn (Builder $kind) => $kind
+                ->where('restriction_kind', 'permanent')
+                ->orWhere(fn (Builder $legacy) => $legacy->whereNull('restriction_kind')->whereNull('expires_at'))));
+    }
+
+    private function filterUserStatus(Builder $query, string $status): void
+    {
+        $activeRestriction = fn (Builder $action) => $this->accountRestrictions($action);
+        $permanentRestriction = fn (Builder $action) => $this->accountRestrictions($action, permanent: true);
+
+        match ($status) {
+            User::STATUS_BANNED => $query->where(fn (Builder $account) => $account->where('account_status', User::STATUS_BANNED)
+                ->orWhereHas('moderationActions', $permanentRestriction)),
+            User::STATUS_SUSPENDED => $query->where('account_status', '<>', User::STATUS_BANNED)
+                ->whereDoesntHave('moderationActions', $permanentRestriction)
+                ->where(fn (Builder $account) => $account->where('account_status', User::STATUS_SUSPENDED)
+                    ->orWhereHas('moderationActions', $activeRestriction)),
+            default => $query->where('account_status', $status)->whereDoesntHave('moderationActions', $activeRestriction),
+        };
+    }
+
+    private function filterUserType(Builder $query, string $type): void
+    {
+        $staff = fn (Builder $roles) => $roles->whereIn('roles.key', self::STAFF_ROLES);
+        if ($type === 'staff') {
+            $query->where(fn (Builder $account) => $account->where('is_platform_owner', true)->orWhereHas('roles', $staff));
+
+            return;
+        }
+        $query->where('is_platform_owner', false)->whereDoesntHave('roles', $staff);
+        $profile = fn (Builder $profile, string $kind) => $profile->where('type', $kind);
+        $office = fn (Builder $account) => $account->where(fn (Builder $enrolled) => $enrolled
+            ->whereNotNull('marketplace_is_office')->where('marketplace_is_office', true))
+            ->orWhere(fn (Builder $legacy) => $legacy->whereNull('marketplace_is_office')
+                ->whereHas('accountVerificationProfile', fn (Builder $q) => $profile($q, 'office')));
+        $broker = fn (Builder $account) => $account->whereNotNull('broker_enrolled_at')
+            ->orWhere('account_type', User::ACCOUNT_TYPE_BROKER)
+            ->orWhereHas('accountVerificationProfile', fn (Builder $q) => $q->whereIn('type', ['broker', 'office']));
+
+        match ($type) {
+            'office' => $query->where($office),
+            'broker' => $query->whereNot($office)->where($broker),
+            'owner' => $query->whereNot($office)->whereNot($broker)
+                ->whereHas('accountVerificationProfile', fn (Builder $q) => $profile($q, 'owner')),
+            'user' => $query->whereNot($office)->whereNot($broker)
+                ->whereDoesntHave('accountVerificationProfile', fn (Builder $q) => $profile($q, 'owner')),
+        };
     }
 
     public function updateStatus(Request $request, User $user): JsonResponse
@@ -65,7 +145,7 @@ class AccessControlController extends Controller
     {
         abort_if($user->account_status === User::STATUS_DELETED, 404);
         $v=$request->validate([
-            'overrides'=>['required','array','max:50'],
+            'overrides'=>['present','array','max:50'],
             'overrides.*.permission_key'=>['required','string','max:120','distinct'],
             'overrides.*.effect'=>['required',Rule::in(['allow','deny'])],
             'overrides.*.reason'=>['nullable','string','max:500'],
@@ -102,11 +182,30 @@ class AccessControlController extends Controller
     private function userData(User $user, ?array $allPermissionKeys=null): array
     {
         $user->loadMissing(['roles.permissions:id,key','permissionOverrides.permission:id,key','accountVerificationProfile']);
+        if ($user->has_account_restriction === null) {
+            $user->loadExists($this->accountRestrictionFlags());
+        }
+        $effectiveStatus = match (true) {
+            $user->account_status === User::STATUS_BANNED || $user->has_permanent_account_restriction => User::STATUS_BANNED,
+            $user->has_account_restriction => User::STATUS_SUSPENDED,
+            default => $user->account_status,
+        };
+        $verificationType = $user->accountVerificationProfile?->type;
+        $category = match (true) {
+            $user->is_platform_owner || $user->roles->whereIn('key', self::STAFF_ROLES)->isNotEmpty() => 'staff',
+            $user->marketplace_is_office === null ? $verificationType === 'office' : (bool) $user->marketplace_is_office => 'office',
+            $user->broker_enrolled_at !== null || $user->account_type === User::ACCOUNT_TYPE_BROKER
+                || in_array($verificationType, ['broker', 'office'], true) => 'broker',
+            $verificationType === 'owner' => 'owner',
+            default => 'user',
+        };
         return [
             'id'=>(int)$user->id,'name'=>$user->name,'email'=>$user->email,'phone'=>$user->phone,
-            'account_status'=>$user->account_status,'phone_verified_at'=>$user->phone_verified_at?->toIso8601String(),
+            'account_status'=>$user->account_status,'effective_account_status'=>$effectiveStatus,
+            'phone_verified_at'=>$user->phone_verified_at?->toIso8601String(),
             'account_type'=>$user->account_type,'broker_verification_status'=>$user->broker_verification_status,
-            'verification_type'=>$user->accountVerificationProfile?->type,
+            'account_category'=>$category,
+            'verification_type'=>$verificationType,
             'verification_status'=>$user->accountVerificationProfile?->status ?? 'not_submitted',
             'created_at'=>$user->created_at?->toIso8601String(),
             'is_platform_owner'=>(bool)$user->is_platform_owner,'roles'=>$user->roles->pluck('key')->sort()->values()->all(),

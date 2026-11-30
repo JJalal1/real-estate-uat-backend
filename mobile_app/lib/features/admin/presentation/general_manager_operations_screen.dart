@@ -67,13 +67,16 @@ class _GeneralManagerOperationsScreenState
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
+        backgroundColor: home && Theme.of(context).brightness == Brightness.light
+            ? const Color(0xFFF0F2F9)
+            : null,
         appBar: AppAppBar(title: title, actions: [
           if (home)
             IconButton(
               tooltip: 'الرسائل',
               icon: Badge(
                 isLabelVisible: (data?.unreadMessages ?? 0) > 0,
-                label: Text('${data?.unreadMessages ?? 0}'),
+                label: Text(arabicDigits('${data?.unreadMessages ?? 0}')),
                 child: const Icon(Icons.chat_bubble_outline),
               ),
               onPressed: () async {
@@ -96,19 +99,9 @@ class _GeneralManagerOperationsScreenState
           },
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.fromLTRB(16, home ? 22 : 16, 16, 20),
             children: [
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                _ProvincePicker(
-                  names: _provinceNames,
-                  selected: _province,
-                  onSelected: (value) => setState(() => _province = value),
-                ),
-                _PeriodPicker(
-                    period: _period,
-                    onSelected: (value) => setState(() => _period = value)),
-              ]),
-              const SizedBox(height: 14),
+              if (!home) ...[_filters(), const SizedBox(height: 14)],
               if (loaded.isLoading)
                 const Padding(
                     padding: EdgeInsets.all(24),
@@ -118,7 +111,9 @@ class _GeneralManagerOperationsScreenState
                     error: loaded.error!,
                     onRetry: () => ref.invalidate(_operations(filter)))
               else if (data != null)
-                ..._content(context, data),
+                ..._content(context, data)
+              else
+                _filters(),
             ],
           ),
         ),
@@ -126,76 +121,123 @@ class _GeneralManagerOperationsScreenState
     );
   }
 
+  Widget _filters() => Wrap(spacing: 8, runSpacing: 8, children: [
+        _ProvincePicker(
+          names: _provinceNames,
+          selected: _province,
+          onSelected: (value) => setState(() => _province = value),
+        ),
+        _PeriodPicker(
+          period: _period,
+          onSelected: (value) => setState(() => _period = value),
+        ),
+      ]);
+
   List<Widget> _content(BuildContext context, GeneralManagerOperations data) {
     switch (widget.section) {
       case GeneralManagerSection.home:
-        final receivableId = data.unassignedReceivableId;
+        final theme = Theme.of(context);
+        final scheme = theme.colorScheme;
+        final light = theme.brightness == Brightness.light;
+        final divider = Divider(color: scheme.outlineVariant, height: 1);
+        final dealsCount = _reportCount(data.marketReport, 'sale') +
+            _reportCount(data.marketReport, 'rent');
         return [
-          if (receivableId != null || data.decisions > 0)
-            Card(
-              color: Theme.of(context).colorScheme.primaryContainer,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('يحتاج قرارك',
-                        style: Theme.of(context).textTheme.titleLarge),
-                    if (receivableId != null)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('إسناد مستحق بلا مسؤول'),
-                        subtitle: data.unassignedReceivableReference == null
-                            ? null
-                            : Text(data.unassignedReceivableReference!),
-                        trailing: const Icon(Icons.chevron_left),
-                        onTap: () => _openFinance(receivableId: receivableId),
+          _HomePanel(
+            color: light ? const Color(0xFFEDF7F7) : scheme.surfaceContainer,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ColoredBox(
+                  color: light ? const Color(0xFFDEEFEF) : scheme.primaryContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    child: Text('يحتاج قرارك',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w800)),
+                  ),
+                ),
+                _DecisionRow(
+                  title: 'حالات محالة من الدعم',
+                  count: data.decisions,
+                  icon: Icons.flag_outlined,
+                  onTap: () async {
+                    await Navigator.of(context).push<void>(MaterialPageRoute(
+                      builder: (_) => _ExecutiveDecisionList(governorateId: _province),
+                    ));
+                    _refreshHome();
+                  },
+                ),
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: divider),
+                _DecisionRow(
+                  title: 'مستحقات تنتظر الإسناد',
+                  count: data.unassignedReceivablesCount,
+                  icon: Icons.assignment_ind_outlined,
+                  onTap: () async {
+                    await Navigator.of(context).push<void>(MaterialPageRoute(
+                      builder: (_) => _UnassignedReceivables(
+                        governorateId: _province,
+                        period: _period,
                       ),
-                    if (data.decisions > 0)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('عرض الحالات التي تحتاج قرارًا'),
-                        trailing: const Icon(Icons.chevron_left),
-                        onTap: () async {
-                          await Navigator.of(context).push<void>(MaterialPageRoute(
-                            builder: (_) => _ExecutiveDecisionList(
-                                governorateId: _province),
-                          ));
-                          if (mounted) ref.invalidate(_operations((_period, _province)));
-                        },
-                      ),
+                    ));
+                    _refreshHome();
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text('ملخص العمل',
+              style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          _filters(),
+          const SizedBox(height: 16),
+          LayoutBuilder(builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final sideBySide =
+                width >= 290 && MediaQuery.textScalerOf(context).scale(14) < 22;
+            final cardWidth = sideBySide ? (width - 8) / 2 : width;
+            return Wrap(spacing: 8, runSpacing: 8, children: [
+              SizedBox(
+                width: cardWidth,
+                child: _HomeMetric(
+                  icon: Icons.handshake_outlined,
+                  title: 'الصفقات المكتملة',
+                  values: [(arabicDigits('$dealsCount'), null)],
+                ),
+              ),
+              SizedBox(
+                width: cardWidth,
+                child: _HomeMetric(
+                  icon: Icons.account_balance_wallet_outlined,
+                  title: 'المقبوض المؤكد',
+                  values: [
+                    if (data.confirmedAmounts.isEmpty) ('٠', null),
+                    for (final amount in data.confirmedAmounts.entries)
+                      if (amount.value != null)
+                        (formatMoneyAmount(amount.value!), currencyLabel(amount.key)),
                   ],
                 ),
               ),
-            ),
-          AppSectionHeader(title: _period == 'day' ? 'مؤشرات اليوم' : 'مؤشرات الفترة'),
-          Card(
-            child: Column(children: [
-              ListTile(
-                leading: const Icon(Icons.handshake_outlined),
-                title: const Text('الصفقات المكتملة'),
-                trailing: Text(
-                    '${_reportCount(data.marketReport, 'sale') + _reportCount(data.marketReport, 'rent')}'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.receipt_long_outlined),
-                title: const Text('المستحق القائم الآن'),
-                subtitle: Text(data.outstandingAmounts.isEmpty
-                    ? 'لا توجد مستحقات قائمة'
-                    : data.outstandingAmounts.entries
-                        .where((amount) => amount.value != null)
-                        .map((amount) => moneyLabel(amount.value!, amount.key))
-                        .join('\n')),
-                onTap: _openFinance,
-              ),
-            ]),
-          ),
-          Card(
+            ]);
+          }),
+          const SizedBox(height: 10),
+          _HomePanel(
             child: ListTile(
-              leading: const Icon(Icons.account_balance_wallet_outlined),
-              title: const Text('المالية'),
-              trailing: const Icon(Icons.chevron_left),
-              onTap: _openFinance,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              leading: Icon(Icons.receipt_long_outlined, color: scheme.primary, size: 26),
+              title: const Text('المستحق القائم الآن', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text(data.outstandingAmounts.isEmpty
+                  ? 'لا توجد مستحقات قائمة'
+                  : data.outstandingAmounts.entries
+                      .where((amount) => amount.value != null)
+                      .map((amount) => moneyLabel(amount.value!, amount.key))
+                      .join('\n')),
+              trailing: Icon(Icons.chevron_left, color: scheme.onSurfaceVariant),
+              onTap: () async {
+                await openManagerReceivables(context, governorateId: _province);
+                _refreshHome();
+              },
             ),
           ),
         ];
@@ -261,14 +303,17 @@ class _GeneralManagerOperationsScreenState
     }
   }
 
-  Future<void> _openFinance({int? receivableId}) async {
+  void _refreshHome() {
+    if (mounted) ref.invalidate(_operations((_period, _province)));
+  }
+
+  Future<void> _openFinance() async {
     final scope = ref.read(accountRequestScopeProvider);
     await Navigator.of(context).push<void>(MaterialPageRoute(
       builder: (_) => ActorBoundPage(
         title: 'المالية',
         requestScope: scope,
         builder: (_) => GeneralManagerFinanceWorkspaceScreen(
-          receivableId: receivableId,
           governorateId: _province,
         ),
       ),
@@ -276,6 +321,221 @@ class _GeneralManagerOperationsScreenState
     if (mounted && scope.isCurrent) ref.invalidate(_operations((_period, _province)));
   }
 
+}
+
+class _HomePanel extends StatelessWidget {
+  const _HomePanel({required this.child, this.color});
+  final Widget child;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: color ?? scheme.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(11),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _DecisionRow extends StatelessWidget {
+  const _DecisionRow({
+    required this.title,
+    required this.count,
+    required this.icon,
+    required this.onTap,
+  });
+  final String title;
+  final int count;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+      minVerticalPadding: 10,
+      leading: CircleAvatar(
+        radius: 20,
+        backgroundColor: scheme.primaryContainer,
+        child: Icon(icon, color: scheme.onPrimaryContainer),
+      ),
+      title: Text(title),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 1),
+          decoration: BoxDecoration(
+            color: scheme.primaryContainer,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Text(arabicDigits('$count'),
+              style: TextStyle(color: scheme.onPrimaryContainer, fontWeight: FontWeight.w800)),
+        ),
+        const SizedBox(width: 10),
+        Icon(Icons.chevron_left, color: scheme.onSurfaceVariant),
+      ]),
+      onTap: onTap,
+    );
+  }
+}
+
+class _HomeMetric extends StatelessWidget {
+  const _HomeMetric({required this.icon, required this.title, required this.values});
+  final IconData icon;
+  final String title;
+  final List<(String, String?)> values;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return _HomePanel(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 113),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(icon, color: theme.colorScheme.primary),
+              const SizedBox(width: 5),
+              Flexible(child: Text(title, textAlign: TextAlign.center)),
+            ]),
+            const SizedBox(height: 7),
+            for (final (amount, currency) in values) ...[
+              Text(amount, textAlign: TextAlign.center,
+                  style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+              if (currency != null)
+                Text(currency, textAlign: TextAlign.center,
+                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _UnassignedReceivables extends StatelessWidget {
+  const _UnassignedReceivables({required this.governorateId, required this.period});
+  final int? governorateId;
+  final String period;
+
+  @override
+  Widget build(BuildContext context) => ActorBoundPage(
+        title: 'مستحقات تنتظر الإسناد',
+        builder: (_) => Consumer(builder: (context, ref, _) {
+          final filter = (period, governorateId);
+          return Scaffold(
+            appBar: const AppAppBar(title: 'مستحقات تنتظر الإسناد'),
+            backgroundColor: Theme.of(context).brightness == Brightness.light
+                ? const Color(0xFFF0F2F9)
+                : null,
+            body: ref.watch(_operations(filter)).when(
+              loading: () => const AppLoadingState(),
+              error: (error, _) => AppErrorState(
+                message: friendlyApiError(error),
+                onRetry: () => ref.invalidate(_operations(filter)),
+              ),
+              data: (data) => ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (data.unassignedReceivables.isEmpty)
+                    const ListTile(title: Text('لا توجد مستحقات تنتظر الإسناد.')),
+                  for (final item in data.unassignedReceivables)
+                    if (item['id'] is num)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: _UnassignedDueCard(
+                          item: item,
+                          onOpen: (assign) async {
+                            await Navigator.of(context).push<void>(MaterialPageRoute(
+                              builder: (_) => ReceivableFollowUpScreen(
+                                receivableId: (item['id'] as num).toInt(),
+                                startAssignment: assign,
+                              ),
+                            ));
+                            if (context.mounted) ref.invalidate(_operations(filter));
+                          },
+                        ),
+                      ),
+                ],
+              ),
+            ),
+          );
+        }),
+      );
+}
+
+class _UnassignedDueCard extends StatelessWidget {
+  const _UnassignedDueCard({required this.item, required this.onOpen});
+  final Map<String, dynamic> item;
+  final ValueChanged<bool> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final underReview = item['status'] == 'under_review';
+    final debtor = switch (item['debtor_role']) {
+      'buyer' => 'المشتري',
+      'renter' => 'المستأجر',
+      _ => 'المعلن',
+    };
+    return _HomePanel(child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.home_outlined, size: 27, color: scheme.primary),
+          const SizedBox(width: 8),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${item['property_title'] ?? item['reference'] ?? 'مستحق المنصة'}',
+                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+            if (item['governorate_name'] != null)
+              Text('${item['governorate_name']}',
+                  style: TextStyle(color: scheme.onSurfaceVariant)),
+          ])),
+        ]),
+        if (item['debtor_name'] != null) ...[
+          const SizedBox(height: 12),
+          Text(debtor, style: TextStyle(color: scheme.onSurfaceVariant)),
+          Text('${item['debtor_name']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+        ],
+        const Divider(height: 22),
+        Container(
+          padding: const EdgeInsets.all(11),
+          decoration: BoxDecoration(
+            color: scheme.primaryContainer.withValues(alpha: .65),
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('المبلغ المتبقي'),
+            if (item['remaining_amount'] != null && item['currency'] != null)
+              Text(moneyLabel(item['remaining_amount'], '${item['currency']}'),
+                  style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+            Chip(
+              avatar: Icon(underReview ? Icons.hourglass_empty : Icons.schedule, size: 16),
+              label: Text(underReview ? 'دفعة بانتظار الاعتماد' : 'بانتظار السداد'),
+              backgroundColor: theme.brightness == Brightness.light
+                  ? const Color(0xFFFFEDD5)
+                  : scheme.surfaceContainer,
+            ),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          AppButton(label: 'إسناد لموظف', icon: Icons.person_add_alt_outlined,
+              onPressed: () => onOpen(true)),
+          AppButton(label: 'عرض التفاصيل', style: AppButtonStyle.outlined,
+              onPressed: () => onOpen(false)),
+        ]),
+      ]),
+    ));
+  }
 }
 
 class _ExecutiveDecisionList extends ConsumerStatefulWidget {

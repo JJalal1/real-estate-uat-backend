@@ -216,22 +216,25 @@ class PropertySaiQuote {
     final historicalFixed = policy.hasHistoricalFixedTerms;
     final fixed = fixedAmount != null && !historicalFixed;
     final amount = fixedAmount ?? 0;
+    final listingPurpose = purpose ?? policy.purpose ?? 'sale';
+    final fallbackRate = menuSelection && !keepConfiguredShare
+        ? listingSaiFallbackRate(listingPurpose)
+        : policy.effectiveFixedRate;
     if (!basis.isFinite || basis <= 0) return null;
     if (fixed ? !amount.isFinite || amount < 0 : !requestedRate.isFinite || requestedRate < 0 || requestedRate > 100) return null;
     final fallback = historicalFixed || (fixed ? amount == 0 : requestedRate == 0);
-    final rate = fallback ? (menuSelection && !keepConfiguredShare ? 0.5 : policy.effectiveFixedRate) : (fixed ? 0.0 : requestedRate);
+    final rate = fallback ? fallbackRate : (fixed ? 0.0 : requestedRate);
     final policyShare = menuSelection && !keepConfiguredShare ? (fallback ? 100.0 : 10.0)
         : fallback ? policy.fallbackPlatformSharePercent : policy.professionalPlatformSharePercent;
     final share = historicalFixed || keepConfiguredShare ? policy.platformSharePercent ?? policyShare : policyShare;
     if (rate == null || !rate.isFinite || share == null || !share.isFinite || share < 0 || share > 100) return null;
-    final listingPurpose = purpose ?? policy.purpose ?? 'sale';
     if (menuSelection && !keepConfiguredShare &&
         !listingSaiChoices(listingPurpose, fixed, basis, policy.brokerMaxRatePercent).contains(fixed ? amount : requestedRate)) {
       return null;
     }
     final validation = validatePropertySaiInput(purpose: listingPurpose, fixed: fixed,
         value: (fixed ? amount : rate).toString(), basis: basis,
-        policyMaximumPercent: policy.brokerMaxRatePercent, zeroFallbackRate: menuSelection && !keepConfiguredShare ? 0.5 : policy.effectiveFixedRate);
+        policyMaximumPercent: policy.brokerMaxRatePercent, zeroFallbackRate: fallbackRate);
     if (validation != null) return null;
     double money(double value) => (value * 100).round() / 100;
     final total = fixed && !fallback ? money(amount) : money(basis * rate / 100);
@@ -239,6 +242,8 @@ class PropertySaiQuote {
     return PropertySaiQuote(rate, total, platform, money(total - platform), fallback, share);
   }
 }
+
+double listingSaiFallbackRate(String purpose) => purpose == 'rent' ? 20.0 : 0.5;
 
 double? maximumPropertySaiPercent(String purpose, double? policyMaximumPercent) {
   final hardLimit = switch (purpose) {'sale' => 5.0, 'rent' => 100.0, _ => null};

@@ -53,9 +53,7 @@ class PropertySaiPolicyAcceptanceTest extends TestCase
             ->postJson("/api/properties/{$property->id}/conversation")->assertCreated()->json('data.id');
         $dealId = $this->withHeaders($headers)->postJson("/api/broker/customers/$threadId/completed-deal", [
             'basis_amount' => 80_000_000,
-        ])->assertCreated()->assertJsonPath('data.status', 'pending_customer')->json('data.id');
-        $this->assertDatabaseMissing('property_deal_financial_terms', ['broker_deal_outcome_id' => $dealId]);
-        $this->withHeaders($buyerHeaders)->postJson("/api/broker/deals/$dealId/decision", ['confirmed'=>true])->assertOk();
+        ])->assertCreated()->assertJsonPath('data.status', 'confirmed')->json('data.id');
         $this->assertDatabaseHas('property_deal_financial_terms', [
             'broker_deal_outcome_id' => $dealId,
             'advertiser_user_id' => $owner->id,
@@ -461,7 +459,7 @@ class PropertySaiPolicyAcceptanceTest extends TestCase
                         ->assertJsonPath('data.sai_management.platform_share_percent', $rate === 0 ? 100 : 10);
                     $term = $sai->assertReadyForSubmission($property->fresh(), $owner);
                     $amounts = $sai->calculateSaiAmount($term, 10000);
-                    $this->assertSame($rate === 0 ? 50.0 : $rate * 10.0, $amounts['platform_share']);
+                    $this->assertSame($rate === 0 ? ($purpose === 'rent' ? 2000.0 : 50.0) : $rate * 10.0, $amounts['platform_share']);
                     $this->assertSame($rate === 0 ? 0.0 : $rate * 90.0, $amounts['broker_share']);
                 }
             }
@@ -476,11 +474,11 @@ class PropertySaiPolicyAcceptanceTest extends TestCase
         $url = "/api/properties/{$property->id}";
         $this->withHeaders($headers)->putJson("$url/sai", [
             'sai_policy_version'=>2,'sai_choice_basis'=>'rent|YER|40000.00','sai_amount_type'=>'fixed','fixed_sai_amount'=>0,
-        ])->assertOk()->assertJsonPath('data.sai_management.sai_rate_percent',0.5);
+        ])->assertOk()->assertJsonPath('data.sai_management.sai_rate_percent',20);
         $property->refresh()->update(['status'=>'published','review_status'=>'approved','published_at'=>now()]);
         foreach (["$url/sai", $url] as $endpoint) {
             $this->getJson($endpoint)->assertOk()->assertJsonPath('data.sai.amount_type','fixed')
-                ->assertJsonPath('data.sai.fixed_amount',200)->assertJsonPath('data.sai.currency','YER')
+                ->assertJsonPath('data.sai.fixed_amount',8000)->assertJsonPath('data.sai.currency','YER')
                 ->assertJsonPath('data.sai.rate_percent',null);
         }
     }

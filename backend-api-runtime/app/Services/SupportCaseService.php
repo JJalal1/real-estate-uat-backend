@@ -2,6 +2,7 @@
 namespace App\Services;
 
 use App\Models\SupportCase;
+use App\Models\PropertyPlatformReceivable;
 use App\Models\SupportCaseEvent;
 use App\Models\SupportCaseMessage;
 use App\Models\SupportTask;
@@ -99,6 +100,40 @@ class SupportCaseService
         });
     }
 
+    /** Opens the customer conversation while the caller holds the exact follow-up task lock. */
+    public function receivableConversation(PropertyPlatformReceivable $due, SupportTask $task, string $message): SupportCase
+    {
+        $existing = SupportCase::query()->where('review_task_id', $task->id)
+            ->where('target_type', ReceivableFollowUpService::SOURCE_TYPE)->where('target_id', $due->id)->first();
+        if ($existing) return $existing;
+
+        $debtor = $due->debtor ?? $due->advertiser;
+        $case = SupportCase::query()->create([
+            'reference' => $this->reference(),
+            'kind' => 'support_ticket',
+            'channel' => 'human',
+            'requester_user_id' => $due->debtorId(),
+            'requester_name_snapshot' => $debtor?->name,
+            'requester_email_snapshot' => $debtor?->email,
+            'subject' => 'متابعة مستحق '.$due->reference,
+            'description' => $message,
+            'target_type' => ReceivableFollowUpService::SOURCE_TYPE,
+            'target_id' => $due->id,
+            'context_property_id' => $due->property_id,
+            'review_task_id' => $task->id,
+            'status' => $task->assigned_to_user_id ? 'in_progress' : 'open',
+            'priority' => 'normal',
+            'assigned_to_user_id' => $task->assigned_to_user_id,
+            'assigned_to_name_snapshot' => $task->assigned_to_name_snapshot,
+            'sla_due_at' => $task->sla_due_at ?? now()->addHour(),
+            'last_activity_at' => now(),
+        ]);
+        $this->message($case, null, 'system', false, $message);
+        $this->event($case, null, 'created', null, $case->status, ['receivable_id' => $due->id, 'task_id' => $task->id]);
+
+        return $case;
+    }
+
     private function notifyRequesterMessage(SupportCase $case, User $requester, SupportCaseMessage $message): void
     {
         if ($case->channel === 'assistant' || !$case->visibleToRequester()) return;
@@ -109,6 +144,7 @@ class SupportCaseService
                 ->where('source_id', $case->id)->first();
         if (!$task?->support_team_id) return;
 
+        if ($task->source_type === ReceivableFollowUpService::SOURCE_TYPE && !$task->assigned_to_user_id) return;
         $eligible = app(SupportTeamRoutingService::class)->eligibleAgents($task->source_type)
             ->where('team.id', $task->support_team_id);
         if ($task->assigned_to_user_id) {
@@ -136,6 +172,7 @@ class SupportCaseService
         $this->assertOpen($case);
         return DB::transaction(function () use ($actor,$case,$request): SupportCase {
             $locked=SupportCase::query()->lockForUpdate()->findOrFail($case->id);
+            $this->assertReceivableConversationStaff($locked, $actor);
             $this->assertOpen($locked);
             $from=$locked->status;
             $locked->forceFill([
@@ -150,10 +187,11 @@ class SupportCaseService
         });
     }
 
-    public function staffReply(User $actor, SupportCase $case, string $body, Request $request, ?string $clientKey = null): SupportCase
+    public function staffReply(User $actor, SupportCase $case, string $body, Request $request, ?string $clientKey = null, bool $notify = true): SupportCase
     {
-        return DB::transaction(function () use ($actor,$case,$body,$request,$clientKey): SupportCase {
+        return DB::transaction(function () use ($actor,$case,$body,$request,$clientKey,$notify): SupportCase {
             $locked=SupportCase::query()->lockForUpdate()->findOrFail($case->id);
+            $this->assertReceivableConversationStaff($locked, $actor);
             if ($this->sentMessage($locked, $actor, $clientKey, $body)) return $locked;
             $this->assertOpen($locked);
             $from=$locked->status;
@@ -168,7 +206,7 @@ class SupportCaseService
             $locked->forceFill($changes)->save();
             $this->event($locked,$actor,'staff_replied',$from,$locked->status);
             $this->audit->record($actor,'support.case_replied',$locked,['reference'=>$locked->reference],$request,$locked->requester_user_id);
-            if($locked->requester_user_id){$this->notifications->create((int)$locked->requester_user_id,'support_reply','رد جديد من الدعم','افتح محادثة الدعم للاطلاع على الرد.','support_case',$locked->id,['reference'=>$locked->reference,'message_id'=>$message->id]);}
+            if($notify && $locked->requester_user_id){$this->notifications->create((int)$locked->requester_user_id,'support_reply','رد جديد من الدعم','افتح محادثة الدعم للاطلاع على الرد.','support_case',$locked->id,['reference'=>$locked->reference,'message_id'=>$message->id]);}
             return $this->projected($locked->fresh());
         });
     }
@@ -187,6 +225,7 @@ class SupportCaseService
 
     public function setStatus(User $actor, SupportCase $case, string $status, Request $request, ?string $decisionNote = null): SupportCase
     {
+        $this->assertGenericCaseWorkflow($case);
         if (!in_array($status,['open','in_progress','waiting_requester','resolved','dismissed'],true)) abort(422,'Unsupported support status.');
         if (in_array($case->status,self::CLOSED_STATUSES,true)) throw new ConflictHttpException('Closed support cases cannot be reopened in Stage 10.');
 
@@ -217,6 +256,7 @@ class SupportCaseService
 
     public function reopen(User $actor, SupportCase $case, string $reason, Request $request): SupportCase
     {
+        $this->assertGenericCaseWorkflow($case);
         if (! in_array($case->status,self::CLOSED_STATUSES,true)) throw new ConflictHttpException('Only closed support cases can be reopened.');
         return DB::transaction(function()use($actor,$case,$reason,$request): SupportCase {
             $locked=SupportCase::query()->lockForUpdate()->findOrFail($case->id);
@@ -235,6 +275,7 @@ class SupportCaseService
 
     public function assign(User $actor, SupportCase $case, User $assignee, Request $request): SupportCase
     {
+        $this->assertGenericCaseWorkflow($case);
         if (!$assignee->hasPermission('support.handle_reports') && !$assignee->hasPermission('support.manage')) abort(422,'Assignee does not have support handling permission.');
         return DB::transaction(function () use ($actor,$case,$assignee,$request): SupportCase {
             $locked=SupportCase::query()->lockForUpdate()->findOrFail($case->id);
@@ -252,6 +293,7 @@ class SupportCaseService
 
     public function escalate(User $actor, SupportCase $case, string $reason, Request $request): SupportCase
     {
+        $this->assertGenericCaseWorkflow($case);
         $this->assertOpen($case);
         return DB::transaction(function () use ($actor,$case,$reason,$request): SupportCase {
             $locked=SupportCase::query()->lockForUpdate()->findOrFail($case->id);
@@ -278,6 +320,7 @@ class SupportCaseService
     {
         $ids=SupportCase::query()
             ->where(fn ($case) => $case->where('kind', '<>', 'report')->orWhereNotNull('report_contacted_at'))
+            ->where(fn ($case) => $case->whereNull('target_type')->orWhere('target_type', '<>', ReceivableFollowUpService::SOURCE_TYPE))
             ->whereIn('status',['open','in_progress'])
             ->where(fn ($cases) => $cases->whereNull('channel')->orWhere('channel', '!=', 'assistant'))
             ->whereNull('escalated_at')
@@ -349,6 +392,20 @@ class SupportCaseService
     private function assertOpen(SupportCase $case): void
     {
         if (in_array($case->status,self::CLOSED_STATUSES,true)) throw new ConflictHttpException('Support case is closed.');
+    }
+
+    private function assertGenericCaseWorkflow(SupportCase $case): void
+    {
+        abort_if($case->target_type === ReceivableFollowUpService::SOURCE_TYPE, 409, 'يُدار هذا المستحق من مهمة المتابعة المرتبطة.');
+    }
+
+    private function assertReceivableConversationStaff(SupportCase $case, User $actor): void
+    {
+        if ($case->target_type !== ReceivableFollowUpService::SOURCE_TYPE) return;
+        abort_unless((int) $case->assigned_to_user_id === (int) $actor->id
+            && SupportTask::query()->whereKey($case->review_task_id)->where('source_type', ReceivableFollowUpService::SOURCE_TYPE)
+                ->where('source_id', $case->target_id)->where('assigned_to_user_id', $actor->id)->whereNotNull('claimed_at')
+                ->whereIn('status', SupportTaskService::ACTIVE_STATUSES)->exists(), 403);
     }
 
     private function reference(): string

@@ -12,7 +12,7 @@ class PropertyPlatformReceivable extends Model
 
     protected $fillable = [
         'reference','deal_financial_term_id','property_id','advertiser_user_id','amount_total','amount_paid',
-        'currency','status','confirmed_direct_at','due_at','paid_at',
+        'currency','status','confirmed_direct_at','due_at','paid_at','debtor_user_id','debtor_role',
     ];
 
     protected function casts(): array
@@ -23,7 +23,39 @@ class PropertyPlatformReceivable extends Model
     }
 
     public function advertiser(): BelongsTo { return $this->belongsTo(User::class, 'advertiser_user_id'); }
+    public function debtor(): BelongsTo { return $this->belongsTo(User::class, 'debtor_user_id'); }
     public function financialTerm(): BelongsTo { return $this->belongsTo(PropertyDealFinancialTerm::class, 'deal_financial_term_id'); }
+
+    public function debtorId(): int
+    {
+        return (int) ($this->debtor_user_id ?? $this->advertiser_user_id);
+    }
+
+    public function debtorRole(): string
+    {
+        return $this->debtor_role ?? 'broker';
+    }
+
+    public function ledgerAccount(): string
+    {
+        return $this->debtorRole() === 'broker' ? 'advertiser_receivable' : 'customer_receivable';
+    }
+
+    public function scopeOwedBy(Builder $query, int $userId): Builder
+    {
+        $debtor = $this->qualifyColumn('debtor_user_id');
+        $advertiser = $this->qualifyColumn('advertiser_user_id');
+
+        return $query->where(function (Builder $debtors) use ($userId, $debtor, $advertiser): void {
+            $debtors->where($debtor, $userId)
+                ->orWhere(fn (Builder $historical) => $historical->whereNull($debtor)->where($advertiser, $userId));
+        });
+    }
+
+    public function scopeBrokerDebts(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $debtors) => $debtors->where('debtor_role', 'broker')->orWhereNull('debtor_role'));
+    }
 
     public function scopeOutstanding(Builder $query): Builder
     {

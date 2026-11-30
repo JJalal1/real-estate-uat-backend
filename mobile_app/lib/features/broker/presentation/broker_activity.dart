@@ -32,11 +32,13 @@ Future<bool> reportBrokerDeal(
 }) async {
   final scope = ref.read(accountRequestScopeProvider);
   final repository = ref.read(propertyRepositoryProvider);
+  final broker = ref.read(brokerRepositoryProvider);
   final amount = await showActorDialog<_DealAmount>(
     context: context,
     ref: ref,
     builder: (_) => _BrokerDealAmountDialog(
       loadProperty: propertyId == null ? null : () => repository.details(propertyId),
+      loadQuote: (amount) => broker.previewDeal(threadId, amount: amount),
     ),
   );
   if (amount == null || !context.mounted || !scope.isCurrent) return false;
@@ -69,8 +71,9 @@ class _DealAmount {
 }
 
 class _BrokerDealAmountDialog extends StatefulWidget {
-  const _BrokerDealAmountDialog({required this.loadProperty});
+  const _BrokerDealAmountDialog({required this.loadProperty, required this.loadQuote});
   final Future<PropertyDetails> Function()? loadProperty;
+  final Future<BrokerDeal> Function(double?) loadQuote;
 
   @override
   State<_BrokerDealAmountDialog> createState() => _BrokerDealAmountDialogState();
@@ -79,12 +82,71 @@ class _BrokerDealAmountDialog extends StatefulWidget {
 class _BrokerDealAmountDialogState extends State<_BrokerDealAmountDialog> {
   _DealPriceChoice? _choice;
   Future<PropertyDetails>? _property;
+  BrokerDeal? _quote;
+  Object? _quoteError;
+  Timer? _quoteTimer;
+  int _quoteRevision = 0;
+  bool _loadingQuote = false;
   String _raw = '';
 
-  void _choose(_DealPriceChoice? choice) => setState(() {
+  @override
+  void initState() {
+    super.initState();
+    _property = widget.loadProperty?.call();
+  }
+
+  @override
+  void dispose() {
+    _quoteTimer?.cancel();
+    super.dispose();
+  }
+
+  double? get _amount {
+    final amount = _brokerAmount(_raw);
+    return amount != null && amount > 0 && amount <= 9999999999999 &&
+            (amount * 100).round() > 0
+        ? amount
+        : null;
+  }
+
+  void _choose(_DealPriceChoice? choice) {
     _choice = choice;
-    if (choice == _DealPriceChoice.manual) _property ??= widget.loadProperty?.call();
-  });
+    _refreshQuote();
+  }
+
+  void _refreshQuote({bool debounce = false}) {
+    _quoteTimer?.cancel();
+    final revision = ++_quoteRevision;
+    final amount = _choice == _DealPriceChoice.manual ? _amount : null;
+    final ready = _choice == _DealPriceChoice.advertised || amount != null;
+    setState(() {
+      _quote = null;
+      _quoteError = null;
+      _loadingQuote = ready;
+    });
+    if (!ready) return;
+    Future<void> load() async {
+      try {
+        final quote = await widget.loadQuote(amount);
+        if (!mounted || revision != _quoteRevision) return;
+        setState(() {
+          _quote = quote;
+          _loadingQuote = false;
+        });
+      } catch (error) {
+        if (!mounted || revision != _quoteRevision) return;
+        setState(() {
+          _quoteError = error;
+          _loadingQuote = false;
+        });
+      }
+    }
+    if (debounce) {
+      _quoteTimer = Timer(const Duration(milliseconds: 240), load);
+    } else {
+      unawaited(load());
+    }
+  }
 
   double? _advertisedPrice(PropertyDetails? property) {
     if (property == null) return null;
@@ -100,22 +162,23 @@ class _BrokerDealAmountDialogState extends State<_BrokerDealAmountDialog> {
     builder: (context, snapshot) {
       final enteringAmount = _choice == _DealPriceChoice.manual;
       final property = snapshot.data;
-      final advertised = _advertisedPrice(property);
-      final amount = _brokerAmount(_raw);
-      final amountValid = amount != null &&
-          amount > 0 && amount <= 9999999999999 && (amount * 100).round() > 0;
-      final canSubmit = _choice == _DealPriceChoice.advertised ||
-          (enteringAmount && advertised != null && advertised > 0 && amountValid);
-      final priceLabel = property?.purpose == 'sale' && property?.editablePrice != property?.price
-          ? 'سعر الإعلان دون السعي'
-          : 'السعر المعروض';
+      final quote = _quote;
+      final advertised = quote?.listingPrice ?? _advertisedPrice(property);
+      final currency = quote?.listingCurrency ?? property?.currency;
+      final propertyTitle = quote?.propertyTitle ?? property?.title;
+      final purpose = quote?.transactionType ?? property?.purpose;
+      final theme = Theme.of(context);
+      final scheme = theme.colorScheme;
 
       return AlertDialog(
-        title: const Text('مبلغ الصفقة'),
+        title: Text('مبلغ الصفقة', textAlign: TextAlign.center,
+            style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (propertyTitle != null)
+                Chip(label: Text(propertyTitle), backgroundColor: scheme.surfaceContainerHigh),
               RadioListTile<_DealPriceChoice>(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('بنفس السعر المعروض'),
@@ -128,47 +191,93 @@ class _BrokerDealAmountDialogState extends State<_BrokerDealAmountDialog> {
                 title: const Text('إدخال المبلغ'),
                 value: _DealPriceChoice.manual,
                 groupValue: _choice,
-                onChanged: widget.loadProperty == null ? null : _choose,
+                onChanged: _choose,
               ),
               if (enteringAmount) ...[
-                if (snapshot.hasError)
-                  TextButton(
-                    onPressed: () => setState(() => _property = widget.loadProperty?.call()),
-                    child: const Text('إعادة محاولة تحميل السعر المعروض'),
-                  )
-                else if (advertised == null)
-                  const LinearProgressIndicator()
-                else if (advertised <= 0)
-                  const Text('أضف سعر الإعلان قبل تسجيل الصفقة.')
-                else
-                  TextFormField(
-                    initialValue: _raw,
-                    onChanged: (value) => setState(() => _raw = value),
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(
-                      labelText: property?.purpose == 'rent' ? 'الإيجار الشهري' : 'المبلغ',
-                      helperText: '$priceLabel: ${brokerMoney(advertised, property!.currency)}',
-                      errorText: _raw.trim().isNotEmpty && !amountValid
-                          ? 'أدخل مبلغًا صحيحًا.'
-                          : null,
-                    ),
+                TextFormField(
+                  initialValue: _raw,
+                  onChanged: (value) {
+                    _raw = value;
+                    _refreshQuote(debounce: true);
+                  },
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: purpose == 'rent' ? 'الإيجار الشهري' : 'مبلغ البيع',
+                    errorText: _raw.trim().isNotEmpty && _amount == null
+                        ? 'أدخل مبلغًا صحيحًا.'
+                        : null,
                   ),
+                ),
+                if (advertised != null && currency != null) ...[
+                  const SizedBox(height: 8),
+                  Text('السعر المعروض ${moneyLabel(advertised, currency)}',
+                      style: TextStyle(color: scheme.onSurfaceVariant)),
+                ],
+              ],
+              if (_loadingQuote) ...[
+                const SizedBox(height: 12),
+                const LinearProgressIndicator(),
+              ],
+              if (_quoteError != null) ...[
+                const SizedBox(height: 10),
+                Text(friendlyApiError(_quoteError!), textAlign: TextAlign.center),
+                TextButton(onPressed: _refreshQuote, child: const Text('إعادة المحاولة')),
+              ],
+              if (quote != null) ...[
+                const Divider(height: 24),
+                _QuoteAmounts(quote: quote),
               ],
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          AppButton(label: 'إلغاء', style: AppButtonStyle.outlined, onPressed: () => Navigator.pop(context)),
           AppButton(
             label: 'تسجيل الصفقة',
-            onPressed: canSubmit
-                ? () => Navigator.pop(context, _DealAmount(enteringAmount ? amount : null))
+            onPressed: quote != null
+                ? () => Navigator.pop(context, _DealAmount(enteringAmount ? _amount : null))
                 : null,
           ),
         ],
       );
     },
   );
+}
+
+class _QuoteAmounts extends StatelessWidget {
+  const _QuoteAmounts({required this.quote});
+  final BrokerDeal quote;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final currency = quote.saiCurrency ?? quote.currency;
+    final debtor = quote.debtorLabel;
+    return Column(children: [
+      Container(
+        decoration: BoxDecoration(
+          color: scheme.primaryContainer,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Column(children: [
+          if (quote.saiRatePercent != null && quote.saiRatePercent! > 0)
+            _DealResultRow('نسبة السعي', '${formatMoneyAmount(quote.saiRatePercent!)}%'),
+          if (quote.saiAmount != null)
+            _DealResultRow('إجمالي السعي', moneyLabel(quote.saiAmount!, currency)),
+          if (quote.advertiserSaiShareAmount != null && quote.advertiserSaiShareAmount! > 0)
+            _DealResultRow('حصة الدلال', moneyLabel(quote.advertiserSaiShareAmount!, currency)),
+          if (quote.platformShareAmount != null)
+            _DealResultRow(debtor == 'الدلال' ? 'حصة المنصة' : 'مستحق المنصة',
+                moneyLabel(quote.platformShareAmount!, currency)),
+        ]),
+      ),
+      if (debtor != null) ...[
+        const SizedBox(height: 4),
+        Text('مستحق المنصة على $debtor', style: TextStyle(color: scheme.onSurfaceVariant)),
+      ],
+    ]);
+  }
 }
 
 Future<BrokerDeal?> _reportWithSaiConsent(BuildContext context, WidgetRef ref, AccountRequestScope scope, int threadId, double? amount) async {
@@ -428,12 +537,62 @@ class _BrokerDealScreenState extends ConsumerState<BrokerDealScreen> {
       AppButton(label: 'متابعة مراجعة الدعم', onPressed: () => _openSupport(deal)),
   ];
 
+  void _openReceivable(int id) {
+    final router = GoRouter.of(context);
+    if (widget._inDialog) Navigator.of(context).pop();
+    router.push('/finance/receivables/$id');
+  }
+
+  Widget _platformDue(BrokerDeal deal) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final debtor = deal.debtorLabel;
+    final id = deal.receivableId;
+    final dueStatus = switch (deal.platformDueStatus) {
+      'paid' || 'settled' => 'تم سداد المستحق',
+      'pending_review' => 'إثبات السداد قيد التحقق',
+      'pending_payment' => 'بانتظار السداد',
+      _ => null,
+    };
+    return BrokerPanel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('مستحق المنصة',
+          style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+      const Divider(),
+      _DealResultRow(
+        debtor == null ? 'المبلغ' : 'على $debtor',
+        moneyLabel(deal.platformShareAmount!, deal.saiCurrency ?? deal.currency),
+      ),
+      if (dueStatus != null)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Chip(
+            label: Text(dueStatus),
+            backgroundColor: deal.platformDueStatus == 'pending_payment' &&
+                    theme.brightness == Brightness.light
+                ? const Color(0xFFFFEDD5)
+                : scheme.primaryContainer,
+          ),
+        ),
+      if (id != null && deal.platformDueStatus == 'pending_payment')
+        AppButton(
+          label: 'الانتقال للسداد',
+          expand: true,
+          onPressed: () => _openReceivable(id),
+        ),
+    ]));
+  }
+
   Widget _resultDetails(BrokerDeal deal) {
     final viewer = ref.watch(authControllerProvider.select((state) => state.asData?.value?.id));
     final scheme = Theme.of(context).colorScheme;
     final localizations = MaterialLocalizations.of(context);
     final rate = deal.saiRatePercent;
     final confirmedAt = deal.confirmedAt;
+    final resultStatus = switch ((deal.status, deal.transactionType)) {
+      ('confirmed', 'rent') => 'صفقة إيجار مؤكدة',
+      ('confirmed', 'sale') => 'صفقة بيع مؤكدة',
+      _ => deal.statusLabel,
+    };
     final payment = switch (deal.saiPaymentStatus) {
       'confirmed' => 'تم تأكيد الدفع',
       'waiting_payment' => 'بانتظار الدفع',
@@ -444,25 +603,28 @@ class _BrokerDealScreenState extends ConsumerState<BrokerDealScreen> {
     };
 
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(deal.propertyTitle, style: Theme.of(context).textTheme.titleMedium),
+      Text(deal.propertyTitle,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
       const SizedBox(height: 4),
       Text(deal.otherPartyName(viewer)),
       const SizedBox(height: 8),
       Align(alignment: AlignmentDirectional.centerStart, child: DecoratedBox(
         decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: BorderRadius.circular(8)),
         child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          child: Text(deal.statusLabel, style: TextStyle(color: scheme.onPrimaryContainer, fontWeight: FontWeight.w600))),
+          child: Text(resultStatus,
+            style: TextStyle(color: scheme.onPrimaryContainer, fontWeight: FontWeight.w700))),
       )),
       const SizedBox(height: 12),
+      const Divider(height: 1),
       _DealResultRow('سعر الإعلان', _resultMoney(deal.listingPrice, deal.listingCurrency, localizations)),
-      _DealResultRow('السعر المتفق عليه', _resultMoney(deal.amount > 0 ? deal.amount : null, deal.currency, localizations)),
+      _DealResultRow(deal.transactionType == 'rent' ? 'الإيجار الشهري المسجل' : 'السعر المتفق عليه',
+          _resultMoney(deal.amount > 0 ? deal.amount : null, deal.currency, localizations)),
       if (deal.saiAmount != null && deal.saiCurrency?.isNotEmpty == true)
         _DealResultRow('مبلغ السعي', _resultMoney(deal.saiAmount, deal.saiCurrency, localizations)),
       if (rate != null) _DealResultRow('نسبة السعي', '${_resultNumber(rate, localizations)}%'),
       if (payment != null) _DealResultRow('حالة دفع السعي', payment),
       if (deal.status == 'confirmed' && confirmedAt != null)
         _DealResultRow('تاريخ التأكيد', localizations.formatCompactDate(confirmedAt.toLocal())),
-      ..._actions(deal),
     ]);
   }
 
@@ -498,18 +660,28 @@ class _BrokerDealScreenState extends ConsumerState<BrokerDealScreen> {
       },
       data: (deal) {
         _recordDisplayedDeal(deal);
-        if (widget._inDialog) return _resultDetails(deal);
+        if (widget._inDialog) {
+          return Column(mainAxisSize: MainAxisSize.min, children: [
+            _resultDetails(deal),
+            if ((deal.platformShareAmount ?? 0) > 0) ...[
+              const SizedBox(height: 12),
+              _platformDue(deal),
+            ],
+            ..._actions(deal),
+          ]);
+        }
 
         return ListView(padding: const EdgeInsets.all(16), children: [
-          BrokerPanel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(deal.propertyTitle, style: Theme.of(context).textTheme.titleLarge), const SizedBox(height: 8),
-            Text(deal.statusLabel, style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700)),
-            Text('المعلن: ${deal.advertiserName}'), Text('العميل: ${deal.customerName}'), Text('أساس السعي: ${brokerMoney(deal.amount, deal.currency)}'),
-          ])),
+          BrokerPanel(child: _resultDetails(deal)),
+          if ((deal.platformShareAmount ?? 0) > 0) ...[
+            const SizedBox(height: 12),
+            _platformDue(deal),
+          ],
           const SizedBox(height: 16),
           ..._actions(deal),
           const SizedBox(height: 12),
-          AppButton(label: 'فتح المحادثة', icon: Icons.chat_bubble_outline, onPressed: () => context.push('/messages/${deal.threadId}')),
+          AppButton(label: 'فتح المحادثة', icon: Icons.chat_bubble_outline, style: AppButtonStyle.outlined,
+              onPressed: () => context.push('/messages/${deal.threadId}')),
         ]);
       },
     );

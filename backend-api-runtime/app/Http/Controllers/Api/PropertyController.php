@@ -495,7 +495,8 @@ class PropertyController extends Controller
 
     public function update(Request $request, Property $property): JsonResponse
     {
-        /** @var User $user */$user=$request->user();$this->assertOwner($property,$user);$this->assertAdvertiserCanCreateDraft($user);
+        /** @var User $user */$user=$request->user();$this->assertOwner($property,$user);
+        abort_unless($user->canManageExistingListings() && $user->support_publication_hold_case_id === null, 403);
         if(in_array($property->review_status,['submitted','under_review','rejected_blocked','rejected_duplicate'],true)) abort(409,'This listing cannot be edited in its current review state.');
         $replaceImages=$request->boolean('replace_images');
         $storedPublic=[];$storedPrivate=[];$oldImages=collect();

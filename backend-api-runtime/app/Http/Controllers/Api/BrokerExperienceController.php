@@ -433,12 +433,19 @@ class BrokerExperienceController extends Controller
         return response()->json(['data'=>['updated'=>count($rows),'property_ids'=>array_map(fn ($p) => $p->id,$rows),'state'=>$v['state']]]);
     }
 
+    public function previewDeal(Request $request, MessageThread $thread): JsonResponse
+    {
+        $v=$request->validate(['basis_amount'=>['nullable','numeric','gt:0','max:9999999999999']]);
+        return response()->json(['data'=>$this->deals->preview($this->advertiser($request),$thread,
+            isset($v['basis_amount']) ? (float) $v['basis_amount'] : null)]);
+    }
+
     public function reportDeal(Request $request, MessageThread $thread): JsonResponse
     {
         $v=$request->validate(['basis_amount'=>['nullable','numeric','gt:0','max:9999999999999']]);
         $outcome=$this->deals->report($this->advertiser($request),$thread,isset($v['basis_amount']) ? (float)$v['basis_amount'] : null,$request);
-        $status = $this->platformDuesForDeals((int) $request->user()->id, [$outcome->id])[$outcome->id] ?? null;
-        return response()->json(['data'=>$this->outcomeData($outcome,$request->user(),$status)],201);
+        $due = $this->platformDuesForDeals((int) $request->user()->id, [$outcome->id])[$outcome->id] ?? [];
+        return response()->json(['data'=>$this->outcomeData($outcome,$request->user(),$due) + $this->outcomeFinancialData($outcome)],201);
     }
 
     public function activity(Request $request): JsonResponse
@@ -450,7 +457,7 @@ class BrokerExperienceController extends Controller
         $rows = collect($page->items());
         $statuses = $this->platformDuesForDeals((int) $actor->id, $rows->pluck('id')->all());
         return response()->json(['data'=>$rows->map(fn ($outcome) =>
-            $this->outcomeData($outcome, $actor, $statuses[$outcome->id] ?? null))->values(),
+            $this->outcomeData($outcome, $actor, $statuses[$outcome->id] ?? []))->values(),
             'meta'=>['current_page'=>$page->currentPage(),'last_page'=>$page->lastPage()]]);
     }
 
@@ -458,8 +465,8 @@ class BrokerExperienceController extends Controller
     {
         $actor=$request->user();
         abort_unless(in_array((int)$actor->id,[(int)$outcome->advertiser_user_id,(int)$outcome->customer_user_id],true),404);
-        $status = $this->platformDuesForDeals((int) $actor->id, [$outcome->id])[$outcome->id] ?? null;
-        return response()->json(['data' => $this->outcomeData($outcome, $actor, $status) + $this->outcomeFinancialData($outcome)]);
+        $due = $this->platformDuesForDeals((int) $actor->id, [$outcome->id])[$outcome->id] ?? [];
+        return response()->json(['data' => $this->outcomeData($outcome, $actor, $due) + $this->outcomeFinancialData($outcome)]);
     }
 
     public function viewDeal(Request $request, BrokerDealOutcome $outcome): Response
@@ -488,11 +495,11 @@ class BrokerExperienceController extends Controller
     {
         $actor=$this->advertiser($request);
         $policy = $this->finance->financialSummaryFor($actor);
-        $rows = PropertyPlatformReceivable::query()->where('advertiser_user_id', $actor->id)
+        $rows = PropertyPlatformReceivable::query()->owedBy((int) $actor->id)
             ->outstanding()->with('financialTerm.property')->latest('id')->limit(250)->get();
-        $pending = $this->pendingDuesPayments((int) $actor->id, $rows->pluck('deal_financial_term_id')->all());
+        $pending = $this->pendingDuesPayments($rows->pluck('deal_financial_term_id')->all());
         // Totals cover every due and confirmed payment. The cards contain only outstanding balances.
-        $summary=PropertyPlatformReceivable::query()->where('advertiser_user_id',$actor->id)->groupBy('currency')->select('currency')
+        $summary=PropertyPlatformReceivable::query()->owedBy((int) $actor->id)->groupBy('currency')->select('currency')
             ->selectRaw('SUM(amount_paid) AS paid')
             ->selectRaw("SUM(CASE WHEN status IN ('open','under_review','overdue','disputed') AND amount_total > amount_paid THEN amount_total - amount_paid ELSE 0 END) AS open")
             ->get()->map(fn ($balance) => ['currency'=>$balance->currency,'paid'=>round((float)$balance->paid,2),'open'=>round((float)$balance->open,2)])->values();
@@ -501,35 +508,41 @@ class BrokerExperienceController extends Controller
                 'property_title'=>$r->financialTerm?->property?->title,'transaction_type'=>$r->financialTerm?->transaction_type,
                 'basis_amount'=>$r->financialTerm?->base_amount,'monthly_basis_amount'=>$r->financialTerm?->monthly_basis_amount,
                 'sai_amount'=>$r->financialTerm?->sai_total_amount,
+                'debtor_id'=>$r->debtorId(),'debtor_role'=>$r->debtorRole(),
                 'amount_total'=>$r->amount_total,'amount_paid'=>$r->amount_paid,'remaining_amount'=>round(max(0,$r->amount_total-$r->amount_paid),2),
                 'currency'=>$r->currency,'status'=>$r->status,'due_at'=>$r->due_at?->toIso8601String(),
                 'platform_due_status'=>isset($pending[$r->deal_financial_term_id]) || $r->status === 'under_review'
                     ? 'pending_review' : 'pending_payment'])->values()]]);
     }
 
-    private function platformDuesForDeals(int $advertiserId, array $outcomeIds): array
+    private function platformDuesForDeals(int $viewerId, array $outcomeIds): array
     {
-        $rows = PropertyPlatformReceivable::query()->where('property_platform_receivables.advertiser_user_id', $advertiserId)
+        if ($outcomeIds === []) return [];
+
+        $rows = PropertyPlatformReceivable::query()
             ->join('property_deal_financial_terms as terms', 'terms.id', '=', 'property_platform_receivables.deal_financial_term_id')
             ->whereIn('terms.broker_deal_outcome_id', $outcomeIds)
+            ->where(fn ($parties) => $parties->where('terms.advertiser_user_id', $viewerId)->orWhere('terms.buyer_user_id', $viewerId))
             ->get(['property_platform_receivables.*', 'terms.broker_deal_outcome_id']);
-        $pending = $this->pendingDuesPayments($advertiserId, $rows->pluck('deal_financial_term_id')->all());
+        $pending = $this->pendingDuesPayments($rows->pluck('deal_financial_term_id')->all());
 
         return $rows->mapWithKeys(fn (PropertyPlatformReceivable $due): array => [
-            $due->broker_deal_outcome_id => match (true) {
-                $due->amount_total <= $due->amount_paid => 'paid',
-                $due->status === 'under_review' || isset($pending[$due->deal_financial_term_id]) => 'pending_review',
-                default => 'pending_payment',
-            },
+            $due->broker_deal_outcome_id => [
+                'receivable_id'=>$viewerId === $due->debtorId() ? $due->id : null,'debtor_role'=>$due->debtorRole(),
+                'platform_due_status'=>match (true) {
+                    $due->amount_total <= $due->amount_paid => 'paid',
+                    $due->status === 'under_review' || isset($pending[$due->deal_financial_term_id]) => 'pending_review',
+                    default => 'pending_payment',
+                },
+            ],
         ])->all();
     }
 
-    private function pendingDuesPayments(int $advertiserId, array $termIds): array
+    private function pendingDuesPayments(array $termIds): array
     {
         if ($termIds === []) return [];
 
-        return PropertyPayment::query()->where('payer_user_id', $advertiserId)
-            ->where('mode', 'platform_receivable')->whereIn('deal_financial_term_id', $termIds)
+        return PropertyPayment::query()->where('mode', 'platform_receivable')->whereIn('deal_financial_term_id', $termIds)
             ->whereIn('status', ['proof_submitted', 'under_review'])
             ->distinct()->pluck('deal_financial_term_id')->flip()->all();
     }
@@ -576,7 +589,7 @@ class BrokerExperienceController extends Controller
             ->where('started_by_user_id','<>',$actor->id)->whereHas('participants',fn ($q) => $q->where('user_id',$actor->id));
     }
 
-    private function outcomeData(BrokerDealOutcome $outcome, User $viewer, ?string $platformDueStatus = null): array
+    private function outcomeData(BrokerDealOutcome $outcome, User $viewer, array $due = []): array
     {
         $attentionRevision = (int) $outcome->advertiser_attention_revision;
         $viewRevision = (int) $viewer->id === (int) $outcome->advertiser_user_id
@@ -584,7 +597,8 @@ class BrokerExperienceController extends Controller
         return ['id'=>$outcome->id,'reference'=>$outcome->reference,'property_id'=>$outcome->property_id,
             'advertiser_view_revision'=>$viewRevision,
             'thread_id'=>$outcome->message_thread_id,'advertiser_id'=>$outcome->advertiser_user_id,'customer_id'=>$outcome->customer_user_id,
-            'status'=>$outcome->status,'platform_due_status'=>$platformDueStatus,
+            'status'=>$outcome->status,'platform_due_status'=>$due['platform_due_status'] ?? null,
+            'receivable_id'=>$due['receivable_id'] ?? null,'debtor_role'=>$due['debtor_role'] ?? null,
             'price_confirmation_required'=>$outcome->requiresPriceConfirmation(),
             'transaction_type'=>$outcome->transaction_type,'basis_amount'=>$outcome->basis_amount,'currency'=>$outcome->currency,
             'listing_price'=>$outcome->snapshot['listing_price'] ?? null,'listing_currency'=>$outcome->snapshot['listing_currency'] ?? null,
@@ -618,12 +632,23 @@ class BrokerExperienceController extends Controller
                 ->whereIn('mode', ['platform_sai_only', 'platform_full'])
                 ->orderByRaw("CASE WHEN status = 'confirmed' THEN 0 ELSE 1 END")
                 ->latest('id')->value('status');
+            $customerDue = PropertyPlatformReceivable::query()->where('deal_financial_term_id', $term->id)
+                ->whereIn('debtor_role', ['buyer', 'renter'])->first();
+            if ($customerDue) {
+                $paymentStatus = $customerDue->status === 'paid' ? 'confirmed' : PropertyPayment::query()
+                    ->where('deal_financial_term_id', $term->id)->where('payer_user_id', $customerDue->debtorId())
+                    ->where('mode', 'platform_receivable')->whereNotIn('status', ['cancelled', 'confirmed'])
+                    ->latest('id')->value('status');
+            }
         }
 
         return [
             'sai_amount' => $term->sai_total_amount,
             'sai_currency' => $term->currency,
             'sai_rate_percent' => $rate,
+            'sai_payer' => $term->sai_payer,
+            'platform_share_amount' => (float) $term->platform_share_amount,
+            'advertiser_sai_share_amount' => (float) $term->advertiser_sai_share_amount,
             'sai_payment_status' => $paymentStatus,
         ];
     }

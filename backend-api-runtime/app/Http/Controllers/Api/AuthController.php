@@ -64,7 +64,7 @@ class AuthController extends Controller
                 'account_status'=>User::STATUS_PENDING_VERIFICATION,
             ]);
             $this->access->ensureRegisteredUser($user);
-            $claimed = $this->legacyOwnership->claim($user,$v['legacy_owner_key'] ?? null);
+            $claimed = $user->paymentOnlyRestriction() ? 0 : $this->legacyOwnership->claim($user,$v['legacy_owner_key'] ?? null);
             $token = $this->tokens->issue($user,$request);
             $this->audit->record($user,'auth.registered',$user,['legacy_listings_claimed'=>$claimed],$request,$user->id);
             return compact('user','claimed','token');
@@ -225,7 +225,7 @@ class AuthController extends Controller
                 'last_login_at'=>now(),
             ])->save();
             $this->access->ensureRegisteredUser($user);
-            $claimed=$this->legacyOwnership->claim($user,$v['legacy_owner_key']??null);
+            $claimed = $user->paymentOnlyRestriction() ? 0 : $this->legacyOwnership->claim($user, $v['legacy_owner_key'] ?? null);
             $token=$this->tokens->issue($user,$request);
             $this->audit->record($user,'auth.whatsapp_verified',$user,[
                 'unified_login'=>!array_key_exists('account_type',$v),
@@ -266,7 +266,7 @@ class AuthController extends Controller
         return DB::transaction(function () use ($user,$v,$request): JsonResponse {
             $user=$this->lockAvailableUser($user);
             if (!Hash::check((string)$v['password'],$user->password)) throw ValidationException::withMessages(['login'=>['The login details are incorrect.']]);
-            $claimed = $this->legacyOwnership->claim($user,$v['legacy_owner_key'] ?? null);
+            $claimed = $user->paymentOnlyRestriction() ? 0 : $this->legacyOwnership->claim($user, $v['legacy_owner_key'] ?? null);
             $user->forceFill(['last_login_at'=>now()])->save();
             $this->access->ensureRegisteredUser($user);
             $token = $this->tokens->issue($user,$request);

@@ -238,6 +238,10 @@ class AppNotificationItem {
   int? get agreementId => _asInt(data['agreement_id']);
   int? get rentalContractId => _asInt(data['rental_contract_id']);
   int? get supportTaskId => _asInt(data['task_id']);
+  bool get isReceivableReminder =>
+      type == 'platform_receivable_reminder' && entityType == 'property_platform_receivable';
+  int? get reminderSupportCaseId =>
+      isReceivableReminder ? _asInt(data['support_case_id']) : null;
   bool get isListingReviewDecision => const {
     'listing_duplicate_rejected', 'listing_returned_for_correction', 'listing_rejected',
   }.contains(type) && entityType == 'property' && entityId != null;

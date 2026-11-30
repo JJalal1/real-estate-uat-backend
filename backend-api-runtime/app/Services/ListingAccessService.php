@@ -35,7 +35,9 @@ class ListingAccessService
     public function authorizePublication(User $user, Property $listing, Request $request): void
     {
         abort_if($user->support_publication_hold_case_id !== null, 403, 'النشر موقوف مؤقتًا. راجع الدعم.');
-        abort_unless($user->canCreateListings(), 403);
+        abort_unless($user->canManageExistingListings(), 403);
+        abort_if($listing->first_listed_at === null && $listing->published_at === null && $user->hasPublicationRestriction(),
+            403, 'نشر إعلانات جديدة متوقف. راجع سبب الإيقاف في الإشعارات.');
         abort_if($listing->moderationActions()->where('scope', 'listing')->effective()->exists(), 403,
             'الإعلان موقوف بقرار من الدعم. راجع سبب الإيقاف في الإشعارات.');
         if ($this->isProfessional($user)) return;

@@ -62,6 +62,7 @@ void main() {
       await tester.tap(find.text('إدخال المبلغ'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField), '110000');
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
       await tester.tap(find.text('تسجيل الصفقة')); await tester.pumpAndSettle();
       expect(find.text('إقرار السعي لهذه المحادثة'), findsOneWidget);

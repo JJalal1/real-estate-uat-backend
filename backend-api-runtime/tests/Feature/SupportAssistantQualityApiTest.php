@@ -45,7 +45,7 @@ class SupportAssistantQualityApiTest extends TestCase
         config(['gemini.enabled' => false]);
         [, $headers] = $this->account();
         $zero = $this->open($headers, 'سعي الإيجار ٠٪ على إيجار شهر واحد 200,000. كم حصتي وكم تأخذون؟');
-        $this->assertSplit($zero, '1,000', '100', '1,000', '0');
+        $this->assertSplit($zero, '40,000', '100', '40,000', '0');
         $this->assertStringContainsString('يطبّق التطبيق سعي المنصة', $this->latestBody($zero));
 
         $opened = $this->open($headers, 'كم حصتي من السعي إذا المبلغ مليون والنسبة 20%؟');

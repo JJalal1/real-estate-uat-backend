@@ -982,7 +982,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     return validatePropertySaiInput(
     purpose: _purpose, fixed: _fixedSai, value: _activeSaiInput, basis: _effectivePrice,
     policyMaximumPercent: _displayedSaiPolicy?.brokerMaxRatePercent, currency: _currency,
-    zeroFallbackRate: _preservesHistoricalSai ? _displayedSaiPolicy?.effectiveFixedRate : 0.5,
+    zeroFallbackRate: _preservesHistoricalSai ? _displayedSaiPolicy?.effectiveFixedRate : listingSaiFallbackRate(_purpose),
     );
   }
   String? get _inlineSaiValidation {
@@ -1037,8 +1037,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       return 'السعي ${formatMoneyAmount(_enteredSaiAmount, englishDigits: true)} ${currencyLabel(_currency)}';
     }
     final rate = policy.hasHistoricalFixedTerms || _activeSaiValue == 0
-        ? (_preservesHistoricalSai ? policy.effectiveFixedRate : 0.5) : _enteredSaiRate;
-    return 'السعي ${rate == null ? '—' : formatMoneyAmount(rate, englishDigits: true)}%';
+        ? (_preservesHistoricalSai ? policy.effectiveFixedRate : listingSaiFallbackRate(_purpose)) : _enteredSaiRate;
+    final label = _activeSaiValue == 0 && !_preservesHistoricalSai
+        ? 'مستحق المنصة' : 'السعي';
+    return '$label ${rate == null ? '—' : formatMoneyAmount(rate, englishDigits: true)}%';
   }
   Map<String, dynamic> get _schemaContext => {'type': _type, 'purpose': _purpose, 'unit_occupies_entire_floor': _wholeFloor, 'sai_amount_type': _saiAmountType};
   bool _applies(String key) => DynamicPropertySchema.applies(key, _schemaContext);

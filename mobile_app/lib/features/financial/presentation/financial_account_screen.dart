@@ -1,9 +1,10 @@
-import '../../../core/formatters/money.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/widgets/app_components.dart';
 import '../data/financial_repository.dart';
 import '../domain/financial_models.dart';
 import 'deal_financial_screen.dart';
@@ -12,16 +13,35 @@ import '../../account/presentation/actor_scoped_page.dart';
 import '../../account/data/account_request_scope.dart';
 
 class FinancialAccountScreen extends StatelessWidget {
-  const FinancialAccountScreen({this.showAccountSummary = true, super.key});
+  const FinancialAccountScreen({
+    this.showAccountSummary = true,
+    this.platformDuesOnly = false,
+    this.showDuesEntry = false,
+    super.key,
+  });
   final bool showAccountSummary;
+  final bool platformDuesOnly;
+  final bool showDuesEntry;
   @override
-  Widget build(BuildContext context) => ActorBoundPage(title: 'الحساب المالي',
-    builder: (_) => _FinancialAccountPage(showAccountSummary: showAccountSummary));
+  Widget build(BuildContext context) => ActorBoundPage(
+    title: platformDuesOnly ? 'مستحقات المنصة' : 'الحساب المالي',
+    builder: (_) => _FinancialAccountPage(
+      showAccountSummary: showAccountSummary,
+      platformDuesOnly: platformDuesOnly,
+      showDuesEntry: showDuesEntry,
+    ),
+  );
 }
 
 class _FinancialAccountPage extends ConsumerStatefulWidget {
-  const _FinancialAccountPage({required this.showAccountSummary});
+  const _FinancialAccountPage({
+    required this.showAccountSummary,
+    required this.platformDuesOnly,
+    required this.showDuesEntry,
+  });
   final bool showAccountSummary;
+  final bool platformDuesOnly;
+  final bool showDuesEntry;
   @override
   ConsumerState<_FinancialAccountPage> createState() =>
       _FinancialAccountScreenState();
@@ -52,10 +72,14 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
     }
     try {
       final repo = ref.read(financialRepositoryProvider);
-      final payments = await repo.paymentsMine();
+      final payments = widget.platformDuesOnly
+          ? const <FinancialPayment>[]
+          : await repo.paymentsMine();
       if (!_valid) return;
       final account =
-          widget.showAccountSummary ? await repo.advertiserAccount() : null;
+          widget.showAccountSummary || widget.platformDuesOnly
+              ? await repo.advertiserAccount()
+              : null;
       if (!_valid) return;
       setState(() {
         _payments = payments;
@@ -76,9 +100,12 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(
-          title:
-              Text(widget.showAccountSummary ? 'الحساب المالي' : 'مدفوعاتي'),
+        backgroundColor: widget.platformDuesOnly && Theme.of(context).brightness == Brightness.light
+            ? const Color(0xFFF0F3F9)
+            : null,
+        appBar: AppAppBar(
+          title: widget.platformDuesOnly ? 'مستحقات المنصة'
+              : widget.showAccountSummary ? 'الحساب المالي' : 'مدفوعاتي',
           actions: [
             IconButton(
                 onPressed: _loading ? null : _load,
@@ -89,9 +116,95 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
             ? const Center(child: CircularProgressIndicator())
             : _error != null
                 ? _Error(message: _error!, retry: _load)
-                : RefreshIndicator(onRefresh: _load, child: _body()),
+                : RefreshIndicator(onRefresh: _load,
+                    child: widget.platformDuesOnly ? _platformDues() : _body()),
       ),
     );
+  }
+
+  Widget _platformDues() {
+    final items = _account?.receivables ?? const [];
+    final lastOpenDeal = items.where((row) =>
+        _int(row['broker_deal_outcome_id']) > 0 &&
+        const {'buyer', 'renter'}.contains(row['debtor_role']) &&
+        !const {'paid', 'waived', 'cancelled'}.contains(row['status'])).firstOrNull;
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (lastOpenDeal != null) ...[
+          AppSurface(
+            selected: true,
+            child: Row(children: [
+              Icon(Icons.notifications_none_outlined,
+                  color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 8),
+              const Expanded(child: Text('سجّل المعلن صفقة مرتبطة بك')),
+              TextButton(onPressed: () => context.push(
+                  '/broker/deals/${lastOpenDeal['broker_deal_outcome_id']}'),
+                  child: const Text('عرض الصفقة')),
+            ]),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (items.isEmpty) _empty('لا توجد مستحقات منصة مفتوحة أو سابقة.'),
+        for (final item in items) ...[
+          _platformDueCard(item),
+          const SizedBox(height: 12),
+        ],
+      ],
+    );
+  }
+
+  Widget _platformDueCard(Map<String, dynamic> row) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final id = _int(row['id']);
+    final currency = '${row['currency'] ?? 'YER'}';
+    final amount = _number(row['remaining_amount'] ??
+        (_number(row['amount_total']) - _number(row['amount_paid'])));
+    final purpose = row['transaction_type'];
+    final underReview = row['status'] == 'under_review';
+    final payable = id > 0 && amount > 0 && !underReview &&
+        !const {'paid', 'waived', 'cancelled'}.contains(row['status']);
+    return AppSurface(child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('${row['property_title'] ?? 'مستحق المنصة'}',
+            style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+        if (purpose == 'sale' || purpose == 'rent') ...[
+          Text(purpose == 'rent' ? 'إيجار' : 'شراء',
+              style: TextStyle(color: scheme.onSurfaceVariant)),
+          if (row['basis_amount'] != null)
+            Text('${purpose == 'rent' ? 'الإيجار الشهري' : 'مبلغ البيع'} '
+                '${moneyLabel(row['basis_amount'], currency)}'),
+        ],
+        const Divider(),
+        Row(children: [
+          const Expanded(child: Text('عليك للمنصة',
+              style: TextStyle(fontWeight: FontWeight.w800))),
+          Expanded(child: Text(moneyLabel(amount, currency), textAlign: TextAlign.end,
+              style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
+        ]),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Chip(
+            label: Text(underReview ? 'قيد المراجعة'
+                : row['status'] == 'waived' ? 'تم الإعفاء'
+                : row['status'] == 'cancelled' ? 'ملغى'
+                : payable ? 'بانتظار السداد' : 'تم السداد'),
+            backgroundColor: payable && theme.brightness == Brightness.light
+                ? const Color(0xFFFFEDD5)
+                : scheme.primaryContainer,
+          ),
+        ),
+        if (payable)
+          AppButton(label: 'سداد المستحق', expand: true, onPressed: () async {
+            await context.push('/finance/receivables/$id');
+            if (_valid) await _load();
+          }),
+      ],
+    ));
   }
 
   Widget _body() {
@@ -100,6 +213,18 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
+        if (widget.showDuesEntry) ...[
+          AppSurface(
+            onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(
+              builder: (_) => const FinancialAccountScreen(platformDuesOnly: true),
+            )),
+            child: const AppListRow(
+              title: 'مستحقات المنصة',
+              leading: Icon(Icons.receipt_long_outlined),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (account != null) ...[
           _statusCard(account.summary),
           const SizedBox(height: 16),

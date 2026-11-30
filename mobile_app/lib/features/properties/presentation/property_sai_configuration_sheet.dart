@@ -213,7 +213,7 @@ class _SaiConfigurationBodyState extends State<_SaiConfigurationBody> {
       basis: widget.basis,
       policyMaximumPercent: management.brokerMaxRatePercent,
       currency: widget.currency,
-      zeroFallbackRate: _preserve ? management.effectiveFixedRate : 0.5,
+      zeroFallbackRate: _preserve ? management.effectiveFixedRate : listingSaiFallbackRate(widget.purpose),
     );
     if (validation != null || quote == null) {
       setState(() => _error = validation ?? 'تعذر حساب السعي، راجع سياسة الإعلان.');

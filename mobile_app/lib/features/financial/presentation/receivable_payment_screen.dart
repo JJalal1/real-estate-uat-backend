@@ -1,22 +1,24 @@
-import '../../../core/formatters/money.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
 import '../../../core/platform/stage5_media_picker.dart';
+import '../../../core/widgets/app_components.dart';
 import '../data/financial_repository.dart';
 import '../domain/financial_models.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 import '../../account/data/account_request_scope.dart';
+import '../../account/data/auth_controller.dart';
 
 class ReceivablePaymentScreen extends StatelessWidget {
   const ReceivablePaymentScreen({
     required this.receivableId,
     this.agreementId = 0,
-    required this.remainingAmount,
-    required this.currency,
+    this.remainingAmount = 0,
+    this.currency = 'YER',
     this.propertyTitle,
     this.requestScope,
     super.key,
@@ -72,6 +74,9 @@ class _ReceivablePaymentScreenState
   String get _currency =>
       _deal?.receivable?['currency']?.toString() ?? widget.currency;
   bool get _underReview => _deal?.receivable?['status'] == 'under_review';
+  DateTime? get _dueAt => DateTime.tryParse('${_deal?.receivable?['due_at'] ?? ''}');
+  bool get _paymentOnly => ref.watch(authControllerProvider.select(
+      (state) => state.asData?.value?.paymentOnlyReceivableId == widget.receivableId));
 
   static const _methodOrder = {
     'jeeb': 0,
@@ -122,50 +127,105 @@ class _ReceivablePaymentScreenState
   Widget build(BuildContext context) => Directionality(
         textDirection: TextDirection.rtl,
         child: Scaffold(
-          appBar: AppBar(title: const Text('سداد مستحق المنصة')),
+          backgroundColor: Theme.of(context).brightness == Brightness.light
+              ? const Color(0xFFF0F3F9)
+              : null,
+          appBar: AppBar(
+            title: const Text('سداد مستحق المنصة'),
+            automaticallyImplyLeading: !_paymentOnly,
+            actions: [
+              if (_paymentOnly)
+                IconButton(
+                  tooltip: 'تسجيل الخروج',
+                  icon: const Icon(Icons.logout_outlined),
+                  onPressed: () async {
+                    try {
+                      await ref.read(authControllerProvider.notifier).logout();
+                    } catch (error) {
+                      if (_valid) _message(friendlyApiError(error));
+                    } finally {
+                      if (context.mounted) context.go('/');
+                    }
+                  },
+                ),
+            ],
+          ),
           body: _loading
               ? const Center(child: CircularProgressIndicator())
               : _error != null
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(24),
-                        child: Text(_error!, textAlign: TextAlign.center),
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          Text(_error!, textAlign: TextAlign.center),
+                          TextButton(onPressed: _load, child: const Text('إعادة المحاولة')),
+                        ]),
                       ),
                     )
                   : ListView(
                       padding: const EdgeInsets.all(16),
                       children: [
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(widget.propertyTitle ??
-                                    _deal?.propertyTitle ??
-                                    'العقار'),
-                                const SizedBox(height: 8),
-                                Text(
-                                  _money(_remainingAmount, _currency),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineSmall
-                                      ?.copyWith(fontWeight: FontWeight.w600),
-                                ),
-                                const SizedBox(height: 4),
-                                const Text(
-                                    'هذا هو المبلغ المتبقي المستحق للمنصة عن الصفقة المباشرة. المبلغ غير قابل للتعديل.'),
-                              ],
+                        if (_paymentOnly)
+                          ListTile(
+                            leading: const Icon(Icons.lock_clock_outlined),
+                            title: const Text('الوصول مخصص للسداد'),
+                            subtitle: Text(ref.watch(authControllerProvider).asData?.value
+                                    ?.paymentOnlyReason ??
+                                'تابع سداد المستحق من هذه الصفحة.'),
+                            trailing: IconButton(
+                              tooltip: 'تحديث حالة الحساب',
+                              icon: const Icon(Icons.refresh),
+                              onPressed: () async {
+                                try {
+                                  await ref.read(authControllerProvider.notifier).refresh();
+                                  if (_valid) await _load();
+                                } catch (error) {
+                                  if (_valid) _message(friendlyApiError(error));
+                                }
+                              },
                             ),
                           ),
+                        AppSurface(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(widget.propertyTitle ??
+                                  _deal?.propertyTitle ??
+                                  'العقار',
+                                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                                      fontWeight: FontWeight.w800)),
+                              const SizedBox(height: 9),
+                              Row(children: [
+                                const Expanded(child: Text('المبلغ المطلوب')),
+                                Expanded(child: Text(
+                                  moneyLabel(_remainingAmount, _currency),
+                                  textAlign: TextAlign.end,
+                                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                                      fontWeight: FontWeight.w800),
+                                )),
+                              ]),
+                              if (_dueAt != null) ...[
+                                const Divider(),
+                                Row(children: [
+                                  const Expanded(child: Text('موعد السداد')),
+                                  Expanded(child: Text(
+                                    MaterialLocalizations.of(context)
+                                        .formatCompactDate(_dueAt!.toUtc().add(const Duration(hours: 3))),
+                                    textAlign: TextAlign.end,
+                                  )),
+                                ]),
+                              ],
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 16),
                         if (_underReview)
                           const Text('إثبات السداد قيد التحقق')
                         else if (_remainingAmount <= 0)
                           const Text('تم سداد مستحق المنصة')
                         else ...[
-                          Text('اختر طريقة الدفع',
+                          Text('وسيلة الدفع',
                               style: Theme.of(context)
                                   .textTheme
                                   .titleMedium
@@ -422,7 +482,11 @@ class _ReceivablePaymentScreenState
     if (sent == true && mounted && _scope.isCurrent) {
       _message(
           'تم استلام إثبات السداد وهو الآن قيد التحقق. لا تدفع مرة أخرى لهذه العملية.');
-      Navigator.of(context).pop(true);
+      if (_paymentOnly || !Navigator.of(context).canPop()) {
+        await _load();
+      } else {
+        Navigator.of(context).pop(true);
+      }
     }
   }
 

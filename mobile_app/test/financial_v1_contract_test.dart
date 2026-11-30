@@ -3,8 +3,11 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_estate_mobile/features/admin/presentation/general_manager_finance_screens.dart';
 import 'package:real_estate_mobile/features/financial/data/financial_repository.dart';
 import 'package:real_estate_mobile/features/financial/domain/financial_models.dart';
+import 'package:real_estate_mobile/features/regions/data/region_repository.dart';
+import 'package:real_estate_mobile/features/regions/domain/region_models.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_payment_review_screen.dart';
 
 import 'support/owner_ux_fixtures.dart';
@@ -59,6 +62,121 @@ class _SupportPaymentRepository implements FinancialRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FinanceRegions extends Fake implements RegionRepository {
+  @override
+  Future<List<GovernorateModel>> governorates() async =>
+      GovernorateModel.fromRows([
+        {'id': 7, 'code': 'SAN', 'name_ar': 'صنعاء'},
+      ]);
+}
+
+class _ManagerFinanceRepository extends Fake implements FinancialRepository {
+  final filters =
+      <(String, String?, String?, int?, String?, String?, String?, String?)>[];
+  final followUps = <int>[];
+
+  static const receivable = {
+    'id': 42,
+    'reference': 'DUE-42',
+    'property_title': 'فيلا تجريبية',
+    'debtor_name': 'مستأجر تجريبي',
+    'debtor_role': 'renter',
+    'remaining_amount': 14000,
+    'amount_total': 14000,
+    'amount_paid': 0,
+    'currency': 'YER',
+    'status': 'open',
+  };
+
+  @override
+  Future<Map<String, dynamic>> adminWorkspace({
+    String period = '30d',
+    String? transactionType,
+    String? advertiserType,
+    int? governorateId,
+    String? propertyType,
+    String? paymentStatus,
+    String? debtorGroup,
+    String? receivableStatus,
+  }) async {
+    filters.add((
+      period,
+      transactionType,
+      advertiserType,
+      governorateId,
+      propertyType,
+      paymentStatus,
+      debtorGroup,
+      receivableStatus,
+    ));
+    return {
+      'summary': {
+        'gross_transaction_value': 70000,
+        'payments_waiting_review': 1,
+      },
+      'collection': {
+        'confirmed_amounts': {'YER': 9000},
+        'outstanding_amounts': {'YER': 14000},
+        'outstanding_user_amounts': {'YER': 14000},
+        'receivables': [receivable],
+      },
+      'deals': [
+        {
+          'property_title': 'فيلا تجريبية',
+          'transaction_type': 'rent',
+          'currency': 'YER',
+          'base_amount': 70000,
+          'listing_price': 80000,
+          'listing_currency': 'YER',
+          'property_type': 'villa',
+          'governorate_name': 'صنعاء',
+          'frozen_at': '2026-11-30T12:00:00Z',
+          'platform_share_amount': 14000,
+          'receivable_id': 42,
+          'debtor_role': 'renter',
+        },
+      ],
+      'payments': [
+        {
+          'property_title': 'إيصال اختبار',
+          'payer_name': 'مستأجر تجريبي',
+          'payment_method': 'جيب',
+          'currency': 'YER',
+          'required_amount': 14000,
+          'status': 'under_review',
+        },
+      ],
+      'audit_log': [
+        {
+          'id': 3,
+          'action': 'finance.payment_proof_submitted',
+          'actor_name': 'مستأجر تجريبي',
+        },
+      ],
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> adminReceivableFollowUp(int receivableId) async {
+    followUps.add(receivableId);
+    return receivable;
+  }
+
+  @override
+  Future<List<FinancialPaymentMethod>> adminPaymentMethods() async => [
+        const FinancialPaymentMethod(
+          id: 1,
+          key: 'jeeb',
+          name: 'جيب',
+          beneficiaryName: 'المستفيد التجريبي',
+          destinationLabel: 'رقم المحفظة',
+          destinationValue: '123',
+          currency: 'YER',
+          available: true,
+        ),
+      ];
 }
 
 void main() {
@@ -221,42 +339,87 @@ void main() {
     await closeUx(tester);
   });
 
-  test('general manager finance workspace exposes complete sections and filters', () {
-    final source = File(
-      'lib/features/admin/presentation/general_manager_finance_screens.dart',
-    ).readAsStringSync();
-    final hubs = File(
-      'lib/features/admin/presentation/general_manager_finance_hubs.dart',
-    ).readAsStringSync();
-    final operations = File(
-      'lib/features/admin/presentation/general_manager_operations_screen.dart',
-    ).readAsStringSync();
+  testWidgets(
+      'manager finance routes share receivables and preserve deal and receipt filters',
+      (tester) async {
+    final repository = _ManagerFinanceRepository();
+    final container = uxContainer(
+      user: uxUser(roles: const ['super_admin']),
+      extra: [
+        financialRepositoryProvider.overrideWithValue(repository),
+        regionRepositoryProvider.overrideWithValue(_FinanceRegions()),
+      ],
+    );
+    await pumpUx(
+        tester, container, const GeneralManagerFinanceWorkspaceScreen());
 
-    expect(source, contains('إدارة طرق الدفع'));
-    expect(source, contains('السماح بالدفع الكامل للصفقة'));
-    expect(source, contains('السماح بالسعي / مستحقات المنصة فقط'));
-    expect(source, contains('الصفقات والمعاملات'));
-    expect(source, contains('المدفوعات الواردة'));
-    expect(source, contains('التحويلات للمعلنين'));
-    expect(source, contains('مستحقات المنصة'));
-    expect(source, contains('المتأخر بعد 24 ساعة'));
-    expect(source, contains('القيود المالية'));
-    expect(source, contains('الاستردادات'));
-    expect(source, contains('النزاعات'));
-    expect(source, contains('سجل التدقيق المالي'));
-    expect(source, contains("labelText: 'الفترة'"));
-    expect(source, contains("labelText: 'نوع الصفقة'"));
-    expect(source, contains("labelText: 'نوع المعلن'"));
-    expect(source, contains("labelText: 'المحافظة'"));
-    expect(hubs, contains('GeneralManagerAdministrationFinancialHubScreen'));
-    expect(hubs, contains('const GeneralManagerPaymentMethodsScreen()'));
-    for (final section in ['home', 'reports']) {
-      final actions = operations
-          .split('case GeneralManagerSection.$section:')[1]
-          .split('case GeneralManagerSection.')[0];
-      expect(actions, contains('_openFinance'));
+    Future<void> tap(String label) async {
+      final sheet = find.byType(BottomSheet);
+      final target = sheet.evaluate().isEmpty
+          ? find.text(label).first
+          : find.descendant(of: sheet, matching: find.text(label)).first;
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
     }
-    expect(operations, contains('GeneralManagerFinanceWorkspaceScreen('));
-    expect(operations, contains('receivableId: receivableId'));
+
+    Future<void> back() async {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('التحويلات للمعلنين'), findsNothing);
+    await tap('تفاصيل الملخص');
+    expect(find.text('حصة المنصة'), findsOneWidget);
+    expect(find.text('إيصالات قيد المراجعة'), findsOneWidget);
+    await back();
+
+    await tap('متابعة المستحقات');
+    await tap('المستخدمون');
+    expect(repository.filters.last.$7, 'user');
+    await tap('فيلا تجريبية');
+    expect(repository.followUps, [42]);
+    await back();
+    await back();
+
+    await tap('الصفقات والمعاملات');
+    await tap('كل المحافظات');
+    await tap('صنعاء');
+    await tap('كل أنواع العقار');
+    await tap('فيلا');
+    await tap('إيجار');
+    expect(repository.filters.last,
+        ('7d', 'rent', null, 7, 'villa', null, null, null));
+    await tap('فيلا تجريبية');
+    expect(find.text('سعر العرض عند تسجيل الصفقة'), findsOneWidget);
+    expect(find.textContaining('أقل من سعر العرض'), findsOneWidget);
+    await tap('مستحق المنصة');
+    expect(repository.followUps, [42, 42]);
+    await back();
+    await back();
+    await back();
+
+    await tap('المدفوعات الواردة');
+    await tap('كل الحالات');
+    expect(find.text('دفعة مؤكدة'), findsOneWidget);
+    expect(find.text('إيصال يحتاج تصحيح'), findsOneWidget);
+    expect(find.text('إيصال مرفوض'), findsOneWidget);
+    await tap('إيصال قيد المراجعة');
+    expect(repository.filters.last.$6, 'under_review');
+    await back();
+
+    await tap('طرق الدفع');
+    await tap('جيب');
+    final senderPhone = find.text('رقم المرسل مطلوب');
+    await tester.ensureVisible(senderPhone);
+    expect(senderPhone, findsOneWidget);
+    expect(find.text('رقم العملية مطلوب'), findsNothing);
+    await back();
+    await back();
+
+    await tap('التدقيق المالي');
+    await tap('رُفع إثبات دفع');
+    expect(find.text('تفاصيل السجل المالي'), findsOneWidget);
+    await closeUx(tester);
   });
 }

@@ -98,7 +98,7 @@ class PropertySaiService
             }
 
             $sourceMode = 'platform_fallback';
-            $effectiveRate = $version === 2 ? self::ZERO_FALLBACK_RATE : $this->fixedRate($purpose);
+            $effectiveRate = $version === 2 ? self::completedDealFallbackRate($purpose) : $this->fixedRate($purpose);
             $platformShare = 100.0;
             $brokerShare = 0.0;
             $termsStatus = 'not_required';
@@ -270,8 +270,11 @@ class PropertySaiService
             return $term;
         }
 
+        $fallbackRates = (int) $term->sai_policy_version === 2
+            ? [self::ZERO_FALLBACK_RATE, self::completedDealFallbackRate($term->purpose)]
+            : [$fixed];
         if ($term->source_mode !== 'platform_fallback'
-            || abs((float) $term->sai_rate_percent - $fixed) > 0.001
+            || ! in_array((float) $term->sai_rate_percent, $fallbackRates, true)
             || (float) $term->platform_share_percent !== 100.0
             || (float) $term->broker_share_percent !== 0.0) {
             throw new ConflictHttpException('سعي 0% يجب أن يفعّل السعي الثابت تلقائيًا.');
@@ -287,8 +290,9 @@ class PropertySaiService
             return null;
         }
 
-        $rate = (float) $term->sai_rate_percent;
-        $label = $this->payerLabel($term->purpose, $term->payer);
+        $rate = self::publicRate($term);
+        $payer = self::publicPayer($term);
+        $label = $this->payerLabel($term->purpose, $payer);
         $fixed = self::publicFixedSai($term);
 
         return [
@@ -296,7 +300,7 @@ class PropertySaiService
             'amount_type' => $fixed === null ? 'percentage' : 'fixed',
             'fixed_amount' => $fixed['amount'] ?? null,
             'currency' => $fixed['currency'] ?? null,
-            'payer' => $term->payer,
+            'payer' => $payer,
             'payer_label' => $label,
             'calculation_basis' => $term->calculation_basis,
             'display_text' => $fixed !== null
@@ -314,8 +318,28 @@ class PropertySaiService
         if (($term->selection_amount_type ?? null) !== 'fixed' || ($term->source_mode ?? null) !== 'platform_fallback') {
             return null;
         }
-        return ['amount'=>round((float) $term->selection_basis_amount * ((float) $term->sai_rate_percent / 100), 2),
+        return ['amount'=>round((float) $term->selection_basis_amount * (self::publicRate($term) / 100), 2),
             'currency'=>$term->selection_currency];
+    }
+
+    public static function publicRate(object $term): float
+    {
+        return self::hasModernFallback($term) ? self::completedDealFallbackRate($term->purpose) : (float) $term->sai_rate_percent;
+    }
+
+    public static function publicPayer(object $term): string
+    {
+        return self::hasModernFallback($term) ? ($term->purpose === 'rent' ? 'tenant' : 'buyer') : $term->payer;
+    }
+
+    private static function hasModernFallback(object $term): bool
+    {
+        return (int) ($term->sai_policy_version ?? 1) === 2 && $term->source_mode === 'platform_fallback';
+    }
+
+    private static function completedDealFallbackRate(string $purpose): float
+    {
+        return $purpose === 'rent' ? self::OWNER_RENT_RATE : self::ZERO_FALLBACK_RATE;
     }
 
     public function policy(User $advertiser, string $purpose, int $version = 1): array
@@ -325,12 +349,12 @@ class PropertySaiService
             'configured' => false,
             'sai_policy_version' => $version,
             'allowed_rate_percents' => $this->choices($purpose),
-            'zero_fallback_rate_percent' => $version === 2 ? self::ZERO_FALLBACK_RATE : $this->fixedRate($purpose),
+            'zero_fallback_rate_percent' => $version === 2 ? self::completedDealFallbackRate($purpose) : $this->fixedRate($purpose),
             'advertiser_type' => $type,
             'purpose' => $purpose,
             'payer' => $purpose === 'rent' ? 'tenant' : 'buyer',
             'payer_label' => $purpose === 'rent' ? 'المستأجر' : 'المشتري',
-            'fixed_rate_percent' => $version === 2 ? self::ZERO_FALLBACK_RATE : $this->fixedRate($purpose),
+            'fixed_rate_percent' => $version === 2 ? self::completedDealFallbackRate($purpose) : $this->fixedRate($purpose),
             'broker_max_rate_percent' => $this->brokerMaxRate($purpose),
             'professional_platform_share_percent' => self::PLATFORM_BROKER_SHARE,
             'fallback_platform_share_percent' => 100.0,
@@ -364,12 +388,12 @@ class PropertySaiService
             'requested_broker_rate_percent' => $term->requested_broker_rate_percent !== null
                 ? (float) $term->requested_broker_rate_percent
                 : null,
-            'sai_rate_percent' => (float) $term->sai_rate_percent,
+            'sai_rate_percent' => self::publicRate($term),
             'sai_amount_type' => $term->sai_amount_type,
             'fixed_sai_amount' => $term->fixed_sai_amount,
             'fixed_sai_currency' => $term->fixed_sai_currency,
-            'payer' => $term->payer,
-            'payer_label' => $this->payerLabel($term->purpose, $term->payer),
+            'payer' => self::publicPayer($term),
+            'payer_label' => $this->payerLabel($term->purpose, self::publicPayer($term)),
             'calculation_basis' => $term->calculation_basis,
             'platform_share_percent' => (float) $term->platform_share_percent,
             'broker_share_percent' => (float) $term->broker_share_percent,
@@ -420,6 +444,32 @@ class PropertySaiService
             'total_sai' => $total,
             'platform_share' => $platform,
             'broker_share' => round($total - $platform, 2),
+        ];
+    }
+
+    public function completedDealCharges(PropertySaiTerm $term, float $basisAmount): array
+    {
+        $amounts = $this->calculateSaiAmount($term, $basisAmount);
+        if ($term->source_mode === 'platform_fallback') {
+            $rent = $term->purpose === 'rent';
+            $rate = self::completedDealFallbackRate($term->purpose);
+            $fee = round($basisAmount * $rate / 100, 2);
+
+            return [
+                'total_sai' => $fee, 'platform_share' => $fee, 'broker_share' => 0.0,
+                'debtor_role' => $rent ? 'renter' : 'buyer', 'sai_payer' => $rent ? 'tenant' : 'buyer',
+                'sai_rate_percent' => $rate,
+            ];
+        }
+
+        if ($term->source_mode === 'broker_custom') {
+            $amounts['platform_share'] = round($amounts['total_sai'] * self::PLATFORM_BROKER_SHARE / 100, 2);
+            $amounts['broker_share'] = round($amounts['total_sai'] - $amounts['platform_share'], 2);
+        }
+
+        return $amounts + [
+            'debtor_role' => 'broker', 'sai_payer' => $term->payer,
+            'sai_rate_percent' => $term->sai_amount_type === 'fixed' ? null : $term->sai_rate_percent,
         ];
     }
 
