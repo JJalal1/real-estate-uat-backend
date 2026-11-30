@@ -7,6 +7,7 @@ use App\Models\PropertyImage;
 use App\Models\SupportCase;
 use App\Models\SupportTask;
 use App\Services\ListingImageService;
+use App\Services\SupportReportEvidence;
 use App\Services\SupportReportGroups;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,6 +44,7 @@ class SupportReportWorkspaceController extends Controller
             'id' => $listing->id, 'title' => $listing->title, 'description' => $listing->description,
             'price' => $listing->price, 'currency' => $listing->currency, 'address' => $listing->address,
             'purpose' => $listing->purpose, 'status' => $listing->status,
+            'historical_listing' => $case->target_type === 'listing' ? (SupportReportEvidence::reviewSnapshot($case)['listing'] ?? null) : null,
             'visible' => $listing->isPubliclyVisible(),
             'images' => $listing->images()->get(['id', 'cdn_url'])->map(fn (PropertyImage $image) => [
                 'id' => $image->id, 'legacy_url' => $image->cdn_url,
@@ -65,7 +67,7 @@ class SupportReportWorkspaceController extends Controller
             'reason' => ['required', 'string', 'min:3', 'max:2000'],
             'client_key' => ['required', 'uuid'],
             'property_id' => ['required_if:action,ban_listing,suspend_listing', 'integer', 'min:1'],
-            'expires_at' => ['required_if:action,suspend_listing,suspend_account', 'date', 'after:now'],
+            'expires_at' => ['required_if:action,suspend_listing,suspend_account', 'date'],
             'moderation_id' => ['required_if:action,lift', 'integer', 'min:1'],
         ]);
         if (isset($input['expires_at'])) $input['expires_at'] = Carbon::parse($input['expires_at'])->utc();

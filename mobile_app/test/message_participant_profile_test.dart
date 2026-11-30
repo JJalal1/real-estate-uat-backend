@@ -184,6 +184,18 @@ void main() {
       expect(profile.headers['Authorization'], 'Bearer synthetic');
       if (broker) {
         expect(find.text('مكتب عقاري'), findsOneWidget);
+        expect(find.text('إبلاغ عن المعلن'), findsNothing);
+        await tester.tap(find.byTooltip('خيارات الملف العام'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('إبلاغ عن المعلن'));
+        await tester.pumpAndSettle();
+        expect(find.text('بلاغ عن معلن'), findsOneWidget);
+        expect(find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('صاحب الملف العام'),
+        ), findsOneWidget);
+        await tester.tap(find.text('إلغاء'));
+        await tester.pumpAndSettle();
         expect(
             api.requests
                 .singleWhere((r) => r.path == '/properties')
@@ -193,6 +205,7 @@ void main() {
         expect(api.requests.any((r) => r.path == '/properties'), isFalse);
         expect(find.text('العقارات النشطة'), findsNothing);
         expect(find.text('إبلاغ عن المعلن'), findsNothing);
+        expect(find.byTooltip('خيارات الملف العام'), findsNothing);
       }
 
       router.pop();

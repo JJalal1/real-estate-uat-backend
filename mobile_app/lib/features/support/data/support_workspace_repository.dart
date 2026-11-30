@@ -88,6 +88,7 @@ class SupportWorkspaceRepository {
     String? category,
     String? status,
     String? priority,
+    String? governorate,
     String? severity,
     int? assigneeId,
     DateTime? createdFrom,
@@ -110,6 +111,7 @@ class SupportWorkspaceRepository {
         if (category != null && category.isNotEmpty) 'category': category,
         if (status != null && status.isNotEmpty) 'status': status,
         if (priority != null && priority.isNotEmpty) 'priority': priority,
+        if (governorate != null && governorate.isNotEmpty) 'governorate': governorate,
         if (severity != null && severity.isNotEmpty) 'severity': severity,
         if (assigneeId != null) 'assignee_id': assigneeId,
         if (createdFrom != null) 'created_from': createdFrom.toIso8601String(),
@@ -238,9 +240,11 @@ class SupportWorkspaceRepository {
     return _page(response.data, page);
   }
 
-  Future<Map<String, dynamic>> reportGroup(int taskId, {int page = 1}) async =>
+  Future<Map<String, dynamic>> reportGroup(int taskId,
+      {int page = 1, String? type}) async =>
       await _workspaceData('GET', '/admin/workspace/tasks/$taskId/reports',
-          query: {'page': page}) as Map<String, dynamic>;
+          query: {'page': page, if (type != null) 'type': type})
+          as Map<String, dynamic>;
 
   Future<int> contactReporter(int taskId, int caseId, String body, String key) async {
     final response = await _workspaceData(

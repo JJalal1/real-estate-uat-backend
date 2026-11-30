@@ -79,6 +79,7 @@ class _ListingCommunityScreenState
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
     final user = auth.asData?.value;
+    final canReport = user?.isActive == true;
 
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -105,7 +106,7 @@ class _ListingCommunityScreenState
               else if (_error != null)
                 _ErrorCard(message: _error!, onRetry: _load)
               else ...[
-                _ratingCard(user?.id),
+                _ratingCard(user?.id, canReport: canReport),
                 const SizedBox(height: 14),
                 if (user == null)
                   Card(
@@ -120,24 +121,11 @@ class _ListingCommunityScreenState
                     ),
                   ),
                 const SizedBox(height: 18),
-                Wrap(
-                  spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      'التعليقات (${_comments.length})',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                    if (user != null)
-                      TextButton.icon(
-                        onPressed: () => _report(
-                          'listing',
-                          widget.propertyId,
-                          'الإعلان',
-                        ),
-                        icon: const EbrokerIcon(Icons.flag_outlined),
-                        label: const Text('بلاغ عن الإعلان'),
-                      ),
-                  ],
+                Text(
+                  'التعليقات (${_comments.length})',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 if (_comments.isEmpty)
@@ -151,13 +139,12 @@ class _ListingCommunityScreenState
                   ..._comments.map(
                     (comment) => _CommentCard(
                       comment: comment,
-                      canReport: user != null && !comment.isOwner,
                       onEdit:
                           comment.isOwner ? () => _editComment(comment) : null,
                       onDelete: comment.isOwner
                           ? () => _deleteComment(comment)
                           : null,
-                      onReport: user != null && !comment.isOwner
+                      onReport: canReport && !comment.isOwner
                           ? () => _report('comment', comment.id, 'التعليق')
                           : null,
                     ),
@@ -170,7 +157,7 @@ class _ListingCommunityScreenState
     );
   }
 
-  Widget _ratingCard(int? currentUserId) {
+  Widget _ratingCard(int? currentUserId, {required bool canReport}) {
     final rating = _rating;
     if (rating == null) {
       return const SizedBox.shrink();
@@ -235,8 +222,7 @@ class _ListingCommunityScreenState
                       rating.myRating == null ? 'قيّم المعلن' : 'عدّل تقييمك',
                     ),
                   ),
-                if (currentUserId != null &&
-                    currentUserId != widget.advertiserId)
+                if (canReport && currentUserId != widget.advertiserId)
                   EbrokerOutlinedButton.icon(
                     onPressed: () => _report(
                       'advertiser',
@@ -413,14 +399,12 @@ class _ListingCommunityScreenState
 class _CommentCard extends StatelessWidget {
   const _CommentCard({
     required this.comment,
-    required this.canReport,
     this.onEdit,
     this.onDelete,
     this.onReport,
   });
 
   final ListingCommentItem comment;
-  final bool canReport;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
   final VoidCallback? onReport;
@@ -458,11 +442,16 @@ class _CommentCard extends StatelessWidget {
                       PopupMenuItem(value: 'delete', child: Text('حذف')),
                     ],
                   )
-                else if (canReport)
-                  IconButton(
-                    tooltip: 'بلاغ',
-                    onPressed: onReport,
-                    icon: const EbrokerIcon(Icons.flag_outlined),
+                else if (onReport != null)
+                  PopupMenuButton<String>(
+                    tooltip: 'خيارات التعليق',
+                    onSelected: (_) => onReport!(),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'report',
+                        child: Text('الإبلاغ عن التعليق'),
+                      ),
+                    ],
                   ),
               ],
             ),

@@ -115,10 +115,33 @@ void main() {
     expect(find.text('التواصل مع الدعم'), findsOneWidget);
     expect(find.text('اسأل المساعد الذكي'), findsNothing);
     expect(find.text('سجل المحادثات'), findsOneWidget);
-    expect(find.text('2'), findsOneWidget);
+    expect(find.text('2 غير مقروءة'), findsOneWidget);
     expect(find.text('أرسل طلب للدعم'), findsNothing);
     expect(find.text('طلباتي'), findsNothing);
-    expect(find.byType(ListTile), findsNWidgets(3));
+    expect(find.widgetWithText(AppButton, 'التواصل مع الدعم'), findsOneWidget);
+    expect(find.byType(ListTile), findsNWidgets(2));
+  });
+
+  testWidgets('support history labels unread staff replies and keeps the preview',
+      (tester) async {
+    final contacted = {
+      ..._case(10, subject: 'تواصل من مركز الدعم'),
+      'last_message_preview': 'أرسل لنا لقطة شاشة',
+      'last_message_actor_role': 'support',
+      'last_activity_at': '2026-11-30T07:14:00Z',
+      'unread_count': 1,
+    };
+    final read = _case(11, subject: 'الدعم');
+    await _open(
+      tester,
+      _Wire((_) async => _page(1, [contacted, read])),
+      admin: false,
+    );
+
+    expect(find.text('سجل المحادثات'), findsOneWidget);
+    expect(find.text('تواصل من مركز الدعم'), findsOneWidget);
+    expect(find.text('أرسل لنا لقطة شاشة'), findsOneWidget);
+    expect(find.text('غير مقروء'), findsOneWidget);
   });
 
   test('case repositories preserve filters, page metadata and endpoint size limits', () async {

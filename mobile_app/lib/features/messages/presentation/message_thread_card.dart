@@ -12,6 +12,8 @@ class MessageThreadCard extends StatelessWidget {
     required this.unreadCount,
     required this.onTap,
     this.onProfileTap,
+    this.leading,
+    this.unreadLabel,
     super.key,
   });
 
@@ -25,6 +27,8 @@ class MessageThreadCard extends StatelessWidget {
   final int unreadCount;
   final VoidCallback onTap;
   final VoidCallback? onProfileTap;
+  final Widget? leading;
+  final String? unreadLabel;
 
   static final _spaces = RegExp(r'\s+');
 
@@ -38,11 +42,18 @@ class MessageThreadCard extends StatelessWidget {
     final lastMessage = lastMessageAt;
     final secondary =
         theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
-    final avatar = MessageParticipantAvatar(
-      userId: otherUserId ?? threadId,
-      imageUrl: avatarUrl,
-      radius: 25,
-    );
+    final avatar = leading ??
+        MessageParticipantAvatar(
+          userId: otherUserId ?? threadId,
+          imageUrl: avatarUrl,
+          radius: 25,
+        );
+    final dateLabel = lastMessage == null
+        ? null
+        : Text(messageDateLabel(lastMessage, now: DateTime.now()),
+            style: secondary?.copyWith(fontSize: 11),
+            textDirection: TextDirection.ltr);
+    final label = unreadLabel;
     return Material(
       color: theme.brightness == Brightness.dark
           ? scheme.surfaceContainerLow
@@ -83,26 +94,56 @@ class MessageThreadCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(preview,
                       style: secondary,
-                      maxLines: 1,
-                      softWrap: false,
+                       maxLines: label == null ? 1 : 2,
+                       softWrap: label != null,
                       overflow: TextOverflow.ellipsis),
                 ],
               ],
             )),
-            if (unreadCount > 0) ...[
-              const SizedBox(width: 6),
-              Badge(
+            if (label != null && (dateLabel != null || unreadCount > 0)) ...[
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 104),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (dateLabel != null) dateLabel,
+                    if (unreadCount > 0) ...[
+                      if (dateLabel != null) const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: scheme.primaryContainer,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Text(
+                          label,
+                          semanticsLabel: '$unreadCount رسالة غير مقروءة',
+                          style: theme.textTheme.labelSmall
+                              ?.copyWith(color: scheme.onPrimaryContainer),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ] else ...[
+              if (unreadCount > 0) ...[
+                const SizedBox(width: 6),
+                Badge(
                   key: ValueKey('broker-message-unread-$threadId'),
                   label: Text('$unreadCount',
                       semanticsLabel: '$unreadCount رسالة غير مقروءة'),
                   backgroundColor: const Color(0xffb91c1c),
-                  textColor: Colors.white),
-            ],
-            if (lastMessage != null) ...[
-              const SizedBox(width: 8),
-              Text(messageDateLabel(lastMessage, now: DateTime.now()),
-                  style: secondary?.copyWith(fontSize: 11),
-                  textDirection: TextDirection.ltr),
+                  textColor: Colors.white,
+                ),
+              ],
+              if (dateLabel != null) ...[
+                const SizedBox(width: 8),
+                dateLabel,
+              ],
             ],
           ]),
         ),

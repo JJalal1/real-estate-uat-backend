@@ -4,6 +4,7 @@ import '../../../core/offline/offline_connection.dart';
 import '../data/message_outbox.dart';
 import 'pending_message_card.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -343,20 +344,90 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     } finally { if (mounted && _scope.isCurrent) setState(() => _blocking = false); }
   }
 
-  Future<void> _report(MessageThreadSummary thread, {bool account = false}) async {
+  Future<void> _showMessageMenu(
+    MessageThreadSummary thread,
+    PrivateMessageItem message,
+    Offset anchor,
+  ) async {
     if (!mounted || !_scope.isCurrent) return;
-    final input = await showCommunityReportDialog(context, ref: ref, label: account ? 'الحساب' : 'المحادثة',
-      target: thread.otherUserName, property: !account && thread.reportedId == thread.operationalId ? thread.propertyTitle : null, conversation: !account);
+    final overlay = Navigator.of(context, rootNavigator: true).overlay;
+    final renderObject = overlay?.context.findRenderObject();
+    if (renderObject is! RenderBox) return;
+    final position = renderObject.globalToLocal(anchor);
+    final action = await showMenu<_MessageMenuAction>(
+      context: context,
+      useRootNavigator: true,
+      position: RelativeRect.fromSize(
+        Rect.fromPoints(position, position), renderObject.size,
+      ),
+      items: const [
+        PopupMenuItem(
+          value: _MessageMenuAction.copy,
+          child: Row(children: [
+            Icon(Icons.copy_outlined, size: 18),
+            SizedBox(width: 8),
+            Flexible(child: Text('نسخ')),
+          ]),
+        ),
+        PopupMenuItem(
+          value: _MessageMenuAction.report,
+          child: Row(children: [
+            Icon(Icons.flag_outlined, size: 18),
+            SizedBox(width: 8),
+            Flexible(child: Text('الإبلاغ عن هذه الرسالة')),
+          ]),
+        ),
+      ],
+    );
+    if (!mounted || !_scope.isCurrent || action == null) return;
+    switch (action) {
+      case _MessageMenuAction.copy:
+        await Clipboard.setData(ClipboardData(text: message.body));
+      case _MessageMenuAction.report:
+        await _report(thread, message: message);
+    }
+  }
+
+  Future<void> _report(
+    MessageThreadSummary thread, {
+    bool account = false,
+    PrivateMessageItem? message,
+  }) async {
+    if (!mounted || !_scope.isCurrent) return;
+    final String? property;
+    if (message != null) {
+      property = message.listingPreview?.title;
+    } else {
+      property = !account && thread.reportedId == thread.operationalId
+          ? thread.propertyTitle
+          : null;
+    }
+    final input = await showCommunityReportDialog(
+      context,
+      ref: ref,
+      label: message != null ? 'رسالة' : (account ? 'الحساب' : 'المحادثة'),
+      target: thread.otherUserName,
+      property: property,
+      messageExcerpt: message?.body,
+      conversation: !account,
+    );
     if (input == null) return;
     try {
       if (!mounted || !_scope.isCurrent) return;
+      // A selected message may belong to any property context in the unified chat.
+      final reportThreadId = message == null ? thread.reportedId : thread.id;
       final report = account
           ? await ref.read(communityRepositoryProvider).report(
-              targetType: 'advertiser', targetId: thread.otherUserId, conversationId: thread.reportedId,
+              targetType: 'advertiser', targetId: thread.otherUserId, conversationId: reportThreadId,
               reason: input.reason, details: input.details, attachment: input.attachment,
             )
-          : await ref.read(messageRepositoryProvider).report(thread.reportedId,
-              reason: input.reason, details: input.details, attachment: input.attachment);
+          : await ref.read(messageRepositoryProvider).report(
+              reportThreadId,
+              reason: input.reason,
+              details: input.details,
+              attachment: input.attachment,
+              messageId: message?.id,
+            );
       if (mounted && _scope.isCurrent) {
         showReportReceipt(context, alreadyReceived: report);
       }
@@ -472,9 +543,11 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
 
   Widget _messageList() {
     final details = _details;
+    final thread = details?.thread;
     final messages = details?.messages ?? const <PrivateMessageItem>[];
-    final actor = ref.watch(authControllerProvider).asData?.value?.id;
-    final threadIds = {widget.threadId, if (details != null) details.thread.id};
+    final user = ref.watch(authControllerProvider).asData?.value;
+    final actor = user?.id;
+    final threadIds = {widget.threadId, if (thread != null) thread.id};
     final deliveredIds = messages.map((message) => message.clientMessageId).whereType<String>().toSet();
     final pending = actor == null
         ? <PendingMessage>[]
@@ -558,6 +631,16 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
           body: item.body,
           mine: item.isMine,
           createdAt: item.createdAt,
+          onLongPressStart: user?.isActive == true &&
+                  thread != null &&
+                  !item.isMine &&
+                  item.id > 0 &&
+                  thread.otherUserId > 0 &&
+                  item.senderUserId == thread.otherUserId &&
+                  item.messageType == 'text' &&
+                  item.body.trim().isNotEmpty
+              ? (press) => _showMessageMenu(thread, item, press.globalPosition)
+              : null,
           beforeBody: item.listingPreview == null
               ? null
               : _ConversationListingPreview(listing: item.listingPreview!),
@@ -566,6 +649,8 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     );
   }
 }
+
+enum _MessageMenuAction { copy, report }
 
 class _ConversationListingPreview extends StatelessWidget {
   const _ConversationListingPreview({required this.listing});

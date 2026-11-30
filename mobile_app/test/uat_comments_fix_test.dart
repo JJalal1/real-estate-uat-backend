@@ -8,6 +8,7 @@ import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
 import 'package:real_estate_mobile/features/community/data/community_repository.dart';
 import 'package:real_estate_mobile/features/community/domain/community_models.dart';
 import 'package:real_estate_mobile/features/community/presentation/community_dialogs.dart';
+import 'package:real_estate_mobile/features/community/presentation/listing_community_screen.dart';
 import 'package:real_estate_mobile/features/properties/data/property_repository.dart';
 import 'package:real_estate_mobile/features/properties/domain/property_details.dart';
 import 'package:real_estate_mobile/features/properties/presentation/property_details_screen.dart';
@@ -174,6 +175,52 @@ void main() {
     expect(find.text('3 تعليق ظاهر'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('community reports an individual comment or the advertiser in context',
+      (tester) async {
+    final repository = _FakeCommunityRepository();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authControllerProvider.overrideWith(_ReportAuthController.new),
+        communityRepositoryProvider.overrideWithValue(repository),
+      ],
+      child: const MaterialApp(home: ListingCommunityScreen(
+        propertyId: 77, advertiserId: 9, advertiserName: 'معلن اختبار',
+      )),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('بلاغ عن الإعلان'), findsNothing);
+
+    Finder optionsFor(String body) => find.descendant(
+      of: find.ancestor(of: find.text(body), matching: find.byType(Card)),
+      matching: find.byTooltip('خيارات التعليق'),
+    );
+    expect(optionsFor('تعليق 1'), findsNothing);
+    final otherComment = optionsFor('تعليق 2');
+    await tester.ensureVisible(otherComment);
+    await tester.tap(otherComment);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('الإبلاغ عن التعليق'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'تفاصيل بلاغ التعليق');
+    await tester.tap(find.text('إرسال البلاغ'));
+    await tester.pumpAndSettle();
+    expect(repository.reports.single, ('comment', 2, null));
+
+    final advertiser = find.text('بلاغ عن المعلن');
+    await Scrollable.ensureVisible(tester.element(advertiser), alignment: .5);
+    await tester.pumpAndSettle();
+    await tester.tap(advertiser.hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(AlertDialog), matching: advertiser),
+        findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'تفاصيل بلاغ بحق المعلن');
+    await tester.tap(find.text('إرسال البلاغ'));
+    await tester.pumpAndSettle();
+    expect(repository.reports, hasLength(2));
+    expect(repository.reports.last, ('advertiser', 9, 77));
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _FakePropertyRepository extends PropertyRepository {
@@ -210,6 +257,8 @@ class _FakePropertyRepository extends PropertyRepository {
 class _FakeCommunityRepository extends CommunityRepository {
   _FakeCommunityRepository() : super(Dio(), AuthRepository(Dio()));
 
+  final reports = <(String, int, int?)>[];
+
   @override
   Future<List<ListingCommentItem>> comments(int propertyId) async {
     return List.generate(
@@ -220,7 +269,7 @@ class _FakeCommunityRepository extends CommunityRepository {
         authorName: 'مستخدم ${index + 1}',
         body: 'تعليق ${index + 1}',
         status: 'visible',
-        isOwner: false,
+        isOwner: index == 0,
       ),
     );
   }
@@ -234,5 +283,19 @@ class _FakeCommunityRepository extends CommunityRepository {
       count: 1,
       distribution: const {4: 1},
     );
+  }
+
+  @override
+  Future<bool> report({
+    required String targetType,
+    required int targetId,
+    required String reason,
+    required String details,
+    String? attachment,
+    int? propertyId,
+    int? conversationId,
+  }) async {
+    reports.add((targetType, targetId, propertyId));
+    return false;
   }
 }

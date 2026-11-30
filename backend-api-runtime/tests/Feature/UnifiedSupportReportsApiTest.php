@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\ConversationReport;
 use App\Models\Property;
 use App\Models\Role;
 use App\Models\SupportCase;
 use App\Models\SupportModerationAction;
 use App\Models\SupportTask;
+use App\Models\SupportTaskEvent;
 use App\Models\User;
 use App\Services\ApiTokenService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -56,12 +58,17 @@ class UnifiedSupportReportsApiTest extends TestCase
         $base = "/api/admin/workspace/tasks/{$task->id}";
         $this->getJson("$base/reports", $staff)->assertConflict();
         $this->postJson("$base/claim", [], $staff)->assertOk();
+        $this->postJson("$base/claim", [], $otherStaff)->assertConflict();
         $this->getJson("$base/reports", $otherStaff)->assertConflict();
         $this->getJson('/api/admin/workspace/tasks?type=report&scope=received', $staff)->assertJsonCount(1, 'data');
-        $this->getJson("$base/reports", $staff)->assertOk()->assertJsonPath('data.target.id', $owner->id)
-            ->assertJsonPath('data.distinct_reporters', 6)->assertJsonCount(7, 'data.reports')
-            ->assertJsonPath('data.reports.0.files.0.id', $fileId);
-        $this->getJson("$base/reports/{$case->id}/listing", $staff)->assertOk()->assertJsonPath('data.id', $listing->id);
+        $listingTitle = $listing->title;
+        $listing->forceFill(['title' => 'عنوان الإعلان الحالي'])->save();
+        $group = $this->getJson("$base/reports", $staff)->assertOk()->assertJsonPath('data.target.id', $owner->id)
+            ->assertJsonPath('data.distinct_reporters', 6)->assertJsonCount(7, 'data.reports');
+        $uploadedReport = collect($group->json('data.reports'))->firstWhere('id', $case->id);
+        $this->assertSame($fileId, $uploadedReport['files'][0]['id']);
+        $this->getJson("$base/reports/{$case->id}/listing", $staff)->assertOk()->assertJsonPath('data.id', $listing->id)
+            ->assertJsonPath('data.title', $listing->title)->assertJsonPath('data.historical_listing.title', $listingTitle);
         $this->getJson("/api/admin/support/cases/{$case->id}/files/$fileId", $staff)->assertOk();
         $this->getJson('/api/admin/workspace/support-messages', $staff)->assertJsonCount(0, 'data');
         $this->getJson('/api/support/cases/mine', $reporterHeaders)->assertJsonCount(0, 'data');
@@ -73,8 +80,12 @@ class UnifiedSupportReportsApiTest extends TestCase
             $this->postJson("$base/reports/{$case->id}/contact", $contact, $staff)
                 ->assertOk()->assertJsonPath('data.case_id', $case->id);
         }
-        $this->getJson('/api/support/cases/mine', $reporterHeaders)->assertJsonCount(1, 'data')
+        $history = $this->getJson('/api/support/cases/mine', $reporterHeaders)->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.kind', 'support_ticket');
+        $this->assertMatchesRegularExpression(
+            '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/D',
+            $history->json('data.0.last_activity_at'),
+        );
         $this->getJson("/api/support/cases/{$case->id}", $reporterHeaders)->assertOk()->assertJsonCount(2, 'data.messages');
         $this->getJson('/api/support/cases/mine', $ownerHeaders)->assertJsonCount(0, 'data');
         $this->getJson('/api/admin/workspace/support-messages', $staff)->assertJsonCount(1, 'data')
@@ -82,6 +93,12 @@ class UnifiedSupportReportsApiTest extends TestCase
         $this->getJson('/api/admin/workspace/tasks?scope=received', $staff)->assertJsonCount(1, 'data');
         $this->assertDatabaseHas('user_notifications', ['type' => 'support_reply', 'entity_id' => $case->id, 'user_id' => $reporter->id]);
         $this->postJson("$base/report-decision", $this->decision('resolve'), $staff)->assertOk();
+        $this->postJson("/api/support/cases/{$case->id}/messages", ['body' => 'هذا هو التوضيح المطلوب.'], $reporterHeaders)
+            ->assertOk()->assertJsonPath('data.id', $case->id)->assertJsonCount(3, 'data.messages');
+        $contactTask = SupportTask::query()->where('source_type', 'report_contact')->sole();
+        $this->assertDatabaseHas('user_notifications', [
+            'type' => 'support_requester_reply', 'entity_id' => $contactTask->id, 'user_id' => $agent->id,
+        ]);
         $this->report('listing', $listing->id, $reporterHeaders);
         $this->assertSame(1, SupportTask::query()->where('source_type', 'report')->count());
         $this->assertDatabaseHas('support_tasks', ['id' => $task->id, 'status' => 'completed', 'assigned_to_user_id' => $agent->id]);
@@ -146,8 +163,203 @@ class UnifiedSupportReportsApiTest extends TestCase
         $this->getJson("/api/properties/{$two->id}")->assertOk();
         $this->assertDatabaseHas('properties', ['id' => $sold->id, 'status' => 'published', 'availability_status' => 'sold']);
         $this->assertDatabaseHas('user_notifications', [
-            'user_id' => $owner->id, 'entity_type' => 'support_moderation', 'body' => 'السبب التجريبي المثبت في المراجعة.',
+            'user_id' => $owner->id, 'entity_type' => 'support_moderation',
         ]);
+    }
+
+    public function test_long_moderation_reasons_are_durable_and_lifts_have_their_own_owner_only_reason(): void
+    {
+        [$owner, $ownerHeaders] = $this->account();
+        [, $staff] = $this->account('support_agent');
+        [, $outsider] = $this->account();
+        $listing = $this->listing($owner);
+        $reporters = array_map(fn () => $this->account()[1], range(1, 6));
+        foreach ($reporters as $reporter) {
+            $this->report('listing', $listing->id, $reporter);
+        }
+        $thread = $this->postJson("/api/properties/{$listing->id}/conversation", [], $reporters[0])
+            ->assertCreated()->json('data.id');
+        $this->postJson("/api/messages/threads/$thread/report", [
+            'reason' => 'fraud', 'details' => 'معلومات المحادثة تحتاج إلى مراجعة.',
+        ], $reporters[0])->assertCreated();
+        $task = SupportTask::query()->where('source_type', 'report')->sole();
+        $base = "/api/admin/workspace/tasks/{$task->id}";
+        $this->postJson("$base/claim", [], $staff)->assertOk();
+
+        $expiry = now()->addHour();
+        foreach ([500, 501, 1001, 2000] as $length) {
+            $reason = str_repeat('س', $length);
+            $decision = array_replace($this->decision('suspend_listing', [
+                'property_id' => $listing->id, 'expires_at' => $expiry->toIso8601String(),
+            ]), ['reason' => $reason]);
+            $this->postJson("$base/report-decision", $decision, $staff)->assertOk();
+            $this->postJson("$base/report-decision", $decision, $staff)->assertOk();
+
+            $action = SupportModerationAction::query()->where('reason', $reason)->sole();
+            $notifications = DB::table('user_notifications')->where('entity_type', 'support_moderation')
+                ->where('entity_id', $action->id);
+            $notice = $notifications->sole();
+            $this->assertSame($owner->id, (int) $notice->user_id);
+            $this->assertLessThanOrEqual(500, mb_strlen($notice->body));
+            $this->assertNotSame($reason, $notice->body);
+            $url = "/api/support/moderation/{$action->id}";
+            $this->getJson($url, $outsider)->assertNotFound();
+            $this->getJson($url, $ownerHeaders)->assertOk()->assertJsonPath('data.reason', $reason)
+                ->assertJsonPath('data.scope', 'listing')->assertJsonPath('data.property_id', $listing->id)
+                ->assertJsonPath('data.property_title', $listing->title)
+                ->assertJsonPath('data.until', $expiry->copy()->setTimezone('Asia/Aden')->format('Y-m-d H:i'));
+        }
+
+        $liftReason = str_repeat('ر', 2000);
+        $lift = array_replace($this->decision('lift', ['moderation_id' => $action->id]), ['reason' => $liftReason]);
+        $this->postJson("$base/report-decision", $lift, $staff)->assertOk();
+        $this->postJson("$base/report-decision", $lift, $staff)->assertOk();
+        $this->assertSame(2, $notifications->count());
+        $this->getJson($url, $outsider)->assertNotFound();
+        $originalTitle = $listing->title;
+        $listing->update(['title' => 'عنوان الإعلان بعد القرار']);
+        $this->getJson($url, $ownerHeaders)->assertOk()->assertJsonPath('data.reason', $liftReason)
+            ->assertJsonPath('data.until', null)->assertJsonPath('data.can_request_review', false)
+            ->assertJsonPath('data.property_title', $originalTitle);
+
+        $closure = array_replace($this->decision('resolve'), ['reason' => str_repeat('غ', 2000)]);
+        $this->postJson("$base/report-decision", $closure, $staff)->assertOk();
+        $this->postJson("$base/report-decision", $closure, $staff)->assertOk();
+        $report = ConversationReport::query()->sole();
+        $this->assertSame('resolved', $report->status);
+        $this->assertSame(1000, mb_strlen($report->resolution_note));
+        $this->assertSame($closure['reason'], SupportTaskEvent::query()->where('support_task_id', $task->id)
+            ->where('event', 'report_group_decision')->where('metadata->action', 'resolve')->sole()->metadata['reason']);
+        $this->assertDatabaseHas('support_tasks', ['id' => $task->id, 'status' => 'completed']);
+    }
+
+    public function test_national_inbox_filters_by_reported_account_governorate_and_priority_before_pagination(): void
+    {
+        [, $staff] = $this->account('support_agent');
+        $reports = array_map(fn () => $this->account()[1], range(1, 6));
+        $matchingIds = [];
+        foreach ([['تعز', 'fraud'], ['عدن', 'fraud'], ['عدن', 'abuse'], ['عدن', 'fraud'], [null, 'fraud']] as [$governorate, $reason]) {
+            [$owner] = $this->account();
+            $owner->forceFill(['marketplace_governorate' => $governorate])->save();
+            $listing = $this->listing($owner);
+            foreach ($reports as $reporter) {
+                $this->postJson('/api/reports', array_replace($this->reportBody('listing', $listing->id), ['reason' => $reason]), $reporter)
+                    ->assertCreated();
+            }
+            if ($governorate === 'عدن' && $reason === 'fraud') {
+                $matchingIds[] = SupportTask::query()->where('source_type', 'report')->latest('id')->value('id');
+            }
+        }
+
+        $base = '/api/admin/workspace/tasks?type=report&per_page=1&priority=urgent';
+        $this->getJson($base, $staff)->assertOk()->assertJsonPath('meta.total', 4);
+        $filter = $base.'&governorate='.rawurlencode('عدن');
+        foreach ($matchingIds as $index => $id) {
+            $this->getJson($filter.'&page='.($index + 1), $staff)->assertOk()
+                ->assertJsonPath('meta.total', 2)->assertJsonPath('meta.last_page', 2)
+                ->assertJsonPath('data.0.id', $id)->assertJsonPath('data.0.priority', 'urgent')
+                ->assertJsonPath('data.0.reported_governorate', 'عدن')
+                ->assertJsonPath('data.0.metadata.total_reports', 6)->assertJsonPath('data.0.metadata.distinct_reporters', 6);
+        }
+        $this->getJson($filter.'&page=3', $staff)->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_group_report_type_filter_spans_all_pages_and_keeps_total_separate(): void
+    {
+        [$owner] = $this->account();
+        [, $staff] = $this->account('support_agent');
+        $reporters = array_map(fn () => $this->account()[1], range(1, 6));
+        foreach (range(1, 5) as $number) {
+            $listing = $this->listing($owner);
+            foreach ($reporters as $reporter) {
+                $this->report('listing', $listing->id, $reporter);
+            }
+        }
+        $this->report('advertiser', $owner->id, $reporters[0]);
+        $task = SupportTask::query()->where('source_type', 'report')->sole();
+        $base = "/api/admin/workspace/tasks/{$task->id}";
+        $this->postJson("$base/claim", [], $staff)->assertOk();
+        $this->getJson("$base/reports?type=advertiser", $staff)->assertOk()
+            ->assertJsonPath('data.total_reports', 31)->assertJsonPath('data.distinct_reporters', 6)
+            ->assertJsonPath('data.filtered_total', 1)->assertJsonPath('data.last_page', 1)
+            ->assertJsonCount(1, 'data.reports')->assertJsonPath('data.reports.0.type', 'advertiser');
+    }
+
+    public function test_selected_message_evidence_keeps_the_original_listing_and_stops_after_review_closes(): void
+    {
+        [$owner, $ownerHeaders] = $this->account();
+        [$buyer, $buyerHeaders] = $this->account();
+        [, $staff] = $this->account('support_agent');
+        [, $reviewer] = $this->account('super_admin');
+        $original = $this->listing($owner);
+        $original->forceFill(['title' => 'عنوان الإعلان وقت البلاغ'])->save();
+        $originalThread = $this->postJson("/api/properties/{$original->id}/conversation", [], $buyerHeaders)
+            ->assertCreated()->json('data.context_thread_id');
+        $selectedText = 'طلب العربون قبل المعاينة للعرض الأول';
+        $selectedId = $this->postJson("/api/messages/threads/$originalThread/messages", [
+            'body' => $selectedText,
+        ], $ownerHeaders)->assertCreated()->json('data.id');
+        $outgoingId = $this->postJson("/api/messages/threads/$originalThread/messages", [
+            'body' => 'هذه رسالة أرسلها المبلّغ نفسه.',
+        ], $buyerHeaders)->assertCreated()->json('data.id');
+
+        $newListing = $this->listing($owner);
+        $newListing->forceFill(['title' => 'إعلان آخر للمعلن نفسه'])->save();
+        $otherContext = $this->postJson("/api/properties/{$newListing->id}/conversation", [], $buyerHeaders)
+            ->assertCreated()->json('data.context_thread_id');
+        [$unrelated, $unrelatedHeaders] = $this->account();
+        $unrelatedListing = $this->listing($unrelated);
+        $foreignThread = $this->postJson("/api/properties/{$unrelatedListing->id}/conversation", [], $buyerHeaders)
+            ->assertCreated()->json('data.context_thread_id');
+        $foreignId = $this->postJson("/api/messages/threads/$foreignThread/messages", [
+            'body' => 'رسالة من محادثة مختلفة تمامًا.',
+        ], $unrelatedHeaders)->assertCreated()->json('data.id');
+
+        $reportBody = ['reason' => 'fraud', 'details' => 'طلب المعلن تحويل العربون قبل المعاينة.'];
+        $reportUrl = "/api/messages/threads/$otherContext/report?unified=1";
+        foreach ([$outgoingId, $foreignId] as $invalidId) {
+            $this->postJson($reportUrl, $reportBody + ['message_id' => $invalidId], $buyerHeaders)->assertNotFound();
+        }
+        $this->assertDatabaseCount('conversation_reports', 0);
+        $this->postJson($reportUrl, $reportBody + ['message_id' => $selectedId], $buyerHeaders)
+            ->assertCreated()->assertJsonMissingPath('data');
+        $this->postJson("/api/messages/threads/$originalThread/report", $reportBody, $buyerHeaders)
+            ->assertConflict()->assertJsonPath('code', 'report_already_received');
+        $report = ConversationReport::query()->sole();
+        $this->assertSame((int) $originalThread, (int) $report->thread_id);
+        $this->assertDatabaseHas('support_cases', [
+            'id' => $report->support_case_id, 'requester_user_id' => $buyer->id, 'context_property_id' => $original->id,
+        ]);
+
+        $original->forceFill(['title' => 'عنوان الإعلان بعد التعديل'])->save();
+        $laterId = $this->postJson("/api/messages/threads/$originalThread/messages", [
+            'body' => 'رسالة وصلت بعد الإبلاغ فلا تدخل في الدليل.',
+        ], $ownerHeaders)->assertCreated()->json('data.id');
+        for ($number = 0; $number < 5; $number++) {
+            [, $reporter] = $this->account();
+            $this->report('listing', $original->id, $reporter);
+        }
+
+        $task = SupportTask::query()->where('source_type', 'report')->sole();
+        $base = "/api/admin/workspace/tasks/{$task->id}";
+        $evidenceUrl = "/api/admin/messages/reports/{$report->id}/content";
+        $this->postJson("$base/claim", [], $staff)->assertOk();
+        $this->getJson($evidenceUrl, $staff)->assertForbidden();
+        $this->getJson($evidenceUrl, $reviewer)->assertConflict();
+        $this->getJson("$base/reports?type=conversation_thread", $staff)->assertOk()
+            ->assertJsonPath('data.reports.0.property.id', $original->id)->assertJsonMissing(['body' => $selectedText]);
+        $this->postJson("$base/escalate", ['reason' => 'مراجعة الرسالة المرتبطة بالبلاغ.'], $staff)->assertOk();
+        $evidence = $this->getJson($evidenceUrl, $reviewer)->assertOk()
+            ->assertJsonPath('data.evidence.mode', 'message')->assertJsonPath('data.evidence.message_id', $selectedId)
+            ->assertJsonPath('data.evidence.listing.title', 'عنوان الإعلان وقت البلاغ')
+            ->assertJsonPath('data.thread.property_id', $original->id)
+            ->assertJsonPath('data.messages.0.id', $selectedId)->assertJsonPath('data.messages.0.body', $selectedText);
+        $this->assertNotContains($laterId, array_column($evidence->json('data.messages'), 'id'));
+        $this->assertDatabaseHas('private_message_access_events', ['conversation_report_id' => $report->id]);
+        $this->postJson("$base/report-decision", $this->decision('resolve'), $reviewer)->assertOk();
+        $this->getJson($evidenceUrl, $reviewer)->assertConflict();
+        $this->assertDatabaseHas('conversation_reports', ['id' => $report->id, 'status' => 'resolved']);
+        $this->assertSame(1, DB::table('private_message_access_events')->where('conversation_report_id', $report->id)->count());
     }
 
     public function test_claimed_agent_can_restrict_an_account_but_other_staff_cannot_and_reasons_are_private(): void

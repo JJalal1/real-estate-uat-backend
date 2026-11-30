@@ -80,6 +80,7 @@ class _Messages implements MessageRepository {
   final _Broker broker;
   final String propertyStatus;
   final sent = <String>[];
+  final reports = <({int threadId, int? messageId, String details})>[];
   final incoming = <Map<String, dynamic>>[];
   final bool canManageCustomer;
   int detailLoads = 0;
@@ -134,6 +135,18 @@ class _Messages implements MessageRepository {
         body: body,
         isMine: true,
         clientMessageId: clientMessageId);
+  }
+
+  @override
+  Future<bool> report(
+    int threadId, {
+    required String reason,
+    required String details,
+    String? attachment,
+    int? messageId,
+  }) async {
+    reports.add((threadId: threadId, messageId: messageId, details: details));
+    return false;
   }
 
   @override
@@ -242,6 +255,60 @@ Future<GoRouter> _mount(
 }
 
 void main() {
+  testWidgets('report a delivered incoming message from its own listing context',
+      (tester) async {
+    final broker = _Broker();
+    final messages = _Messages(broker);
+    await _mount(tester, broker, messages: messages);
+
+    final reportMessage = find.text('الإبلاغ عن هذه الرسالة');
+    await tester.longPress(find.text('سأرسل التفاصيل'));
+    await tester.pumpAndSettle();
+    expect(reportMessage, findsNothing);
+
+    await tester.longPress(find.text('هل يتاح الموقع؟'));
+    await tester.pumpAndSettle();
+    expect(find.text('نسخ'), findsOneWidget);
+    await tester.tap(reportMessage);
+    await tester.pumpAndSettle();
+
+    final dialog = find.byType(AlertDialog);
+    expect(find.text('بلاغ عن رسالة'), findsOneWidget);
+    expect(find.text('الرسالة المحددة'), findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('هل يتاح الموقع؟')),
+        findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('إعلان ضمن الرسالة')),
+        findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('عنوان الإعلان القديم')),
+        findsNothing);
+    await tester.enterText(find.descendant(of: dialog, matching: find.byType(TextField)),
+        'تفاصيل بلاغ عن الرسالة');
+    final submit = find.text('إرسال البلاغ');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(messages.reports, [
+      (threadId: _threadId, messageId: 1, details: 'تفاصيل بلاغ عن الرسالة'),
+    ]);
+    expect(find.text('وصل بلاغك'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+
+    await tester.tap(find.byTooltip('أمان المحادثة'));
+    await tester.pumpAndSettle();
+    expect(find.text('إبلاغ عن المحادثة'), findsOneWidget);
+    expect(find.text('إبلاغ عن الحساب'), findsOneWidget);
+    expect(find.text('حظر الحساب'), findsOneWidget);
+    await tester.tap(find.text('إبلاغ عن المحادثة'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.descendant(of: dialog, matching: find.byType(TextField)),
+        'تفاصيل بلاغ عن المحادثة');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(messages.reports.last,
+        (threadId: _operationalId, messageId: null, details: 'تفاصيل بلاغ عن المحادثة'));
+  });
+
   for (final dark in [false, true]) {
     testWidgets(
         'broker conversation uses the RTL action row, clean bubbles and round send in ${dark ? 'dark' : 'light'} mode',

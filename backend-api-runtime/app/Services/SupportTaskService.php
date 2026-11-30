@@ -65,6 +65,13 @@ class SupportTaskService
         }
         if (!empty($filters['status'])) $query->where('status',$filters['status']);
         if (!empty($filters['priority'])) $query->where('priority',$filters['priority']);
+        if (!empty($filters['governorate'])) {
+            $governorate = $filters['governorate'];
+            if (SanaaRegion::matchesGovernorateName($governorate)) $governorate = 'صنعاء';
+            if ($governorate === 'سقطرى') $governorate = 'أرخبيل سقطرى';
+            $query->where('source_type', 'report')
+                ->where($this->reportedAccountGovernorate(), '=', $governorate);
+        }
         if (!empty($filters['severity'])) $query->where('severity',$filters['severity']);
         if (!empty($filters['created_from'])) $query->where('created_at','>=',Carbon::parse($filters['created_from'])->startOfDay());
         if (!empty($filters['created_to'])) $query->where('created_at','<=',Carbon::parse($filters['created_to'])->endOfDay());
@@ -83,12 +90,23 @@ class SupportTaskService
             $query->addSelect(['last_message_preview' => $this->latestCustomerMessage()->select('message.body')]);
         }
 
-        return $query
+        return $query->addSelect(['reported_governorate' => $this->reportedAccountGovernorate()])
             ->orderByRaw("CASE priority WHEN 'urgent' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END")
             ->orderByRaw('CASE WHEN sla_due_at IS NULL THEN 1 ELSE 0 END')
             ->orderBy('sla_due_at')->orderBy('created_at')
             // Keep page boundaries stable when priority and timestamps are equal.
             ->orderBy('id');
+    }
+
+    private function reportedAccountGovernorate(): QueryBuilder
+    {
+        return DB::table('support_report_groups')
+            ->join('users', 'users.id', '=', 'support_report_groups.reported_user_id')
+            ->leftJoinSub(app(BrokerRankingService::class)->approvedPublicProfiles(), 'reviewed_profile',
+                fn ($join) => $join->on('reviewed_profile.user_id', '=', 'users.id'))
+            ->where('support_tasks.source_type', 'report')
+            ->whereColumn('support_report_groups.id', 'support_tasks.source_id')
+            ->selectRaw(BrokerRankingService::GOVERNORATE);
     }
 
     private function applyWorkspaceScope(Builder $query, User $actor, string $scope, bool $worker): void
@@ -702,6 +720,11 @@ class SupportTaskService
     public function taskData(SupportTask $task, User $actor): array
     {
         $task->loadMissing(['team:id,name_ar,is_fallback','governorate:id,name_ar']);
+        $reportedGovernorate = $task->reported_governorate;
+        if ($task->source_type === 'report' && !array_key_exists('reported_governorate', $task->getAttributes())) {
+            $target = User::query()->with('accountVerificationProfile')->find($task->metadata['reported_user_id'] ?? null);
+            if ($target) $reportedGovernorate = app(BrokerRankingService::class)->publicIdentity($target)['governorate'];
+        }
         $remaining=$task->isActive() && $task->sla_due_at ? now()->diffInMinutes($task->sla_due_at,false) : null;
         $mine = (int)($task->assigned_to_user_id ?? 0) === (int)$actor->id;
         $pickupDue = !$task->claimed_at && in_array($task->status, [...self::INBOX_STATUSES, 'in_progress'], true)
@@ -724,6 +747,7 @@ class SupportTaskService
             'category'=>$task->metadata['work_category'] ?? $task->source_type, 'assignment_source'=>$assignmentSource,
             'requester_user_id'=>$task->requester_user_id,'requester_name'=>$task->requester_name_snapshot,'status'=>$task->status,'priority'=>$task->priority,'severity'=>$task->severity,
             'governorate_id'=>$task->governorate_id,'governorate_name'=>$task->governorate?->name_ar,
+            'reported_governorate'=>$reportedGovernorate,
             'assigned_to_user_id'=>$task->assigned_to_user_id,'assigned_to_name'=>$task->assigned_to_name_snapshot,
             'created_at'=>$task->created_at?->toIso8601String(),'claimed_at'=>$task->claimed_at?->toIso8601String(),'completed_at'=>$task->completed_at?->toIso8601String(),
             'last_activity_at'=>$task->last_activity_at?->toIso8601String(),'sla_due_at'=>$task->sla_due_at?->toIso8601String(),

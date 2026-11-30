@@ -163,9 +163,18 @@ class MessageRepository {
     _requestScope?.verify();
   }
 
-  Future<bool> report(int threadId,
-      {required String reason, required String details, String? attachment}) async {
-    final fields = {'reason': reason, 'details': details.trim()};
+  Future<bool> report(
+    int threadId, {
+    required String reason,
+    required String details,
+    String? attachment,
+    int? messageId,
+  }) async {
+    final fields = <String, Object>{
+      'reason': reason,
+      'details': details.trim(),
+      if (messageId != null) 'message_id': messageId,
+    };
     final payload = attachment == null ? fields : FormData.fromMap({
       ...fields, 'attachment': await MultipartFile.fromFile(attachment),
     });

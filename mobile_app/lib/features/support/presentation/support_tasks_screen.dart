@@ -12,6 +12,7 @@ import '../../../core/widgets/app_components.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../account/data/auth_controller.dart';
 import '../../account/data/account_request_scope.dart';
+import '../../account/domain/yemen_admin_divisions.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 import '../../admin/presentation/general_manager_finance_screens.dart';
 import '../../broker/data/broker_repository.dart';
@@ -72,6 +73,8 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
   String? _category;
   String? _status;
   String? _severity;
+  String? _reportPriority;
+  String? _reportGovernorate;
   late bool _overdue;
   int _request = 0;
   int? _actor;
@@ -81,6 +84,8 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
   int? _claimingTaskId;
   bool _openingChat = false;
   Timer? _inboxPoll;
+
+  bool get _showReportFilters => (_category ?? _type) == 'report';
 
   @override
   void initState() {
@@ -197,7 +202,9 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
     final actor = ref.read(authControllerProvider).asData?.value?.id;
     if (actor == null) return;
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
-    final query = '$_scope:$_type:$_category:$_status:$_severity:${widget.initialAssigneeId}:$_overdue:${widget.actingAsAgent}:${widget.messagesOnly}';
+    final priority = _showReportFilters ? _reportPriority : null;
+    final governorate = _showReportFilters ? _reportGovernorate : null;
+    final query = '$_scope:$_type:$_category:$_status:$_severity:${widget.initialAssigneeId}:$_overdue:${widget.actingAsAgent}:${widget.messagesOnly}:$priority:$governorate';
     if (append && (_query != query || _actor != actor || _sessionEpoch != epoch)) {
       await _fetchPage(1);
       return;
@@ -239,6 +246,8 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
             type: _type,
             category: _category,
             status: _status,
+            priority: priority,
+            governorate: governorate,
             severity: _severity,
             assigneeId: widget.initialAssigneeId,
             overdue: _overdue,
@@ -367,12 +376,36 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
             scrollDirection: Axis.horizontal,
             child: Row(children: [
               _choice('الكل', _type == null && _category == null, () => _setCategory(null)),
-              for (final category in _taskCategories)
+              for (final category in _scope == 'inbox' ? _inboxCategories : _taskCategories)
                 if (!const {'payment_review', 'receivable_followup'}.contains(category) ||
                     showPayments)
-                  _choice(_typeLabel(category), (_category ?? _type) == category, () => _setCategory(category)),
+                  _choice(
+                    _scope == 'inbox' && category == 'listing_review'
+                        ? 'مراجعة إعلان'
+                        : _typeLabel(category),
+                    (_category ?? _type) == category,
+                    () => _setCategory(category),
+                  ),
             ]),
           ),
+          if (_showReportFilters)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Wrap(spacing: 8, runSpacing: 4, children: [
+                _reportFilter(
+                  value: _reportPriority,
+                  all: 'كل الأولويات',
+                  options: const {'urgent': 'عاجل', 'normal': 'عادي', 'low': 'منخفض'},
+                  onSelected: (value) => setState(() => _reportPriority = value),
+                ),
+                _reportFilter(
+                  value: _reportGovernorate,
+                  all: 'كل المحافظات',
+                  options: {for (final name in YemenAdminDivisions.governorates) name: name},
+                  onSelected: (value) => setState(() => _reportGovernorate = value),
+                ),
+              ]),
+            ),
         ]),
       ),
     );
@@ -382,6 +415,35 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
     padding: const EdgeInsetsDirectional.only(end: 6),
     child: EbrokerChoiceChip(label: Text(label), selected: selected, onSelected: (_) => onTap()),
   );
+
+  Widget _reportFilter({
+    required String? value,
+    required String all,
+    required Map<String, String> options,
+    required ValueChanged<String?> onSelected,
+  }) {
+    final label = options[value] ?? all;
+    return PopupMenuButton<String>(
+      tooltip: label,
+      initialValue: value ?? '',
+      onSelected: (selected) {
+        onSelected(selected.isEmpty ? null : selected);
+        _load();
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(value: '', child: Text(all)),
+        for (final option in options.entries)
+          PopupMenuItem(value: option.key, child: Text(option.value)),
+      ],
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 10),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(label),
+          const Icon(Icons.expand_more, size: 18),
+        ]),
+      ),
+    );
+  }
 
   void _setCategory(String? value) {
     setState(() {
@@ -530,7 +592,9 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
         break;
       case 'report':
         await Navigator.of(context).push<void>(MaterialPageRoute(
-          builder: (_) => SupportReportTaskScreen(task: task, manager: manager),
+          builder: (_) => SupportReportTaskScreen(
+            task: task, manager: manager, actingAsAgent: widget.actingAsAgent,
+          ),
         ));
         break;
       case 'support_ticket':
@@ -1100,6 +1164,7 @@ class _TaskCard extends StatelessWidget {
     final category = task.category ?? task.sourceType;
     final type = _taskTypeLabel(task);
     final source = task.sourceType;
+    final isReport = source == 'report';
     final isConversation = task.conversationCaseId != null && source != 'listing_review';
     final duplicate = source == 'listing_review' && !task.isClosed
       ? ListingDuplicateDetection.fromJson(task.metadata) : null;
@@ -1108,7 +1173,12 @@ class _TaskCard extends StatelessWidget {
         manager && task.assignedToUserId == null && !task.isClosed && task.status != 'escalated';
     final subtitle = [if (!isConversation && !task.subject.startsWith(type)) type,
         if ((manager && !isConversation ? task.assignedToName : task.requesterName) case final name?) name,
-        task.governorateName ?? 'يلزم تحديد المحافظة',
+        if (isReport)
+          task.reportedGovernorate == null
+              ? 'محافظة الحساب غير محددة'
+              : 'محافظة الحساب · ${task.reportedGovernorate}'
+        else
+          task.governorateName ?? 'يلزم تحديد المحافظة',
         if (task.metadata['routing_reason'] == 'no_eligible_member') 'الدعم العام لعدم توفر موظف مختص بالمحافظة'].join(' · ');
     final label = task.isClosed ? 'التفاصيل' : canAssign ? 'إسناد' :
       manager && task.status == 'escalated' ? 'مراجعة' : task.canClaim && !manager ? 'استلم' : 'فتح';
@@ -1132,6 +1202,8 @@ class _TaskCard extends StatelessWidget {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            if (isReport && task.totalReports != null && task.distinctReporters != null)
+              Text(supportReportCount(task.totalReports!, task.distinctReporters!)),
             if (subtitle.isNotEmpty)
               Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
@@ -1139,6 +1211,8 @@ class _TaskCard extends StatelessWidget {
               Text(task.lastMessagePreview!, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
           ])),
+          if (isReport && task.priority == 'urgent')
+            const AppStatusBadge(label: 'عاجل', tone: AppStatusTone.warning),
           if (onManage != null && !task.canClaim)
             IconButton(icon: const Icon(Icons.more_vert, size: 18), tooltip: 'خيارات المهمة',
               onPressed: actionPending ? null : onManage),
@@ -1668,6 +1742,15 @@ const _taskCategories = [
   'support_ticket',
   'support_question',
   'report',
+  'payment_review',
+  'receivable_followup',
+];
+
+const _inboxCategories = [
+  'report',
+  'support_ticket',
+  'listing_review',
+  'support_question',
   'payment_review',
   'receivable_followup',
 ];

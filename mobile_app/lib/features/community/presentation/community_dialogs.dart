@@ -62,6 +62,7 @@ Future<CommunityReportDialogResult?> showCommunityReportDialog(
   required String label,
   String? target,
   String? property,
+  String? messageExcerpt,
   bool conversation = false,
 }) async {
   String? submittedAttachment;
@@ -72,6 +73,7 @@ Future<CommunityReportDialogResult?> showCommunityReportDialog(
       label: label,
       target: target,
       property: property,
+      messageExcerpt: messageExcerpt,
       conversation: conversation,
       onSubmitAttachment: (path) => submittedAttachment = path,
     ),
@@ -258,13 +260,20 @@ class _AdvertiserRatingDialogState extends State<_AdvertiserRatingDialog> {
 }
 
 class _CommunityReportDialog extends StatefulWidget {
-  const _CommunityReportDialog({required this.label, required this.conversation,
-    required this.onSubmitAttachment, this.target, this.property});
+  const _CommunityReportDialog({
+    required this.label,
+    required this.conversation,
+    required this.onSubmitAttachment,
+    this.target,
+    this.property,
+    this.messageExcerpt,
+  });
 
   final String label;
   final bool conversation;
   final String? target;
   final String? property;
+  final String? messageExcerpt;
   final ValueChanged<String?> onSubmitAttachment;
 
   @override
@@ -332,6 +341,7 @@ class _CommunityReportDialogState extends State<_CommunityReportDialog> {
   @override
   Widget build(BuildContext context) {
     final reasons = {..._reasons};
+    final color = Theme.of(context).colorScheme;
     if (widget.conversation) {
       reasons.remove('duplicate');
       reasons.remove('misleading');
@@ -345,6 +355,34 @@ class _CommunityReportDialogState extends State<_CommunityReportDialog> {
         children: [
           if (widget.target case final name?) ListTile(contentPadding: EdgeInsets.zero,
             title: Text(name), subtitle: widget.property == null ? null : Text(widget.property!)),
+          if (widget.messageExcerpt case final excerpt?)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: color.primaryContainer,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'الرسالة المحددة',
+                    style: TextStyle(
+                      color: color.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    excerpt,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: color.onPrimaryContainer),
+                  ),
+                ],
+              ),
+            ),
           DropdownButtonFormField<String>(
             value: _reason,
             isExpanded: true,

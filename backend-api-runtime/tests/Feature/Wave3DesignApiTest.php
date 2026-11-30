@@ -19,7 +19,7 @@ class Wave3DesignApiTest extends TestCase
         $owner = User::factory()->create();
         $sale = $this->listing($owner, ['purpose' => 'sale']);
         $rent = $this->listing($owner, ['purpose' => 'rent', 'monthly_rent' => 90000]);
-        $elsewhere = $this->listing($owner, ['address' => 'تعز، الحوبان']);
+        $elsewhere = $this->listing($owner, ['address' => 'تعز', 'latitude' => 13.58, 'longitude' => 44.02]);
         $draft = $this->listing($owner, ['status' => 'draft', 'review_status' => 'draft']);
         DB::table('properties')->where('id', $sale->id)->update(['spotlight_until' => now()->addDays(5)]);
         DB::table('properties')->where('id', $draft->id)->update(['spotlight_until' => now()->addDays(5)]);
@@ -33,7 +33,12 @@ class Wave3DesignApiTest extends TestCase
             $this->assertNotContains($elsewhere->id, $ids); $this->assertNotContains($draft->id, $ids);
         }
         $this->assertSame([$rent->id], array_column($r->json('data.sections.rent'), 'id'));
-        $this->getJson('/api/marketplace?latitude=0&longitude=0')->assertOk()->assertJsonPath('data.context.source', 'default');
+        $this->getJson('/api/marketplace?latitude=0&longitude=0')->assertOk()
+            ->assertJsonPath('data.context.source', 'device')
+            ->assertJsonPath('data.context.location_status', 'outside_reference')
+            ->assertJsonPath('data.context.governorate_code', null)
+            ->assertJsonPath('data.context.needs_confirmation', true)
+            ->assertJsonCount(0, 'data.sections.latest');
         $this->getJson('/api/marketplace?latitude=15.3')->assertUnprocessable();
     }
 
@@ -55,7 +60,7 @@ class Wave3DesignApiTest extends TestCase
         $owner = User::factory()->create();
         $valid = $this->listing($owner);
         $expired = $this->listing($owner);
-        $elsewhere = $this->listing($owner, ['address' => 'عدن، المنصورة']);
+        $elsewhere = $this->listing($owner, ['address' => 'عدن', 'latitude' => 12.8, 'longitude' => 45.03]);
         DB::table('properties')->whereIn('id', [$valid->id, $elsewhere->id])->update(['spotlight_until' => now()->addDay()]);
         DB::table('properties')->where('id', $expired->id)->update(['spotlight_until' => now()->subMinute()]);
         $this->getJson('/api/properties?spotlight=1&governorate=صنعاء')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $valid->id);

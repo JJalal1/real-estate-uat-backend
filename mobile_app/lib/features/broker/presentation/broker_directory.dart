@@ -159,16 +159,33 @@ class _BrokerPublicProfileScreenState extends ConsumerState<BrokerPublicProfileS
   @override
   Widget build(BuildContext context) {
     final participant = widget._participant;
+    final actor = ref.watch(authControllerProvider).asData?.value;
+    final AsyncValue<BrokerProfile> profileState = participant == null
+        ? ref.watch(brokerProfileProvider(widget.id))
+        : AsyncData(participant);
+    final profile = profileState.asData?.value;
     return BrokerScaffold(
-      appBar: const AppAppBar(title: 'الملف العام'),
-      body: participant != null
-          ? _content(context, participant)
-          : ref.watch(brokerProfileProvider(widget.id)).when(
-              loading: () => const AppLoadingState(),
-              error: (e, _) => AppErrorState(message: friendlyApiError(e),
-                onRetry: () => ref.invalidate(brokerProfileProvider(widget.id))),
-              data: (profile) => _content(context, profile),
+      appBar: AppAppBar(
+        title: 'الملف العام',
+        actions: [
+          if (profile != null && actor != null && actor.isActive && actor.id != profile.id)
+            PopupMenuButton<String>(
+              tooltip: 'خيارات الملف العام',
+              onSelected: (_) => _report(profile),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'report', child: Text('إبلاغ عن المعلن')),
+              ],
             ),
+        ],
+      ),
+      body: profileState.when(
+        loading: () => const AppLoadingState(),
+        error: (e, _) => AppErrorState(
+          message: friendlyApiError(e),
+          onRetry: () => ref.invalidate(brokerProfileProvider(widget.id)),
+        ),
+        data: (profile) => _content(context, profile),
+      ),
     );
   }
 
@@ -180,12 +197,6 @@ class _BrokerPublicProfileScreenState extends ConsumerState<BrokerPublicProfileS
             : null,
       ),
       BrokerPublicProfileActions(profile: profile),
-      if (ref.watch(authControllerProvider).asData?.value?.id != profile.id)
-        Align(alignment: AlignmentDirectional.centerStart, child: TextButton.icon(
-          icon: const Icon(Icons.flag_outlined),
-          label: const Text('إبلاغ عن المعلن'),
-          onPressed: () => _report(profile),
-        )),
       const SizedBox(height: 20), Text('العقارات النشطة', style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 8),
       Wrap(spacing: 8, children: [for (final item in const [('الكل', null), ('للبيع', 'sale'), ('للإيجار', 'rent')])

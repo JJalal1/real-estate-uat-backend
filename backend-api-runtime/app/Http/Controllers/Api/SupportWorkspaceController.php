@@ -31,6 +31,7 @@ class SupportWorkspaceController extends Controller
             'category'=>['nullable',Rule::in(SupportTaskService::WORK_CATEGORIES)],
             'status'=>['nullable',Rule::in(['new','in_progress','waiting_user','waiting_internal','needs_followup','escalated','completed','rejected'])],
             'priority'=>['nullable',Rule::in(['urgent','normal','low'])],'severity'=>['nullable',Rule::in(['low','medium','high','critical'])],
+            'governorate'=>['nullable','string','max:120'],
             'assignee_id'=>['nullable','integer','exists:users,id'],'created_from'=>['nullable','date'],'created_to'=>['nullable','date','after_or_equal:created_from'],
             'overdue'=>['nullable','boolean'],'acting_as_agent'=>['nullable','boolean'],
             'workspace_v2'=>['nullable','boolean'],'per_page'=>['nullable','integer','min:1','max:100'],
