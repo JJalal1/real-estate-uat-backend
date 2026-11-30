@@ -62,7 +62,8 @@ class Wave2PublishedSuggestionsTest extends TestCase
         $target = $this->listing($owner, ['title' => 'شقة في النطاق', 'purpose' => 'rent', 'monthly_rent' => 180000]);
         $this->listing($owner, ['title' => 'شقة للبيع']);
         $this->listing($owner, ['title' => 'شقة خارج النطاق', 'purpose' => 'rent', 'monthly_rent' => 180000, 'latitude' => 16.5]);
-        $this->listing($owner, ['title' => 'شقة محافظة أخرى', 'purpose' => 'rent', 'monthly_rent' => 180000, 'address' => 'تعز']);
+        $this->listing($owner, ['title' => 'شقة محافظة أخرى', 'purpose' => 'rent', 'monthly_rent' => 180000,
+            'address' => 'تعز', 'latitude' => 13.58, 'longitude' => 44.02]);
         $this->listing($owner, ['title' => 'شقة في وصف أرض', 'type' => 'land', 'purpose' => 'rent', 'monthly_rent' => 180000]);
         $params = ['search' => 'ش', 'purpose' => 'rent', 'type' => 'apartment', 'governorate' => 'صنعاء',
             'south' => 15.3, 'west' => 44.1, 'north' => 15.5, 'east' => 44.3, 'per_page' => 6];
