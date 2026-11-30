@@ -7,7 +7,6 @@ import '../../../core/widgets/app_components.dart';
 import '../data/general_manager_repository.dart';
 import 'general_manager_accounts_screen.dart';
 import 'general_manager_finance_screens.dart';
-import 'general_manager_operations_screen.dart';
 
 final _administrativeActivity = FutureProvider.autoDispose(
   (ref) => ref.watch(generalManagerRepositoryProvider).activity(),
@@ -28,14 +27,6 @@ class GeneralManagerAdministrationFinancialHubScreen extends ConsumerWidget {
             ),
           ]),
           body: ListView(padding: const EdgeInsets.all(16), children: [
-            _entry(
-                context,
-                'فرق المحافظات',
-                'إنشاء الفرق وتعيين المدير والأعضاء',
-                Icons.groups_outlined,
-                const GeneralManagerOperationsScreen(
-                    GeneralManagerSection.teams),
-                onReturn: () => ref.invalidate(_administrativeActivity)),
             _entry(
                 context,
                 'الحسابات والأدوار',
@@ -99,10 +90,6 @@ class GeneralManagerAdministrationFinancialHubScreen extends ConsumerWidget {
       ));
 
   String _activityTitle(Map<String, dynamic> row) => switch (row['action']) {
-    'support_team.saved' => 'حفظ فريق محافظة',
-    'support_team.delegation_updated' when row['manager_appointed'] == true =>
-      'تعيين مدير فريق',
-    'support_team.delegation_updated' => 'تحديث عضوية أو صلاحيات فريق',
     'access.roles_changed' => 'تعديل أدوار الحساب',
     'access.permission_overrides_changed' => 'تعديل صلاحيات الحساب',
     'finance.payment_method_updated' => 'تعديل طريقة دفع',

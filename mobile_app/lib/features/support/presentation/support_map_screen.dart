@@ -85,8 +85,8 @@ class _SupportMapScreenState extends ConsumerState<SupportMapScreen> {
               },
             )
           : codes == null || locationsData == null
-              ? const AppLoadingState(label: 'جارٍ تحميل نطاق فريقك…')
-              : const Center(child: Text('لم تُحدَّد محافظة لفريقك بعد.')),
+              ? const AppLoadingState(label: 'جارٍ تحميل المحافظات…')
+              : const Center(child: Text('لا توجد محافظات متاحة الآن.')),
     );
   }
 }

@@ -38,7 +38,7 @@ class Wave3UatSeedTest extends TestCase
         $this->seed(UatDemoSeeder::class);
         $this->assertSame($snapshot, hash('sha256', json_encode(DB::table('users')->whereIn('id', $protectedIds)->orderBy('id')->get())));
         $this->assertDatabaseMissing('users', ['email' => 'uat-regular-1@example.invalid']);
-        $this->assertDatabaseCount('users', 15);
+        $this->assertDatabaseCount('users', 14);
         $this->assertSame(3, DB::table('properties')->whereNotNull('spotlight_until')->count());
         $this->assertGreaterThan(0, DB::table('properties')->where('has_elevator', true)->count());
         $designSnapshot = json_encode(DB::table('properties')->orderBy('id')->get(['id', 'has_elevator', 'spotlight_until']));
@@ -78,7 +78,7 @@ class Wave3UatSeedTest extends TestCase
         config(['services.uat_wave3.enabled' => false]);
         $this->seed(UatDemoSeeder::class);
         $this->assertDatabaseCount('properties', 27);
-        $this->assertDatabaseCount('users', 15);
+        $this->assertDatabaseCount('users', 14);
         $this->assertDatabaseCount('broker_deal_outcomes', 11);
         $this->assertSame($designSnapshot, json_encode(DB::table('properties')->orderBy('id')->get(['id', 'has_elevator', 'spotlight_until'])));
         $this->assertSame($designMarker, DB::table('platform_settings')->where('key', UatWave3DesignSeeder::MARKER)->value('value'));

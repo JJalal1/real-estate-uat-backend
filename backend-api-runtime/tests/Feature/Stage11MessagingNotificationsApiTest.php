@@ -41,7 +41,7 @@ class Stage11MessagingNotificationsApiTest extends TestCase
         [$advertiser]=$this->user('s11-report-ad@example.test','+967730000004');
         [$buyer, $buyerHeaders]=$this->user('s11-report-buyer@example.test','+967730000005');
         [, $agentHeaders]=$this->user('s11-report-agent@example.test','+967730000006',['support_agent']);
-        [, $managerHeaders]=$this->user('s11-report-manager@example.test','+967730000007',['support_manager']);
+        [, $managerHeaders]=$this->user('s11-report-manager@example.test','+967730000007',['super_admin']);
         $listing=$this->publishedListing($advertiser,'Stage 11 complaint listing');
         $threadId=(int)$this->withHeaders($buyerHeaders)->postJson("/api/properties/{$listing->id}/conversation")->json('data.id');
         $this->withHeaders($buyerHeaders)->postJson("/api/messages/threads/$threadId/messages",['body'=>'Private smoke-worthy message.'])->assertCreated();
@@ -68,7 +68,7 @@ class Stage11MessagingNotificationsApiTest extends TestCase
     {
         [$advertiser, $adHeaders] = $this->user('s11-typing-ad@example.test', '+967730000021');
         [$buyer, $buyerHeaders] = $this->user('s11-typing-buyer@example.test', '+967730000022');
-        [, $outsiderHeaders] = $this->user('s11-typing-outsider@example.test', '+967730000023', ['support_manager']);
+        [, $outsiderHeaders] = $this->user('s11-typing-outsider@example.test', '+967730000023', ['support_agent']);
         $listing = $this->publishedListing($advertiser, 'Typing signal listing');
         $secondListing = $this->publishedListing($advertiser, 'Other typing thread listing');
         $threadId = $this->withHeaders($buyerHeaders)->postJson("/api/properties/{$listing->id}/conversation")->assertCreated()->json('data.id');

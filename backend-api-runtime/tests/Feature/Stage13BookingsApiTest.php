@@ -88,7 +88,7 @@ class Stage13BookingsApiTest extends TestCase
         foreach(['viewing_bookings','viewing_booking_events','message_threads','message_thread_participants','private_messages','developers','private_message_access_events','support_case_events'] as $table)$this->assertTrue(Schema::hasTable($table));
         $this->assertTrue(Schema::hasColumn('viewing_bookings','message_thread_id'));
         $this->assertDatabaseHas('permissions',['key'=>'bookings.manage']);
-        $support=Role::query()->where('key','support_manager')->firstOrFail();$permission=DB::table('permissions')->where('key','bookings.manage')->value('id');
+        $support=Role::query()->where('key','platform_admin')->firstOrFail();$permission=DB::table('permissions')->where('key','bookings.manage')->value('id');
         $this->assertTrue(DB::table('role_permission')->where('role_id',$support->id)->where('permission_id',$permission)->exists());
         $this->assertDatabaseHas('permissions',['key'=>'developments.manage']);$this->assertDatabaseHas('permissions',['key'=>'conversations.review_private']);
     }

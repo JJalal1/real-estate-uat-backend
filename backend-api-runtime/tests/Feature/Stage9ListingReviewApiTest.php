@@ -114,7 +114,7 @@ class Stage9ListingReviewApiTest extends TestCase
         [, $a] = $this->user('s9-a@example.test', '+967710000005');
         [, $b] = $this->user('s9-b@example.test', '+967710000006');
         [, $mod] = $this->user('s9-reject-mod@example.test', '+967710000007', ['support_agent']);
-        [, $manager] = $this->user('s9-manager@example.test', '+967710000008', ['support_manager']);
+        [, $manager] = $this->user('s9-manager@example.test', '+967710000008', ['platform_admin']);
 
         $id = $this->createReady($a, 'Blocked property');
         $this->withHeaders($a)->postJson("/api/properties/$id/submit")->assertOk();

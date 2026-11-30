@@ -21,6 +21,16 @@ class AccountErasureService
 
     public function erase(User $user, Request $request): array
     {
+        return $this->eraseAccount($user, $request);
+    }
+
+    public function eraseSupportManager(User $user): void
+    {
+        $this->eraseAccount($user, null, retireSupportManager: true);
+    }
+
+    private function eraseAccount(User $user, ?Request $request, bool $retireSupportManager = false): array
+    {
         $staffRoles = [
             'super_admin',
             'platform_admin',
@@ -36,10 +46,15 @@ class AccountErasureService
             Str::lower(Str::random(16)),
         );
 
-        DB::transaction(function () use ($user, $request, $anonymizedEmail, $staffRoles): void {
+        DB::transaction(function () use ($user, $request, $anonymizedEmail, $staffRoles, $retireSupportManager): void {
             $locked = User::query()->lockForUpdate()->findOrFail($user->id);
             if ($locked->account_status === User::STATUS_DELETED) return;
-            if ($locked->is_platform_owner || $locked->roles()->whereIn('key', $staffRoles)->exists()) {
+            if ($retireSupportManager) {
+                if ($locked->is_platform_owner || !$locked->hasRole('support_manager')) {
+                    throw new ConflictHttpException('الحذف مخصص لحسابات الدور المتقاعد، وحساب مالك المنصة محمي.');
+                }
+                app(SupportTaskService::class)->releaseRetiredAccountTasks($locked);
+            } elseif ($locked->is_platform_owner || $locked->roles()->whereIn('key', $staffRoles)->exists()) {
                 throw new ConflictHttpException('يجب نقل مهام وصلاحيات حساب الموظف قبل حذفه.');
             }
 
@@ -86,6 +101,15 @@ class AccountErasureService
             DB::table('user_role')->where('user_id', $locked->id)->delete();
             DB::table('user_permission_overrides')->where('user_id', $locked->id)->delete();
 
+            if ($retireSupportManager) {
+                $this->eraseStaffContactDetails($locked);
+                DB::table('support_task_events')->where('actor_user_id', $locked->id)
+                    ->update(['actor_name_snapshot' => null]);
+                DB::table('support_cases')->where('requester_user_id', $locked->id)
+                    ->update(['requester_name_snapshot' => null, 'requester_email_snapshot' => null]);
+                DB::table('support_tasks')->where('requester_user_id', $locked->id)->update(['requester_name_snapshot' => null]);
+            }
+
             $locked->forceFill([
                 'name' => 'مستخدم محذوف',
                 'email' => $anonymizedEmail,
@@ -109,13 +133,14 @@ class AccountErasureService
                 'marketplace_governorate' => null,
                 'marketplace_is_office' => null,
                 'marketplace_office_name' => null,
+                'support_publication_hold_case_id' => null,
                 'public_professional_bio' => null,
                 'public_professional_photo_path' => null,
             ])->save();
 
             $this->audit->record(
                 $locked,
-                'account.erased',
+                $retireSupportManager ? 'account.support_manager_erased' : 'account.erased',
                 $locked,
                 ['retained_records' => ['financial', 'contracts', 'audit', 'shared_messages']],
                 $request,
@@ -147,6 +172,28 @@ class AccountErasureService
                 ->where('user_id', $user->id)->pluck('path')->filter()->all());
         }
         return array_values(array_unique(array_filter($paths, 'is_string')));
+    }
+
+    private function eraseStaffContactDetails(User $user): void
+    {
+        $anonymous = 'مستخدم محذوف';
+        DB::table('message_thread_participants')->where('user_id', $user->id)->update(['user_name_snapshot' => $anonymous]);
+        DB::table('private_messages')->where('sender_user_id', $user->id)->update(['sender_name_snapshot' => null]);
+        DB::table('conversation_reports')->where('reporter_user_id', $user->id)->update(['reporter_name_snapshot' => $anonymous]);
+        DB::table('conversation_reports')->where('resolved_by_user_id', $user->id)->update(['resolved_by_name_snapshot' => null]);
+        DB::table('listing_broker_verifications')->where('requested_by_user_id', $user->id)->update(['requested_by_name_snapshot' => null]);
+        DB::table('listing_broker_verifications')->where('broker_user_id', $user->id)->update(['broker_name_snapshot' => null]);
+
+        $staffThreads = DB::table('support_staff_threads')->where('manager_user_id', $user->id)
+            ->orWhere('recipient_user_id', $user->id)->select('id');
+        DB::table('user_notifications')->where('entity_type', 'support_staff_thread')->whereIn('entity_id', $staffThreads)->delete();
+
+        // A private thread connects two users. Only the other participant received the sender's notification.
+        $threads = DB::table('message_thread_participants')->where('user_id', $user->id)->select('thread_id');
+        $notices = DB::table('user_notifications')->where('entity_type', 'message_thread')
+            ->where('user_id', '<>', $user->id)->whereIn('entity_id', $threads);
+        (clone $notices)->where('type', 'message_received')->update(['title' => 'رسالة جديدة']);
+        (clone $notices)->where('type', 'external_call_started')->update(['body' => 'بدأ اتصال هاتفي بخصوص الإعلان.']);
     }
 
     private function archiveListings(User $user): void

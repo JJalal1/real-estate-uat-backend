@@ -39,16 +39,6 @@ class SupportWorkspaceController extends Controller
         return $this->taskPage($query, $actor, (int)($v['per_page']??40));
     }
 
-    public function statistics(Request $request, \App\Services\SupportTeamStatistics $statistics): JsonResponse
-    {
-        $dates = $request->validate([
-            'from' => ['required', 'date_format:Y-m-d'],
-            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
-        ]);
-
-        return response()->json(['data' => $statistics->forManager($request->user(), $dates['from'], $dates['to'])]);
-    }
-
     public function messages(Request $request): JsonResponse
     {
         $v = $request->validate([
@@ -96,14 +86,6 @@ class SupportWorkspaceController extends Controller
     public function escalate(Request $request, SupportTask $task): JsonResponse { $v=$request->validate(['reason'=>['required','string','min:3','max:1200'],'acting_as_agent'=>['nullable','boolean']]);$task=$this->tasks->escalate($request->user(),$task,trim($v['reason']),$request,(bool)($v['acting_as_agent']??false));return response()->json(['data'=>$this->tasks->taskData($task,$request->user())]); }
     public function resolveEscalation(Request $request, SupportTask $task): JsonResponse { $v=$request->validate(['note'=>['required','string','min:3','max:1200']]);$task=$this->tasks->resolveEscalation($request->user(),$task,trim($v['note']),$request);return response()->json(['data'=>$this->tasks->taskData($task,$request->user())]); }
 
-    public function forwardToExecutive(Request $request, SupportTask $task): JsonResponse
-    {
-        $validated = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:1200']]);
-        $actor = $request->user();
-        $task = $this->tasks->forwardToExecutive($actor, $task, trim($validated['reason']), $request);
-
-        return response()->json(['data' => $this->tasks->taskData($task, $actor)]);
-    }
     public function reopen(Request $request, SupportTask $task): JsonResponse { $task=$this->tasks->reopen($request->user(),$task,$request);return response()->json(['data'=>$this->tasks->taskData($task,$request->user())]); }
     public function requestDocuments(Request $request, SupportTask $task): JsonResponse { $v=$request->validate(['note'=>['required','string','min:3','max:1000'],'acting_as_agent'=>['nullable','boolean']]);$task=$this->tasks->requestVerificationDocuments($request->user(),$task,trim($v['note']),$request,(bool)($v['acting_as_agent']??false));return response()->json(['data'=>$this->tasks->taskData($task,$request->user())]); }
     public function rejectVerification(Request $request, SupportTask $task): JsonResponse { $v=$request->validate(['reason'=>['required','string','min:3','max:1000'],'acting_as_agent'=>['nullable','boolean']]);$task=$this->tasks->rejectVerification($request->user(),$task,trim($v['reason']),$request,(bool)($v['acting_as_agent']??false));return response()->json(['data'=>$this->tasks->taskData($task,$request->user())]); }
@@ -114,13 +96,10 @@ class SupportWorkspaceController extends Controller
         return response()->json(['data'=>$rows->map(fn(SupportTaskEvent $event)=>['id'=>$event->id,'event'=>$event->event,'from_status'=>$event->from_status,'to_status'=>$event->to_status,'actor_user_id'=>$event->actor_user_id,'actor_name'=>$event->actor_name_snapshot,'metadata'=>$event->metadata??[],'created_at'=>$event->created_at?->toIso8601String()])->values()]);
     }
 
-    public function team(Request $request): JsonResponse
+    public function staff(Request $request): JsonResponse
     {
         $input = $request->validate(['period' => ['nullable', Rule::in(['day', '7d', '30d'])]]);
 
         return response()->json(['data' => $this->tasks->teamMetrics($request->user(), $input['period'] ?? null)]);
     }
-    public function teams(Request $request): JsonResponse { return response()->json(['data'=>$this->tasks->teams($request->user())]); }
-    public function updateMember(Request $request, User $user): JsonResponse { $v=$request->validate(['team_id'=>['required','integer','exists:support_teams,id'],'is_available'=>['required','boolean'],'capacity'=>['required','integer','min:1','max:50']]);$this->tasks->updateTeamMember($request->user(),$user,(int)$v['team_id'],(bool)$v['is_available'],(int)$v['capacity'],$request);return response()->json(['message'=>'تم تحديث توزيع الموظف وحالته.']); }
-    public function redistributeMember(Request $request, User $user): JsonResponse { $count=$this->tasks->redistributeUser($request->user(),$user,$request);return response()->json(['message'=>'تمت إعادة الأعمال المفتوحة للوارد.','data'=>['released_tasks'=>$count]]); }
 }

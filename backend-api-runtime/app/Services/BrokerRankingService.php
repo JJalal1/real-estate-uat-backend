@@ -10,7 +10,9 @@ use Illuminate\Support\Facades\DB;
 class BrokerRankingService
 {
     // Joined columns below contain only formerly approved public information.
-    public const GOVERNORATE = "COALESCE(users.marketplace_governorate, CASE WHEN reviewed_profile.governorate = 'سقطرى' THEN 'أرخبيل سقطرى' ELSE reviewed_profile.governorate END)";
+    private const PROFILE_GOVERNORATE = 'COALESCE(users.marketplace_governorate, reviewed_profile.governorate)';
+    public const GOVERNORATE = 'CASE WHEN '.self::PROFILE_GOVERNORATE." IN ('أمانة العاصمة', 'امانة العاصمة', 'صنعا') THEN 'صنعاء'"
+        .' WHEN '.self::PROFILE_GOVERNORATE." = 'سقطرى' THEN 'أرخبيل سقطرى' ELSE ".self::PROFILE_GOVERNORATE.' END';
     public const IS_OFFICE = "COALESCE(users.marketplace_is_office, CASE WHEN reviewed_profile.type = 'office' THEN TRUE ELSE FALSE END)";
     public const OFFICE_NAME = "CASE WHEN users.marketplace_is_office IS NULL AND reviewed_profile.type = 'office' THEN reviewed_profile.office_name ELSE users.marketplace_office_name END";
 
@@ -89,6 +91,9 @@ class BrokerRankingService
             $verified = $officeName === ($details['office_name'] ?? null);
         }
         $region = $user->marketplace_governorate ?? ($details['governorate'] ?? null);
+        if (is_string($region) && SanaaRegion::matchesGovernorateName($region)) {
+            $region = 'صنعاء';
+        }
         return [
             'name' => $officeName ?: $user->name, 'account_type' => $type, 'office_name' => $officeName,
             'governorate' => $region === 'سقطرى' ? 'أرخبيل سقطرى' : $region, 'verified' => $verified,

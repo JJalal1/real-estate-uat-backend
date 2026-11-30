@@ -22,13 +22,11 @@ class SupportWorkspaceScreen extends ConsumerWidget {
     if (user == null) return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
     final provider = _supportSummaryProvider(user.id);
     final state = ref.watch(provider);
-    final isManager = user.isPlatformOwner == true ||
-        user.hasPermission('support.view_team_metrics') == true;
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(isManager ? 'لوحة مدير الدعم' : 'لوحة موظف الدعم'),
+          title: const Text('مركز الدعم'),
           actions: [
             IconButton(
                 tooltip: 'تحديث لوحة الدعم',
@@ -123,9 +121,9 @@ class SupportWorkspaceScreen extends ConsumerWidget {
                           last: true),
                   ]),
                 ),
-                if (isManager && summary.team.isNotEmpty) ...[
+                if (summary.team.isNotEmpty) ...[
                   const SizedBox(height: 16),
-                  Text('متابعة فريق الدعم',
+                  Text('متابعة مركز الدعم',
                       style: Theme.of(context)
                           .textTheme
                           .titleLarge

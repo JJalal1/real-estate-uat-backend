@@ -131,7 +131,7 @@ final class ReceivableFollowUpService
             && $this->eligibleAgents((int) $task->support_team_id)->where('member.user_id', $task->assigned_to_user_id)->exists();
         $candidates = [];
         if ($executive && $outstanding && !$assigned) {
-            $teamId = $this->routing->teamId($this->governorateId($receivable), 'payment_review');
+            $teamId = $this->routing->fallbackTeamId();
             $candidates = $this->eligibleAgents($teamId, true)
                 ->where('member.user_id', '<>', $actor->id)
                 ->orderBy('staff_user.name')->orderBy('staff_user.id')
@@ -178,11 +178,11 @@ final class ReceivableFollowUpService
             }
 
             $governorateId = $this->governorateId($due);
-            $teamId = $this->routing->teamId($governorateId, 'payment_review');
+            $teamId = $this->routing->fallbackTeamId();
             $employee = $this->eligibleAgents($teamId, true)->where('member.user_id', $employeeId)
                 ->where('member.user_id', '<>', $actor->id)
                 ->first(['staff_user.id', 'staff_user.name']);
-            abort_unless($employee, 422, 'اختر موظفًا مخوّلًا في فريق متابعة المستحق.');
+            abort_unless($employee, 422, 'اختر موظفًا مخوّلًا بمتابعة المستحق.');
 
             $task ??= new SupportTask();
             $from = $task->status;

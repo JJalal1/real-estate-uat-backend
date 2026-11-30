@@ -255,7 +255,7 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
               : 'نشر الإعلان؟',
           content: Text(
             item.reviewStatus == 'returned_for_correction'
-                ? 'تأكد أنك عالجت ملاحظة فريق الدعم. قبل إعادة الإرسال ستؤكد شروط السعي الإلزامية.'
+                ? 'تأكد أنك عالجت ملاحظة مركز الدعم. قبل إعادة الإرسال ستؤكد شروط السعي الإلزامية.'
                 : 'راجع شروط السعي والطرف الذي يتحمله قبل نشر الإعلان.',
           ),
           actions: [

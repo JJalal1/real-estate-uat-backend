@@ -135,12 +135,11 @@ void main() {
     expect(find.text('استلم'), findsOneWidget);
   });
 
-  testWidgets('team tab shows available staff with no prior thread',
+  testWidgets('staff messaging shows available colleagues with no prior thread',
       (tester) async {
     final wire = _Wire((request) async {
       switch (request.path) {
         case '/admin/workspace/staff-contacts':
-          expect(request.queryParameters['directory'], 1);
           return {'data': [
             {'user_id': 15, 'team_id': 2, 'name': 'زميل الفريق', 'channel': 'peer'},
             {'user_id': 16, 'team_id': 2, 'name': 'المدير العام', 'channel': 'executive_direct'},
@@ -160,7 +159,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.text('زميل الفريق'), findsNothing);
-    await tester.tap(find.text('الفريق'));
+    await tester.tap(find.text('مراسلات الدعم'));
     await tester.pumpAndSettle();
     expect(find.text('زميل الفريق'), findsOneWidget);
     expect(find.text('المدير العام'), findsOneWidget);

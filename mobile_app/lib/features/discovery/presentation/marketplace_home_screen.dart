@@ -8,6 +8,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../../../core/network/api_error_message.dart';
 import '../../../core/network/conditional_image_prefetch.dart';
 import '../../../core/widgets/viewport_media.dart';
+import '../../broker/data/broker_repository.dart';
 import '../../broker/domain/broker_models.dart';
 import '../../../core/branding/aqer_brand.dart';
 import '../../../core/widgets/app_components.dart';
@@ -327,7 +328,10 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             EbrokerTitleHeader(title: 'أفضل الدلالين في ${data.label}', compact: true,
-              onSeeAll: () => context.push('/brokers')),
+              onSeeAll: () {
+                ref.read(brokerGovernorateProvider.notifier).state = data.governorate;
+                context.push('/brokers');
+              }),
             SingleChildScrollView(
               key: const ValueKey('home-broker-directory'),
               scrollDirection: Axis.horizontal,

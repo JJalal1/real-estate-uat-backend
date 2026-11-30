@@ -43,12 +43,10 @@ class FinancialV1ApiTest extends TestCase
         $viewId = DB::table('permissions')->where('key', 'finance.view')->value('id');
         $manageId = DB::table('permissions')->where('key', 'finance.manage')->value('id');
 
-        foreach (['support_agent', 'support_manager'] as $roleKey) {
-            $roleId = DB::table('roles')->where('key', $roleKey)->value('id');
-            $this->assertDatabaseHas('role_permission', ['role_id'=>$roleId, 'permission_id'=>$reviewId]);
-            $this->assertDatabaseMissing('role_permission', ['role_id'=>$roleId, 'permission_id'=>$viewId]);
-            $this->assertDatabaseMissing('role_permission', ['role_id'=>$roleId, 'permission_id'=>$manageId]);
-        }
+        $roleId = DB::table('roles')->where('key', 'support_agent')->value('id');
+        $this->assertDatabaseHas('role_permission', ['role_id' => $roleId, 'permission_id' => $reviewId]);
+        $this->assertDatabaseMissing('role_permission', ['role_id' => $roleId, 'permission_id' => $viewId]);
+        $this->assertDatabaseMissing('role_permission', ['role_id' => $roleId, 'permission_id' => $manageId]);
     }
 
     public function test_accepted_agreement_freezes_financial_terms_once(): void
@@ -303,8 +301,7 @@ class FinancialV1ApiTest extends TestCase
         $taskId=(int)$inbox->json('data.0.id');
         $this->assertSame((int)$projected->id,$taskId);
 
-        [$manager, $managerHeaders] = $this->user('financial-support-manager@example.test', '+967772000044', ['support_manager']);
-        DB::table('support_teams')->where('id', $projected->support_team_id)->update(['manager_user_id' => $manager->id]);
+        [, $managerHeaders] = $this->user('financial-platform-admin@example.test', '+967772000044', ['platform_admin']);
         $this->withHeaders($managerHeaders)->putJson("/api/admin/workspace/tasks/$taskId/assign", ['user_id' => $agent->id])
             ->assertOk()->assertJsonPath('data.assignment_source', 'assigned')->assertJsonPath('data.claimed_at', null);
         $this->withHeaders($agentHeaders)->getJson("/api/admin/finance/payments/$paymentId")->assertForbidden();
@@ -399,7 +396,7 @@ class FinancialV1ApiTest extends TestCase
         ]);
     }
 
-    public function test_payment_review_routes_to_the_property_governorate_even_for_legacy_unassigned_proofs(): void
+    public function test_payment_review_uses_the_shared_inbox_and_records_the_property_governorate(): void
     {
         [$agreementId, $property, , $buyer] = $this->acceptedSaleDeal('buyer');
         $property->forceFill(['address' => 'المحافظة: محافظة ذمار - المدينة: ذمار', 'latitude'=>14.55, 'longitude'=>44.4, 'geo_cell_id' => null])->saveQuietly();
@@ -432,12 +429,12 @@ class FinancialV1ApiTest extends TestCase
         ]);
 
         $task = $service->projectPayment($payment);
-        $this->assertSame($localTeamId, (int) $task->support_team_id);
+        $this->assertSame($fallbackTeamId, (int) $task->support_team_id);
         $this->assertSame($provinceId, (int) $task->governorate_id);
         $task->forceFill(['support_team_id' => $fallbackTeamId, 'governorate_id' => null])->save();
         $service->refreshUnassignedRouting();
         $this->assertDatabaseHas('support_tasks', [
-            'id' => $task->id, 'support_team_id' => $localTeamId, 'governorate_id' => $provinceId,
+            'id' => $task->id, 'support_team_id' => $fallbackTeamId, 'governorate_id' => $provinceId,
         ]);
     }
 
@@ -498,7 +495,7 @@ class FinancialV1ApiTest extends TestCase
     public function test_finance_reports_both_parts_of_sanaa_once_using_the_property_location(): void
     {
         $sanaa = (int) DB::table('governorates')->where('code', 'SANAA')->value('id');
-        $team = DB::table('support_teams')->where('governorate_id', $sanaa)->where('is_active', true)->value('id');
+        $team = DB::table('support_teams')->where('code', 'general-support')->value('id');
         [$agent] = $this->user('finance-sanaa-agent@example.test', '+967772001101', ['support_agent']);
         [, $executiveHeaders] = $this->user('finance-sanaa-executive@example.test', '+967772001102', ['super_admin']);
         DB::table('support_team_members')->insert([

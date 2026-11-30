@@ -20,14 +20,12 @@ class AccountScreen extends ConsumerWidget {
     this.personalWorkspace = false,
     this.workspaceActionLabel,
     this.onWorkspaceAction,
-    this.onWorkAsSupportAgent,
     super.key,
   });
 
   final bool personalWorkspace;
   final String? workspaceActionLabel;
   final VoidCallback? onWorkspaceAction;
-  final VoidCallback? onWorkAsSupportAgent;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -46,7 +44,6 @@ class AccountScreen extends ConsumerWidget {
             final administrativeRole = user != null && !personalWorkspace &&
                 (user.isPlatformOwner ||
                     user.roles.contains('super_admin') ||
-                    user.roles.contains('support_manager') ||
                     user.roles.contains('support_agent'));
             final hasBrokerTab = user != null &&
                 user.isBroker && user.hasMarketplaceProfessionalProfile;
@@ -67,10 +64,6 @@ class AccountScreen extends ConsumerWidget {
               SliverPersistentHeader(pinned: true, delegate: _AccountHeaderDelegate(user: user, scale: MediaQuery.textScalerOf(context).scale(14) / 14)),
               SliverPadding(padding: const EdgeInsetsDirectional.fromSTEB(AppLayout.compactPageGutter, 12, AppLayout.compactPageGutter, AppSpacing.s32),
                 sliver: SliverList.list(children: [
-                if (onWorkAsSupportAgent != null)
-                  Card(child: ListTile(leading: const Icon(Icons.support_agent_outlined),
-                    title: const Text('العمل كموظف دعم'),
-                    trailing: const Icon(Icons.chevron_left), onTap: onWorkAsSupportAgent)),
                 if (user != null && workspaceActionLabel != null &&
                     onWorkspaceAction != null) ...[
                   AppButton(
@@ -201,9 +194,7 @@ class AccountScreen extends ConsumerWidget {
                       title: 'مساحة العمل منفصلة عن الحساب',
                       message: user.isPlatformOwner || user.roles.contains('super_admin')
                           ? 'وظائف الإدارة موجودة في «لوحة الإدارة».'
-                          : user.roles.contains('support_manager')
-                              ? 'وظائف الإشراف موجودة في «لوحة الدعم» و«الأعمال» و«الفريق».'
-                              : 'تابع الطلبات من «لوحة الدعم» و«الوارد».',
+                          : 'تابع الطلبات من «لوحة الدعم» و«الوارد».',
                       tone: AppStatusTone.info,
                     ),
                   ] else if (!administrativeRole && !hasBrokerTab) ...[

@@ -25,11 +25,9 @@ final _staffContacts = FutureProvider.autoDispose<List<SupportStaffContact>>((re
 class SupportMessagesScreen extends ConsumerStatefulWidget {
   const SupportMessagesScreen(
       {super.key,
-      this.manager = false,
       this.executive = false,
       this.actingAsAgent = false});
 
-  final bool manager;
   final bool executive;
   final bool actingAsAgent;
 
@@ -170,7 +168,6 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
     unawaited(_open(() async {
       final thread = await ref.read(supportWorkspaceRepositoryProvider).openStaffThread(
         memberId: contact.userId,
-        teamId: contact.teamId,
         channel: contact.channel,
       );
       if (mounted && _scope.isCurrent) await context.push<void>('/support/internal/${thread.id}');
@@ -213,7 +210,7 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
           body: Column(children: [
             TabBar(tabs: [
               if (!widget.executive) tab('محادثات المستخدمين', customerBadge),
-              tab('الفريق', staffBadge),
+              tab('مراسلات الدعم', staffBadge),
             ]),
             Expanded(child: TabBarView(children: [
               if (!widget.executive) _customerList(),
@@ -278,7 +275,7 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
         padding: const EdgeInsets.all(12),
         children: [
           if ((_loadingInternal || contacts.isLoading) && _internal.isEmpty && rows.isEmpty)
-            const LinearProgressIndicator(semanticsLabel: 'جارٍ تحميل مراسلات الفريق'),
+            const LinearProgressIndicator(semanticsLabel: 'جارٍ تحميل مراسلات الدعم'),
           if (_internalError case final error?)
             AppRefreshStatus(loading: _loadingInternal, error: error, onRetry: _loadInternal),
           if (contacts.asError case final failure?)
@@ -471,7 +468,6 @@ class _SupportStaffChatScreenState
     if (!_scope.isCurrent) return const SizedBox.shrink();
     final user = ref.watch(authControllerProvider).asData?.value;
     final executive = user?.isPlatformOwner == true || user?.hasRole('super_admin') == true;
-    final manager = executive || user?.hasRole('support_manager') == true;
     final thread = _thread;
     final colors = Theme.of(context).colorScheme;
     final messages = {
@@ -490,7 +486,7 @@ class _SupportStaffChatScreenState
                 imageUrl: thread.avatarUrl, radius: 17),
               const SizedBox(width: 8),
             ],
-            Flexible(child: Text(thread?.name ?? 'محادثة الفريق', maxLines: 1,
+            Flexible(child: Text(thread?.name ?? 'محادثة الدعم', maxLines: 1,
               overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall)),
           ]),
         ),
@@ -516,7 +512,7 @@ class _SupportStaffChatScreenState
                         onPressed: () {
                           final task = message.taskId!;
                           if (message.taskSourceType == 'receivable_followup') {
-                            context.push('/support/workspace/tasks/$task${manager ? '?manager=1' : ''}');
+                            context.push('/support/workspace/tasks/$task${executive ? '?manager=1' : ''}');
                           } else {
                             context.push(executive
                               ? '/admin/general-manager/decisions/$task'

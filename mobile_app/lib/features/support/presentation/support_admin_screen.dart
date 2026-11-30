@@ -526,7 +526,7 @@ class _SupportAdminScreenState extends ConsumerState<_SupportAdminBody> {
                       TextButton(
                           onPressed: () async {
                             final reason = await _textDialog(
-                                dialogContext, 'سبب تصعيد الحالة لمدير الدعم');
+                                dialogContext, 'سبب تصعيد الحالة للمدير العام');
                             if (reason != null && current()) {
                               await refresh(
                                 ref

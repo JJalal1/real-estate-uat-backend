@@ -596,7 +596,7 @@ class BrokerExperienceApiTest extends TestCase
         [$manager, $managerHeaders] = $this->actor('dues-support-manager');
         [$reviewer, $reviewerHeaders] = $this->actor('dues-reviewer');
         $agent->roles()->attach(Role::query()->where('key', 'support_agent')->value('id'));
-        $manager->roles()->attach(Role::query()->where('key', 'support_manager')->value('id'));
+        $manager->roles()->attach(Role::query()->where('key', 'platform_admin')->value('id'));
         $reviewer->forceFill(['is_platform_owner'=>true])->saveQuietly();
         $sale = $this->listing($broker, 'sale');
         $rent = $this->listing($broker, 'rent');

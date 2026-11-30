@@ -374,9 +374,6 @@ class PropertyFinancialController extends Controller
     private function assertAssignedPaymentReviewer(Request $request, PropertyPayment $payment, User $actor, ?SupportTask $task = null): void
     {
         abort_unless($actor->hasPermission('payments.review'),403);
-        if($actor->hasRole('support_manager')&&!$actor->is_platform_owner&&!$actor->hasRole('super_admin')&&!$request->boolean('acting_as_agent')){
-            throw new ConflictHttpException('فعّل وضع «العمل كموظف دعم» قبل مراجعة إثبات الدفع بنفسك.');
-        }
         if($actor->is_platform_owner||$actor->hasRole('super_admin'))return;
         $task ??= SupportTask::query()->where('source_type', 'payment_review')->where('source_id', $payment->id)->first();
         abort_unless($task && (int) $task->assigned_to_user_id === (int) $actor->id && $task->claimed_at, 403, 'يجب استلام مهمة التحقق أولاً.');

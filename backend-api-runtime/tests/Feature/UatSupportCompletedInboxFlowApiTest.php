@@ -40,10 +40,10 @@ class UatSupportCompletedInboxFlowApiTest extends TestCase
             ->assertJsonPath('data.0.metadata.resolution','returned_for_correction');
     }
 
-    public function test_manager_assignment_notification_mentions_my_tasks(): void
+    public function test_staff_assignment_uses_the_neutral_support_notification(): void
     {
         [$agent]=$this->user('assigned-agent@example.test','+967744420003',['support_agent']);
-        [, $managerHeaders]=$this->user('assigned-manager@example.test','+967744420004',['support_manager']);
+        [, $managerHeaders]=$this->user('assigned-manager@example.test','+967744420004',['platform_admin']);
         $teamId=$this->putAgentInFallback($agent);
         $task=SupportTask::query()->create([
             'source_type'=>'support_ticket','source_id'=>777,'subject'=>'تذكرة مسندة','status'=>'new','priority'=>'normal',
@@ -52,7 +52,7 @@ class UatSupportCompletedInboxFlowApiTest extends TestCase
         $this->withHeaders($managerHeaders)->putJson('/api/admin/workspace/tasks/'.$task->id.'/assign',['user_id'=>$agent->id])
             ->assertOk()->assertJsonPath('data.assigned_to_user_id',$agent->id);
         $this->assertDatabaseHas('user_notifications',[
-            'user_id'=>$agent->id,'type'=>'support_task_assigned','title'=>'قام مدير الدعم بإسناد مهمة لك',
+            'user_id'=>$agent->id,'type'=>'support_task_assigned','title'=>'تم إسناد مهمة لك',
         ]);
     }
 
@@ -61,7 +61,7 @@ class UatSupportCompletedInboxFlowApiTest extends TestCase
         [, $requester] = $this->user('workspace-requester@example.test', '+967744420005');
         [$agent, $worker] = $this->user('workspace-assigned@example.test', '+967744420006', ['support_agent']);
         [$other, $otherWorker] = $this->user('workspace-other@example.test', '+967744420007', ['support_agent']);
-        [, $manager] = $this->user('workspace-manager@example.test', '+967744420008', ['support_manager']);
+        [, $manager] = $this->user('workspace-manager@example.test', '+967744420008', ['platform_admin']);
         $team = $this->putAgentInFallback($agent);
         $this->putAgentInFallback($other);
         $this->travelTo(now()->startOfSecond());

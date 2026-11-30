@@ -349,11 +349,10 @@ class PropertyController extends Controller
         $purposeOrder=count($sections['rent'])>count($sections['sale'])?['rent','sale']:['sale','rent'];
         $sectionOrder=array_values(array_filter(array_merge(['nearby','spotlight','latest'],$purposeOrder),fn($key)=>!empty($sections[$key])));
         $ranking = app(BrokerRankingService::class);
-        $localOwnerIds = (clone $base)->select('properties.user_id');
-        $brokers = $ranking->query($context['governorate'])->when($context['governorate'] === null, fn ($q) => $q->whereRaw('1=0'))->where(function ($q) use ($context, $localOwnerIds): void {
-            $q->whereRaw(BrokerRankingService::GOVERNORATE.' = ?', [$context['governorate']])
-                ->orWhereIn('users.id', $localOwnerIds);
-        })->limit(5)->get()->map(fn ($u) => $ranking->publicData($u))->values();
+        $governorate = $context['governorate'];
+        $brokers = $governorate === null ? [] : $ranking->query($governorate)
+            ->whereRaw(BrokerRankingService::GOVERNORATE.' = ?', [$governorate])
+            ->limit(5)->get()->map(fn ($user) => $ranking->publicData($user))->values()->all();
         return response()->json(['data' => ['context' => $context, 'sections' => $sections, 'section_order'=>$sectionOrder, 'brokers' => $brokers]])
             ->header('X-Aqer-Filter-Contract', '2');
     }

@@ -343,7 +343,7 @@ class Stage10CommunitySupportApiTest extends TestCase
     {
         [, $requesterHeaders]=$this->user('s10-sla-requester@example.test','+967720000015');
         [, $agentHeaders]=$this->user('s10-sla-agent@example.test','+967720000016',['support_agent']);
-        [, $managerHeaders]=$this->user('s10-sla-manager@example.test','+967720000017',['support_manager']);
+        [, $managerHeaders]=$this->user('s10-sla-manager@example.test','+967720000017',['platform_admin']);
         $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions',[
             'channel'=>'human','body'=>'This case will be made overdue for the automated test.','client_key'=>(string) Str::uuid(),
         ])->assertCreated()->json('data.id');

@@ -5,19 +5,19 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   String read(String relative) => File(relative).readAsStringSync();
 
-  test('support workspaces keep their dedicated navigation', () {
+  test('support employees use one workspace with a shared inbox', () {
     final shell = read('lib/features/app_shell/presentation/app_shell_screen.dart');
     expect(shell, contains("label: 'لوحة الدعم'"));
-    expect(shell, contains("label: 'لوحة الفريق'"));
+    expect(shell, isNot(contains("label: 'لوحة الفريق'")));
     expect(shell, contains("label: 'الوارد'"));
     expect(shell, contains('SupportMapScreen('));
     expect(shell, contains('SupportMessagesScreen('));
     expect(shell, contains('الدخول كمستخدم'));
     expect(shell, isNot(contains("label: 'مهامي'")));
-    expect(shell, contains("label: 'الأعمال'"));
-    expect(shell, contains("label: 'الفريق'"));
+    expect(shell, isNot(contains("label: 'الأعمال'")));
+    expect(shell, isNot(contains("label: 'الفريق'")));
     expect(shell, contains("roles.contains('support_agent')"));
-    expect(shell, contains("roles.contains('support_manager')"));
+    expect(shell, isNot(contains("roles.contains('support_manager')")));
   });
 
   test('general manager has executive-only primary navigation', () {
@@ -48,13 +48,13 @@ void main() {
     expect(repo, contains('/decisions'));
     expect(repo, contains('/place-search'));
     expect(operations, contains('يحتاج قرارك'));
-    expect(operations, contains('إرسال القرار لمدير الفريق'));
+    expect(operations, contains('إرسال القرار إلى الدعم'));
     expect(operations, contains('/support/internal'));
     expect(pages, contains('توزيع العقارات حسب المحافظة'));
     expect(pages, contains('كل المحافظات'));
     expect(pages, contains('DataTable('));
     expect(pages, isNot(contains('MapLibreMap(')));
-    expect(administration, contains('فرق المحافظات'));
+    expect(administration, isNot(contains('فرق المحافظات')));
     expect(administration, contains('GeneralManagerAccountsScreen'));
     expect(operations, contains('رحلة العقار'));
     expect(operations, contains('GeneralManagerFinanceWorkspaceScreen'));
@@ -62,17 +62,6 @@ void main() {
     expect(operations, contains("'30d': '٣٠ يومًا'"));
     expect(operations, isNot(contains('SupportTasksScreen(')));
     expect(operations, isNot(contains('SupportTeamScreen(')));
-  });
-
-  test('regional team tab shows members and scopes activity to that person', () {
-    final workspace = read('lib/features/support/presentation/support_workspace_pages.dart');
-    final team = workspace.split('class _SupportTeamScreenState').last
-        .split('class PlatformReviewsScreen').first;
-    expect(team, contains('أعضاء فريقي'));
-    expect(team, contains('المهام المنجزة في الفترة'));
-    expect(team, contains('openStaffThread(memberId: member.id, teamId: member.teamId)'));
-    expect(team, isNot(contains('.teams()')));
-    expect(team, isNot(contains('SupportTeamAdministrationScreen')));
   });
 
   test('template consumer navigation preserves gated listings and messaging access', () {
@@ -97,7 +86,7 @@ void main() {
     final screen = read('lib/features/support/presentation/support_tasks_screen.dart');
     expect(repo, contains('/admin/workspace/tasks/\$taskId/claim'));
     expect(repo, contains('/admin/workspace/dashboard'));
-    expect(repo, contains('/admin/workspace/team'));
+    expect(repo, contains('/admin/workspace/staff'));
     expect(screen, contains('استلم'));
     expect(screen, isNot(contains('متابعة التواصل')));
     expect(screen, contains('انتظار المستخدم'));

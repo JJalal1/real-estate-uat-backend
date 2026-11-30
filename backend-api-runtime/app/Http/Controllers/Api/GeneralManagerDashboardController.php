@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
 
 class GeneralManagerDashboardController extends Controller
 {
-    public const CACHE_KEY = 'general-manager:insights:v4';
+    public const CACHE_KEY = 'general-manager:insights:v5';
 
     public function refreshSummary(): void
     {
@@ -48,12 +48,15 @@ WITH params AS (
     SELECT (date_trunc('day', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Aden') AT TIME ZONE 'Asia/Aden') AS today_start,
            (CURRENT_TIMESTAMP - INTERVAL '7 days') AS week_start,
            (CURRENT_TIMESTAMP - INTERVAL '30 days') AS month_start
+), account_counts AS (
+    SELECT COUNT(*) AS users_total,
+           COUNT(*) FILTER (WHERE created_at >= today_start) AS users_new_today,
+           COUNT(*) FILTER (WHERE created_at >= week_start) AS users_new_7d,
+           COUNT(*) FILTER (WHERE created_at >= month_start) AS users_new_30d
+    FROM users CROSS JOIN params WHERE account_status <> 'deleted'
 ), market_inventory AS (SELECT p.* FROM properties p JOIN users owner ON owner.id=p.user_id WHERE p.status='published' AND p.availability_status='available' AND owner.support_publication_hold_case_id IS NULL)
 SELECT
- (SELECT COUNT(*) FROM users) users_total,
- (SELECT COUNT(*) FROM users WHERE created_at >= (SELECT today_start FROM params)) users_new_today,
- (SELECT COUNT(*) FROM users WHERE created_at >= (SELECT week_start FROM params)) users_new_7d,
- (SELECT COUNT(*) FROM users WHERE created_at >= (SELECT month_start FROM params)) users_new_30d,
+ account_counts.*,
  (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated')) open_support_tasks,
  (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND status IN ('new','in_progress','waiting_user','waiting_internal','needs_followup','escalated') AND sla_due_at IS NOT NULL AND sla_due_at <= CURRENT_TIMESTAMP) overdue_support_tasks,
  (SELECT COUNT(*) FROM support_tasks WHERE source_type NOT IN ('contact_followup','archived_correction') AND status='escalated') escalated_support_tasks,
@@ -80,7 +83,6 @@ SELECT
  (SELECT COUNT(*) FROM account_verification_profiles WHERE type='office' AND status='approved') approved_offices,
  (SELECT COUNT(*) FROM account_verification_profiles WHERE type IN ('broker','office') AND status IN ('pending','needs_more_info')) pending_professional_verifications,
  (SELECT COUNT(DISTINCT ur.user_id) FROM user_role ur JOIN roles r ON r.id=ur.role_id JOIN users u ON u.id=ur.user_id WHERE r.key='support_agent' AND u.account_status='active') support_agents,
- (SELECT COUNT(DISTINCT ur.user_id) FROM user_role ur JOIN roles r ON r.id=ur.role_id JOIN users u ON u.id=ur.user_id WHERE r.key='support_manager' AND u.account_status='active') support_managers,
  (SELECT COUNT(*) FROM message_threads) conversations,
  (SELECT COUNT(*) FROM viewing_bookings) viewings,
  (SELECT COUNT(*) FROM property_agreements) agreements,
@@ -88,6 +90,7 @@ SELECT
  (SELECT COUNT(*) FROM governorates WHERE is_active) governorates_total,
  (SELECT COALESCE(jsonb_agg(jsonb_build_object('type',x.type,'total',x.total) ORDER BY x.total DESC),'[]'::jsonb) FROM (SELECT type,COUNT(*)::int total FROM market_inventory GROUP BY type)x) property_types,
  (SELECT COALESCE(jsonb_agg(jsonb_build_object('id',x.id,'name',x.name_ar,'total',x.total,'sale',x.sale,'rent',x.rent) ORDER BY x.total DESC),'[]'::jsonb) FROM (SELECT g.id,g.name_ar,COUNT(*)::int total,COUNT(*) FILTER(WHERE p.purpose='sale')::int sale,COUNT(*) FILTER(WHERE p.purpose='rent')::int rent FROM market_inventory p JOIN geo_cells c ON c.id=p.geo_cell_id JOIN governorates g ON g.id=c.governorate_id WHERE p.status='published' GROUP BY g.id,g.name_ar ORDER BY total DESC LIMIT 30)x) governorates
+FROM account_counts
 SQL);
 
         return $this->shape([
@@ -98,7 +101,7 @@ SQL);
             'properties_total'=>(int)$row->properties_total,'published_properties'=>(int)$row->published_properties,'published_sale'=>(int)$row->published_sale,'published_rent'=>(int)$row->published_rent,
             'published_today'=>(int)$row->published_today,'published_7d'=>(int)$row->published_7d,'published_30d'=>(int)$row->published_30d,'unmapped_published'=>(int)$row->unmapped_published,
             'pending_listing_reviews'=>(int)$row->pending_listing_reviews,'pending_verifications'=>(int)$row->pending_verifications,'approved_brokers'=>(int)$row->approved_brokers,'approved_offices'=>(int)$row->approved_offices,
-            'pending_professional_verifications'=>(int)$row->pending_professional_verifications,'support_agents'=>(int)$row->support_agents,'support_managers'=>(int)$row->support_managers,
+            'pending_professional_verifications'=>(int)$row->pending_professional_verifications,'support_agents'=>(int)$row->support_agents,
             'conversations'=>(int)$row->conversations,'viewings'=>(int)$row->viewings,'agreements'=>(int)$row->agreements,'rental_contracts'=>(int)$row->rental_contracts,'governorates_total'=>(int)$row->governorates_total,
             'by_type'=>$this->jsonArray($row->property_types ?? null),'by_governorate'=>$this->jsonArray($row->governorates ?? null),'map_properties'=>$this->mapProperties(),
         ]);
@@ -110,12 +113,14 @@ SQL);
         $today = now('Asia/Aden')->startOfDay()->utc();
         $week = now()->subDays(7);
         $month = now()->subDays(30);
+        $users = User::query()->where('account_status', '<>', User::STATUS_DELETED);
         $published = \App\Models\Property::query()->publiclyVisible();
         $tasks = DB::table('support_tasks')->whereNotIn('source_type',['contact_followup','archived_correction']);
         $active = (clone $tasks)->whereIn('status', ['new','in_progress','waiting_user','waiting_internal','needs_followup','escalated']);
 
         return $this->shape([
-            'users_total'=>DB::table('users')->count(),'users_new_today'=>DB::table('users')->where('created_at','>=',$today)->count(),'users_new_7d'=>DB::table('users')->where('created_at','>=',$week)->count(),'users_new_30d'=>DB::table('users')->where('created_at','>=',$month)->count(),
+            'users_total'=>$users->count(), 'users_new_today'=>(clone $users)->where('created_at','>=',$today)->count(),
+            'users_new_7d'=>(clone $users)->where('created_at','>=',$week)->count(), 'users_new_30d'=>(clone $users)->where('created_at','>=',$month)->count(),
             'open_support_tasks'=>(clone $active)->count(),'overdue_support_tasks'=>(clone $active)->whereNotNull('sla_due_at')->where('sla_due_at','<=',now())->count(),'escalated_support_tasks'=>(clone $active)->where('status','escalated')->count(),'critical_reports'=>(clone $active)->where('source_type','report')->where('severity','critical')->count(),
             'support_intervention_count' => (clone $active)->where(fn ($query) => $query
                 ->where('sla_due_at', '<=', now())
@@ -125,7 +130,7 @@ SQL);
             'support_tasks_today'=>(clone $tasks)->where('created_at','>=',$today)->count(),'support_tasks_7d'=>(clone $tasks)->where('created_at','>=',$week)->count(),'support_tasks_30d'=>(clone $tasks)->where('created_at','>=',$month)->count(),
             'properties_total'=>DB::table('properties')->count(),'published_properties'=>(clone $published)->count(),'published_sale'=>(clone $published)->where('purpose','sale')->count(),'published_rent'=>(clone $published)->where('purpose','rent')->count(),'published_today'=>\App\Models\Property::query()->where('published_at','>=',$today)->count(),'published_7d'=>\App\Models\Property::query()->where('published_at','>=',$week)->count(),'published_30d'=>\App\Models\Property::query()->where('published_at','>=',$month)->count(),'unmapped_published'=>Schema::hasColumn('properties','geo_cell_id')?(clone $published)->whereNull('geo_cell_id')->count():0,
             'pending_listing_reviews'=>DB::table('properties')->whereIn('review_status',['submitted','under_review'])->count(),'pending_verifications'=>Schema::hasTable('account_verification_profiles')?DB::table('account_verification_profiles')->whereIn('status',['pending','needs_more_info'])->count():0,'approved_brokers'=>Schema::hasTable('account_verification_profiles')?DB::table('account_verification_profiles')->where('type','broker')->where('status','approved')->count():0,'approved_offices'=>Schema::hasTable('account_verification_profiles')?DB::table('account_verification_profiles')->where('type','office')->where('status','approved')->count():0,'pending_professional_verifications'=>Schema::hasTable('account_verification_profiles')?DB::table('account_verification_profiles')->whereIn('type',['broker','office'])->whereIn('status',['pending','needs_more_info'])->count():0,
-            'support_agents'=>0,'support_managers'=>0,'conversations'=>$count('message_threads'),'viewings'=>$count('viewing_bookings'),'agreements'=>$count('property_agreements'),'rental_contracts'=>$count('rental_contracts'),'governorates_total'=>DB::table('governorates')->where('is_active',true)->count(),'by_type'=>[],'by_governorate'=>[],'map_properties'=>$this->mapProperties(),
+            'support_agents'=>0,'conversations'=>$count('message_threads'),'viewings'=>$count('viewing_bookings'),'agreements'=>$count('property_agreements'),'rental_contracts'=>$count('rental_contracts'),'governorates_total'=>DB::table('governorates')->where('is_active',true)->count(),'by_type'=>[],'by_governorate'=>[],'map_properties'=>$this->mapProperties(),
         ]);
     }
 
@@ -153,7 +158,7 @@ SQL);
             'overview'=>['users_total'=>$m['users_total'],'users_new_today'=>$m['users_new_today'],'open_support_tasks'=>$m['open_support_tasks'],'overdue_support_tasks'=>$m['overdue_support_tasks'],'escalated_support_tasks'=>$m['escalated_support_tasks'],'critical_reports'=>$m['critical_reports'],'support_intervention_count'=>$m['support_intervention_count'],'pending_listing_reviews'=>$m['pending_listing_reviews'],'pending_verifications'=>$m['pending_verifications']],
             'market'=>['properties_total'=>$m['properties_total'],'published_properties'=>$m['published_properties'],'published_sale'=>$m['published_sale'],'published_rent'=>$m['published_rent'],'published_today'=>$m['published_today'],'unmapped_published'=>$m['unmapped_published'],'governorates_total'=>$m['governorates_total'],'by_type'=>$m['by_type'],'by_governorate'=>$m['by_governorate'],'map_properties'=>$m['map_properties'],'approved_brokers'=>$m['approved_brokers'],'approved_offices'=>$m['approved_offices'],'pending_professional_verifications'=>$m['pending_professional_verifications']],
             'journey'=>['conversations'=>$m['conversations'],'viewings'=>$m['viewings'],'agreements'=>$m['agreements'],'rental_contracts'=>$m['rental_contracts']],
-            'team'=>['support_agents'=>$m['support_agents'],'support_managers'=>$m['support_managers']],
+            'team'=>['support_agents'=>$m['support_agents']],
             'today'=>['new_users'=>$m['users_new_today'],'published_properties'=>$m['published_today'],'new_support_tasks'=>$m['support_tasks_today']],
             'periods'=>['day'=>['new_users'=>$m['users_new_today'],'published_properties'=>$m['published_today'],'new_support_tasks'=>$m['support_tasks_today']], '7d'=>['new_users'=>$m['users_new_7d'],'published_properties'=>$m['published_7d'],'new_support_tasks'=>$m['support_tasks_7d']], '30d'=>['new_users'=>$m['users_new_30d'],'published_properties'=>$m['published_30d'],'new_support_tasks'=>$m['support_tasks_30d']]],
         ];

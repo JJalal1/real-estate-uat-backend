@@ -240,107 +240,6 @@ class SupportTeamMember {
   }
 }
 
-class SupportTeamSummary {
-  const SupportTeamSummary({
-    required this.id,
-    required this.code,
-    required this.name,
-    required this.isFallback,
-    required this.agents,
-    required this.availableAgents,
-    required this.openTasks,
-    required this.unassigned,
-    this.governorateId,
-    this.governorateName,
-    this.managerUserId,
-    this.managerName,
-  });
-
-  final int id;
-  final String code;
-  final String name;
-  final int? governorateId;
-  final String? governorateName;
-  final int? managerUserId;
-  final String? managerName;
-  final bool isFallback;
-  final int agents;
-  final int availableAgents;
-  final int openTasks;
-  final int unassigned;
-
-  factory SupportTeamSummary.fromJson(Map<String, dynamic> json) => SupportTeamSummary(
-        id: _int(json['id']),
-        code: json['code']?.toString() ?? '',
-        name: json['name']?.toString() ?? '',
-        governorateId: _nullableInt(json['governorate_id']),
-        governorateName: _text(json['governorate_name']),
-        managerUserId: _nullableInt(json['manager_user_id']),
-        managerName: _text(json['manager_name']),
-        isFallback: json['is_fallback'] == true,
-        agents: _int(json['agents']),
-        availableAgents: _int(json['available_agents']),
-        openTasks: _int(json['open_tasks']),
-        unassigned: _int(json['unassigned']),
-      );
-}
-
-class SupportTeamCandidate {
-  const SupportTeamCandidate({
-    required this.id,
-    required this.name,
-    this.phone,
-    this.email,
-    this.teams = const [],
-  });
-
-  final int id;
-  final String name;
-  final String? phone;
-  final String? email;
-  final List<String> teams;
-
-  factory SupportTeamCandidate.fromJson(Map<String, dynamic> json) =>
-      SupportTeamCandidate(
-        id: _int(json['id']),
-        name: _text(json['name']) ?? 'مستخدم',
-        phone: _text(json['phone']),
-        email: _text(json['email']),
-        teams: (json['teams'] as List? ?? const []).whereType<String>().toList(),
-      );
-}
-
-class SupportTeamMembership {
-  const SupportTeamMembership({
-    required this.userId,
-    required this.name,
-    required this.agent,
-    required this.manager,
-    required this.reviewPayments,
-    required this.reviewListings,
-    this.reviewReports = true,
-  });
-
-  final int userId;
-  final String name;
-  final bool agent;
-  final bool manager;
-  final bool reviewPayments;
-  final bool reviewListings;
-  final bool reviewReports;
-
-  factory SupportTeamMembership.fromJson(Map<String, dynamic> json) =>
-      SupportTeamMembership(
-        userId: _int(json['user_id']),
-        name: _text(json['name']) ?? 'مستخدم',
-        agent: json['agent'] == true,
-        manager: json['manager'] == true,
-        reviewPayments: json['review_payments'] == true,
-        reviewListings: json['review_listings'] == true,
-        reviewReports: json['review_reports'] != false,
-      );
-}
-
 class SupportTaskEventItem {
   const SupportTaskEventItem({
     required this.id,
@@ -511,7 +410,7 @@ class SupportStaffContact {
     userId: _int(json['user_id'] ?? json['manager_id']),
     teamId: _int(json['team_id']),
     channel: _text(json['channel']) ?? 'team',
-    name: _text(json['name']) ?? 'عضو الفريق',
+    name: _text(json['name']) ?? 'موظف دعم',
     avatarUrl: _text(json['avatar_url']),
   );
 }

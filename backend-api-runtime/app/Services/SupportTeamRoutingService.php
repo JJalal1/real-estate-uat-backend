@@ -57,122 +57,58 @@ class SupportTeamRoutingService
         if (!Schema::hasTable('support_teams')) return null;
 
         $id = DB::table('support_teams')->where('is_active', true)
-            ->where('is_fallback', true)->orderBy('id')->value('id');
+            ->where('code', 'general-support')->value('id');
 
         return $id === null ? null : (int) $id;
     }
 
-    public function teamId(?int $governorateId, string $type = 'support_ticket'): ?int
-    {
-        if (!Schema::hasTable('support_teams')) return null;
-
-        $id = $governorateId === null ? null : $this->eligibleAgents($type, true)->where('team.is_fallback', false)->orderBy('team.id')
-            ->where('team.governorate_id', $governorateId)->value('team.id');
-
-        return $id === null ? $this->fallbackTeamId() : (int) $id;
-    }
-
     public function route(SupportTask $task, ?int $governorateId): SupportTask
     {
-        if (!Schema::hasColumn('support_tasks', 'support_team_id')) return $task;
-        if ($task->support_team_id && ($task->assigned_to_user_id || !$task->isActive())) return $task;
+        $centerId = $this->fallbackTeamId();
+        if ($centerId === null) return $task;
 
-        $teamId = $this->teamId($governorateId, $task->source_type);
-        if ($teamId === null || ((int)$task->support_team_id === $teamId && $task->governorate_id == $governorateId)) return $task;
-        return DB::transaction(function () use ($task, $teamId, $governorateId): SupportTask {
+        return DB::transaction(function () use ($task, $centerId, $governorateId): SupportTask {
             $current = SupportTask::query()->lockForUpdate()->findOrFail($task->id);
-            if ($current->support_team_id && ($current->assigned_to_user_id || !$current->isActive())) return $current;
-            $before = ['previous_team_id' => $current->support_team_id, 'previous_governorate_id' => $current->governorate_id];
-            $current->forceFill(['support_team_id' => $teamId, 'governorate_id' => $governorateId]);
-            if (!$current->isDirty()) return $current;
-            $current->save();
-            $this->recordRoute($current->id, $before, $teamId, $governorateId, $this->fallbackTeamId());
+            $current->forceFill([
+                'support_team_id' => $centerId,
+                'governorate_id' => $governorateId ?? $current->governorate_id,
+            ]);
+            if ($current->isDirty()) $current->save();
+
             return $current;
         });
     }
 
-    private function recordRoute(int $id, array $previous, int $next, ?int $province, ?int $fallback): void
+    public function ensureSupportAgent(User $user): ?int
     {
-        $reason = $province === null ? 'unknown_governorate' : ($next === $fallback ? 'no_eligible_member' : 'governorate_team');
-        DB::table('support_task_events')->insert(['support_task_id' => $id, 'event' => 'routed', 'created_at' => now(),
-            'metadata' => json_encode($previous + ['team_id' => $next, 'governorate_id' => $province, 'reason' => $reason])]);
-    }
+        if (!$user->isActive() || !$user->hasRole('support_agent')) return null;
+        $centerId = $this->fallbackTeamId();
+        if ($centerId === null) return null;
 
-    public function refreshQueuedRouting(): void
-    {
-        if (request()->attributes->get(self::class) || !Schema::hasColumn('support_tasks', 'support_team_id')) return;
-
-        request()->attributes->set(self::class, true);
-        $fallback = $this->fallbackTeamId();
-        if ($fallback === null) return;
-        $maps = [];
-        foreach (['listing_review','payment_review','support_ticket'] as $type) {
-            $maps[self::reviewField($type)] = $this->eligibleAgents($type, true)
-                ->where('team.is_fallback', false)->groupBy('team.governorate_id')
-                ->selectRaw('team.governorate_id, min(team.id) as team_id')->pluck('team_id','governorate_id');
+        $identity = ['support_team_id' => $centerId, 'user_id' => $user->id];
+        if (!DB::table('support_team_members')->where($identity)->exists()) {
+            DB::table('support_team_members')->insertOrIgnore($identity + [
+                'member_role' => 'agent', 'is_available' => true, 'capacity' => 10,
+                'joined_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+            ]);
         }
-        DB::table('support_tasks')->whereNull('assigned_to_user_id')->whereIn('status', SupportTaskService::INBOX_STATUSES)
-            ->whereIn('source_type', ['listing_review','payment_review','support_ticket','report','account_verification'])
-            ->where(function ($moved) use ($maps, $fallback): void {
-                foreach (['review_listings'=>['listing_review'], 'review_payments'=>['payment_review'],
-                    'review_reports'=>['support_ticket','report','account_verification']] as $field => $types) {
-                    $map = $maps[$field];
-                    $moved->orWhere(function ($group) use ($types, $map, $fallback): void {
-                        $group->whereIn('source_type',$types)->where(function ($target) use ($map,$fallback): void {
-                            foreach ($map as $province => $team) {
-                                $target->orWhere(fn ($q) => $q->where('governorate_id',$province)
-                                    ->where(fn ($q) => $q->whereNull('support_team_id')->orWhere('support_team_id','<>',$team)));
-                            }
-                            $target->orWhere(fn ($q) => $q->where(fn ($q) => $q->whereNull('governorate_id')->orWhereNotIn('governorate_id',$map->keys()))
-                                ->where(fn ($q) => $q->whereNull('support_team_id')->orWhere('support_team_id','<>',$fallback)));
-                        });
-                    });
-                }
-            })
-            ->orderBy('id')->chunkById(250, function ($rows) use ($maps, $fallback): void {
-                foreach ($rows as $row) {
-                    $next = $maps[self::reviewField($row->source_type)]->get($row->governorate_id) ?? $fallback;
-                    if ((int)$next === (int)$row->support_team_id) continue;
-                    DB::transaction(function () use ($row, $next, $fallback): void {
-                        $moved = DB::table('support_tasks')->where('id',$row->id)->whereNull('assigned_to_user_id')
-                            ->where('support_team_id',$row->support_team_id)->where('governorate_id',$row->governorate_id)
-                            ->whereIn('status',SupportTaskService::INBOX_STATUSES)->update(['support_team_id'=>$next]);
-                        if ($moved) $this->recordRoute($row->id,
-                            ['previous_team_id'=>$row->support_team_id,'previous_governorate_id'=>$row->governorate_id],
-                            (int)$next,$row->governorate_id,$fallback);
-                    });
-                }
-            });
+
+        return $centerId;
     }
 
-    public function memberTeamIds(User $user, bool $agentsOnly = false): array
+    public function memberTeamIds(User $user): array
     {
-        if (!Schema::hasTable('support_team_members')) return [];
+        $centerId = $this->ensureSupportAgent($user);
 
-        return DB::table('support_team_members as member')
-            ->join('support_teams as team', 'team.id', '=', 'member.support_team_id')
-            ->where('member.user_id', $user->id)->where('team.is_active', true)
-            ->when($agentsOnly, fn ($query) => $query->where('member.member_role', 'agent'))
-            ->pluck('team.id')->map(fn ($id) => (int) $id)->all();
+        return $centerId === null ? [] : [$centerId];
     }
 
     public function managedTeamIds(User $actor): array
     {
-        if (!Schema::hasTable('support_teams')) return [];
+        if (!$actor->isActive() || !$actor->hasPermission('support.manage')) return [];
+        $centerId = $this->fallbackTeamId();
 
-        $teams = DB::table('support_teams as team')->where('team.is_active', true);
-        if (!$actor->is_platform_owner && !$actor->hasRole('super_admin')) {
-            $teams->where(function ($query) use ($actor): void {
-                $query->where('team.manager_user_id', $actor->id)
-                    ->orWhereExists(function ($member) use ($actor): void {
-                        $member->selectRaw('1')->from('support_team_members as member')
-                            ->whereColumn('member.support_team_id', 'team.id')->where('member.user_id', $actor->id)
-                            ->where('member.member_role', 'manager');
-                    });
-            });
-        }
-
-        return $teams->pluck('team.id')->map(fn ($id) => (int) $id)->all();
+        return $centerId === null ? [] : [$centerId];
     }
 
     public function listingGovernorateId(?Property $property): ?int

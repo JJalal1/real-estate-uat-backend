@@ -38,7 +38,7 @@ class UatCityDemoSeedTest extends TestCase
         $ids = $marker['property_ids'];
         $this->assertCount(24, $ids);
         $this->assertDatabaseCount('properties', 51);
-        $this->assertDatabaseCount('users', 15);
+        $this->assertDatabaseCount('users', 14);
         foreach ($before as $table => [$oldIds, $snapshot]) {
             $this->assertSame($snapshot, json_encode(DB::table($table)->whereIn('id', $oldIds)->orderBy('id')->get()), $table.' existing rows must not change');
             if (! in_array($table, ['properties', 'property_assets', 'property_images', 'property_sai_terms'], true)) {

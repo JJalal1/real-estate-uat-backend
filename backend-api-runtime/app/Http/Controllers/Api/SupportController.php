@@ -470,6 +470,7 @@ class SupportController extends Controller
 
     public function userContext(Request $request, User $user): JsonResponse
     {
+        abort_if($user->account_status === User::STATUS_DELETED, 404);
         $cases=$this->scopedCases($request->user())->where('requester_user_id',$user->id)->latest('id')->limit(30)->get();
         return response()->json(['data'=>[
             'user'=>[
@@ -497,7 +498,7 @@ class SupportController extends Controller
         $userId=(int)($validated['user_id']??$actor->id);
         if($userId!==$actor->id && !$actor->hasPermission('support.view_team_metrics')) abort(403);
         $days=(int)($validated['days']??14);
-        $rows=AuditLog::query()->where('actor_user_id',$userId)->where('created_at','>=',now()->subDays($days))
+        $rows=AuditLog::query()->withoutErasedStaff()->where('actor_user_id',$userId)->where('created_at','>=',now()->subDays($days))
             ->where(function($q){$q->where('action','like','support.%')->orWhere('action','like','conversation.%')->orWhere('action','like','community.%')->orWhere('action','like','listing.%');})
             ->latest('id')->limit(250)->get();
         return response()->json(['data'=>$rows->map(fn(AuditLog $log)=>[
@@ -532,7 +533,7 @@ class SupportController extends Controller
         if($actor->hasPermission('support.view_team_metrics')){
             $agents=User::query()->with('roles')->whereIn('id', array_column($this->tasks->teamMetrics($actor), 'id'))
                 ->orderBy('name')->get()
-                ->filter(fn(User $u)=>$u->hasRole('support_agent')||$u->hasRole('support_manager'));
+                ->filter(fn(User $u)=>$u->hasRole('support_agent'));
             $data['team']=$agents->map(fn(User $u)=>[
                 'id'=>$u->id,'name'=>$u->name,'roles'=>$u->roleKeys(),
                 'assigned_active'=>(clone $cases)->where('assigned_to_user_id',$u->id)->whereIn('status',$active)->count(),
@@ -601,21 +602,27 @@ class SupportController extends Controller
     private function detail(SupportCase $case, bool $admin): array
     {
         $messages=SupportCaseMessage::query()->where('support_case_id',$case->id)->when(!$admin,fn($q)=>$q->where('is_internal',false))->orderBy('id')->get();
+        $events = $admin ? SupportCaseEvent::query()->where('support_case_id', $case->id)->orderBy('id')->get() : collect();
+        $actorIds = $messages->pluck('actor_user_id')->merge($events->pluck('actor_user_id'))->filter()->unique()->all();
+        $deletedActors = User::query()->whereKey($actorIds)->where('account_status', User::STATUS_DELETED)->pluck('id')->flip();
         $attachments = $this->files->forMessages($messages->modelKeys());
         $data=array_merge($this->summary($case),[
             'description'=>$case->description,
             'requester'=>['id'=>$case->requester_user_id,'name'=>$case->requester_name_snapshot,'email'=>$case->requester_email_snapshot],
             'messages'=>$messages->map(fn(SupportCaseMessage $message)=>[
-                'id'=>$message->id,'actor_user_id'=>$message->actor_user_id,'actor_name'=>$message->actor_name_snapshot,
+                'id'=>$message->id,
+                'actor_user_id'=>$deletedActors->has($message->actor_user_id) ? null : $message->actor_user_id,
+                'actor_name'=>$deletedActors->has($message->actor_user_id) ? null : $message->actor_name_snapshot,
                 'actor_role'=>$message->actor_role,'is_internal'=>(bool)$message->is_internal,'body'=>$message->body,
                 'attachments'=>$attachments[$message->id] ?? [],'action_path'=>$message->action_path,
                 'created_at'=>$message->created_at?->toIso8601String(),
             ])->values(),
         ]);
         if($admin){
-            $events=SupportCaseEvent::query()->where('support_case_id',$case->id)->orderBy('id')->get();
             $data['events']=$events->map(fn(SupportCaseEvent $event)=>[
-                'id'=>$event->id,'event'=>$event->event,'actor_name'=>$event->actor_name_snapshot,'from_status'=>$event->from_status,'to_status'=>$event->to_status,'metadata'=>$event->metadata,'created_at'=>$event->created_at?->toIso8601String(),
+                'id'=>$event->id,'event'=>$event->event,
+                'actor_name'=>$deletedActors->has($event->actor_user_id) ? null : $event->actor_name_snapshot,
+                'from_status'=>$event->from_status,'to_status'=>$event->to_status,'metadata'=>$event->metadata,'created_at'=>$event->created_at?->toIso8601String(),
             ])->values();
             $data['target_preview']=$this->targetPreview($case);
             if ($case->kind === 'report') {

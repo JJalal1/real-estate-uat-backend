@@ -78,7 +78,7 @@ class Phase5AgreementRentalContractAcceptanceTest extends TestCase
     public function test_rental_contract_requires_accepted_rental_agreement_and_becomes_active_only_after_same_revision_acceptance(): void
     {
         [$owner,$ownerHeaders]=$this->user('p5-owner3@example.test','+967770000006');
-        [, $tenantHeaders]=$this->user('p5-tenant3@example.test','+967770000007');
+        [$tenant, $tenantHeaders]=$this->user('p5-tenant3@example.test','+967770000007');
         [, $outsiderHeaders]=$this->user('p5-outsider3@example.test','+967770000008');
         $rent=$this->property($owner,'rent','Phase 5 rental');
         [$agreementId,$agreementRevision]=$this->acceptedAgreement($rent,$tenantHeaders,$ownerHeaders,[
@@ -104,6 +104,14 @@ class Phase5AgreementRentalContractAcceptanceTest extends TestCase
         ])->assertConflict();
         $this->assertDatabaseHas('property_agreements',['id'=>$agreementId,'status'=>'accepted']);
         $this->assertDatabaseHas('property_agreement_acceptances',['property_agreement_revision_id'=>$agreementRevision]);
+
+        $role = Role::query()->create(['key' => 'support_manager', 'name_ar' => 'مدير دعم سابق', 'name_en' => 'Legacy manager']);
+        $tenant->roles()->attach($role->id, ['created_at' => now()]);
+        (require database_path('migrations/2026_11_30_000000_unify_support_center.php'))->up();
+        $this->withHeaders($ownerHeaders)->getJson("/api/rental-contracts/$contractId")->assertOk()
+            ->assertJsonPath('data.tenant_name', 'مستخدم محذوف')->assertJsonPath('data.advertiser_name', $owner->name)
+            ->assertJsonPath('data.current_revision.created_by_name', null)->assertJsonPath('data.tenant_accepted', true);
+        $this->assertDatabaseHas('rental_contracts', ['id' => $contractId, 'tenant_name_snapshot' => $tenant->name]);
     }
 
     public function test_contract_revision_requires_fresh_acceptance_and_termination_is_history_not_official_claim(): void

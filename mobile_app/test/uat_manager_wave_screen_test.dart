@@ -8,9 +8,7 @@ import 'package:real_estate_mobile/features/admin/data/general_manager_repositor
 import 'package:real_estate_mobile/features/admin/domain/general_manager_insights.dart';
 import 'package:real_estate_mobile/features/admin/presentation/general_manager_operations_screen.dart';
 import 'package:real_estate_mobile/features/admin/presentation/general_manager_pages.dart';
-import 'package:real_estate_mobile/features/support/data/support_workspace_repository.dart';
-import 'package:real_estate_mobile/features/support/domain/support_workspace_models.dart';
-import 'package:real_estate_mobile/features/support/presentation/support_workspace_pages.dart';
+import 'package:real_estate_mobile/features/admin/presentation/general_manager_finance_hubs.dart';
 
 import 'support/owner_ux_fixtures.dart' show UxAuth, uxUser;
 
@@ -22,24 +20,15 @@ class _ExecutiveResults extends Fake implements GeneralManagerRepository {
       {int? governorateId}) async {
     periods.add(period);
     return const GeneralManagerOperations(
-      [
-        ExecutiveTeamStats({
-          'id': 1,
-          'name': 'فريق المحافظة',
-          'governorate_id': 2,
-          'members': 2,
-          'received': 5,
-          'completed': 2,
-          'overdue': 3,
-          'published': 1,
-        })
-      ],
       {'received': 5, 'completed': 2, 'published': 1},
       {},
       0,
       0,
     );
   }
+
+  @override
+  Future<List<Map<String, dynamic>>> activity() async => [];
 
   @override
   Future<GeneralManagerInsights> market() async =>
@@ -56,33 +45,6 @@ class _ExecutiveResults extends Fake implements GeneralManagerRepository {
           ],
         },
       });
-}
-
-class _TeamMembers extends Fake implements SupportWorkspaceRepository {
-  final periods = <String>[];
-
-  SupportTeamMember _worker(int completed) => SupportTeamMember.fromJson({
-        'id': 212,
-        'name': 'عضو الفريق',
-        'role': 'support_agent',
-        'team_id': 75,
-        'team_name': 'فريق المحافظة',
-        'open_tasks': 3,
-        'completed_in_period': completed,
-      });
-
-  @override
-  Future<List<SupportTeamMember>> team() async => [_worker(1)];
-
-  @override
-  Future<List<SupportTeamSummary>> teams() async => throw StateError(
-      'The member workspace must not request the team directory.');
-
-  @override
-  Future<List<SupportTeamMember>> teamActivity({String? period}) async {
-    periods.add(period!);
-    return [_worker(8)];
-  }
 }
 
 void main() {
@@ -140,30 +102,17 @@ void main() {
     expect(find.widgetWithText(DataTable, 'غير محدد'), findsNothing);
   });
 
-  testWidgets(
-      'regional supervisor opens an individual member and can change the activity period',
-      (tester) async {
-    final team = _TeamMembers();
-    final actor = uxUser(id: 91, roles: ['support_manager']);
+  testWidgets('executive administration exposes account and payments controls', (tester) async {
     await tester.pumpWidget(ProviderScope(
-        overrides: [
-          authControllerProvider.overrideWith(() => UxAuth(actor)),
-          supportWorkspaceRepositoryProvider.overrideWithValue(team),
-        ],
-        child: const MaterialApp(
-            home: Stage6AuthGate(child: SupportTeamScreen()))));
+      overrides: [generalManagerRepositoryProvider.overrideWithValue(_ExecutiveResults())],
+      child: const MaterialApp(home: GeneralManagerAdministrationFinancialHubScreen()),
+    ));
     await tester.pumpAndSettle();
 
-    expect(find.text('أعضاء فريقي'), findsOneWidget);
-    expect(find.byTooltip('مراسلة عضو الفريق'), findsOneWidget);
-    expect(find.byTooltip('فرق المحافظات'), findsNothing);
-    await tester.tap(find.text('عضو الفريق'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('٧ أيام'));
-    await tester.pumpAndSettle();
-    expect(team.periods, ['7d']);
-    expect(find.text('المهام المنجزة في الفترة'), findsOneWidget);
-    expect(find.text('8'), findsOneWidget);
+    expect(find.text('الحسابات والأدوار'), findsOneWidget);
+    expect(find.text('إدارة طرق الدفع'), findsOneWidget);
+    expect(find.text('فرق المحافظات'), findsNothing);
+    expect(find.byTooltip('مراسلة مدير الفريق'), findsNothing);
   });
 
   testWidgets(

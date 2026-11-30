@@ -4,7 +4,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
 import '../../../core/platform/client_request_key.dart';
@@ -165,8 +164,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
         _initialTaskOpened = true;
         final user = ref.read(authControllerProvider).asData?.value;
         final manager = !widget.actingAsAgent && (user?.isPlatformOwner == true ||
-            user?.hasRole('super_admin') == true || user?.hasRole('support_manager') == true ||
-            user?.hasPermission('support.manage') == true);
+            user?.hasRole('super_admin') == true || user?.hasPermission('support.manage') == true);
         final managerDetail = manager && (item.status == 'escalated' ||
             item.sourceType == 'receivable_followup' && !item.canClaim);
         if (widget.openConversationFirst && !item.canClaim &&
@@ -291,7 +289,6 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
     if (user == null) return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
     final manager = user.isPlatformOwner == true ||
         user.roles.contains('super_admin') == true ||
-        user.roles.contains('support_manager') == true ||
         user.hasPermission('support.manage') == true;
     final reviewingAssignedTask = widget.initialTaskId != null &&
         _items.any((task) => !task.isMine && !task.canClaim);
@@ -712,16 +709,6 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
                       : 'إعادة الإسناد'),
                   onTap: () => Navigator.pop(sheetContext, 'assign'),
                 ),
-              if (manager && !task.isClosed &&
-                  ref.read(authControllerProvider).asData?.value?.hasRole('support_manager') == true)
-                ListTile(
-                  leading: EbrokerIcon(task.awaitingExecutiveDecision
-                      ? Icons.chat_bubble_outline : Icons.flag_outlined),
-                  title: Text(task.awaitingExecutiveDecision
-                      ? 'مراسلة المدير العام بشأن الحالة' : 'رفع الحالة للمدير العام'),
-                  onTap: () => Navigator.pop(sheetContext,
-                      task.awaitingExecutiveDecision ? 'executive' : 'forward_executive'),
-                ),
               if (task.sourceType == 'listing_review' && task.metadata['conversation_case_id'] != null && task.isMine && !task.canClaim)
                 ListTile(leading: const Icon(Icons.chat_outlined), title: const Text('محادثة المعلن'),
                   onTap: () => Navigator.pop(sheetContext,'correction_chat')),
@@ -737,7 +724,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
                   task.status != 'escalated')
                 ListTile(
                   leading: const EbrokerIcon(Icons.trending_up),
-                  title: const Text('تصعيد لمدير الدعم'),
+                  title: const Text('تصعيد للمدير العام'),
                   subtitle: const Text(
                       'للحالات غير الاعتيادية فقط، وليس للموافقة اليومية.'),
                   onTap: () => Navigator.pop(sheetContext, 'escalate'),
@@ -806,21 +793,6 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
     if (!mounted || action == null) return;
     try {
       switch (action) {
-        case 'forward_executive':
-          final reason = await _textDialog(
-            'رفع الحالة للمدير العام', 'اكتب سبب التصعيد والقرار المطلوب.');
-          if (reason != null && mounted) {
-            await ref.read(supportWorkspaceRepositoryProvider).forwardToExecutive(task.id, reason);
-            _message('أُرسلت الحالة إلى قائمة قرارات المدير العام.');
-          }
-          break;
-        case 'executive':
-          final scope = ref.read(accountRequestScopeProvider);
-          final thread = await ref.read(supportWorkspaceRepositoryProvider).openStaffThread(teamId: task.supportTeamId);
-          if (mounted && scope.isCurrent) {
-            await context.push<void>('/support/internal/${thread.id}?task=${task.id}');
-          }
-          break;
         case 'history':
           await _showTaskHistory(task);
           break;
@@ -835,14 +807,14 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
           break;
         case 'escalate':
           final reason = await _textDialog(
-              'سبب التصعيد', 'وضح لماذا تحتاج هذه الحالة تدخل مدير الدعم.');
+              'سبب التصعيد', 'وضح لماذا تحتاج هذه الحالة تدخل المدير العام.');
           if (reason != null) {
             await ref.read(supportWorkspaceRepositoryProvider).escalate(
                   task.id,
                   reason,
                   actingAsAgent: widget.actingAsAgent,
                 );
-            _message('تم تصعيد المهمة إلى مدير الدعم.');
+            _message('تم تصعيد المهمة إلى المدير العام.');
           }
           break;
         case 'resolve_escalation':
@@ -959,11 +931,10 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
     final repo = ref.read(supportWorkspaceRepositoryProvider);
     final scope = ref.read(accountRequestScopeProvider);
     try {
-      final team = (await repo.team()).where((member) => member.role == 'support_agent'
-          && member.teamId == task.supportTeamId && member.isAvailable
+      final staff = (await repo.staff()).where((member) => member.isAvailable
           && (member.openTasks < member.capacity || member.id == task.assignedToUserId)).toList();
       if (!mounted || !scope.isCurrent) return;
-      if (team.isEmpty) { _message('ما فيه موظف متاح لاستلام هذه المهمة الآن.'); return; }
+      if (staff.isEmpty) { _message('ما فيه موظف متاح لاستلام هذه المهمة الآن.'); return; }
       int? selection;
       final userId = await Navigator.of(context).push<int>(MaterialPageRoute(builder: (context) =>
         StatefulBuilder(builder: (context, update) => Scaffold(
@@ -971,7 +942,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
           body: ListView(padding: const EdgeInsets.all(16), children: [
             Card(child: ListTile(title: Text(task.subject), subtitle: Text(_statusLabel(task.status)))),
             const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('اختر موظفًا')),
-            for (final member in team)
+            for (final member in staff)
               Card(child: RadioListTile<int>(
                 value: member.id, groupValue: selection,
                 title: Text(member.name),

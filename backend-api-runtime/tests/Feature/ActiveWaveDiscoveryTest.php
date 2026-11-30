@@ -148,6 +148,20 @@ class ActiveWaveDiscoveryTest extends TestCase
         $this->getJson('/api/advertisers/'.$user->id.'/profile')->assertNotFound();
     }
 
+    public function test_marketplace_brokers_follow_the_selected_governorate_even_with_gov_crossing_listings(): void
+    {
+        [$sanaaBroker] = $this->actor('دلال صنعاء', 'broker', ['governorate' => 'صنعاء']);
+        [$dhamarOffice] = $this->actor('مكتب ذمار', 'office', ['governorate' => 'ذمار', 'office_name' => 'مكتب ذمار']);
+        $this->listing($dhamarOffice, ['address' => 'صنعاء، السبعين']);
+        $this->listing($sanaaBroker, ['address' => 'ذمار، المدينة', 'latitude' => 14.55, 'longitude' => 44.40]);
+
+        foreach (['صنعاء' => $sanaaBroker, 'ذمار' => $dhamarOffice] as $region => $broker) {
+            $response = $this->getJson('/api/marketplace?'.http_build_query(['governorate' => $region]));
+            $response->assertOk()->assertJsonPath('data.context.governorate', $region)
+                ->assertJsonCount(1, 'data.brokers')->assertJsonPath('data.brokers.0.id', $broker->id);
+        }
+    }
+
     public function test_enrolled_broker_edits_public_region_and_office_without_a_verification_badge(): void
     {
         [$broker, $headers] = $this->actor('دلال جديد');

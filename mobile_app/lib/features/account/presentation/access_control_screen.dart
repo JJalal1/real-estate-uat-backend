@@ -507,7 +507,6 @@ class _CurrentAccessCard extends StatelessWidget {
     return switch (key) {
       'super_admin' => 'المدير العام',
       'platform_admin' => 'مدير',
-      'support_manager' => 'مدير الدعم',
       'support_agent' => 'موظف الدعم',
       'content_moderator' => 'مشرف المحتوى',
       'broker' => 'دلال',

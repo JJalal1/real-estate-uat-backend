@@ -84,7 +84,7 @@ class _BrokerAccountVerificationScreenState
                       if (!application.approved) ...[
                         const SizedBox(height: 16),
                         const Text(
-                          'أرسل الصور الثلاث التالية إلى فريق الدعم. تبقى خاصة ولا تظهر في الإعلان.',
+                          'أرسل الصور الثلاث التالية إلى مركز الدعم. تبقى خاصة ولا تظهر في الإعلان.',
                           style: TextStyle(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 14),
@@ -164,7 +164,7 @@ class _BrokerAccountVerificationScreenState
       }
       await ref.read(authControllerProvider.notifier).refresh();
       if (!mounted) return;
-      _message('تم إرسال طلب التوثيق إلى فريق الدعم.');
+      _message('تم إرسال طلب التوثيق إلى مركز الدعم.');
       _reload();
     } catch (error) {
       _message(friendlyApiError(error));

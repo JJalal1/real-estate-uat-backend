@@ -66,7 +66,7 @@ class UatRoleJourneys extends Command
         }
         $passed = false;
         try {
-            foreach (['publisher'=>'broker','other'=>null,'other_publisher'=>'broker','reviewer'=>'support_agent','second_reviewer'=>'support_agent','manager'=>'support_manager'] as $name=>$role) {
+            foreach (['publisher'=>'broker','other'=>null,'other_publisher'=>'broker','reviewer'=>'support_agent','second_reviewer'=>'support_agent','manager'=>'platform_admin'] as $name=>$role) {
                 $this->createActor($name, $role);
             }
             $this->journeys();
@@ -139,7 +139,7 @@ class UatRoleJourneys extends Command
         foreach (array_keys($this->actors) as $actor) $this->wire('authenticated_'.$actor,$actor,'GET','/api/auth/me');
         $this->savedSearchJourneys();
         $this->wire('broker_cannot_enter_platform_settings','publisher','GET','/api/admin/settings',[],403);
-        $this->wire('support_manager_cannot_enter_finance','manager','GET','/api/admin/finance/summary',[],403);
+        $this->wire('platform_admin_cannot_enter_finance','manager','GET','/api/admin/finance/summary',[],403);
         $this->wire('regular_cannot_upload_professional_photo','other','POST','/api/broker/profile/photo',[],403,$this->syntheticJpeg(6),'photo');
         $this->wire('professional_photo_upload','publisher','POST','/api/broker/profile/photo',[],200,$this->syntheticJpeg(6),'photo');
         $profilePath = $this->actors['publisher']->fresh()->public_professional_photo_path;

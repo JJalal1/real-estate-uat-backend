@@ -107,14 +107,14 @@ class UatAdminSupportWorkspaceApiTest extends TestCase
         $this->withHeaders($agentHeaders)->getJson('/api/admin/settings')->assertForbidden();
     }
 
-    public function test_support_manager_can_assign_reopen_and_view_team_metrics(): void
+    public function test_platform_admin_can_assign_reopen_and_view_support_work_metrics(): void
     {
-        [$manager,$managerHeaders]=$this->user('workspace-manager@example.test','+967733330005',['support_manager']);
+        [$manager,$managerHeaders]=$this->user('workspace-manager@example.test','+967733330005',['platform_admin']);
         [$agent,$agentHeaders]=$this->user('workspace-agent2@example.test','+967733330006',['support_agent']);
         [, $requesterHeaders]=$this->user('workspace-requester2@example.test','+967733330007');
         $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
             'channel' => 'human',
-            'body' => 'اختبار إسناد التذكرة وإعادة فتحها من مدير الدعم.',
+            'body' => 'اختبار إسناد التذكرة وإعادة فتحها من مشرف المنصة.',
             'client_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertCreated()->json('data.id');
 
@@ -147,7 +147,7 @@ class UatAdminSupportWorkspaceApiTest extends TestCase
 
     public function test_listing_review_and_region_contracts_do_not_restore_main_broker_workflow(): void
     {
-        [, $managerHeaders]=$this->user('workspace-content@example.test','+967733330010',['support_manager']);
+        [, $managerHeaders]=$this->user('workspace-content@example.test','+967733330010',['platform_admin']);
         [$owner]=$this->user('workspace-listing-owner@example.test','+967733330011');
         $listing=Property::query()->create([
             'user_id'=>$owner->id,'title'=>'إعلان للمراجعة','description'=>'إعلان لا يعتمد على دلال رئيسي أو منطقة حصرية.',
