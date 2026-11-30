@@ -8,6 +8,7 @@ use App\Models\Role;
 use App\Models\SupportCaseMessage;
 use App\Models\User;
 use App\Services\ApiTokenService;
+use App\Services\GeminiClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -100,7 +101,14 @@ class SupportAssistantQualityApiTest extends TestCase
 
     public function test_provider_receives_recent_public_context_and_verified_app_policy(): void
     {
-        config(['gemini.enabled' => true, 'gemini.key' => 'test-only', 'gemini.model' => 'gemini-fixture', 'gemini.daily_limit' => 20]);
+        config([
+            'gemini.enabled' => true,
+            'gemini.key' => 'test-only',
+            'gemini.model' => 'gemini-fixture',
+            'gemini.support_model' => 'gemini-3.8-flash',
+            'gemini.support_thinking_level' => 'medium',
+            'gemini.daily_limit' => 20,
+        ]);
         Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
             'candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => [['text' => json_encode([
                 'state' => 'answer', 'body' => 'راجع موعد المعاينة من المحادثة.', 'topic' => 'messages',
@@ -119,13 +127,25 @@ class SupportAssistantQualityApiTest extends TestCase
         $reply = $this->followUp($headers, $case, 'وإذا الموعد المقترح ما يناسبني؟');
         $this->assertSame('راجع موعد المعاينة من المحادثة.', $this->latestBody($reply));
         Http::assertSentCount(1);
-        $input = json_decode(data_get(Http::recorded()->first()[0]->data(), 'contents.0.parts.0.text'), true, flags: JSON_THROW_ON_ERROR);
+        $request = Http::recorded()->first()[0];
+        $this->assertStringEndsWith('/gemini-3.8-flash:generateContent', $request->url());
+        $this->assertSame('MEDIUM', data_get($request->data(), 'generationConfig.thinkingConfig.thinkingLevel'));
+        $this->assertSame(4096, data_get($request->data(), 'generationConfig.maxOutputTokens'));
+        $input = json_decode(data_get($request->data(), 'contents.0.parts.0.text'), true, flags: JSON_THROW_ON_ERROR);
         $this->assertSame(['requester', 'كيف أطلب معاينة؟'], $input['conversation'][0]);
         $this->assertCount(8, $input['conversation']);
         $this->assertStringNotContainsString('private-case-marker', json_encode($input));
         $this->assertSame('إيجار شهر واحد', $input['sai_policy']['rent']['percentage_basis']);
         $this->assertSame(0.5, $input['sai_policy']['sale']['zero_fallback_rate_percent']);
         $this->assertSame(10, $input['sai_policy']['sale']['professional_platform_share_percent']);
+
+        app(GeminiClient::class)->object('Extract a title.', ['title' => 'Fixture'], [
+            'type' => 'object', 'properties' => ['title' => ['type' => 'string']],
+        ]);
+        $otherFeature = Http::recorded()->last()[0];
+        $this->assertStringEndsWith('/gemini-fixture:generateContent', $otherFeature->url());
+        $this->assertSame(1000, data_get($otherFeature->data(), 'generationConfig.maxOutputTokens'));
+        $this->assertNull(data_get($otherFeature->data(), 'generationConfig.thinkingConfig'));
     }
 
     private function account(): array

@@ -71,6 +71,9 @@ class DeferredSupportAssistantReplyApiTest extends TestCase
                 ->assertJsonPath('data.messages.1.actor_role', 'assistant');
         }
         Http::assertSentCount(1);
+        $request = Http::recorded()->first()[0];
+        $this->assertStringEndsWith('/gemini-fixture:generateContent', $request->url());
+        $this->assertNull(data_get($request->data(), 'generationConfig.thinkingConfig'));
         $this->assertDatabaseMissing('support_tasks', ['source_type' => 'support_ticket', 'source_id' => $caseId]);
     }
 
@@ -78,6 +81,7 @@ class DeferredSupportAssistantReplyApiTest extends TestCase
     {
         Storage::fake('local');
         $this->mockRegionReply();
+        config(['gemini.support_model' => 'gemini-3.8-flash', 'gemini.support_thinking_level' => 'MEDIUM']);
         $headers = $this->account() + ['Accept' => 'application/json'];
         $response = $this->post('/api/support/interactions', [
             'channel' => 'assistant',
@@ -94,7 +98,9 @@ class DeferredSupportAssistantReplyApiTest extends TestCase
             'message_id' => $response->json('data.assistant_pending_message_id'),
         ], $headers)->assertOk()->assertJsonPath('data.assistant_pending_message_id', null)
             ->assertJsonCount(2, 'data.messages')->assertJsonCount(1, 'data.messages.0.attachments');
-        Http::assertSent(fn ($http) => data_get($http->data(), 'contents.0.parts.1.inlineData.mimeType') === 'image/jpeg');
+        Http::assertSent(fn ($http) => str_ends_with($http->url(), '/gemini-3.8-flash:generateContent')
+            && data_get($http->data(), 'contents.0.parts.1.inlineData.mimeType') === 'image/jpeg'
+            && data_get($http->data(), 'generationConfig.thinkingConfig.thinkingLevel') === 'MEDIUM');
     }
 
     public function test_handoff_wins_over_a_pending_assistant_turn_without_creating_duplicate_tasks(): void

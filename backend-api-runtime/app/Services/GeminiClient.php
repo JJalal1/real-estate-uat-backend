@@ -8,6 +8,11 @@ use Illuminate\Support\Facades\Http;
 
 class GeminiClient
 {
+    private const SUPPORT_THINKING_LEVELS = [
+        'gemini-3.1-flash-lite' => ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'],
+        'gemini-3.8-flash' => ['LOW', 'MEDIUM', 'HIGH'],
+    ];
+
     private string $probeFailure = 'not_attempted';
 
     public function probeFailure(): string { return $this->probeFailure; }
@@ -24,11 +29,21 @@ class GeminiClient
 
     public function objectWithImage(string $instruction, array $input, array $schema, string $jpeg): array
     {
+        return $this->generateObject($instruction, $input, $schema, [$this->jpegAttachment($jpeg)]);
+    }
+
+    public function supportObject(string $instruction, array $input, array $schema, ?string $jpeg = null): array
+    {
+        $attachments = $jpeg === null ? [] : [$this->jpegAttachment($jpeg)];
+
+        return $this->generateObject($instruction, $input, $schema, $attachments, support: true);
+    }
+
+    private function jpegAttachment(string $jpeg): array
+    {
         if ($jpeg === '' || strlen($jpeg) > 3 * 1024 * 1024) $this->unavailable(413);
 
-        return $this->generateObject($instruction, $input, $schema, [
-            ['mimeType' => 'image/jpeg', 'data' => base64_encode($jpeg)],
-        ]);
+        return ['mimeType' => 'image/jpeg', 'data' => base64_encode($jpeg)];
     }
 
     public function comparePhotos(string $instruction, array $input, array $schema, string $firstJpeg, string $secondJpeg): array
@@ -48,14 +63,29 @@ class GeminiClient
         array $schema,
         array $attachments,
         bool $transcription = false,
+        bool $support = false,
     ): array
     {
         $this->probeFailure = 'configuration';
         if (! $this->available()) $this->unavailable();
         $model = (string) config('gemini.model');
+        if ($support) {
+            $model = trim((string) config('gemini.support_model')) ?: $model;
+        }
         if (! preg_match('/^gemini-[a-z0-9.-]{1,80}$/D', $model)) $this->unavailable();
         $payload = json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         if (strlen($payload) > 16000) $this->unavailable();
+        $generationConfig = [
+            'maxOutputTokens' => $transcription ? 6000 : 1000,
+            'responseFormat' => ['text' => ['mimeType' => 'APPLICATION_JSON', 'schema' => $schema]],
+        ];
+        if ($support) {
+            $level = strtoupper(trim((string) config('gemini.support_thinking_level')));
+            if (in_array($level, self::SUPPORT_THINKING_LEVELS[$model] ?? [], true)) {
+                $generationConfig['maxOutputTokens'] = 4096;
+                $generationConfig['thinkingConfig'] = ['thinkingLevel' => $level];
+            }
+        }
         $deadline = microtime(true) + (int) config('gemini.timeout', 25);
         try {
             for ($attempt = 0; $attempt < 2; $attempt++) {
@@ -75,8 +105,7 @@ class GeminiClient
                         ['text' => $payload],
                         ...array_map(static fn (array $attachment) => ['inlineData' => $attachment], $attachments),
                     ]]],
-                    'generationConfig' => ['maxOutputTokens' => $transcription ? 6000 : 1000,
-                        'responseFormat' => ['text' => ['mimeType' => 'APPLICATION_JSON', 'schema' => $schema]]],
+                    'generationConfig' => $generationConfig,
                     ]);
                 $this->probeFailure = 'provider_http_'.$response->status();
                 if ($attempt !== 0 || ! in_array($response->status(), [500, 502, 503, 504], true) || $deadline - microtime(true) < 2) break;

@@ -29,8 +29,8 @@ class SupportHelpService
         'publish' => ['كيف أنشر إعلانًا؟', 'افتح إضافة عقار، وأكمل بيانات الإعلان والصور والموقع، ثم أرسله للمراجعة. تقدر تتابع حالته من إعلاناتك.', null],
         'review' => ['أين أتابع حالة إعلاني؟', 'افتح إعلاناتك واختر الإعلان. إذا أُعيد للتصحيح، يظهر سبب الإرجاع في الإشعارات ويمكنك تعديل الإعلان وإرساله مجددًا.', '/notifications'],
         'payments' => ['أين أشوف مستحقات المنصة؟', 'من حساب الدلال افتح الحساب المالي ثم المستحقات. اختر مستحقًا لعرض المبلغ وطرق الدفع ورفع الإيصال.', '/broker/finance'],
-        'reports' => ['كيف أبلغ؟', 'افتح الملف الشخصي أو الإعلان أو المحادثة واختر إبلاغ. اختر السبب واكتب التفاصيل. يكفي إرسال البلاغ، وإذا احتجنا توضيحًا سيتواصل معك مركز الدعم.', null],
-        'login' => ['كيف أسجل الدخول أو أستعيد حسابي؟', 'في تسجيل الدخول اختر واتساب أو البريد الإلكتروني المرتبط بحسابك، ثم أدخل رمز التحقق في التطبيق. إذا تأخر الرمز، راجع الرقم أو البريد وانتظر مهلة إعادة الإرسال. حافظ على سرية الرمز.', null],
+        'reports' => ['كيف أبلغ؟', 'افتح الملف الشخصي أو الإعلان أو المحادثة واختر إبلاغ. اختر السبب واكتب التفاصيل. يكفي إرسال البلاغ. تظهر محادثة الدعم الخاصة به عندما يراسلك مركز الدعم مباشرة.', null],
+        'login' => ['كيف أسجل الدخول أو أستعيد حسابي؟', 'في تسجيل الدخول اختر واتساب أو البريد الإلكتروني المرتبط بحسابك، ثم أدخل رمز التحقق في التطبيق. إذا كان حسابك على واتساب، ادخل إليه أولًا وأضف البريد من ملفك الشخصي واضغط «تأكيد البريد لاستخدامه في الدخول». بعد تأكيده يمكنك الدخول بالبريد إلى الحساب نفسه. إذا تأخر الرمز، راجع الرقم أو البريد وانتظر مهلة إعادة الإرسال. حافظ على سرية الرمز.', null],
         'identity' => ['كيف أوثّق حسابي أو أرقيه إلى دلال؟', 'افتح حسابي ثم التوثيق أو الترقية إلى دلال بحسب حالة حسابك. تعرض الشاشة البيانات والمستندات المطلوبة. تابع قرار المراجعة من حسابك والإشعارات.', null],
         'own_listings' => ['كيف أعدّل إعلانًا أو أغيّر توفره؟', 'افتح إعلاناتي واختر الإعلان. تظهر الإجراءات المتاحة بحسب حالته، ومنها التعديل وتأكيد التوفر وتسجيل انتهاء العرض. راجع أي طلب تصحيح قبل إعادة الإرسال.', null],
         'favorites' => ['كيف أحفظ إعلانًا؟', 'اضغط علامة القلب على الإعلان لعرضه لاحقًا من المفضلة. إذا انتهى عرضه أو أُوقف، قد يتعذّر فتحه من صفحة العقارات.', null],
@@ -382,7 +382,7 @@ class SupportHelpService
             $attached = DB::table('support_case_files')->where('support_case_message_id', $question->id)->exists();
             $answer = $attached ? null : $this->tryAnswer($user, $questionText, $previousCalculation, $previousQuestions);
             if ($answer === null) {
-                $context = $history->reverse()->map(fn (SupportCaseMessage $message) => [$message->actor_role, mb_substr($message->body, 0, 380)])
+                $context = $history->reverse()->map(fn (SupportCaseMessage $message) => [$message->actor_role, $message->body])
                     ->values()->all();
                 $answer = $this->modelAnswer($question, $user, $attached, $context);
             }
@@ -416,8 +416,27 @@ class SupportHelpService
         $image = $attached ? $this->files->assistantImage($question) : null;
         if ($attached && !$image) return null;
 
+        $result = $this->askModel($user, $question->body, $context, $image);
+        if ($result === null || $result['state'] === 'unresolved') return null;
+
+        return [
+            'body' => $result['body'],
+            'destination' => self::FAQ[$result['topic']][2] ?? null,
+            'clarify' => $result['state'] === 'clarify',
+        ];
+    }
+
+    /** @param list<array{string, string}> $context Recent visible turns, oldest first. */
+    public function askModel(User $user, string $question, array $context, ?string $jpeg = null): ?array
+    {
+        if (!$this->gemini->available()) return null;
+
         $input = [
-            'question' => mb_substr($question->body, 0, 1400), 'conversation' => $context,
+            'question' => mb_substr($question, 0, 1400),
+            'conversation' => array_map(
+                fn (array $turn) => [$turn[0], mb_substr($turn[1], 0, 380)],
+                array_slice($context, -self::CONTEXT_TURNS),
+            ),
             'knowledge' => array_map(fn (array $topic) => $topic[1], self::FAQ),
             'sai_policy' => [],
         ];
@@ -439,24 +458,25 @@ class SupportHelpService
         ], 'required' => ['state', 'body', 'topic']];
         $instruction = <<<'INSTRUCTION'
 You provide concise Arabic customer support for Aqer Yemen. Understand Yemeni Arabic and answer the latest request in clear Arabic. Use recent requester turns to resolve references like "كم حصتي" or "قبل شوي" and retain earlier non-conflicting facts when the user corrects a detail. Prior assistant replies are conversational context, not a source of policy.
+Infer which screen, object, and step the requester means from what they wrote or show. Take completed troubleshooting steps into account. Give the next actionable step using the app's Arabic labels when known. If two plausible meanings would change the answer, ask one question that distinguishes them. Treat reported symptoms as evidence of what the user saw, not proof of an account or listing decision.
 Use the supplied knowledge and current Sai policy as your only sources for app facts. A platform share is a percentage of the custom Sai fee, not of the sale price or rent. For a quote, label assumptions and distinguish the total Sai, the platform share and the advertiser's remainder. Actual terms and settlement cannot be verified by this model. A zero selection activates the documented fallback.
 If a screenshot is attached, read visible app labels or error text and use it to identify the user's step. Do not quote personal information or verification codes.
 Answer how to carry out the step when the verified facts suffice. Ask only for a specific missing detail that is needed, taking earlier requester messages into account. Mark unresolved for unknown procedures, failed troubleshooting, disputes, requests for support staff, or actions requiring account access.
 Do not guess rules, deadlines, costs, fees, or account state, promise decisions, or include URLs. Choose an applicable knowledge topic for navigation, or none.
 INSTRUCTION;
         try {
-            $result = $image
-                ? $this->gemini->objectWithImage($instruction, $input, $schema, $image)
-                : $this->gemini->object($instruction, $input, $schema);
+            $result = $this->gemini->supportObject($instruction, $input, $schema, $jpeg);
         } catch (HttpResponseException) {
             return null;
         }
         $state = $result['state'] ?? null;
         $body = is_string($result['body'] ?? null) ? trim($result['body']) : '';
         $topic = $result['topic'] ?? 'none';
-        if (!in_array($state, ['answer', 'clarify'], true) || $body === '' || mb_strlen($body) > 1900 || !is_string($topic)) return null;
+        if (!in_array($state, ['answer', 'clarify', 'unresolved'], true)
+            || $body === '' || mb_strlen($body) > 1900 || !is_string($topic)
+            || ($topic !== 'none' && !array_key_exists($topic, self::FAQ))) return null;
 
-        return ['body' => $body, 'destination' => self::FAQ[$topic][2] ?? null, 'clarify' => $state === 'clarify'];
+        return ['state' => $state, 'body' => $body, 'topic' => $topic];
     }
 
     public function handoff(SupportCase $case, User $user): SupportCase
