@@ -18,7 +18,7 @@ class SupportTeamStatistics
     {
         abort_unless($actor->is_platform_owner || $actor->hasRole('super_admin'), 403);
         [$start, $end] = $this->bounds($from, $to);
-        $tasks = SupportTask::query()->whereNotIn('source_type', ['contact_followup', 'account_verification', 'archived_correction'])
+        $tasks = SupportTask::query()->whereNotIn('source_type', ['contact_followup', 'account_verification', 'archived_correction', 'report_contact'])
             ->when($governorate !== null, fn ($query) => $query->where('governorate_id', $governorate));
         $properties = $governorate === null ? Property::query() : $this->provinceProperties([$governorate]);
         $escalated = DB::table('support_task_events')->whereIn('support_task_id', (clone $tasks)->select('id'))
