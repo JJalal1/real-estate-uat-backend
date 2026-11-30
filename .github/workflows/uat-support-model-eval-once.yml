@@ -1,4 +1,4 @@
-name: Compare support models on synthetic UAT cases
+name: Probe Gemini response metadata on synthetic UAT cases
 on:
   push:
     branches:
@@ -50,4 +50,66 @@ jobs:
           GEMINI_ENABLED: 'true'
           GEMINI_DAILY_LIMIT: '36'
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: php artisan support:ai-eval --run --repeat=1 --no-ansi
+        run: |
+          php <<'PHP'
+          <?php
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $kernel = $app->make(Illuminate\Contracts\Console\Kernel::class);
+          $kernel->bootstrap();
+
+          $app->make('events')->listen(
+              Illuminate\Http\Client\Events\ResponseReceived::class,
+              function ($event): void {
+                  if (!in_array(config('gemini.support_model'), ['gemini-3.1-flash-lite', 'gemini-3.8-flash'], true)) return;
+                  $response = $event->response;
+                  $parts = $response->json('candidates.0.content.parts') ?? [];
+                  $visible = '';
+                  $signatureBytes = 0;
+                  foreach ((array) $parts as $part) {
+                      if (!is_array($part)) continue;
+                      if (is_string($part['thoughtSignature'] ?? null)) $signatureBytes += strlen($part['thoughtSignature']);
+                      if (!($part['thought'] ?? false) && is_string($part['text'] ?? null)) $visible .= $part['text'];
+                  }
+                  $candidate = json_decode($visible, true);
+                  $finish = $response->json('candidates.0.finishReason');
+                  $error = $response->json('error.status');
+                  $quota = [];
+                  foreach ((array) $response->json('error.details', []) as $detail) {
+                      foreach ((array) ($detail['violations'] ?? []) as $violation) {
+                          $id = $violation['quotaId'] ?? '';
+                          if (is_string($id) && preg_match('/^[a-zA-Z0-9_-]{1,90}$/D', $id)) $quota[] = $id;
+                      }
+                  }
+                  echo json_encode([
+                      'type' => 'provider_evidence',
+                      'model' => config('gemini.support_model'),
+                      'status' => $response->status(),
+                      'response_bytes' => strlen($response->body()),
+                      'signature_bytes' => $signatureBytes,
+                      'visible_bytes' => strlen($visible),
+                      'structured_reply' => is_array($candidate) && isset($candidate['state'], $candidate['body'], $candidate['topic']),
+                      'finish_reason' => is_string($finish) && preg_match('/^[A-Z_]{1,60}$/D', $finish) ? $finish : null,
+                      'error_status' => is_string($error) && preg_match('/^[A-Z_]{1,60}$/D', $error) ? $error : null,
+                      'quota_ids' => array_values(array_unique($quota)),
+                      'input_tokens' => (int) $response->json('usageMetadata.promptTokenCount', 0),
+                      'reply_tokens' => (int) $response->json('usageMetadata.candidatesTokenCount', 0),
+                      'thought_tokens' => (int) $response->json('usageMetadata.thoughtsTokenCount', 0),
+                  ], JSON_THROW_ON_ERROR), PHP_EOL;
+              }
+          );
+          $app->make('events')->listen(
+              Illuminate\Http\Client\Events\ConnectionFailed::class,
+              function (): void {
+                  echo json_encode(['type' => 'provider_evidence', 'model' => config('gemini.support_model'), 'status' => 'connection_failed'], JSON_THROW_ON_ERROR), PHP_EOL;
+              }
+          );
+
+          $output = new Symfony\Component\Console\Output\ConsoleOutput();
+          $exit = 0;
+          foreach (['confirm-map-point', 'screenshot-returned-listing'] as $case) {
+              $result = $kernel->call('support:ai-eval', ['--run' => true, '--case' => $case, '--repeat' => '1'], $output);
+              $exit = max($exit, $result);
+          }
+          exit($exit);
+          PHP
