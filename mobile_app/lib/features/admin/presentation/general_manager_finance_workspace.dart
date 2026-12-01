@@ -618,10 +618,20 @@ class _FinanceWorkspaceState extends ConsumerState<_FinanceWorkspace> {
           for (final governorate in _governorates)
             governorate.id: governorate.nameAr,
         };
-        await _select('المحافظة', value, options, (selection) {
-          _governorateId = selection == 0 ? null : selection;
-          _load();
-        });
+        final selection = await showActorModalBottomSheet<int>(
+          context: context,
+          ref: ref,
+          useSafeArea: true,
+          isScrollControlled: true,
+          builder: (sheet) => GovernoratePickerSheet<int>(
+            options: options,
+            value: value,
+            onApply: (selection) => Navigator.of(sheet).pop(selection),
+          ),
+        );
+        if (!mounted || !_scope.isCurrent || selection == null || selection == value) return;
+        _governorateId = selection == 0 ? null : selection;
+        _load();
       },
     );
   }

@@ -5,10 +5,13 @@ namespace App\Services;
 use App\Models\Property;
 use App\Models\PropertySaiTerm;
 use App\Models\SupportCase;
+use App\Models\SupportCaseEvent;
 use App\Models\SupportCaseMessage;
+use App\Models\SupportTask;
 use App\Models\User;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class SupportHelpService
 {
@@ -19,6 +22,12 @@ class SupportHelpService
     private const ASK_VALUES = 'أرسل مبلغ العملية والنسبة المئوية، مثل 4% من 6 ملايين.';
     private const ASK_LISTING = 'اذكر رقم الإعلان كما يظهر في «إعلاناتي» عشان أقدر أراجع حالته.';
     private const ASK_PURPOSE = 'هل تقصد السعي في صفقة بيع أم إيجار؟';
+    private const RESOLVED = 'حياك. أنا هنا إذا احتجت مساعدة ثانية.';
+    private const OFFER_HANDOFF = 'تعذّر حل المشكلة هنا، وتحتاج إلى مراجعة عاجلة. هل ترغب أن يكمل موظف الدعم معك في هذه المحادثة؟';
+    private const KEEP_ASSISTANT = 'سأواصل مساعدتك هنا. اكتب ما الذي ما زال يعيقك لنراجع الخطوة التالية.';
+    private const HANDOFF_OFFERED = 'assistant_handoff_offered';
+    private const HANDOFF_ACCEPTED = 'assistant_handoff_accepted';
+    private const HANDOFF_DECLINED = 'assistant_handoff_declined';
     private const CONTEXT_TURNS = 12;
     private const RATE_PATTERN = '(?<![\d.\-−])(\d{1,3}(?:\.\d{1,2})?|\.\d{1,2})\s*(?:%|٪|(?:ب|في\s+)(?:المئه|المائه|الميه))';
     private const SAI_TOPIC = '/(?<!\p{L})(?:[وب]?(?:ال)?سعي(?:ي|ك|ه|ها)?|للسعي|(?:ال)?عمول(?:ه|تي|تك))(?!\p{L})/u';
@@ -29,7 +38,7 @@ class SupportHelpService
         'publish' => ['كيف أنشر إعلانًا؟', 'افتح إضافة عقار، وأكمل بيانات الإعلان والصور والموقع، ثم أرسله للمراجعة. تقدر تتابع حالته من إعلاناتك.', null],
         'review' => ['أين أتابع حالة إعلاني؟', 'افتح إعلاناتك واختر الإعلان. إذا أُعيد للتصحيح، يظهر سبب الإرجاع في الإشعارات ويمكنك تعديل الإعلان وإرساله مجددًا.', '/notifications'],
         'payments' => ['أين أشوف مستحقات المنصة؟', 'من حساب الدلال افتح الحساب المالي ثم المستحقات. اختر مستحقًا لعرض المبلغ وطرق الدفع ورفع الإيصال.', '/broker/finance'],
-        'reports' => ['كيف أبلغ؟', 'افتح الملف الشخصي أو الإعلان أو المحادثة واختر إبلاغ. اختر السبب واكتب التفاصيل. يكفي إرسال البلاغ. تظهر محادثة الدعم الخاصة به عندما يراسلك مركز الدعم مباشرة.', null],
+        'reports' => ['كيف أبلغ؟', 'للإبلاغ عن إعلان افتح خياراته واختر إبلاغ. للإبلاغ عن مستخدم افتح قسم التعليقات والتقييمات داخل الإعلان. اختر السبب واكتب التفاصيل ثم أرسل البلاغ.', null],
         'login' => ['كيف أسجل الدخول أو أستعيد حسابي؟', 'في تسجيل الدخول اختر واتساب أو البريد الإلكتروني المرتبط بحسابك، ثم أدخل رمز التحقق في التطبيق. إذا كان حسابك على واتساب، ادخل إليه أولًا وأضف البريد من ملفك الشخصي واضغط «تأكيد البريد لاستخدامه في الدخول». بعد تأكيده يمكنك الدخول بالبريد إلى الحساب نفسه. إذا تأخر الرمز، راجع الرقم أو البريد وانتظر مهلة إعادة الإرسال. حافظ على سرية الرمز.', null],
         'identity' => ['كيف أوثّق حسابي أو أرقيه إلى دلال؟', 'افتح حسابي ثم التوثيق أو الترقية إلى دلال بحسب حالة حسابك. تعرض الشاشة البيانات والمستندات المطلوبة. تابع قرار المراجعة من حسابك والإشعارات.', null],
         'own_listings' => ['كيف أعدّل إعلانًا أو أغيّر توفره؟', 'افتح إعلاناتي واختر الإعلان. تظهر الإجراءات المتاحة بحسب حالته، ومنها التعديل وتأكيد التوفر وتسجيل انتهاء العرض. راجع أي طلب تصحيح قبل إعادة الإرسال.', null],
@@ -42,7 +51,7 @@ class SupportHelpService
         'private_data' => ['من يشوف مستندات التوثيق؟', 'تُرفع مستندات التوثيق داخل حسابك للمراجعة وتبقى خاصة. يظهر للجمهور ما يعرضه التطبيق في الملف العام مثل نوع الحساب وحالة التوثيق.', null],
         'restrictions' => ['أين أشوف سبب إيقاف حسابي أو إعلاني؟', 'يوصل سبب الإجراء في إشعار الدعم. عند إيقاف الحساب يظهر السبب بعد التحقق من هويتك عند تسجيل الدخول. يعرض الإيقاف المؤقت موعد انتهائه.', null],
         'map' => ['كيف أحدد موقع العقار؟', 'من خطوة الموقع في نموذج الإعلان افتح الخريطة، وحرّك الدبوس إلى مكان العقار، ثم أكّد النقطة. كتابة العنوان تساعد في وصف الموقع، وتأكيد النقطة مطلوب قبل إرسال الإعلان.', null],
-        'support' => ['كيف أكلم موظف الدعم؟', 'من حسابي افتح الدعم واختر «التواصل مع الدعم». يبدأ المساعد الذكي معك. إذا احتجت موظفًا اكتب «أبغى أكلم موظف» وتنتقل المحادثة نفسها إلى مركز الدعم.', '/support?view=cases'],
+        'support' => ['كيف أكلم موظف الدعم؟', 'من «حسابي» افتح «المساعدة والدعم» ثم «المساعد الذكي». سأحاول مساعدتك أولاً. إذا تعذّر حل مشكلة عالية الأهمية، سأعرض عليك أن يكمل موظف الدعم معك في المحادثة نفسها.', null],
     ];
 
     public function __construct(
@@ -350,7 +359,22 @@ class SupportHelpService
 
     private function reportsUnresolved(string $text): bool
     {
-        return (bool) preg_match('/^\s*(?:ما\s*انحل(?:ت)?|ما زالت المشكله|لم تحل المشكله|لس[ها] المشكله)/u', $text);
+        return (bool) preg_match('/ما\s*انحل(?:ت)?|(?:ما\s*زال|لا\s*يزال)(?:ت)?\s+(?:المشكله|مستمر|منشورا?|ظاهر)|ما\s*(?:نفع(?:ت)?|زبط)|لم\s*تحل\s*المشكله|لس[ها] المشكله|المشكله\s*مستمره/u', $text);
+    }
+
+    private function isHighImportance(string $text): bool
+    {
+        $pattern = <<<'PATTERN'
+~ (?:نصب|احتيال|ابتزاز|انتحال|اختراق|تهديد|مسروق|تسريب|سحب\s+غير\s+مصرح)
+ | (?:حسابي|هويتي|مستند\s+الهويه).{0,45}(?:موقوف|مخترق|محظور|ما\s+اقدر\s+ادخل|تم\s+ايقاف)
+ | (?:لا\s+استطيع|ما\s+اقدر|تعذر).{0,25}(?:الدخول|تسجيل\s+الدخول).{0,35}(?:حساب|توثيق)
+ | (?:صور\s+(?:عقاري|اعلاني)|صوري|نفس\s+الصور).{0,50}(?:دون\s+اذن|بدون\s+اذن|اعلانه|سرق)
+ | (?:يستخدم|ينشر|سرق).{0,50}(?:صوري|صور\s+(?:عقاري|اعلاني)|نفس\s+الصور)
+ | (?:خصم|دفعت|سددت|حولت).{0,45}(?:مرتين|بالخطا|غير\s+مصرح|ما\s+وصل|ما\s+انحسب)
+~uxs
+PATTERN;
+
+        return (bool) preg_match($pattern, $text);
     }
 
     public function respond(SupportCase $case, User $user, ?int $expectedMessageId = null): SupportCase
@@ -361,13 +385,22 @@ class SupportHelpService
         $lastAnswer = $case->messages()->reorder()->where('actor_role', 'assistant')->where('is_internal', false)->latest('id')->first(['id', 'body']);
         if ($lastAnswer && $lastAnswer->id > $question->id) return $case;
         $normalized = ArabicListingNumber::normalize($question->body);
+        $history = $case->messages()->reorder()->where('id', '<', $question->id)
+            ->whereIn('actor_role', ['requester', 'assistant'])->where('is_internal', false)
+            ->latest('id')->limit(self::CONTEXT_TURNS)->get(['actor_role', 'body']);
+        $currentIssue = $history->takeUntil(fn ($message) => $message->body === self::RESOLVED);
+        $highImportance = $this->isHighImportance($normalized) || $currentIssue->contains(
+            fn ($message) => $message->actor_role === 'requester'
+                && $this->isHighImportance(ArabicListingNumber::normalize($message->body))
+        );
+        $hasAttempt = $lastAnswer !== null
+            && !in_array($lastAnswer->body, [self::RESOLVED, self::OFFER_HANDOFF, self::KEEP_ASSISTANT], true);
+        $requestedStaff = $this->requestsStaff($normalized);
+        $stillUnresolved = $this->reportsUnresolved($normalized);
         $answer = null;
         if (preg_match('/^\s*(?:انحلت|تم الحل|تمام|شكرا|تسلم)\s*[!.؟?]?\s*$/u', $normalized)) {
-            $answer = ['body' => 'حياك. أنا هنا إذا احتجت مساعدة ثانية.', 'destination' => null];
-        } elseif (!$this->requestsStaff($normalized) && !$this->reportsUnresolved($normalized)) {
-            $history = $case->messages()->reorder()->where('id', '<', $question->id)
-                ->whereIn('actor_role', ['requester', 'assistant'])->where('is_internal', false)
-                ->latest('id')->limit(self::CONTEXT_TURNS)->get(['actor_role', 'body']);
+            $answer = ['body' => self::RESOLVED, 'destination' => null];
+        } elseif (!$requestedStaff && !$stillUnresolved) {
             $previousQuestions = $history->where('actor_role', 'requester')->pluck('body')->values()->all();
             $previousCalculation = in_array($lastAnswer?->body, [self::ASK_AMOUNT, self::ASK_CURRENCY_AMOUNT, self::ASK_RATE, self::ASK_VALUES], true)
                 ? ($previousQuestions[0] ?? null) : null;
@@ -392,18 +425,27 @@ class SupportHelpService
                 'clarify' => true,
             ];
         }
+        $answer ??= [
+            'body' => $requestedStaff
+                ? 'أقدر أساعدك هنا أولاً. اكتب المشكلة والخطوات التي جرّبتها لنراجعها معًا.'
+                : 'ما الخطوة التي جرّبتها وما الذي ما زال يظهر لك؟ اكتب التفاصيل لنراجعها.',
+            'destination' => null,
+            'clarify' => true,
+        ];
 
-        return DB::transaction(function () use ($case, $question, $answer): SupportCase {
+        return DB::transaction(function () use ($case, $question, $answer, $hasAttempt, $highImportance, $stillUnresolved): SupportCase {
             $locked = SupportCase::query()->lockForUpdate()->findOrFail($case->id);
             if ($locked->channel !== 'assistant' || in_array($locked->status, SupportCaseService::CLOSED_STATUSES, true)
                 || (int) $locked->messages()->max('id') !== (int) $question->id) return $locked;
-            if ($answer === null) return $this->transferLocked($locked);
             $needsMore = ($answer['clarify'] ?? false) || in_array($answer['body'],
                 [self::ASK_AMOUNT, self::ASK_CURRENCY_AMOUNT, self::ASK_RATE, self::ASK_VALUES, self::ASK_LISTING, self::ASK_PURPOSE], true);
-            $unresolved = $needsMore ? (int) $locked->assistant_unresolved_turns + 1 : 0;
-            if ($unresolved > 1) return $this->transferLocked($locked);
-
-            $this->addAssistantMessage($locked, $answer['body'], $answer['destination']);
+            $unresolved = $needsMore ? min(2, (int) $locked->assistant_unresolved_turns + 1) : 0;
+            if ($hasAttempt && $highImportance && ($stillUnresolved || ($answer['unresolved'] ?? false) || $unresolved === 2)) {
+                $offer = $this->addAssistantMessage($locked, self::OFFER_HANDOFF);
+                $this->handoffEvent($locked, self::HANDOFF_OFFERED, (int) $offer->id);
+            } else {
+                $this->addAssistantMessage($locked, $answer['body'], $answer['destination']);
+            }
             $locked->forceFill(['last_activity_at' => now(), 'assistant_unresolved_turns' => $unresolved])->save();
 
             return $locked;
@@ -417,12 +459,13 @@ class SupportHelpService
         if ($attached && !$image) return null;
 
         $result = $this->askModel($user, $question->body, $context, $image);
-        if ($result === null || $result['state'] === 'unresolved') return null;
+        if ($result === null) return null;
 
         return [
-            'body' => $result['body'],
-            'destination' => self::FAQ[$result['topic']][2] ?? null,
-            'clarify' => $result['state'] === 'clarify',
+            'body' => $result['state'] === 'unresolved' ? self::CLARIFY : $result['body'],
+            'destination' => $result['state'] === 'unresolved' ? null : (self::FAQ[$result['topic']][2] ?? null),
+            'clarify' => $result['state'] !== 'answer',
+            'unresolved' => $result['state'] === 'unresolved',
         ];
     }
 
@@ -479,34 +522,107 @@ INSTRUCTION;
         return ['state' => $state, 'body' => $body, 'topic' => $topic];
     }
 
-    public function handoff(SupportCase $case, User $user): SupportCase
+    public function handoff(SupportCase $case, User $user, int $offerMessageId, bool $accepted): SupportCase
     {
         abort_unless((int) $case->requester_user_id === (int) $user->id && $case->visibleToRequester(), 404);
 
-        return DB::transaction(function () use ($case): SupportCase {
+        return DB::transaction(function () use ($case, $user, $offerMessageId, $accepted): SupportCase {
             $locked = SupportCase::query()->lockForUpdate()->findOrFail($case->id);
-            if ($locked->channel !== 'assistant') return $locked;
+            $event = $this->latestHandoffEvent($locked);
+            $decision = $accepted ? self::HANDOFF_ACCEPTED : self::HANDOFF_DECLINED;
+            $eventMessageId = (int) ($event?->metadata['offer_message_id'] ?? 0);
+            if ($event?->event === $decision && $eventMessageId === $offerMessageId) {
+                return $locked;
+            }
 
-            return $this->transferLocked($locked);
+            $lastMessageId = (int) $locked->messages()->where('is_internal', false)->max('id');
+            if ($locked->channel !== 'assistant' || in_array($locked->status, SupportCaseService::CLOSED_STATUSES, true)
+                || $event?->event !== self::HANDOFF_OFFERED || $eventMessageId !== $offerMessageId
+                || $lastMessageId !== $offerMessageId) {
+                throw new ConflictHttpException('عرض التحويل غير متاح الآن. تابع المحادثة مع المساعد الذكي.');
+            }
+
+            $this->handoffEvent($locked, $decision, $offerMessageId, $user);
+            if ($accepted) {
+                return $this->transferLocked($locked);
+            }
+
+            $this->addAssistantMessage($locked, self::KEEP_ASSISTANT);
+            $locked->forceFill(['last_activity_at' => now(), 'assistant_unresolved_turns' => 0])->save();
+
+            return $locked;
         });
+    }
+
+    public function handoffData(SupportCase $case, ?SupportCaseMessage $lastMessage): array
+    {
+        $state = null;
+        $offerMessageId = null;
+        if ($case->kind === 'support_ticket' && $case->target_type === null
+            && in_array($case->channel, ['assistant', 'human'], true)) {
+            $event = $this->latestHandoffEvent($case);
+            if ($case->channel === 'assistant' && !in_array($case->status, SupportCaseService::CLOSED_STATUSES, true)
+                && $event?->event === self::HANDOFF_OFFERED
+                && $lastMessage?->id === ($event->metadata['offer_message_id'] ?? null)) {
+                $state = 'offered';
+                $offerMessageId = $lastMessage->id;
+            } elseif ($case->channel === 'human' && $event?->event === self::HANDOFF_ACCEPTED) {
+                $claimed = $case->assigned_to_user_id && SupportTask::query()
+                    ->where('source_type', 'support_ticket')->where('source_id', $case->id)
+                    ->where('assigned_to_user_id', $case->assigned_to_user_id)->whereNotNull('claimed_at')->exists();
+                $state = $claimed ? 'assigned' : 'waiting';
+            }
+        }
+
+        return [
+            'assistant_handoff_state' => $state,
+            'assistant_handoff_offer_message_id' => $offerMessageId,
+        ];
+    }
+
+    private function latestHandoffEvent(SupportCase $case): ?SupportCaseEvent
+    {
+        return $case->events()->reorder()
+            ->whereIn('event', [self::HANDOFF_OFFERED, self::HANDOFF_ACCEPTED, self::HANDOFF_DECLINED])
+            ->latest('id')->first();
+    }
+
+    private function handoffEvent(SupportCase $case, string $event, int $messageId, ?User $actor = null): void
+    {
+        $case->events()->create([
+            'actor_user_id' => $actor?->id,
+            'actor_name_snapshot' => $actor?->name,
+            'event' => $event,
+            'from_status' => $case->status,
+            'to_status' => $case->status,
+            'metadata' => ['offer_message_id' => $messageId],
+            'created_at' => now(),
+        ]);
     }
 
     private function transferLocked(SupportCase $case): SupportCase
     {
         $case->forceFill([
             'channel' => 'human',
+            'subject' => 'محادثة دعم',
+            'priority' => 'urgent',
+            'assistant_unresolved_turns' => 0,
             'sla_due_at' => now()->addHours((int) $this->settings->get('support.sla_hours', 48)),
             'last_activity_at' => now(),
         ])->save();
         $this->addAssistantMessage($case, 'حوّلنا محادثتك إلى الدعم. بانتظار موظف الدعم.');
-        $this->tasks->projectSupportCase($case);
+        $task = $this->tasks->projectSupportCase($case);
+        if ($task) {
+            $task->forceFill(['metadata' => array_merge($task->metadata ?? [], ['assistant_handoff' => true])])->save();
+            $this->tasks->notifyNewAssistantHandoff($task);
+        }
 
         return $case;
     }
 
-    private function addAssistantMessage(SupportCase $case, string $body, ?string $actionPath = null): void
+    private function addAssistantMessage(SupportCase $case, string $body, ?string $actionPath = null): SupportCaseMessage
     {
-        SupportCaseMessage::query()->create([
+        return SupportCaseMessage::query()->create([
             'support_case_id' => $case->id, 'actor_role' => 'assistant', 'actor_name_snapshot' => 'المساعد الذكي',
             'is_internal' => false, 'body' => $body, 'action_path' => $actionPath, 'created_at' => now(),
         ]);

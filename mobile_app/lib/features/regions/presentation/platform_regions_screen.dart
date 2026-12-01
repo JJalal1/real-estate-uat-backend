@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../account/data/auth_controller.dart';
 import '../data/region_repository.dart';
 import '../domain/region_models.dart';
+import 'governorate_picker.dart';
 
 /// Neutral regions workspace for the platform owner.
 ///
@@ -196,21 +197,16 @@ class _PlatformRegionsScreenState
                       children: [
                         _introCard(),
                         const SizedBox(height: 12),
-                        DropdownButtonFormField<int>(
-                            isExpanded: true,
+                        GovernorateField<int>(
                           value: _governorateId,
                           decoration: const InputDecoration(
                             labelText: 'المحافظة',
                             prefixIcon: EbrokerIcon(Icons.location_city_outlined),
                           ),
-                          items: _governorates
-                              .map(
-                                (gov) => DropdownMenuItem(
-                                  value: gov.id,
-                                  child: Text('${gov.nameAr} (${gov.cellsCount})'),
-                                ),
-                              )
-                              .toList(growable: false),
+                          options: {
+                            for (final gov in _governorates)
+                              gov.id: '${gov.nameAr} (${gov.cellsCount})',
+                          },
                           onChanged: (value) {
                             if (value != null) _load(governorateId: value);
                           },

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_error_message.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../account/presentation/actor_scoped_page.dart';
+import '../../regions/presentation/governorate_picker.dart';
 import '../data/general_manager_repository.dart';
 import '../data/manager_administration_repository.dart';
 import '../domain/general_manager_insights.dart';
@@ -168,12 +169,11 @@ class _AdministrationBodyState extends ConsumerState<_AdministrationBody> {
               Row(
                 children: [
                   Expanded(
-                    child: AdministrationFilter(
-                      value: _governorateId ?? 0,
-                      icon: Icons.location_on_outlined,
-                      showArrow: false,
+                    child: GovernorateField<int>(
+                      value: _governorateId,
+                      decoration: const InputDecoration(isDense: true),
                       options: {
-                        0: 'كل المحافظات',
+                        null: 'كل المحافظات',
                         for (final row
                             in governorates.valueOrNull?.governorates ??
                                 const <Map<String, dynamic>>[])
@@ -181,7 +181,7 @@ class _AdministrationBodyState extends ConsumerState<_AdministrationBody> {
                             row['id'] as int: row['name'].toString(),
                       },
                       onChanged: (value) => setState(() {
-                        _governorateId = value == 0 ? null : value;
+                        _governorateId = value;
                       }),
                     ),
                   ),

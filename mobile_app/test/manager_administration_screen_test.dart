@@ -205,6 +205,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('عدن').last);
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('governorate-apply')));
+    await tester.pumpAndSettle();
     expect(find.text('٤'), findsOneWidget);
     expect(api.reads('$_workspace/operations').last.queryParameters,
         containsPair('governorate_id', 8));

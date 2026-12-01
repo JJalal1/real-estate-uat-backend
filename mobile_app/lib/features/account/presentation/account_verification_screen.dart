@@ -8,6 +8,7 @@ import '../../../core/network/api_error_message.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../../core/platform/stage5_media_picker.dart';
 import '../../properties/presentation/property_location_picker_screen.dart';
+import '../../regions/presentation/governorate_picker.dart';
 import '../data/account_verification_repository.dart';
 import 'actor_scoped_page.dart';
 import '../data/auth_controller.dart';
@@ -265,24 +266,17 @@ class _AccountVerificationScreenState
     if (current.isNotEmpty && !values.contains(current)) values.add(current);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: DropdownButtonFormField<String>(
+      child: GovernorateField<String>(
         value: current.isEmpty ? null : current,
-        isExpanded: true,
         decoration: const InputDecoration(
           labelText: 'المحافظة التي تقيم فيها',
           prefixIcon: EbrokerIcon(Icons.map_outlined),
-
         ),
-        items: values
-            .map((value) => DropdownMenuItem<String>(
-                  value: value,
-                  child: Text(value),
-                ))
-            .toList(growable: false),
+        options: {for (final value in values) value: value},
         onChanged: _formLocked
             ? null
             : (value) {
-                if (value == null) return;
+                if (value == null || value == current || _formLocked) return;
                 setState(() {
                   _governorate.text = value;
                   _district.clear();

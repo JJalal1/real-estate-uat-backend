@@ -255,7 +255,7 @@ Future<GoRouter> _mount(
 }
 
 void main() {
-  testWidgets('report a delivered incoming message from its own listing context',
+  testWidgets('chat actions keep copy, block and refresh without report entry points',
       (tester) async {
     final broker = _Broker();
     final messages = _Messages(broker);
@@ -269,44 +269,17 @@ void main() {
     await tester.longPress(find.text('هل يتاح الموقع؟'));
     await tester.pumpAndSettle();
     expect(find.text('نسخ'), findsOneWidget);
-    await tester.tap(reportMessage);
+    expect(reportMessage, findsNothing);
+    await tester.tap(find.text('نسخ'));
     await tester.pumpAndSettle();
-
-    final dialog = find.byType(AlertDialog);
-    expect(find.text('بلاغ عن رسالة'), findsOneWidget);
-    expect(find.text('الرسالة المحددة'), findsOneWidget);
-    expect(find.descendant(of: dialog, matching: find.text('هل يتاح الموقع؟')),
-        findsOneWidget);
-    expect(find.descendant(of: dialog, matching: find.text('إعلان ضمن الرسالة')),
-        findsOneWidget);
-    expect(find.descendant(of: dialog, matching: find.text('عنوان الإعلان القديم')),
-        findsNothing);
-    await tester.enterText(find.descendant(of: dialog, matching: find.byType(TextField)),
-        'تفاصيل بلاغ عن الرسالة');
-    final submit = find.text('إرسال البلاغ');
-    await tester.ensureVisible(submit);
-    await tester.tap(submit);
-    await tester.pumpAndSettle();
-    expect(messages.reports, [
-      (threadId: _threadId, messageId: 1, details: 'تفاصيل بلاغ عن الرسالة'),
-    ]);
-    expect(find.text('وصل بلاغك'), findsOneWidget);
-    expect(find.byType(AlertDialog), findsNothing);
 
     await tester.tap(find.byTooltip('أمان المحادثة'));
     await tester.pumpAndSettle();
-    expect(find.text('إبلاغ عن المحادثة'), findsOneWidget);
-    expect(find.text('إبلاغ عن الحساب'), findsOneWidget);
+    expect(find.text('إبلاغ عن المحادثة'), findsNothing);
+    expect(find.text('إبلاغ عن الحساب'), findsNothing);
     expect(find.text('حظر الحساب'), findsOneWidget);
-    await tester.tap(find.text('إبلاغ عن المحادثة'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.descendant(of: dialog, matching: find.byType(TextField)),
-        'تفاصيل بلاغ عن المحادثة');
-    await tester.ensureVisible(submit);
-    await tester.tap(submit);
-    await tester.pumpAndSettle();
-    expect(messages.reports.last,
-        (threadId: _operationalId, messageId: null, details: 'تفاصيل بلاغ عن المحادثة'));
+    expect(find.text('تحديث'), findsOneWidget);
+    expect(messages.reports, isEmpty);
   });
 
   for (final dark in [false, true]) {

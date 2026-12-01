@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Jobs\SendUserPushNotification;
+use App\Models\User;
 use App\Models\UserNotification;
 use App\Models\UserNotificationPreference;
 use App\Models\UserPushDevice;
@@ -62,7 +63,13 @@ class UserNotificationService
     public function mayDeliver(UserNotification $notification): bool
     {
         if (in_array($notification->type, UserNotification::RETIRED_TYPES, true) || $notification->entity_type === 'viewing_booking') return false;
-        if (! \App\Models\User::query()->whereKey($notification->user_id)->where('account_status', \App\Models\User::STATUS_ACTIVE)->exists()) return false;
+        if ($notification->type === 'support_handoff_waiting' && $notification->read_at !== null) return false;
+        $user = User::query()->whereKey($notification->user_id)->where('account_status', User::STATUS_ACTIVE)->first();
+        if (!$user) return false;
+        $restriction = $user->supportAccountRestriction();
+        if ($restriction && TemporaryAccountSuspension::appliesTo($user, $restriction)
+            && !TemporaryAccountSuspension::onlyNotice(UserNotification::query(), $restriction)
+                ->whereKey($notification->id)->exists()) return false;
         if ($notification->type === 'platform_receivable_reminder') {
             return \App\Models\PropertyPlatformReceivable::query()->whereKey($notification->entity_id)
                 ->owedBy($notification->user_id)->outstanding()->exists();

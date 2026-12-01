@@ -192,7 +192,6 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
     ref.watch(accountRequestScopeProvider);
     if (!_scope.isCurrent) return const SizedBox.shrink();
     final contacts = ref.watch(_staffContacts);
-    final customerBadge = _cases.fold(0, (count, task) => count + task.unreadReplies);
     final staffBadge = _internal.fold(0, (count, thread) => count + thread.unread);
 
     Widget tab(String title, int unread) => Tab(child: Badge.count(
@@ -209,7 +208,7 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
           appBar: const AppAppBar(title: 'الرسائل'),
           body: Column(children: [
             TabBar(tabs: [
-              if (!widget.executive) tab('محادثات المستخدمين', customerBadge),
+              if (!widget.executive) const Tab(text: 'محادثات الدعم'),
               tab('مراسلات الدعم', staffBadge),
             ]),
             Expanded(child: TabBarView(children: [
@@ -230,11 +229,11 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
       padding: const EdgeInsets.all(12),
       children: [
         if (_loadingCases && _cases.isEmpty)
-          const LinearProgressIndicator(semanticsLabel: 'جارٍ تحميل محادثات المستخدمين'),
+          const LinearProgressIndicator(semanticsLabel: 'جارٍ تحميل محادثات الدعم'),
         if (_error case final error?)
           AppRefreshStatus(loading: _loadingCases, error: error, onRetry: () => _loadCases(1)),
         if (!_loadingCases && _error == null && _cases.isEmpty)
-          const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد محادثات.')),
+          const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد محادثات دعم مستلمة.')),
         for (final task in _cases)
           if (task.conversationCaseId != null)
             Padding(

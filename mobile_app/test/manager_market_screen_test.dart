@@ -157,6 +157,9 @@ void main() {
     await _tap(tester, find.text('كل المحافظات'));
     await tester.tap(find.text('عدن').last);
     await tester.pumpAndSettle();
+    expect(market.filters, [('7d', null)]);
+    await tester.tap(find.byKey(const ValueKey('governorate-apply')));
+    await tester.pumpAndSettle();
     await _tap(tester, find.text('آخر ٧ أيام'));
     await tester.tap(find.text('آخر ٣٠ يومًا'));
     await tester.pumpAndSettle();
@@ -181,6 +184,8 @@ void main() {
     await _mount(tester, market);
     await _tap(tester, find.text('كل المحافظات'));
     await tester.tap(find.text('عدن').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('governorate-apply')));
     await tester.pumpAndSettle();
     await _tap(tester, find.text('التحقق المهني'));
 

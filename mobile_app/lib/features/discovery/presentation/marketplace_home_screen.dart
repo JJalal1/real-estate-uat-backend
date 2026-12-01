@@ -21,6 +21,7 @@ import '../../properties/data/recent_properties_store.dart';
 import '../../properties/domain/property_coordinates.dart';
 import '../../properties/domain/property_details.dart';
 import '../../properties/presentation/property_details_screen.dart';
+import '../../regions/presentation/governorate_picker.dart';
 import '../data/marketplace_repository.dart';
 import '../domain/smart_search_filters.dart';
 import '../data/discovery_location.dart';
@@ -508,16 +509,34 @@ class _HomeBrokerCard extends StatelessWidget {
 class MarketplaceLocationSheet extends ConsumerWidget {
   const MarketplaceLocationSheet({super.key});
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Directionality(textDirection: TextDirection.rtl, child: SizedBox(
-    height: MediaQuery.sizeOf(context).height * .60, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(padding: const EdgeInsets.fromLTRB(18, 18, 18, 6), child: Text('أين تبحث؟', style: Theme.of(context).textTheme.titleLarge)),
-      ListTile(leading: const EbrokerIcon(Icons.near_me_outlined, size: 22), title: const Text('استخدم موقعي'),
-        onTap: () => Navigator.of(context).pop('device')),
-      const Divider(height: 1),
-      Expanded(child: ref.watch(homeLocationsProvider).when(loading: () => const AppLoadingState(),
-        error: (error, _) => AppErrorState(message: friendlyApiError(error), onRetry: () => ref.invalidate(homeLocationsProvider)),
-        data: (rows) => ListView(children: [for (final row in rows) ListTile(
-          key: ValueKey('home-governorate-${row.governorateCode ?? row.governorate}'),
-          leading: const EbrokerIcon(Icons.location_on_outlined, size: 22), title: Text(row.label), onTap: () => Navigator.of(context).pop(row))]))),
-    ])));
+  Widget build(BuildContext context, WidgetRef ref) {
+    final locations = ref.watch(homeLocationsProvider);
+    final current = ref.watch(homeLocationProvider);
+    final choices = <String, HomeLocation>{
+      for (final row in locations.asData?.value ?? const <HomeLocation>[])
+        (row.governorateCode ?? row.governorate ?? row.label): row,
+    };
+    return GovernoratePickerSheet<String>(
+      title: 'أين تبحث؟',
+      optionKeyPrefix: 'home-governorate',
+      options: {for (final entry in choices.entries) entry.key: entry.value.label},
+      value: current.needsConfirmation ? null : current.governorateCode ??
+          choices.entries.where((entry) => entry.value.governorate != null &&
+              entry.value.governorate == current.governorate).firstOrNull?.key,
+      otherAction: ListTile(
+        leading: const EbrokerIcon(Icons.near_me_outlined, size: 22),
+        title: const Text('استخدم موقعي'),
+        onTap: () => Navigator.of(context).pop('device'),
+      ),
+      unavailable: locations.when(
+        loading: () => const AppLoadingState(),
+        error: (error, _) => AppErrorState(
+          message: friendlyApiError(error),
+          onRetry: () => ref.invalidate(homeLocationsProvider),
+        ),
+        data: (_) => null,
+      ),
+      onApply: (selected) => Navigator.of(context).pop(choices[selected]),
+    );
+  }
 }

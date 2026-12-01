@@ -7,11 +7,12 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Tests\Concerns\OpensConsentedSupportConversation;
 use Tests\TestCase;
 
 class UatSupportCompletedInboxFlowApiTest extends TestCase
 {
-    use RefreshDatabase;
+    use OpensConsentedSupportConversation, RefreshDatabase;
 
     public function test_waiting_user_is_not_returned_as_unassigned_inbox_work(): void
     {
@@ -66,11 +67,7 @@ class UatSupportCompletedInboxFlowApiTest extends TestCase
         $this->putAgentInFallback($other);
         $this->travelTo(now()->startOfSecond());
 
-        $caseId = $this->withHeaders($requester)->postJson('/api/support/interactions', [
-            'channel' => 'human',
-            'body' => 'أريد أكلم موظف. أحتاج مساعدة بخصوص الإعلان.',
-            'client_key' => (string) \Illuminate\Support\Str::uuid(),
-        ])->assertCreated()->json('data.id');
+        $caseId = $this->openConsentedSupportConversation($requester, 'أحتاج مساعدة بخصوص الإعلان.')->json('data.id');
         $task = SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $caseId)->sole();
         $task->forceFill(['created_at' => now()->subMinutes(59)])->save();
         $this->withHeaders($worker)->getJson('/api/admin/workspace/tasks?scope=inbox')

@@ -112,14 +112,14 @@ void main() {
       child: const MaterialApp(home: SupportHelpScreen()),
     ));
     expect(find.text('الأسئلة الشائعة'), findsOneWidget);
-    expect(find.text('التواصل مع الدعم'), findsOneWidget);
+    expect(find.text('فتح المساعد الذكي'), findsOneWidget);
     expect(find.text('اسأل المساعد الذكي'), findsNothing);
-    expect(find.text('سجل المحادثات'), findsOneWidget);
+    expect(find.text('سجل المحادثات'), findsNothing);
     expect(find.text('2 غير مقروءة'), findsOneWidget);
     expect(find.text('أرسل طلب للدعم'), findsNothing);
     expect(find.text('طلباتي'), findsNothing);
-    expect(find.widgetWithText(AppButton, 'التواصل مع الدعم'), findsOneWidget);
-    expect(find.byType(ListTile), findsNWidgets(2));
+    expect(find.widgetWithText(AppButton, 'فتح المساعد الذكي'), findsOneWidget);
+    expect(find.byType(ListTile), findsOneWidget);
   });
 
   testWidgets('support history labels unread staff replies and keeps the preview',

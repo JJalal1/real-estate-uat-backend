@@ -385,6 +385,7 @@ void main() {
     await tap('الصفقات والمعاملات');
     await tap('كل المحافظات');
     await tap('صنعاء');
+    await tap('تطبيق الاختيار');
     await tap('كل أنواع العقار');
     await tap('فيلا');
     await tap('إيجار');
