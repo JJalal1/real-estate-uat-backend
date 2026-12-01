@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   verify-ios:
-    name: Analyze, test and compile for iPhone
+    name: Compile and inspect the iPhone app
     if: github.event.deleted != true
     runs-on: macos-26
     timeout-minutes: 45
@@ -65,6 +65,27 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = com.aqer.yemen.ios.uat
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = "$GITHUB_RUN_NUMBER"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$plist")" = iPhoneOS
+  verify-flutter:
+    name: Analyze and test mobile parity
+    if: github.event.deleted != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile_app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+      - name: Resolve Flutter dependencies
+        run: |
+          cp ../docs/ui-transplant-v3/pubspec_overrides.yaml pubspec_overrides.yaml
+          flutter pub get
       - name: Analyze and test iOS parity contracts
         run: |
           flutter analyze --no-fatal-infos
@@ -100,12 +121,13 @@ jobs:
           extensions: bcmath, curl, dom, exif, fileinfo, gd, intl, mbstring, pdo_sqlite
           coverage: none
       - run: composer install --no-interaction --prefer-dist --no-progress
-      - name: Generate disposable local testing key
+      - name: Prepare disposable Laravel test configuration
         run: |
+          touch .env
           printf 'APP_KEY=base64:%s\n' "$(php -r 'echo base64_encode(random_bytes(32));')" >> "$GITHUB_ENV"
       - name: Test release metadata, links and push registration
         run: >-
-          php artisan test
+          php artisan test --fail-on-warning --fail-on-risky
           tests/Feature/LaunchReadinessWave4Test.php
           tests/Feature/PushLaunchPrepTest.php
           tests/Feature/PushDeliveryLifecycleTest.php

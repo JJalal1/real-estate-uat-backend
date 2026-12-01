@@ -345,17 +345,19 @@ void main() {
     final store = _DelayedCachedStore();
     final live = _Wire()
       ..reply = (_) => _json({
-            'data': {'id': 7}
+            'data': {'id': 7, 'is_owner': true}
           });
     final dio = _client(live)
       ..interceptors.add(OfflineHttpInterceptor(store, connection));
     addTearDown(() => dio.close(force: true));
-    final request = dio.get<dynamic>('/properties/7');
-    await store.started.future;
+    // Only an authenticated owner detail may use a startup snapshot.
+    final request = dio.get<dynamic>('/properties/7',
+        options: Options(headers: {'Authorization': 'Bearer synthetic-owner'}));
+    await store.started.future.timeout(const Duration(seconds: 5));
     connection.reachable(connection.revision);
     store.cached.complete({
       'body': {
-        'data': {'id': 999}
+        'data': {'id': 999, 'is_owner': true}
       },
       'headers': <String, dynamic>{},
       'at': '2026-11-17T00:00:00Z'
