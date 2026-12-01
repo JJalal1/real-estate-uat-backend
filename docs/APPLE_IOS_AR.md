@@ -8,6 +8,26 @@
 
 Flutter 3.38 يدعم Xcode 26 ويتضمن دعم دورة حياة `UIScene`. يستهدف المشروع iOS 15.5 لأجل اعتماد ML Kit. يتحقق مسار البناء من نسخة الجهاز لأن بعض إصدارات مكتبات ML Kit تحتاج جهاز iPhone لاختبارها على أجهزة Mac بمعالجات Apple Silicon. [إصدار Flutter 3.38](https://flutter.dev/blog/whats-new-in-flutter-3-38) · [متطلبات Apple](https://developer.apple.com/support/upcoming-requirements/) · [متطلبات ML Kit](https://developers.google.com/ml-kit/release-notes/)
 
+## تجهيز UAT قبل عضوية Apple
+
+يشغّل GitHub Actions قاعدة PostgreSQL مع PostGIS مؤقتة، ويطبّق عليها ترحيلات المشروع من الصفر. بعدها يشغّل API محليًا داخل المهمة ويتحقق عبر HTTP من صحة قاعدة البيانات، واستقلال نتيجة التحديث للآيفون، ونتيجة أندرويد الافتراضية، وخلو قائمة روابط Apple حتى ضبط الفريق. هذا الفحص يستخدم قاعدة مستقلة وبيانات اختبار.
+
+للاستضافة المشتركة مع جهاز فعلي، استخدم [تعريف Render للآيفون](../render.apple-uat.yaml) على فرع `apple`. يحتاج خدمة مستقلة ومشروع Supabase جديدًا مع PostGIS وحاوية خاصة باسم `aqer-ios-uat`. مرّر اتصال قاعدة المشروع الجديد ومفتاح التخزين من إعدادات Render، وحدّد `APP_URL` من عنوان HTTPS لخدمة الآيفون. تحقق من عنوان المشروع ومعرّف قاعدة البيانات قبل تشغيل الترحيلات لأول مرة، ثم شغّل الترحيلات على القاعدة الجديدة وحدها. يضبط التعريف النشر التلقائي والترحيلات عند بدء التشغيل على الإيقاف. [تعريفات Render](https://render.com/docs/blueprint-spec) · [إضافة PostGIS في Supabase](https://supabase.com/docs/guides/database/extensions/postgis)
+
+سجّل تطبيق iOS في مشروع **Firebase الاختباري** بمعرّف `com.aqer.yemen.ios.uat`. نزّل ملف `GoogleService-Info.plist` للإعداد المحلي، وطابق مشروع Firebase مع `FCM_PROJECT_ID` عند تهيئة الخادم. إذا توفرت فوترة Google Maps في المشروع الاختباري، فعّل **Maps SDK for iOS** وقيّد المفتاح بمعرّف الحزمة وخدمة الخرائط. تسجيل تطبيق Firebase وتجهيز الخرائط ممكنان قبل إضافة مفتاح APNs. [تسجيل iOS في Firebase](https://firebase.google.com/docs/ios/setup) · [تهيئة Maps SDK for iOS](https://developers.google.com/maps/documentation/ios-sdk/config)
+
+من جذر المستودع، افحص الملف والمفتاح محليًا بعد ضبط مسار الملف واسم مشروع Firebase في بيئتك. يطابق الفحص معرّف الحزمة واسم المشروع ويتحقق من صيغة مفتاح الخرائط. إعدادات الفوترة وتقييد المفتاح تتحقق منها في Google Cloud.
+
+```bash
+python3 scripts/check_ios_google_config.py \
+  --firebase-plist "$AQER_IOS_FIREBASE_PLIST" \
+  --bundle-id com.aqer.yemen.ios.uat \
+  --expected-firebase-project "$FCM_PROJECT_ID" \
+  --check-maps-key
+```
+
+احتفظ بملف Firebase والمفتاح في إعدادات الجهاز المحلية. بعد تفعيل عضوية Apple، أضف مفتاح APNs إلى Firebase، وأضف `Team ID` إلى خادم الآيفون لتفعيل روابط التطبيق. [تهيئة APNs في Firebase](https://firebase.google.com/docs/cloud-messaging/ios/client)
+
 ## إعداد نسخة UAT على جهاز
 
 1. افتح `mobile_app/ios/Runner.xcworkspace` في Xcode بعد تنزيل الحزم. اختر فريق Apple ومعرّف حزمة UAT المسجّل في إعدادات Signing & Capabilities. معرّف التحقق الافتراضي هو `com.aqer.yemen.ios.uat`.

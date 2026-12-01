@@ -107,10 +107,29 @@ jobs:
     name: Verify Android and iOS API compatibility
     if: github.event.deleted != true
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_DB: aqer_ios_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d aqer_ios_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     defaults:
       run:
         working-directory: backend-api-runtime
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: ''
+      DB_URL: ''
+      DB_SEARCH_PATH: public,extensions
     steps:
       - uses: actions/checkout@v4
         with:
@@ -118,9 +137,12 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: bcmath, curl, dom, exif, fileinfo, gd, intl, mbstring, pdo_sqlite
+          extensions: bcmath, curl, dom, exif, fileinfo, gd, intl, mbstring, pdo_sqlite, pdo_pgsql
           coverage: none
       - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Verify Google configuration checks with fixtures
+        working-directory: .
+        run: python3 -m unittest discover -s scripts/tests -p test_check_ios_google_config.py
       - name: Prepare disposable Laravel test configuration
         run: |
           touch .env
@@ -131,3 +153,45 @@ jobs:
           tests/Feature/LaunchReadinessWave4Test.php
           tests/Feature/PushLaunchPrepTest.php
           tests/Feature/PushDeliveryLifecycleTest.php
+      - name: Boot a clean iOS UAT database and exercise HTTP
+        env:
+          APP_ENV: staging
+          APP_DEBUG: 'false'
+          APP_URL: http://127.0.0.1:18765
+          DB_CONNECTION: pgsql
+          DB_DATABASE: aqer_ios_ci
+          IOS_MIN_SUPPORTED_BUILD: 1
+          IOS_LATEST_BUILD: 2
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+          UAT_CLOUD_STORAGE_ENABLED: 'false'
+          UAT_TEST_OTP_ENABLED: 'false'
+        run: |
+          psql -h "$DB_HOST" -U "$DB_USERNAME" -d "$DB_DATABASE" -v ON_ERROR_STOP=1 \
+            -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;'
+          php artisan migrate --force
+          psql -h "$DB_HOST" -U "$DB_USERNAME" -d "$DB_DATABASE" -v ON_ERROR_STOP=1 \
+            -c 'SELECT PostGIS_Version(); SELECT count(*) AS applied_migrations FROM migrations;'
+
+          log="$(mktemp)"
+          php artisan serve --host=127.0.0.1 --port=18765 >"$log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; rm -f "$log"' EXIT
+          curl --fail --silent --show-error --retry 12 --retry-connrefused \
+            --retry-delay 1 --retry-max-time 30 "$APP_URL/api/health" >/dev/null
+          python3 - <<'PY'
+          import json
+          from urllib.request import urlopen
+
+          def get(path):
+              with urlopen(f"http://127.0.0.1:18765{path}", timeout=5) as response:
+                  return json.load(response)
+
+          health = get("/api/health")
+          assert health == {"status": "ok", "database": True, "postgis": True}, health
+          ios = get("/api/release?platform=ios")["data"]
+          assert (ios["platform"], ios["minimum_supported_build"], ios["latest_build"]) == ("ios", 1, 2), ios
+          assert get("/api/release")["data"]["platform"] == "android"
+          assert get("/.well-known/apple-app-site-association")["applinks"]["details"] == []
+          print("iOS staging HTTP passed with independent PostgreSQL/PostGIS and no Apple account.")
+          PY
