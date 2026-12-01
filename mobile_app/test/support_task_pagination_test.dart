@@ -11,6 +11,7 @@ import 'package:real_estate_mobile/core/widgets/app_components.dart';
 import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
+import 'package:real_estate_mobile/features/app_shell/presentation/app_shell_screen.dart';
 import 'package:real_estate_mobile/features/support/data/support_workspace_repository.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_staff_messages.dart';
 import 'package:real_estate_mobile/features/support/presentation/support_customer_chat_screen.dart';
@@ -140,9 +141,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('كل المحافظات'));
     await tester.pumpAndSettle();
-    final aden = find.widgetWithText(PopupMenuItem<String>, 'عدن');
-    await tester.ensureVisible(aden);
+    await tester.enterText(find.byKey(const ValueKey('governorate-search')), 'عدن');
+    await tester.pumpAndSettle();
+    final aden = find.byKey(const ValueKey('governorate-option-عدن'));
     await tester.tap(aden);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('governorate-apply')));
     await tester.pumpAndSettle();
     await _next(tester);
     await tester.pumpAndSettle();
@@ -210,6 +214,73 @@ void main() {
     expect(find.text('زميل الفريق'), findsOneWidget);
     expect(find.text('المدير العام'), findsOneWidget);
     expect(find.text('ابدأ محادثة'), findsNWidgets(2));
+  });
+
+  testWidgets('staff badges refresh and claiming a handoff opens the original support conversation',
+      (tester) async {
+    var claimed = false;
+    Map<String, dynamic> row() => {
+      ..._task(10),
+      'source_type': 'support_ticket',
+      'source_id': 20,
+      'customer_case_id': 20,
+      'requester_name': 'صاحب البلاغ',
+      'status': claimed ? 'in_progress' : 'new',
+      'priority': 'urgent',
+      'can_claim': !claimed,
+      'is_mine': claimed,
+      'metadata': {'assistant_handoff': true},
+    };
+    final wire = _Wire((request) async {
+      switch (request.path) {
+        case '/admin/workspace/dashboard':
+          return {'data': {'mode': 'agent', 'inbox_new': claimed ? 3 : 4,
+            'unread_support_conversations': 2}};
+        case '/admin/workspace/tasks':
+          return _page(1, claimed ? [] : [row()]);
+        case '/admin/workspace/tasks/10/claim':
+          claimed = true;
+          return {'data': row()};
+        case '/admin/support/cases/20':
+          return {'data': {'id': 20, 'subject': 'متابعة البلاغ', 'status': 'in_progress'}};
+        case '/admin/workspace/support-messages':
+          return _page(1, [row()]);
+        case '/admin/workspace/staff-contacts':
+        case '/admin/workspace/staff-messages':
+          return {'data': []};
+        default:
+          throw StateError('Unexpected support request: ${request.path}');
+      }
+    });
+    final container = await _container(wire);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(theme: AppTheme.light, home: const AppShellScreen()),
+    ));
+    await tester.pumpAndSettle();
+    final nav = find.byType(AppNavigationBar);
+    AppNavDestination destination(String label) => tester.widget<AppNavigationBar>(nav)
+        .destinations.singleWhere((item) => item.label == label);
+    expect(destination('الوارد').unreadCount, 4);
+    expect(destination('الرسائل').unreadCount, 2);
+    expect(find.byKey(const ValueKey('support-inbox-count')), findsOneWidget);
+    expect(find.byKey(const ValueKey('support-messages-count')), findsOneWidget);
+    await tester.tap(find.byTooltip('الوارد'));
+    await tester.pumpAndSettle();
+    expect(find.text('سؤال للدعم'), findsNothing);
+    expect(find.text('مهمة جدًا'), findsOneWidget);
+
+    await tester.tap(find.text('استلم'));
+    await tester.pumpAndSettle();
+    final conversation = find.byType(SupportCustomerChatScreen);
+    expect(tester.widget<SupportCustomerChatScreen>(conversation).caseId, 20);
+    Navigator.of(tester.element(conversation)).pop();
+    await tester.pumpAndSettle();
+    expect(tester.widget<AppNavigationBar>(nav).selectedIndex, 3);
+    expect(destination('الوارد').unreadCount, 3);
+    expect(find.text('محادثات الدعم'), findsOneWidget);
+    expect(find.text('صاحب البلاغ'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('claim accepts one tap while sending and opens one full conversation',
@@ -307,7 +378,7 @@ void main() {
     ));
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('لا توجد محادثات.'), findsOneWidget);
+    expect(find.text('لا توجد محادثات دعم مستلمة.'), findsOneWidget);
 
     container.read(supportWorkspaceRevisionProvider.notifier).state++;
     await tester.pump(const Duration(milliseconds: 100));
@@ -316,7 +387,7 @@ void main() {
 
     internal.complete({'data': []});
     await tester.pumpAndSettle();
-    expect(find.text('لا توجد محادثات.'), findsNothing);
+    expect(find.text('لا توجد محادثات دعم مستلمة.'), findsNothing);
   });
 
   testWidgets('a focused pending-price task can approve the reported amount immediately',

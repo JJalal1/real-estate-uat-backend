@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import '../../../core/formatters/arabic_search.dart';
 import '../../../core/network/api_client.dart';
 import '../../broker/domain/broker_models.dart';
 import '../../map/domain/map_area_geometry.dart';
@@ -10,10 +11,7 @@ import '../../properties/domain/property_coordinates.dart';
 import '../domain/smart_search_filters.dart';
 import 'marketplace_repository.dart';
 
-String normalizeDiscoveryText(String value) => value.trim().toLowerCase()
-  .replaceAll(RegExp(r'[أإآ]'), 'ا').replaceAll('ى', 'ي')
-  .replaceAll(RegExp(r'[\u064B-\u065F\u0670ـ]'), '')
-  .replaceAll(RegExp(r'\s+'), ' ');
+export '../../../core/formatters/arabic_search.dart' show normalizeDiscoveryText;
 
 class DiscoverySuggestion {
   const DiscoverySuggestion({required this.label, required this.kind, this.type, this.location});

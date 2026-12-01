@@ -173,6 +173,7 @@ class SupportCaseService
         return DB::transaction(function () use ($actor,$case,$request): SupportCase {
             $locked=SupportCase::query()->lockForUpdate()->findOrFail($case->id);
             $this->assertReceivableConversationStaff($locked, $actor);
+            $this->assertAssistantHandoffClaimed($locked, $actor);
             $this->assertOpen($locked);
             $from=$locked->status;
             $locked->forceFill([
@@ -193,6 +194,7 @@ class SupportCaseService
             $locked=SupportCase::query()->lockForUpdate()->findOrFail($case->id);
             $this->assertReceivableConversationStaff($locked, $actor);
             if ($this->sentMessage($locked, $actor, $clientKey, $body)) return $locked;
+            $this->assertAssistantHandoffClaimed($locked, $actor);
             $this->assertOpen($locked);
             $from=$locked->status;
             $message = $this->message($locked,$actor,'staff',false,$body,$clientKey);
@@ -209,6 +211,18 @@ class SupportCaseService
             if($notify && $locked->requester_user_id){$this->notifications->create((int)$locked->requester_user_id,'support_reply','رد جديد من الدعم','افتح محادثة الدعم للاطلاع على الرد.','support_case',$locked->id,['reference'=>$locked->reference,'message_id'=>$message->id]);}
             return $this->projected($locked->fresh());
         });
+    }
+
+    private function assertAssistantHandoffClaimed(SupportCase $case, User $actor): void
+    {
+        if ($case->channel !== 'human' || $case->target_type !== null || $case->kind !== 'support_ticket') return;
+
+        $task = SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $case->id)
+            ->first(['metadata', 'assigned_to_user_id', 'claimed_at']);
+        if (($task?->metadata['assistant_handoff'] ?? false) === true
+            && (!$task->claimed_at || (int) $task->assigned_to_user_id !== (int) $actor->id)) {
+            throw new ConflictHttpException('يجب استلام محادثة الدعم أولاً قبل الرد.');
+        }
     }
 
     public function internalNote(User $actor, SupportCase $case, string $body, Request $request): SupportCase

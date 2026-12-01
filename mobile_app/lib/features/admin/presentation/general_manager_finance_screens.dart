@@ -12,6 +12,7 @@ import '../../financial/domain/financial_models.dart';
 import '../../properties/domain/property_field_options.dart';
 import '../../regions/data/region_repository.dart';
 import '../../regions/domain/region_models.dart';
+import '../../regions/presentation/governorate_picker.dart';
 
 part 'general_manager_finance_workspace.dart';
 part 'general_manager_finance_payment_methods.dart';

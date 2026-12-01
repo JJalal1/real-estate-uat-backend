@@ -112,6 +112,7 @@ class MessageRepository {
       total: meta['total'] as int,
       unreadCount: meta['unread_count'] is int && (meta['unread_count'] as int) >= 0
           ? meta['unread_count'] as int : null,
+      activeAccountSuspension: meta['active_account_suspension'] == true,
     );
   }
 

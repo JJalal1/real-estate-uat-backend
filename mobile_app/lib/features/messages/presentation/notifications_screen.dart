@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +9,7 @@ import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../account/data/auth_controller.dart';
+import '../../account/presentation/suspension_date.dart';
 import '../data/message_repository.dart';
 import '../data/unread_inbox_repository.dart';
 import '../domain/message_models.dart';
@@ -43,6 +46,8 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
   final _legacyRead = <int, AppNotificationItem>{};
   int? _serverUnread;
   bool _showUnreadOnly = false;
+  bool _suspended = false;
+  bool _refreshingAccount = false;
   bool _actionPending = false;
   int _actionGeneration = 0;
   int _request = 0;
@@ -53,7 +58,9 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
   @override
   void initState() {
     super.initState();
-    _actor = ref.read(authControllerProvider).asData?.value?.id;
+    final user = ref.read(authControllerProvider).asData?.value;
+    _actor = user?.id;
+    _suspended = user?.temporaryAccountSuspensionId != null;
     _sessionEpoch = Stage6SecureSessionStore.instance.sessionEpoch;
     ref.listenManual(authControllerProvider, (_, next) {
       final actor = next.asData?.value?.id;
@@ -69,6 +76,7 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
         _legacyRead.clear();
         _serverUnread = null;
         _showUnreadOnly = false;
+        _suspended = next.asData?.value?.temporaryAccountSuspensionId != null;
         _page = 0;
         _hasMore = false;
         _query = null;
@@ -159,7 +167,7 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
         page: number, platformHistory: true, unreadOnly: query,
       );
       List<AppNotificationItem> visible(NotificationPage page) => page.items.where((item) =>
-          item.isPlatformNotification && (!query || !item.isRead) &&
+          item.isPlatformNotification && (page.activeAccountSuspension || !query || !item.isRead) &&
           (page.unreadCount != null || item.isRecentPlatformNotification(now))).toList();
 
       var result = await loadPage(page);
@@ -172,9 +180,16 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
       if (!current()) { discardStaleDelivery(); return; }
       setState(() {
         _serverUnread = result.unreadCount;
+        final sameMode = _suspended == result.activeAccountSuspension;
+        _suspended = result.activeAccountSuspension;
+        if (_suspended) {
+          _showUnreadOnly = false;
+          _query = false;
+        }
+        if (!sameMode) _legacyRead.clear();
         _legacyRead.removeWhere((_, item) => !item.isRecentPlatformNotification(now));
         final items = <int, AppNotificationItem>{
-          if (append) for (final item in _items) item.id: item,
+          if (append && sameMode) for (final item in _items) item.id: item,
           for (final item in platformItems) item.id: item,
           if (result.unreadCount == null && !query) ..._legacyRead,
         };
@@ -187,6 +202,7 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
         _loading = false;
         _loadingMore = false;
       });
+      unawaited(_syncSuspensionWithAccount());
     } catch (error) {
       if (!current()) { discardStaleDelivery(); return; }
       setState(() {
@@ -205,6 +221,21 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
           _error = friendlyApiError(error);
         }
       });
+    }
+  }
+
+  Future<void> _syncSuspensionWithAccount() async {
+    if (!mounted || _refreshingAccount) return;
+    final known = ref.read(authControllerProvider).asData?.value
+        ?.temporaryAccountSuspensionId != null;
+    if (known == _suspended) return;
+    _refreshingAccount = true;
+    try {
+      await ref.read(authControllerProvider.notifier).refresh();
+    } catch (_) {
+      // The inbox response still describes the current server restriction.
+    } finally {
+      _refreshingAccount = false;
     }
   }
 
@@ -369,10 +400,10 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
                 onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(
                   builder: (_) => const NotificationPreferencesScreen(),
                 ))),
-            if (MediaQuery.textScalerOf(context).scale(14) > 20)
+            if (!_suspended && MediaQuery.textScalerOf(context).scale(14) > 20)
               AppIconButton(icon: Icons.mark_email_read_outlined, tooltip: 'قراءة الكل',
                 onPressed: canReadAll ? _readAll : null)
-            else
+            else if (!_suspended)
               TextButton(onPressed: canReadAll ? _readAll : null,
                 child: const Text('قراءة الكل')),
           ],
@@ -391,7 +422,13 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
                     AppLayout.compactPageGutter,
                     AppSpacing.s12,
                   ),
-                  child: _NotificationTabs(
+                  child: _suspended ? Row(children: [
+                    const Flexible(child: Text('إشعارات الحساب', style: TextStyle(fontWeight: FontWeight.w700))),
+                    if (unread > 0) ...[
+                      const SizedBox(width: AppSpacing.s8),
+                      Badge(label: Text(arabicDigits('$unread'))),
+                    ],
+                  ]) : _NotificationTabs(
                     unreadOnly: _showUnreadOnly,
                     unread: unread,
                     onSelected: _actionPending ? null : _chooseFilter,
@@ -433,6 +470,12 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
                     separatorBuilder: (_, __) => const SizedBox(height: 7),
                     itemBuilder: (context, index) {
                       final item = _items[index];
+                      if (_suspended) {
+                        return _SuspensionNoticeCard(
+                          item: item,
+                          onOpen: _actionPending ? null : () => _open(item),
+                        );
+                      }
                       return _NotificationCard(
                         key: ValueKey('notification-${item.id}'),
                         item: item,
@@ -477,6 +520,34 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
         ),
       ),
     );
+  }
+}
+
+class _SuspensionNoticeCard extends StatelessWidget {
+  const _SuspensionNoticeCard({required this.item, required this.onOpen});
+
+  final AppNotificationItem item;
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final deadline = formatSuspensionDate(context, item.data['ends_at']);
+    return AppSurface(child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppInlineMessage(
+          title: 'تم إيقاف حسابك مؤقتًا',
+          message: deadline == null ? 'افتح تفاصيل الإيقاف لمعرفة السبب والمدة.'
+              : 'ينتهي الإيقاف $deadline بتوقيت اليمن.',
+          tone: AppStatusTone.warning,
+          icon: Icons.shield_outlined,
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(onPressed: onOpen, child: const Text('عرض التفاصيل')),
+        ),
+      ],
+    ));
   }
 }
 

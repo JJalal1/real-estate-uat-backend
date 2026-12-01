@@ -12,6 +12,7 @@ import '../../account/data/auth_controller.dart';
 import '../../account/domain/yemen_admin_divisions.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 import '../../properties/data/property_repository.dart';
+import '../../regions/presentation/governorate_picker.dart';
 import '../data/broker_repository.dart';
 import '../domain/broker_models.dart';
 
@@ -311,14 +312,9 @@ class _EditPublicProfileDialogState extends State<_EditPublicProfileDialog> {
                   : null,
             )
           else ...[
-            DropdownButtonFormField<String>(
+            GovernorateField<String>(
               value: _governorate,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'المحافظة'),
-              items: [
-                for (final name in brokerGovernorates)
-                  DropdownMenuItem(value: name, child: Text(name)),
-              ],
+              options: {for (final name in brokerGovernorates) name: name},
               onChanged: _saving
                   ? null
                   : (value) => setState(() => _governorate = value),

@@ -13,6 +13,7 @@ import '../../discovery/data/marketplace_repository.dart';
 import '../../map/domain/map_screen_coordinate_space.dart';
 import '../../map/presentation/aqer_map.dart';
 import '../../map/presentation/map_address_search_sheet.dart';
+import '../../regions/presentation/governorate_picker.dart';
 import '../domain/property_location_address.dart';
 import '../domain/property_coordinates.dart';
 import '../data/property_repository.dart';
@@ -134,6 +135,7 @@ class _PropertyLocationPickerScreenState
   double? _accuracyMetres;
   bool? _reducedAccuracy;
   String _pointMethod = 'manual';
+  String? _lastPreviewGovernorate;
   Timer? _mapTimeout;
   String? _message;
 
@@ -327,37 +329,30 @@ class _PropertyLocationPickerScreenState
       context,
       builder: (sheetContext) => Consumer(builder: (context, ref, child) {
         final locations = ref.watch(homeLocationsProvider);
-        return SizedBox(
-          height: MediaQuery.sizeOf(context).height * .6,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text('اختر المحافظة', style: Theme.of(context).textTheme.titleLarge),
-            ),
-            ListTile(
-              key: const ValueKey('listing-map-find-address'),
-              leading: const Icon(Icons.search),
-              title: const Text('انتقل إلى حي أو عنوان'),
-              onTap: () => Navigator.of(sheetContext).pop('address'),
-            ),
-            Expanded(child: locations.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (_, __) => Center(child: TextButton(
-                onPressed: () => ref.invalidate(homeLocationsProvider),
-                child: const Text('إعادة تحميل المحافظات'),
-              )),
-              data: (rows) => ListView(children: [
-                for (final row in rows)
-                  if (hasValidPropertyCoordinates(row.latitude, row.longitude))
-                    ListTile(
-                      key: ValueKey('listing-map-area-${row.governorateCode ?? row.label}'),
-                      leading: const Icon(Icons.location_on_outlined),
-                      title: Text(row.label),
-                      onTap: () => Navigator.of(sheetContext).pop(row),
-                    ),
-              ]),
+        final choices = <String, HomeLocation>{
+          for (final row in locations.asData?.value ?? const <HomeLocation>[])
+            if (hasValidPropertyCoordinates(row.latitude, row.longitude))
+              (row.governorateCode ?? row.label): row,
+        };
+        return GovernoratePickerSheet<String>(
+          optionKeyPrefix: 'listing-map-area',
+          options: {for (final entry in choices.entries) entry.key: entry.value.label},
+          value: _lastPreviewGovernorate,
+          otherAction: ListTile(
+            key: const ValueKey('listing-map-find-address'),
+            leading: const Icon(Icons.search),
+            title: const Text('انتقل إلى حي أو عنوان'),
+            onTap: () => Navigator.of(sheetContext).pop('address'),
+          ),
+          unavailable: locations.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (_, __) => Center(child: TextButton(
+              onPressed: () => ref.invalidate(homeLocationsProvider),
+              child: const Text('إعادة تحميل المحافظات'),
             )),
-          ]),
+            data: (_) => null,
+          ),
+          onApply: (selected) => Navigator.of(sheetContext).pop(choices[selected]),
         );
       }),
     );
@@ -379,6 +374,9 @@ class _PropertyLocationPickerScreenState
       await controller.animateCamera(CameraUpdate.newLatLngZoom(
         LatLng(area.latitude, area.longitude), 13,
       ));
+      if (mounted && _controller == controller && changeVersion == _pointVersion) {
+        _lastPreviewGovernorate = area.governorateCode ?? area.label;
+      }
     } catch (_) {
       if (!mounted || _controller != controller || changeVersion != _pointVersion) return;
       setState(() {

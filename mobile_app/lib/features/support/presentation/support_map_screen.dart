@@ -7,6 +7,7 @@ import '../../account/data/account_request_scope.dart';
 import '../../discovery/data/marketplace_repository.dart';
 import '../../discovery/presentation/marketplace_search_panel.dart';
 import '../../regions/domain/sanaa_region.dart';
+import '../../regions/presentation/governorate_picker.dart';
 import '../data/support_workspace_repository.dart';
 
 final _supportMapCodesProvider = FutureProvider.autoDispose.family<Set<String>, bool>(
@@ -57,17 +58,14 @@ class _SupportMapScreenState extends ConsumerState<SupportMapScreen> {
         allowListingCreation: false,
         lockedGovernorateCode: code,
         scopeControl: allowed.length > 1
-            ? DropdownButton<String>(
+            ? GovernorateField<String>(
                 key: const ValueKey('support-map-governorate'),
                 value: selected.governorateCode,
-                isExpanded: true,
-                items: [
+                options: {
                   for (final location in allowed)
-                    DropdownMenuItem(
-                      value: location.governorateCode,
-                      child: Text(location.label),
-                    ),
-                ],
+                    if (location.governorateCode != null)
+                      location.governorateCode!: location.label,
+                },
                 onChanged: (code) => setState(() => _selectedCode = code),
               )
             : null,

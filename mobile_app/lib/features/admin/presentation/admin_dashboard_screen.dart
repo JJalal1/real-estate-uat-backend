@@ -205,7 +205,7 @@ class _AdminMenu extends StatelessWidget {
       ),
       (
         title: 'الدعم والبلاغات',
-        subtitle: 'مهام مركز الدعم ومحادثات المستخدمين.',
+        subtitle: 'مهام مركز الدعم ومحادثات الدعم.',
         icon: Icons.support_agent_outlined,
         route: '/support/workspace',
         visible: _can('support.handle_reports')

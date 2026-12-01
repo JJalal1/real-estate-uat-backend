@@ -107,8 +107,13 @@ final class ExecutiveAccountRestrictionService
                 'before' => ['restriction_status' => 'none'],
                 'after' => ['restriction_status' => 'active', 'kind' => $kind, 'expires_at' => $restriction->expires_at?->toIso8601String()],
             ], $request, $user->id);
+            $noticeTitle = match ($kind) {
+                'publication' => 'إيقاف النشر',
+                'account_temporary' => 'تم إيقاف حسابك مؤقتًا',
+                default => 'إجراء على الحساب',
+            };
             $this->notifications->create($user->id, 'support_moderation',
-                $kind === 'publication' ? 'إيقاف النشر' : 'إجراء على الحساب', 'افتح تفاصيل القرار لمعرفة السبب.',
+                $noticeTitle, 'افتح تفاصيل القرار لمعرفة السبب.',
                 'support_moderation', $restriction->id, [
                     'restriction_id' => $restriction->id, 'receivable_id' => $due?->id, 'kind' => $kind, 'scope' => $scope,
                 ]);

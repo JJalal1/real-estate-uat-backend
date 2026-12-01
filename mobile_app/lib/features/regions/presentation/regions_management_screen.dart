@@ -12,6 +12,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../account/data/auth_controller.dart';
 import '../data/region_repository.dart';
 import '../domain/region_models.dart';
+import 'governorate_picker.dart';
 
 class RegionsManagementScreen extends ConsumerWidget {
   const RegionsManagementScreen({super.key});
@@ -429,15 +430,12 @@ class _RegionsManagementScreenState
                       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
                       child: Row(children: [
                         Expanded(
-                          child: DropdownButtonFormField<int>(
-                            isExpanded: true,
+                          child: GovernorateField<int>(
                             value: _selectedGovernorateId,
-                            decoration:
-                                const InputDecoration(labelText: 'المحافظة'),
-                            items: _governorates
-                                .map((g) => DropdownMenuItem(
-                                    value: g.id, child: Text(g.nameAr)))
-                                .toList(),
+                            options: {
+                              for (final governorate in _governorates)
+                                governorate.id: governorate.nameAr,
+                            },
                             onChanged: (value) async {
                               setState(() => _selectedGovernorateId = value);
                               await _load();

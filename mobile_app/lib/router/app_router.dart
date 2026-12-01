@@ -269,6 +269,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/notifications',
         builder: (context, state) => Stage6AuthGate(
+          allowTemporarySuspension: true,
           child: NotificationsScreen(workOnly: state.uri.queryParameters['work'] == '1')),
       ),
       GoRoute(
@@ -297,7 +298,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       }),
       GoRoute(path: '/support/moderation/:id', builder: (context, state) {
         final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
-        return id > 0 ? Stage6AuthGate(child: SupportDecisionScreen(id: id, moderation: true))
+        return id > 0 ? Stage6AuthGate(allowTemporarySuspension: true,
+            child: SupportDecisionScreen(id: id, moderation: true))
             : const _RouteErrorScreen();
       }),
       GoRoute(path: '/support/publication-hold/:id', builder: (context, state) {

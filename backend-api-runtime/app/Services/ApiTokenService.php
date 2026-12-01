@@ -72,9 +72,10 @@ class ApiTokenService
             return null;
         }
 
-        if ($user->supportAccountRestriction()) {
+        if ($restriction = $user->supportAccountRestriction()) {
             if (!$required) return null;
-            if (!app(PaymentOnlyAccountAccess::class)->allows($request, $user)) {
+            if (!TemporaryAccountSuspension::allow($request, $user, $restriction)
+                && !app(PaymentOnlyAccountAccess::class)->allows($request, $user)) {
                 $this->requireUnrestrictedAccount($user);
             }
         }
