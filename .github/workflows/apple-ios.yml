@@ -1,0 +1,111 @@
+name: Aqer iOS UAT verification
+
+on:
+  push:
+    branches: [apple]
+  pull_request:
+    branches: [apple]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aqer-apple-ios-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-ios:
+    name: Analyze, test and compile for iPhone
+    if: github.event.deleted != true
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile_app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the Android baseline in the Apple branch
+        working-directory: .
+        run: |
+          baseline=b7382d1c2908652ea173564b113b4f7751769518
+          git merge-base --is-ancestor "$baseline" HEAD
+          git diff --exit-code "$baseline" HEAD -- mobile_app/android .github/workflows/uat-alazzi-1846.yml
+      - name: Verify the Apple toolchain
+        run: |
+          xcodebuild -version
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          major="${sdk%%.*}"
+          test "$major" -ge 26
+          pod --version
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+      - name: Resolve Flutter dependencies
+        run: |
+          cp ../docs/ui-transplant-v3/pubspec_overrides.yaml pubspec_overrides.yaml
+          flutter pub get
+      - name: Compile unsigned iPhone app
+        run: |
+          flutter build ios --release --no-codesign --no-pub \
+            --build-number="$GITHUB_RUN_NUMBER" \
+            --dart-define=APP_BUILD_NUMBER="$GITHUB_RUN_NUMBER" \
+            --dart-define=APP_ENVIRONMENT=uat \
+            --dart-define=API_BASE_URL=https://aqer-ios.example.invalid/api \
+            --dart-define=APP_SHARE_BASE_URL=https://aqer-ios.example.invalid
+      - name: Verify the compiled iPhone app
+        run: |
+          app=build/ios/iphoneos/Runner.app
+          plist="$app/Info.plist"
+          test -x "$app/Runner"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = com.aqer.yemen.ios.uat
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = "$GITHUB_RUN_NUMBER"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$plist")" = iPhoneOS
+      - name: Analyze and test iOS parity contracts
+        run: |
+          flutter analyze --no-fatal-infos
+          flutter test --no-pub --reporter expanded \
+            --dart-define=APP_ENVIRONMENT=uat \
+            --dart-define=API_BASE_URL=https://aqer-ios.example.invalid/api \
+            --dart-define=AQER_GOOGLE_MAPS_UAT=true \
+            --dart-define=AQER_GOOGLE_MAPS_IOS=true \
+            test/map_layers_test.dart \
+            test/owner_share_release_test.dart \
+            test/release_gate_store_uri_test.dart \
+            test/push_registration_guard_test.dart \
+            test/offline_connection_detection_test.dart \
+            test/offline_message_outbox_test.dart \
+            test/offline_photo_and_draft_test.dart \
+            test/in_app_voice_search_test.dart
+
+  verify-platform-api:
+    name: Verify Android and iOS API compatibility
+    if: github.event.deleted != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend-api-runtime
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bcmath, curl, dom, exif, fileinfo, gd, intl, mbstring, pdo_sqlite
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Generate disposable local testing key
+        run: |
+          printf 'APP_KEY=base64:%s\n' "$(php -r 'echo base64_encode(random_bytes(32));')" >> "$GITHUB_ENV"
+      - name: Test release metadata, links and push registration
+        run: >-
+          php artisan test
+          tests/Feature/LaunchReadinessWave4Test.php
+          tests/Feature/PushLaunchPrepTest.php
+          tests/Feature/PushDeliveryLifecycleTest.php

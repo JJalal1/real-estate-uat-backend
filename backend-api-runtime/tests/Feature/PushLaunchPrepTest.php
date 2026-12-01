@@ -88,6 +88,37 @@ class PushLaunchPrepTest extends TestCase
         Bus::assertNotDispatched(SendUserPushNotification::class);
     }
 
+    public function test_ios_registration_requires_its_own_bundle_configuration(): void
+    {
+        config(['background.registration' => true, 'push.fcm.ios_bundle_id' => '']);
+        $user = $this->user();
+        $token = str_repeat('synthetic-ios-device-', 6);
+        $request = Request::create('/api/push/devices', 'POST', [
+            'platform' => 'ios',
+            'token' => $token,
+            'installation_id' => 'ios-installation-1234567890',
+            'app_build' => 1867,
+        ]);
+        $request->setUserResolver(fn () => $user);
+
+        try {
+            app(PushDeviceController::class)->store($request);
+            $this->fail('An unconfigured iOS client must not register.');
+        } catch (HttpException $error) {
+            $this->assertSame(409, $error->getStatusCode());
+        }
+        $this->assertDatabaseCount('user_push_devices', 0);
+
+        config(['push.fcm.ios_bundle_id' => 'com.aqer.yemen.uat.ios']);
+        $response = app(PushDeviceController::class)->store($request)->getData(true);
+        $this->assertSame($user->id, $response['data']['user_id']);
+        $this->assertDatabaseHas('user_push_devices', [
+            'user_id' => $user->id,
+            'platform' => 'ios',
+            'token_hash' => hash('sha256', $token),
+        ]);
+    }
+
     public function test_push_enabled_queues_delivery_after_notification_creation(): void
     {
         Bus::fake();

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
@@ -7,7 +8,7 @@ import 'package:real_estate_mobile/features/messages/data/push_registration_repo
 import 'package:real_estate_mobile/core/local/stage6_secure_session_store.dart';
 
 void main() {
-  test('only valid opted-in Android registration can be sent to Laravel', () {
+  test('only valid opted-in native registration can be sent to Laravel', () {
     final valid = PushNativeRegistration.fromMap({
       'configured': true, 'granted': true,
       'generation': 'synthetic-generation',
@@ -67,30 +68,39 @@ void main() {
     expect(requests, 0);
   });
 
-  test('valid registration reports the compiled Android build to Laravel', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    const channel = MethodChannel('real_estate/push');
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(channel, (call) async => call.method == 'confirmRegistration' ? true : {
-      'configured': true, 'granted': true,
-      'generation': 'synthetic-generation',
-      'installation_id': '11111111-2222-3333-4444-555555555555',
-      'token': List.filled(32, 't').join(),
+  for (final entry in {TargetPlatform.android: 'android', TargetPlatform.iOS: 'ios'}.entries) {
+    test('valid registration reports the compiled ${entry.value} build to Laravel', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      debugDefaultTargetPlatformOverride = entry.key;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      const channel = MethodChannel('real_estate/push');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'confirmRegistration') return true;
+        return {
+          'configured': true,
+          'granted': true,
+          'generation': 'synthetic-generation',
+          'installation_id': '11111111-2222-3333-4444-555555555555',
+          'token': List.filled(32, 't').join(),
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      RequestOptions? sent;
+      final dio = Dio()..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+        sent = options;
+        handler.resolve(Response<Map<String, dynamic>>(requestOptions: options, statusCode: 200,
+          data: {'data': {'registered': true, 'user_id': 101}}));
+      }));
+      addTearDown(() => dio.close(force: true));
+      final repo = PushRegistrationRepository(dio, _BuildTestAuth(dio));
+      expect(await repo.syncIfGranted(), isTrue);
+      expect(sent?.path, '/push/devices');
+      expect((sent?.data as Map)['platform'], entry.value);
+      expect((sent?.data as Map)['app_build'],
+        const int.fromEnvironment('APP_BUILD_NUMBER', defaultValue: 1));
     });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    RequestOptions? sent;
-    final dio = Dio()..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
-      sent = options;
-      handler.resolve(Response<Map<String, dynamic>>(requestOptions: options, statusCode: 200,
-        data: {'data': {'registered': true, 'user_id': 101}}));
-    }));
-    addTearDown(() => dio.close(force: true));
-    final repo = PushRegistrationRepository(dio, _BuildTestAuth(dio));
-    expect(await repo.syncIfGranted(), isTrue);
-    expect(sent?.path, '/push/devices');
-    expect((sent?.data as Map)['app_build'],
-      const int.fromEnvironment('APP_BUILD_NUMBER', defaultValue: 1));
-  });
+  }
 
   test('session changed while native token resolves never reaches backend', () async {
     TestWidgetsFlutterBinding.ensureInitialized();

@@ -53,4 +53,44 @@ void main() {
     expect(verifiedAndroidStoreUri('https://play.google.com/store/apps/details?id=com.example.aqer',
       expectedPackage: 'com.example.aqer'), isNotNull);
   });
+
+  test('iOS updates open only the pinned App Store product or TestFlight invite', () {
+    Uri? verified(Object? url) => verifiedIosStoreUri(
+          url,
+          expectedAppId: '123456789',
+          expectedTestFlightCode: 'aBcD1234',
+        );
+
+    expect(
+      verified('https://apps.apple.com/ye/app/%D8%B9%D9%82%D8%A7%D8%B1/id123456789')
+          ?.toString(),
+      'https://apps.apple.com/ye/app/id123456789',
+    );
+    expect(
+      verified('https://testflight.apple.com/join/aBcD1234')?.toString(),
+      'https://testflight.apple.com/join/aBcD1234',
+    );
+    for (final url in [
+      'http://apps.apple.com/app/id123456789',
+      'https://apps.apple.com.example.com/app/id123456789',
+      'https://user@apps.apple.com/app/id123456789',
+      'https://apps.apple.com:444/app/id123456789',
+      'https://apps.apple.com/app/id123456789?redirect=anything',
+      'https://apps.apple.com/app/id123456789#fragment',
+      'https://apps.apple.com/app/id234567890',
+      'https://apps.apple.com/search/id123456789',
+      'https://testflight.apple.com/join/other123',
+      'https://play.google.com/store/apps/details?id=com.aqer.yemen.uat',
+    ]) {
+      expect(verified(url), isNull, reason: url);
+    }
+    expect(
+      verifiedIosStoreUri(
+        'https://apps.apple.com/app/id123456789',
+        expectedAppId: '',
+        expectedTestFlightCode: '',
+      ),
+      isNull,
+    );
+  });
 }

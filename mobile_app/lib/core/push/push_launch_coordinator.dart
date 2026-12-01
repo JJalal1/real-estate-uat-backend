@@ -72,7 +72,7 @@ class _PushLaunchCoordinatorState extends ConsumerState<PushLaunchCoordinator>
       }
       ref.read(appRouterProvider).go(route);
     } on MissingPluginException {
-      // Push is Android-only today; other platforms continue normally.
+      // Platforms without a native push bridge continue normally.
     } on PlatformException {
       // A malformed/disabled push provider must never block app startup.
     } finally {

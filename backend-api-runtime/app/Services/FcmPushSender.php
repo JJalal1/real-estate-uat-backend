@@ -14,12 +14,26 @@ class FcmPushSender
 {
     public function validateConfiguration(): void
     {
-        $this->androidPackage();
+        if (! $this->supportsIos() || filled(config('push.fcm.android_package'))) {
+            $this->androidPackage();
+        }
         $credentials=$this->credentials();
         if (! str_ends_with($credentials['client_email'],'.iam.gserviceaccount.com') ||
             ! @openssl_pkey_get_private($credentials['private_key'])) {
             throw new RuntimeException('FCM service account is not a valid server signing identity.');
         }
+    }
+
+    public function supportsIos(): bool
+    {
+        $bundle = $this->iosBundleId();
+        if (! preg_match('/^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+){2,}$/iD', $bundle) || str_starts_with(strtolower($bundle), 'com.example.')) {
+            return false;
+        }
+
+        return app()->environment(['staging', 'testing']) || (
+            ! in_array('uat', explode('.', strtolower($bundle)), true) && config('push.fcm.project_id') !== 'aqer-yemen'
+        );
     }
 
     public function send(UserNotification $notification, UserPushDevice $device): void
@@ -28,7 +42,9 @@ class FcmPushSender
         if (config('push.provider','fcm') !== 'fcm') {
             throw new RuntimeException('Unsupported push provider.');
         }
-        $this->androidPackage();
+        $isIos = $device->platform === 'ios';
+        if ($isIos && ! $this->supportsIos()) return;
+        if (! $isIos) $this->androidPackage();
         if ((int)$device->user_id !== (int)$notification->user_id || $device->disabled_at) {
             return;
         }
@@ -45,7 +61,7 @@ class FcmPushSender
             ->withToken($accessToken)
             ->post(
                 'https://fcm.googleapis.com/v1/projects/'.rawurlencode($this->projectId()).'/messages:send',
-                ['message'=>$this->message($notification,(string)$device->token)],
+                ['message'=>$this->message($notification,(string)$device->token,$isIos)],
             );
 
         if ($response->successful()) {
@@ -74,12 +90,11 @@ class FcmPushSender
         throw new PushDeliveryException($response->status(),$retryable,max(60,min(3600,$delay)));
     }
 
-    private function message(UserNotification $notification,string $token): array
+    private function message(UserNotification $notification,string $token,bool $isIos): array
     {
-        // A notification payload is rendered by Android before our account
-        // checks when the app is backgrounded. Send an allowlisted data-only
-        // envelope; private content is fetched through the authenticated API.
-        return [
+        // Each client verifies local consent and the bound account before
+        // showing a generic alert. Private content stays behind the API.
+        $message = [
             'token'=>$token,
             'data'=>[
                 'notification_id'=>(string)$notification->id,
@@ -87,8 +102,28 @@ class FcmPushSender
                 'registration_hash'=>hash('sha256',$token),
                 'route'=>$this->routeFor($notification),
             ],
-            'android'=>['priority'=>'high','ttl'=>'300s','restricted_package_name'=>$this->androidPackage()],
         ];
+
+        if ($isIos) {
+            $message['apns'] = [
+                'headers' => [
+                    'apns-topic' => $this->iosBundleId(),
+                    'apns-push-type' => 'background',
+                    'apns-priority' => '5',
+                    'apns-expiration' => (string) (time() + 300),
+                ],
+                'payload' => ['aps' => ['content-available' => 1]],
+            ];
+        } else {
+            $message['android'] = ['priority'=>'high','ttl'=>'300s','restricted_package_name'=>$this->androidPackage()];
+        }
+
+        return $message;
+    }
+
+    private function iosBundleId(): string
+    {
+        return trim((string) config('push.fcm.ios_bundle_id', ''));
     }
 
     private function routeFor(UserNotification $notification): string

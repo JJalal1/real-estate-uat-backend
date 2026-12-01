@@ -8,4 +8,8 @@ return [
             explode(',', (string) env('ANDROID_APP_LINK_SHA256_CERT_FINGERPRINTS', '')),
         ))),
     ],
+    'ios' => [
+        'team_id' => env('IOS_APP_LINK_TEAM_ID'),
+        'bundle_id' => env('IOS_APP_LINK_BUNDLE_ID'),
+    ],
 ];

@@ -8,9 +8,13 @@ import 'core/theme/theme_controller.dart';
 import 'core/release/release_gate.dart';
 import 'core/push/push_launch_coordinator.dart';
 import 'router/app_router.dart';
+import 'features/map/presentation/aqer_map.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (AqerMap.iosGoogleMapsRequested) {
+    await AqerMap.initializeIosGoogleMaps();
+  }
   runApp(const ProviderScope(child: RealEstateApp()));
 }
 

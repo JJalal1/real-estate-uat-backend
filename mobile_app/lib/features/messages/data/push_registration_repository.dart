@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -132,7 +133,9 @@ class PushRegistrationRepository {
     return _dio.post<Map<String, dynamic>>(
       '/push/devices',
       data: {
-        'platform': 'android',
+        'platform': !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+            ? 'ios'
+            : 'android',
         'token': registration.token,
         'installation_id': registration.installationId,
         'app_build': _appBuild,

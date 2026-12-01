@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -34,6 +35,52 @@ Uri? verifiedAndroidStoreUri(Object? raw, {String? expectedPackage}) {
   return null;
 }
 
+/// Only an App Store product or TestFlight invite pinned in the build can
+/// become an iOS update destination.
+Uri? verifiedIosStoreUri(
+  Object? raw, {
+  required String expectedAppId,
+  required String expectedTestFlightCode,
+}) {
+  if (raw is! String) return null;
+  final uri = Uri.tryParse(raw.trim());
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.port != 443 ||
+      uri.authority.contains('@') ||
+      uri.hasFragment ||
+      uri.hasQuery) {
+    return null;
+  }
+
+  final segments = uri.pathSegments;
+  if (uri.host == 'testflight.apple.com' &&
+      RegExp(r'^[A-Za-z0-9]{8}$').hasMatch(expectedTestFlightCode) &&
+      segments.length == 2 &&
+      segments[0] == 'join' &&
+      segments[1] == expectedTestFlightCode) {
+    return Uri.https('testflight.apple.com', '/join/$expectedTestFlightCode');
+  }
+
+  if (uri.host != 'apps.apple.com' ||
+      !RegExp(r'^[1-9][0-9]*$').hasMatch(expectedAppId) ||
+      segments.isEmpty) {
+    return null;
+  }
+
+  final hasStorefront = RegExp(r'^[a-z]{2}$').hasMatch(segments.first);
+  final app = hasStorefront ? segments.sublist(1) : segments;
+  if ((app.length != 2 && app.length != 3) ||
+      app.first != 'app' ||
+      app.last != 'id$expectedAppId' ||
+      (app.length == 3 && app[1].isEmpty)) {
+    return null;
+  }
+
+  final storefront = hasStorefront ? '/${segments.first}' : '';
+  return Uri.https('apps.apple.com', '$storefront/app/id$expectedAppId');
+}
+
 class ReleaseGate extends ConsumerStatefulWidget {
   const ReleaseGate({required this.child, super.key});
 
@@ -46,6 +93,8 @@ class ReleaseGate extends ConsumerStatefulWidget {
 class _ReleaseGateState extends ConsumerState<ReleaseGate> {
   static const _package = String.fromEnvironment('APP_PACKAGE_ID',
     defaultValue: 'com.aqer.yemen.uat');
+  static const _appleAppId = String.fromEnvironment('APP_STORE_APP_ID');
+  static const _testFlightCode = String.fromEnvironment('APP_TESTFLIGHT_INVITE_CODE');
   static const int _buildNumber = int.fromEnvironment(
     'APP_BUILD_NUMBER',
     defaultValue: 1,
@@ -65,13 +114,26 @@ class _ReleaseGateState extends ConsumerState<ReleaseGate> {
   }
 
   Future<void> _check() async {
+    final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
     try {
-      final response = await ref.read(dioProvider).get<Map<String, dynamic>>('/release');
+      final response = await ref.read(dioProvider).get<Map<String, dynamic>>(
+        '/release',
+        queryParameters: isIos ? const {'platform': 'ios'} : null,
+      );
       final data = response.data?['data'];
       if (data is! Map) return;
+      if (isIos && data['platform'] != 'ios') return;
       final minimum = _asInt(data['minimum_supported_build']) ?? 1;
       final latest = _asInt(data['latest_build']) ?? minimum;
-      final store = verifiedAndroidStoreUri(data['store_url'], expectedPackage: _package);
+      final store = isIos
+          ? verifiedIosStoreUri(
+              data['store_url'],
+              expectedAppId: _appleAppId,
+              expectedTestFlightCode: _testFlightCode,
+            )
+          : verifiedAndroidStoreUri(data['store_url'], expectedPackage: _package);
+      // An iOS build can't require an update without a usable, pinned destination.
+      if (isIos && store == null) return;
       if (!mounted) return;
       setState(() {
         _required = _buildNumber < minimum;

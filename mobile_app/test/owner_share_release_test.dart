@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +21,32 @@ class _Guest extends AuthController {
 
 void main() {
   WidgetController.hitTestWarningShouldBeFatal = true;
+  testWidgets('iOS requests its own release and ignores legacy Android limits', (tester) async {
+    final dio = Dio();
+    RequestOptions? releaseRequest;
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      releaseRequest = request;
+      handler.resolve(Response<Map<String, dynamic>>(
+        requestOptions: request,
+        statusCode: 200,
+        data: const {'data': {'platform': 'android', 'minimum_supported_build': 999999}},
+      ));
+    }));
+    addTearDown(() => dio.close(force: true));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [dioProvider.overrideWithValue(dio)],
+      child: const MaterialApp(
+        home: ReleaseGate(child: Scaffold(body: Text('iOS app'))),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(releaseRequest?.path, '/release');
+    expect(releaseRequest?.queryParameters, {'platform': 'ios'});
+    expect(find.text('iOS app'), findsOneWidget);
+    expect(find.text('يلزم تحديث عقار'), findsNothing);
+    expect(tester.takeException(), isNull);
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+
   for (final forced in [false, true]) {
     testWidgets('${forced ? 'mandatory' : 'optional'} release gate is accessible and retries or dismisses', (tester) async {
       tester.view.physicalSize = const Size(320, 500); tester.view.devicePixelRatio = 1;

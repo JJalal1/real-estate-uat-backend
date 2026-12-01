@@ -1,0 +1,4 @@
+#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"
+#include "Generated.xcconfig"
+AQER_IOS_APNS_ENVIRONMENT = development
+#include "Aqer.xcconfig"

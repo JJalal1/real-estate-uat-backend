@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as google;
 import 'package:google_maps_flutter_android/google_maps_flutter_android.dart';
@@ -71,7 +72,7 @@ class AqerMapLayerButton extends ConsumerWidget {
   }
 }
 
-/// The common property map. Android UAT uses the configured Google SDK online.
+/// The common property map. Configured mobile builds use the Google SDK online.
 class AqerMap extends ConsumerStatefulWidget {
   const AqerMap({
     required this.initialCameraPosition,
@@ -111,16 +112,40 @@ class AqerMap extends ConsumerStatefulWidget {
   @override
   ConsumerState<AqerMap> createState() => _AqerMapState();
 
-  static bool get supportsGoogle =>
-      const bool.fromEnvironment('AQER_GOOGLE_MAPS_UAT') &&
-      ApiEnvironmentConfig.isUat &&
+  static bool _iosGoogleMapsConfigured = false;
+
+  static bool get iosGoogleMapsRequested =>
+      const bool.fromEnvironment('AQER_GOOGLE_MAPS_IOS') &&
       !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.android;
+      defaultTargetPlatform == TargetPlatform.iOS;
+
+  static Future<void> initializeIosGoogleMaps() async {
+    const channel = MethodChannel('real_estate/maps');
+    try {
+      _iosGoogleMapsConfigured = await channel
+              .invokeMethod<bool>('isGoogleMapsConfigured')
+              .timeout(const Duration(seconds: 1), onTimeout: () => false) ==
+          true;
+    } on MissingPluginException {
+      _iosGoogleMapsConfigured = false;
+    } on PlatformException {
+      _iosGoogleMapsConfigured = false;
+    }
+  }
+
+  static bool get supportsGoogle =>
+      (iosGoogleMapsRequested && _iosGoogleMapsConfigured) ||
+      (const bool.fromEnvironment('AQER_GOOGLE_MAPS_UAT') &&
+          ApiEnvironmentConfig.isUat &&
+          !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android);
 
   static Future<void>? _warmup;
 
   static void warmUpGoogle() {
-    if (!supportsGoogle) return;
+    if (!supportsGoogle || defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
     _warmup ??= GoogleMapsFlutterAndroid().warmup().then<void>(
       (_) {},
       onError: (Object error, StackTrace stackTrace) { _warmup = null; },

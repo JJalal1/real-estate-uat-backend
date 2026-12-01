@@ -122,6 +122,47 @@ class PushDeliveryLifecycleTest extends TestCase
         });
     }
 
+    public function test_ios_delivery_uses_a_bound_background_apns_envelope(): void
+    {
+        [, $notification, $device] = $this->fixture();
+        $device->update(['platform' => 'ios']);
+        $notification->forceFill(['entity_type' => 'message_thread', 'entity_id' => 77])->save();
+        config(['push.fcm.ios_bundle_id' => 'com.aqer.yemen.uat.ios', 'push.fcm.android_package' => '']);
+        Http::fake(['*' => Http::response(['name' => 'accepted'], 200)]);
+
+        app(FcmPushSender::class)->send($notification, $device);
+
+        Http::assertSentCount(1);
+        Http::assertSent(function ($request) use ($notification, $device) {
+            $message = $request['message'];
+            $this->assertArrayNotHasKey('android', $message);
+            $this->assertArrayNotHasKey('notification', $message);
+            $this->assertSame([
+                'notification_id' => (string) $notification->id,
+                'recipient_id' => (string) $notification->user_id,
+                'registration_hash' => $device->token_hash,
+                'route' => '/messages/77',
+            ], $message['data']);
+            $this->assertSame('com.aqer.yemen.uat.ios', $message['apns']['headers']['apns-topic']);
+            $this->assertSame('background', $message['apns']['headers']['apns-push-type']);
+            $this->assertSame('5', $message['apns']['headers']['apns-priority']);
+            $this->assertSame(['aps' => ['content-available' => 1]], $message['apns']['payload']);
+            return true;
+        });
+    }
+
+    public function test_disabling_ios_delivery_never_calls_the_provider_for_old_registrations(): void
+    {
+        [, $notification, $device] = $this->fixture();
+        $device->update(['platform' => 'ios']);
+        config(['push.fcm.ios_bundle_id' => '']);
+        Http::fake();
+
+        app(FcmPushSender::class)->send($notification, $device);
+
+        Http::assertNothingSent();
+    }
+
     public function test_message_is_consumed_while_media_jobs_wait_on_their_own_worker(): void
     {
         [$user] = $this->fixture();

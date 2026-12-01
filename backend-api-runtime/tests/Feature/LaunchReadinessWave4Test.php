@@ -27,6 +27,55 @@ class LaunchReadinessWave4Test extends TestCase
             ->assertJsonPath('data.store_url', 'https://play.google.com/store/apps/details?id=example');
     }
 
+    public function test_ios_release_metadata_is_independent_of_android(): void
+    {
+        config([
+            'release.android.minimum_supported_build' => 1100,
+            'release.ios.minimum_supported_build' => 4,
+            'release.ios.latest_build' => 2,
+            'release.ios.store_url' => 'https://apps.apple.com/app/id123456789',
+        ]);
+
+        $this->getJson('/api/release?platform=ios')
+            ->assertOk()
+            ->assertJsonPath('data.platform', 'ios')
+            ->assertJsonPath('data.minimum_supported_build', 4)
+            ->assertJsonPath('data.latest_build', 4)
+            ->assertJsonPath('data.store_url', 'https://apps.apple.com/app/id123456789');
+        $this->getJson('/api/release?platform=android')
+            ->assertOk()
+            ->assertJsonPath('data.platform', 'android')
+            ->assertJsonPath('data.minimum_supported_build', 1100);
+        $this->getJson('/api/release?platform=unknown')->assertUnprocessable();
+        $this->getJson('/api/release?platform[]=ios')->assertUnprocessable();
+    }
+
+    public function test_apple_association_publishes_only_configured_public_property_links(): void
+    {
+        $path = '/.well-known/apple-app-site-association';
+        config([
+            'app_links.ios.team_id' => 'A1B2C3D4E5',
+            'app_links.ios.bundle_id' => 'com.aqer.yemen.ios.uat',
+        ]);
+
+        $this->getJson($path)
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/json')
+            ->assertExactJson(['applinks' => ['details' => [[
+                'appIDs' => ['A1B2C3D4E5.com.aqer.yemen.ios.uat'],
+                'components' => [['/' => '/l/properties/*']],
+            ]]]]);
+
+        foreach ([
+            ['short', 'com.aqer.yemen.ios.uat'],
+            ['A1B2C3D4E5', 'com.aqer.*'],
+            ['A1B2C3D4E5', null],
+        ] as [$teamId, $bundleId]) {
+            config(['app_links.ios.team_id' => $teamId, 'app_links.ios.bundle_id' => $bundleId]);
+            $this->getJson($path)->assertOk()->assertExactJson(['applinks' => ['details' => []]]);
+        }
+    }
+
     public function test_android_asset_links_are_empty_until_signing_identity_is_configured(): void
     {
         Config::set('app_links.android.package_name', 'com.aqer.yemen');

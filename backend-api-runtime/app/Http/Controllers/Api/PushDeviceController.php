@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\UserPushDevice;
+use App\Services\FcmPushSender;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -15,11 +16,12 @@ class PushDeviceController extends Controller
         abort_unless((bool) config('background.registration', false), 409, 'Push notifications are not enabled.');
 
         $v=$request->validate([
-            'platform'=>['required','string','in:android'],
+            'platform'=>['required','string','in:android,ios'],
             'token'=>['required','string','min:20','max:4096'],
             'installation_id'=>['required','string','min:16','max:200'],
             'app_build'=>['nullable','integer','min:1','max:2147483647'],
         ]);
+        abort_if($v['platform'] === 'ios' && ! app(FcmPushSender::class)->supportsIos(), 409, 'iOS push notifications are not enabled.');
 
         $user=$request->user();
         $token=trim((string)$v['token']);

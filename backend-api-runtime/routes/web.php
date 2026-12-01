@@ -2,6 +2,7 @@
 
 use App\Models\Property;
 use App\Http\Controllers\AccountDeletionWebController;
+use App\Services\AppleAppLinkAssociation;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -26,6 +27,13 @@ Route::get('/.well-known/assetlinks.json', function () {
         'Cache-Control'=>'public, max-age='.($statements===[] ? 300 : 3600),
         'Content-Type'=>'application/json',
     ]);
+});
+
+Route::get('/.well-known/apple-app-site-association', function (AppleAppLinkAssociation $association) {
+    $details = $association->details();
+
+    return response()->json(['applinks' => ['details' => $details]])
+        ->header('Cache-Control', 'public, max-age='.($details === [] ? 300 : 3600));
 });
 
 

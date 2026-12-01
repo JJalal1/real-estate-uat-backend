@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show PlatformViewCreatedCallback;
+import 'package:flutter/services.dart'
+    show MethodChannel, PlatformViewCreatedCallback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as google;
@@ -53,6 +55,30 @@ class _ReadyGoogleMaps extends MethodChannelGoogleMapsFlutter {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('iOS requires a configured native Google Maps SDK', () async {
+    const channel = MethodChannel('real_estate/maps');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'isGoogleMapsConfigured');
+      return true;
+    });
+    await AqerMap.initializeIosGoogleMaps();
+    expect(AqerMap.supportsGoogle, AqerMap.iosGoogleMapsRequested);
+
+    messenger.setMockMethodCallHandler(channel, (call) async => false);
+    await AqerMap.initializeIosGoogleMaps();
+    expect(AqerMap.supportsGoogle, isFalse);
+  });
+
   testWidgets('map layers switch on the same Google map at the same point', (
     tester,
   ) async {
