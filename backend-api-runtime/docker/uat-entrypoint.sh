@@ -1,6 +1,10 @@
 #!/bin/sh
 set -eu
 
+if [ -n "${AQER_IOS_UAT_SUPABASE_PROJECT_REF:-}" ]; then
+  php "$(dirname "$0")/verify-ios-uat.php"
+fi
+
 listen_port="${PORT:-10000}"
 case "$listen_port" in
   ''|*[!0-9]*)
@@ -12,7 +16,6 @@ sed -ri "s/^Listen [0-9]+$/Listen ${listen_port}/" /etc/apache2/ports.conf
 sed -ri "s#<VirtualHost \*:[0-9]+>#<VirtualHost *:${listen_port}>#" /etc/apache2/sites-available/000-default.conf
 
 php artisan config:clear
-php artisan cache:clear || true
 
 # Verify HTTPS, PostgreSQL/PostGIS, Storage configuration, and UAT guards.
 # A synthetic Storage write/read/delete is opt-in so routine cold starts do
@@ -39,6 +42,8 @@ fi
 if [ "${UAT_RUN_MIGRATIONS:-false}" = "true" ]; then
   php artisan migrate --force
 fi
+
+php artisan cache:clear || true
 
 # Safe, idempotent UAT-only test accounts and published demo properties.
 if [ "${UAT_DEMO_SEED_ENABLED:-false}" = "true" ]; then
