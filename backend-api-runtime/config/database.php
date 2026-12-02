@@ -5,9 +5,12 @@ use Illuminate\Support\Str;
 use Pdo\Mysql;
 
 $iosUatProjectRef = (string) env('AQER_IOS_UAT_SUPABASE_PROJECT_REF', '');
+$iosUatDbUsesParameters = $iosUatProjectRef !== '' && env('AQER_IOS_UAT_DB_METHOD') === 'parameters';
 $postgresUrl = env('DB_URL');
 
-if ($iosUatProjectRef !== '') {
+if ($iosUatDbUsesParameters) {
+    $postgresUrl = null;
+} elseif ($iosUatProjectRef !== '') {
     $postgresUrl = IosUatDatabaseUrl::normalize((string) $postgresUrl, $iosUatProjectRef);
 }
 
@@ -99,7 +102,7 @@ return [
             'port' => env('DB_PORT', '5432'),
             'database' => env('DB_DATABASE', 'laravel'),
             'username' => env('DB_USERNAME', 'root'),
-            'password' => env('DB_PASSWORD', ''),
+            'password' => $iosUatDbUsesParameters ? (string) getenv('DB_PASSWORD') : env('DB_PASSWORD', ''),
             'charset' => env('DB_CHARSET', 'utf8'),
             'prefix' => '',
             'prefix_indexes' => true,

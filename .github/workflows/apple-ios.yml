@@ -179,6 +179,25 @@ jobs:
           if DB_URL="${DB_URL/fixture%40password/%5BYOUR-DATABASE-PASSWORD%5D}" php docker/verify-ios-uat.php; then exit 1; fi
           if SUPABASE_URL=https://foreignproject000000.supabase.co php docker/verify-ios-uat.php; then exit 1; fi
           if APP_KEY=base64:invalid php docker/verify-ios-uat.php; then exit 1; fi
+          export AQER_IOS_UAT_DB_METHOD=parameters DB_URL=unused
+          export DB_HOST=aws-0-eu-central-1.pooler.supabase.com DB_PORT=5432
+          export DB_DATABASE=postgres DB_SSLMODE=require DB_USERNAME=postgres.abcdefghijklmnopqrst
+          export DB_PASSWORD='fixture#?/@+%40'
+          php docker/verify-ios-uat.php
+          php -r '
+              require "vendor/autoload.php";
+              require "bootstrap/app.php";
+              $config = require "config/database.php";
+              $connection = (new Illuminate\Support\ConfigurationUrlParser)->parseConfiguration($config["connections"]["pgsql"]);
+              exit($connection["password"] === "fixture#?/@+%40"
+                  && $connection["username"] === "postgres.abcdefghijklmnopqrst"
+                  && $connection["host"] === "aws-0-eu-central-1.pooler.supabase.com"
+                  && $connection["sslmode"] === "require"
+                  && $config["connections"]["pgsql"]["url"] === null ? 0 : 1);
+          '
+          if DB_PASSWORD= php docker/verify-ios-uat.php; then exit 1; fi
+          if DB_USERNAME=postgres.foreignproject000000 php docker/verify-ios-uat.php; then exit 1; fi
+          if DB_HOST=localhost php docker/verify-ios-uat.php; then exit 1; fi
       - name: Prepare disposable Laravel test configuration
         run: |
           touch .env
