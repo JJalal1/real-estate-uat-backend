@@ -43,7 +43,10 @@ if [ "${UAT_RUN_MIGRATIONS:-false}" = "true" ]; then
   php artisan migrate --force
 fi
 
-php artisan cache:clear || true
+# Cloud Run revisions share their cache and scale independently.
+if [ -z "${K_SERVICE:-}" ]; then
+  php artisan cache:clear || true
+fi
 
 # Safe, idempotent UAT-only test accounts and published demo properties.
 if [ "${UAT_DEMO_SEED_ENABLED:-false}" = "true" ]; then
@@ -111,8 +114,9 @@ fi
 
 # Run the in-app deal and receivable reminders during uptime. The request middleware
 # processes anything that became due while the free service was asleep.
-case "${APP_ENV:-production}" in
-  uat|staging)
+# Cloud Run schedules maintenance outside request-serving instances.
+case "${APP_ENV:-production}:${K_SERVICE:-}" in
+  uat:|staging:)
     (
       next_draft_cleanup=0
       while :; do

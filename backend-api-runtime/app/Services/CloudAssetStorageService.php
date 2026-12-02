@@ -13,6 +13,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 class CloudAssetStorageService
 {
+    public function __construct(private readonly GoogleCloudObjectStorage $googleStorage) {}
+
     public function cloudEnabled(): bool
     {
         return (bool) config('services.supabase_storage.enabled', false);
@@ -35,9 +37,7 @@ class CloudAssetStorageService
             if (! Storage::disk('local')->put($path, $bytes)) throw new RuntimeException('Image storage failed.');
             return;
         }
-        $response = $this->request()->withHeaders(['x-upsert'=>'true'])->withBody($bytes, $mime)
-            ->post($this->objectUrl($this->objectPath($path, true)));
-        $this->assertRemoteSuccess($response, 'Image storage failed.');
+        $this->uploadRemote($this->objectPath($path, true), $bytes, $mime, true, 'Image storage failed.');
     }
 
     /**
@@ -73,11 +73,7 @@ class CloudAssetStorageService
                 return;
             }
 
-            $response = $this->request()
-                ->withHeaders(['x-upsert' => 'false'])
-                ->withBody($stream, $mime)
-                ->post($this->objectUrl($this->objectPath($path, true)));
-            $this->assertRemoteSuccess($response, 'Private media upload failed.');
+            $this->uploadRemote($this->objectPath($path, true), $stream, $mime, false, 'Private media upload failed.');
         } finally {
             fclose($stream);
         }
@@ -105,9 +101,9 @@ class CloudAssetStorageService
             return;
         }
 
-        $response = $this->request()
+        $response = $this->assetRequest()
             ->withOptions(['sink' => $target])
-            ->get($this->privateAuthenticatedGetUrl($path));
+            ->get($this->downloadUrl($path, true, authenticated: true));
         $this->assertRemoteSuccess($response, 'Private media download failed.');
     }
 
@@ -133,9 +129,9 @@ class CloudAssetStorageService
             }
         }
 
-        $response = $this->request()
+        $response = $this->assetRequest()
             ->withHeaders(['Range' => 'bytes='.$start.'-'.$end])
-            ->get($this->privateAuthenticatedGetUrl($path));
+            ->get($this->downloadUrl($path, true, authenticated: true));
         if ($response->status() !== 206) {
             throw new RuntimeException('Private storage did not honor byte range.');
         }
@@ -149,7 +145,7 @@ class CloudAssetStorageService
         return $bytes;
     }
 
-    /** Video posters are private derivatives; use Supabase's authenticated download endpoint. */
+    /** Video posters are private derivatives; use authenticated object downloads. */
     public function responsePrivateVideoPoster(string $path): Response
     {
         $headers = [
@@ -160,8 +156,8 @@ class CloudAssetStorageService
         if (! $this->cloudEnabled()) {
             return Storage::disk('local')->response($path, null, $headers);
         }
-        $remote = $this->request()->get($this->privateAuthenticatedGetUrl($path));
-        if (in_array($remote->status(), [400, 404], true)) abort(404);
+        $remote = $this->assetRequest()->get($this->downloadUrl($path, true, authenticated: true));
+        if ($this->objectMissing($remote)) abort(404);
         $this->assertRemoteSuccess($remote, 'Private video poster unavailable.');
         if (strlen($remote->body()) > 8 * 1024 * 1024) {
             throw new RuntimeException('Private video poster exceeds maximum safe response size.');
@@ -218,8 +214,8 @@ class CloudAssetStorageService
      */
     public function probePrivateSignedTusStorage(): void
     {
-        if (! $this->cloudEnabled() || ! app()->environment('staging')) {
-            throw new RuntimeException('Signed TUS probe requires private Cloud UAT.');
+        if (! $this->cloudEnabled() || $this->usesGoogleStorage() || ! app()->environment('staging')) {
+            throw new RuntimeException('Signed TUS probe requires private Supabase UAT storage.');
         }
 
         $logicalPath = 'uat-health/tus-'.bin2hex(random_bytes(14)).'.bin';
@@ -363,11 +359,11 @@ class CloudAssetStorageService
             if (! is_string($bytes)) throw new RuntimeException('Image unavailable.');
             return $bytes;
         }
-        $request = $this->request();
+        $request = $this->assetRequest();
         if ($timeoutSeconds !== null) {
             $request->connectTimeout($timeoutSeconds)->timeout($timeoutSeconds);
         }
-        $response = $request->get($this->objectUrl($this->objectPath($path, $private)));
+        $response = $request->get($this->downloadUrl($path, $private));
         $this->assertRemoteSuccess($response, 'Image unavailable.');
         return $response->body();
     }
@@ -431,14 +427,10 @@ class CloudAssetStorageService
         $objectPath = $this->objectPath($logicalPath, false);
         $payload = 'real-estate-uat-storage-probe';
 
-        $upload = $this->request()
-            ->withHeaders(['x-upsert' => 'false'])
-            ->withBody($payload, 'text/plain')
-            ->post($this->objectUrl($objectPath));
-        $this->assertRemoteSuccess($upload, 'Storage write probe failed.');
+        $this->uploadRemote($objectPath, $payload, 'text/plain', false, 'Storage write probe failed.');
 
         try {
-            $read = $this->request()->get($this->objectUrl($objectPath));
+            $read = $this->assetRequest()->get($this->downloadUrl($logicalPath, false));
             $this->assertRemoteSuccess($read, 'Storage read probe failed.');
             if ($read->body() !== $payload) {
                 throw new RuntimeException('Storage read probe returned unexpected content.');
@@ -472,12 +464,13 @@ class CloudAssetStorageService
         }
 
         $mime = $file->getMimeType() ?: 'application/octet-stream';
-        $response = $this->request()
-            ->withHeaders(['x-upsert' => 'false'])
-            ->withBody($body, $mime)
-            ->post($this->objectUrl($this->objectPath($logicalPath, $private)));
-
-        $this->assertRemoteSuccess($response, 'Cloud storage upload failed.');
+        $this->uploadRemote(
+            $this->objectPath($logicalPath, $private),
+            $body,
+            $mime,
+            false,
+            'Cloud storage upload failed.',
+        );
 
         return $logicalPath;
     }
@@ -488,11 +481,13 @@ class CloudAssetStorageService
             return Storage::disk($private ? 'local' : 'public')->exists($path);
         }
 
-        $response = $this->request()->get($this->objectUrl($this->objectPath($path, $private)));
+        $objectPath = $this->objectPath($path, $private);
+        $url = $this->usesGoogleStorage() ? $this->googleStorage->objectUrl($objectPath) : $this->objectUrl($objectPath);
+        $response = $this->assetRequest()->get($url);
         if ($response->successful()) {
             return true;
         }
-        if (in_array($response->status(), [400, 404], true)) {
+        if ($this->objectMissing($response)) {
             return false;
         }
 
@@ -525,8 +520,8 @@ class CloudAssetStorageService
             return Storage::disk($private ? 'local' : 'public')->response($path, $downloadName, $headers);
         }
 
-        $remote = $this->request()->get($this->objectUrl($this->objectPath($path, $private)));
-        if (in_array($remote->status(), [400, 404], true)) {
+        $remote = $this->assetRequest()->get($this->downloadUrl($path, $private));
+        if ($this->objectMissing($remote)) {
             return null;
         }
         $this->assertRemoteSuccess($remote, 'Cloud storage download failed.');
@@ -544,6 +539,14 @@ class CloudAssetStorageService
 
     private function deleteRemoteObject(string $objectPath): void
     {
+        if ($this->usesGoogleStorage()) {
+            $response = $this->assetRequest()->delete($this->googleStorage->objectUrl($objectPath));
+            if ($response->status() !== 404) {
+                $this->assertRemoteSuccess($response, 'Cloud storage delete failed.');
+            }
+            return;
+        }
+
         // Storage's bulk contract returns [] for an absent key. A missing
         // historical derivative must not abort cleanup of the live variants
         // and original; never interpret a generic 400/404 as authorization.
@@ -556,6 +559,48 @@ class CloudAssetStorageService
         }
 
         throw new RuntimeException('Cloud storage delete failed with HTTP '.$response->status().'.');
+    }
+
+    private function usesGoogleStorage(): bool
+    {
+        return config('services.uat_storage_provider') === 'gcs';
+    }
+
+    private function assetRequest(): PendingRequest
+    {
+        return $this->usesGoogleStorage()
+            ? $this->recordStorageTiming($this->googleStorage->request())
+            : $this->request();
+    }
+
+    private function objectMissing(HttpResponse $response): bool
+    {
+        return $response->status() === 404 || (! $this->usesGoogleStorage() && $response->status() === 400);
+    }
+
+    private function downloadUrl(string $path, bool $private, bool $authenticated = false): string
+    {
+        if ($this->usesGoogleStorage()) {
+            return $this->googleStorage->objectUrl($this->objectPath($path, $private), download: true);
+        }
+
+        return $authenticated
+            ? $this->privateAuthenticatedGetUrl($path)
+            : $this->objectUrl($this->objectPath($path, $private));
+    }
+
+    /** @param string|resource $body */
+    private function uploadRemote(string $objectPath, $body, string $mime, bool $replace, string $error): void
+    {
+        $request = $this->assetRequest();
+        if ($this->usesGoogleStorage()) {
+            $url = $this->googleStorage->uploadUrl($objectPath, $replace);
+        } else {
+            $url = $this->objectUrl($objectPath);
+            $request->withHeaders(['x-upsert' => $replace ? 'true' : 'false']);
+        }
+
+        $this->assertRemoteSuccess($request->withBody($body, $mime)->post($url), $error);
     }
 
     private function request(): PendingRequest
@@ -580,6 +625,11 @@ class CloudAssetStorageService
         $request = Http::withHeaders($headers)
             ->connectTimeout((int) config('services.supabase_storage.connect_timeout', 15))
             ->timeout((int) config('services.supabase_storage.timeout', 90));
+        return $this->recordStorageTiming($request);
+    }
+
+    private function recordStorageTiming(PendingRequest $request): PendingRequest
+    {
         $metrics = request()->attributes->get(RequestPerformance::ATTRIBUTE);
         if ($metrics instanceof RequestPerformance) {
             $request->withOptions(['on_stats' => static function (\GuzzleHttp\TransferStats $stats) use ($metrics): void {

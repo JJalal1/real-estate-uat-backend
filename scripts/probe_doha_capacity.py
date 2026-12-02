@@ -4,12 +4,13 @@ import concurrent.futures
 import json
 import math
 import os
+import re
 from pathlib import Path
 import statistics
 import threading
 import time
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 
 ORIGIN = "http://127.0.0.1:8098"
@@ -22,7 +23,7 @@ PATHS = {
     "search": "/api/properties?" + urlencode({"per_page": 20, "search": "مكتب"}),
     "nearby": "/api/properties/nearby?latitude=15.123456&longitude=44.654321&radius_km=5",
 }
-JOURNEY = ("home", "search", "nearby", "search", "home")
+JOURNEY = ("home", "search", "nearby", "thumbnail", "home")
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -30,15 +31,19 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def read(path):
+def read(path, image=False):
     opener = build_opener(ProxyHandler({}), NoRedirect())
-    request = Request(ORIGIN + path, headers={"Accept": "application/json"})
+    request = Request(ORIGIN + path, headers={"Accept": "image/jpeg" if image else "application/json"})
     start = time.monotonic()
     try:
         with opener.open(request, timeout=6) as response:
             body = response.read(MAX_BODY + 1)
             if response.status != 200 or len(body) > MAX_BODY:
                 raise ValueError("Unexpected response status or size")
+            if image:
+                if response.headers.get_content_type() != "image/jpeg" or not body.startswith(b"\xff\xd8") or b"Exif\x00\x00" in body:
+                    raise ValueError("Invalid synthetic listing thumbnail")
+                return (time.monotonic() - start) * 1000, None
             payload = json.loads(body)
             if not isinstance(payload, dict):
                 raise ValueError("Unexpected payload")
@@ -49,7 +54,9 @@ def read(path):
 
 
 def request_endpoint(name):
-    elapsed, payload = read(PATHS[name])
+    elapsed, payload = read(PATHS[name], image=name == "thumbnail")
+    if name == "thumbnail":
+        return elapsed
     data = payload.get("data")
     if name == "home":
         if not isinstance(data, dict) or not data.get("sections", {}).get("latest"):
@@ -132,6 +139,12 @@ def main():
     _, search = read(PATHS["search"])
     if search.get("meta", {}).get("total") != 10000:
         raise SystemExit("Expected the isolated 10,000-listing synthetic fixture.")
+    _, fixture = read("/api/properties/1")
+    photo = urlsplit(fixture["data"]["images"][0]["url"])
+    if not re.fullmatch(r"/api/property-media/[0-9]+", photo.path):
+        raise SystemExit("Expected a local API route for the synthetic listing thumbnail.")
+    PATHS["thumbnail"] = photo.path + "?variant=thumb"
+
     for name in PATHS:
         request_endpoint(name)
 

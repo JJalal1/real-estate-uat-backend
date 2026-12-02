@@ -55,6 +55,32 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d aqer_capacity -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;'
           php artisan migrate --force
           php tests/Support/seed_disposable_capacity.php
+      - name: Rehearse restoring a PostgreSQL snapshot without touching the fixture
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+        run: |
+          dump_dir="$(mktemp -d)"
+          trap 'rm -rf "$dump_dir"' EXIT
+          docker run --rm -i --network host --user "$(id -u):$(id -g)" \
+            --env PGHOST --env PGPORT --env PGUSER \
+            --volume "$PWD/infra/google-cloud:/migration:ro" \
+            --volume "$dump_dir:/scratch" --entrypoint bash postgis/postgis:17-3.5 -se <<'SCRIPT'
+          createdb aqer_restore_rehearsal
+          psql -X -v ON_ERROR_STOP=1 -d aqer_restore_rehearsal -c "CREATE EXTENSION IF NOT EXISTS postgis"
+          bash /migration/postgres-snapshot.sh export aqer_capacity /scratch/aqer.dump
+          bash /migration/postgres-snapshot.sh restore aqer_restore_rehearsal /scratch/aqer.dump
+          test "$(psql -X -At -d aqer_restore_rehearsal -c 'SELECT count(*) FROM properties')" = 10000
+          test "$(psql -X -At -d aqer_restore_rehearsal -c 'SELECT count(*) FROM property_images')" = 20000
+          test "$(psql -X -At -d aqer_restore_rehearsal -c "SELECT count(*) FROM pg_class WHERE oid='public.users'::regclass AND relrowsecurity")" = 1
+          SCRIPT
+      - name: Verify the Cloud Run deployment script and storage wire contracts
+        shell: bash
+        run: |
+          bash -n infra/google-cloud/doha-pilot.sh
+          cd backend-api-runtime
+          php artisan test --filter 'GoogleCloudStorageProtocolTest|VideoCloudStorageProtocolTest|CloudAssetStorage'
       - name: Measure virtual users on the isolated fixture
         shell: bash
         run: |

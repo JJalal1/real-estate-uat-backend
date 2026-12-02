@@ -35,6 +35,9 @@ return [
         ],
     ],
 
+    'uat_storage_provider' => env('UAT_STORAGE_PROVIDER', 'supabase'),
+    'google_cloud_storage' => ['bucket' => env('GCS_BUCKET')],
+
     'supabase_storage' => [
         // Server-only UAT object storage. The secret key must exist only in the
         // hosting provider's environment variables and must never enter Flutter.

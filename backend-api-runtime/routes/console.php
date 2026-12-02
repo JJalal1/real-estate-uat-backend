@@ -42,7 +42,7 @@ Artisan::command('uat:cloud-check {--skip-storage-probe}', function (CloudAssetS
 
     $appUrl = rtrim((string) config('app.url'), '/');
     if (! str_starts_with($appUrl, 'https://') || str_contains($appUrl, 'localhost') || str_contains($appUrl, '127.0.0.1')) {
-        $errors[] = 'APP_URL must be the public HTTPS Render URL.';
+        $errors[] = 'APP_URL must be the deployed HTTPS service URL.';
     }
 
     if (config('database.default') !== 'pgsql') {
@@ -53,17 +53,26 @@ Artisan::command('uat:cloud-check {--skip-storage-probe}', function (CloudAssetS
         $errors[] = 'APP_KEY is missing.';
     }
 
-    if (! (bool) config('services.supabase_storage.enabled', false)) {
+    if (! $storage->cloudEnabled()) {
         $errors[] = 'UAT_CLOUD_STORAGE_ENABLED must be true.';
     }
-    if (trim((string) config('services.supabase_storage.url')) === '') {
-        $errors[] = 'SUPABASE_URL is missing.';
-    }
-    if (trim((string) config('services.supabase_storage.server_key')) === '') {
-        $errors[] = 'SUPABASE_STORAGE_SERVER_KEY is missing.';
-    }
-    if (trim((string) config('services.supabase_storage.bucket')) === '') {
-        $errors[] = 'SUPABASE_STORAGE_BUCKET is missing.';
+    $provider = config('services.uat_storage_provider');
+    if ($provider === 'gcs') {
+        if (! preg_match('/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/D', (string) config('services.google_cloud_storage.bucket'))) {
+            $errors[] = 'GCS_BUCKET must be a valid Cloud Storage bucket name.';
+        }
+    } elseif ($provider === 'supabase') {
+        foreach ([
+            'url' => 'SUPABASE_URL',
+            'server_key' => 'SUPABASE_STORAGE_SERVER_KEY',
+            'bucket' => 'SUPABASE_STORAGE_BUCKET',
+        ] as $setting => $variable) {
+            if (trim((string) config('services.supabase_storage.'.$setting)) === '') {
+                $errors[] = $variable.' is missing.';
+            }
+        }
+    } else {
+        $errors[] = 'UAT_STORAGE_PROVIDER must be supabase or gcs.';
     }
 
     $otp = (array) config('services.whatsapp.uat_test_otp', []);
@@ -104,7 +113,7 @@ Artisan::command('uat:cloud-check {--skip-storage-probe}', function (CloudAssetS
         try {
             $storage->probe();
         } catch (\Throwable) {
-            $errors[] = 'Supabase Storage connectivity check failed.';
+            $errors[] = 'Cloud object storage connectivity check failed.';
         }
     }
 
@@ -117,9 +126,42 @@ Artisan::command('uat:cloud-check {--skip-storage-probe}', function (CloudAssetS
 
     $this->info($this->option('skip-storage-probe')
         ? 'Cloud UAT configuration check passed: HTTPS, PostgreSQL/PostGIS, Storage settings, and UAT guards are ready; remote Storage was not probed.'
-        : 'Cloud UAT environment check passed: HTTPS, PostgreSQL/PostGIS, Supabase Storage, and UAT guards are ready.');
+        : 'Cloud UAT environment check passed: HTTPS, PostgreSQL/PostGIS, cloud object storage, and UAT guards are ready.');
     return 0;
 })->purpose('Verify Cloud UAT environment without printing secrets.');
+
+Artisan::command('uat:doha-capacity', function (CloudAssetStorageService $storage): int {
+    if (! app()->environment('staging') || getenv('CLOUD_RUN_JOB') !== 'aqer-doha-bootstrap'
+        || getenv('AQER_DOHA_CAPACITY') !== 'true'
+        || config('database.default') !== 'pgsql'
+        || config('database.connections.pgsql.database') !== 'aqer_capacity'
+        || ! str_starts_with((string) config('database.connections.pgsql.host'), '/cloudsql/')
+        || config('database.connections.pgsql.url') || ! $storage->cloudEnabled()
+        || config('services.uat_storage_provider') !== 'gcs') {
+        $this->error('The disposable Doha job is required.');
+        return 1;
+    }
+
+    DB::unprepared(<<<'SQL'
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN
+        CREATE ROLE anon NOLOGIN;
+    END IF;
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN
+        CREATE ROLE authenticated NOLOGIN;
+    END IF;
+END $$;
+SQL);
+    if ($this->call('migrate', ['--force' => true]) !== 0 || $this->call('uat:cloud-check') !== 0
+        || $this->call('uat:video-storage-probe') !== 0) {
+        return 1;
+    }
+
+    $facts = app(\Database\Seeders\DohaCapacityFixture::class)->seed();
+    $this->info("Prepared {$facts['properties']} synthetic listings and verified Google Cloud Storage.");
+    return 0;
+})->purpose('Prepare an isolated, synthetic Google Cloud load-test fixture.');
 
 Schedule::command('support:escalate-overdue')->hourly();
 Schedule::command('listings:expire-drafts')->hourly()->withoutOverlapping();
