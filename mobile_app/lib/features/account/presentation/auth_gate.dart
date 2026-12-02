@@ -11,6 +11,7 @@ class Stage6AuthGate extends ConsumerStatefulWidget {
     super.key,
     required this.child,
     this.requireActive = true,
+    this.allowTemporarySuspension = false,
     this.requireListingEligible = false,
     this.requireListingManagement = false,
     this.requireProfessional = false,
@@ -21,6 +22,7 @@ class Stage6AuthGate extends ConsumerStatefulWidget {
   final Widget child;
   final IconData guestIcon;
   final bool requireActive;
+  final bool allowTemporarySuspension;
   final bool requireListingEligible;
   final bool requireListingManagement;
   final bool requireProfessional;
@@ -72,7 +74,18 @@ class _Stage6AuthGateState extends ConsumerState<Stage6AuthGate> {
             }
             final exactRestrictedPayment = widget.paymentReceivableId != null &&
                 user.paymentOnlyReceivableId == widget.paymentReceivableId;
-            if (widget.requireActive && !user.isActive && !exactRestrictedPayment) {
+            final temporarySuspension = user.temporaryAccountSuspensionId != null;
+            if (widget.requireActive && !user.isActive && !exactRestrictedPayment &&
+                !(temporarySuspension && widget.allowTemporarySuspension)) {
+              if (temporarySuspension) {
+                return _GateMessage(
+                  icon: Icons.lock_clock_outlined,
+                  title: 'حسابك موقوف مؤقتًا',
+                  message: 'اطّلع على سبب الإيقاف ومدته من الإشعارات.',
+                  button: 'عرض إشعار الإيقاف',
+                  onPressed: () => context.push('/notifications'),
+                );
+              }
               return _GateMessage(
                 icon: Icons.verified_user_outlined,
                 title: 'تحقق من رقم واتساب',

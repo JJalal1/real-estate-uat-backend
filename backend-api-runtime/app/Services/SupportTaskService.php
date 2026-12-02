@@ -692,6 +692,19 @@ class SupportTaskService
         })->values()->all();
     }
 
+    public function navigationCounts(User $actor, bool $actingAsAgent = false): array
+    {
+        $inbox = $this->queryFor($actor, [
+            'scope' => 'inbox', 'workspace_v2' => true, 'acting_as_agent' => $actingAsAgent,
+        ])->reorder()->count();
+        $unreadConversations = DB::query()
+            ->fromSub($this->messagesFor($actor, $actingAsAgent)->reorder(), 'staff_conversations')
+            ->where('unread_replies', '>', 0)
+            ->distinct()->count('customer_case_id');
+
+        return ['inbox_new' => $inbox, 'unread_support_conversations' => $unreadConversations];
+    }
+
     public function dashboard(User $actor, bool $actingAsAgent = false, bool $workspaceV2 = false): array
     {
         $this->ensureWorkspaceSeeded();
@@ -1023,6 +1036,14 @@ class SupportTaskService
                 'event'=>'claimed','from_status'=>$from,'to_status'=>$case->status,
                 'metadata'=>['support_task_id'=>$task->id],'created_at'=>now(),
             ]);
+            if (($task->metadata['assistant_handoff'] ?? false) === true && $case->requester_user_id) {
+                DB::table('user_notifications')->where('type', 'support_handoff_waiting')
+                    ->where('entity_type', 'support_task')->where('entity_id', $task->id)
+                    ->whereNull('read_at')->update(['read_at' => now()]);
+                $this->notifications->create((int) $case->requester_user_id, 'support_handoff_claimed',
+                    'استلم موظف الدعم محادثتك', 'تابع مع موظف الدعم في المحادثة نفسها.',
+                    'support_case', $case->id, ['task_id' => $task->id]);
+            }
         }
     }
 
@@ -1500,6 +1521,22 @@ class SupportTaskService
             $sent = $sent || $notice !== null;
         }
         return $sent;
+    }
+
+    public function notifyNewAssistantHandoff(SupportTask $task): void
+    {
+        if (!$task->support_team_id) return;
+
+        $this->ensureSupportStaffMemberships();
+        $recipients = app(SupportTeamRoutingService::class)->eligibleAgents($task->source_type, true)
+            ->where('team.id', $task->support_team_id)
+            ->where('member.user_id', '<>', $task->requester_user_id)
+            ->distinct()->pluck('member.user_id');
+        foreach ($recipients as $recipient) {
+            $this->notifications->create((int) $recipient, 'support_handoff_waiting', 'محادثة دعم مهمة جدًا',
+                'وافق المستخدم على التحويل. افتح الوارد لاستلام المحادثة.', 'support_task', $task->id,
+                ['task_id' => $task->id, 'priority' => 'urgent']);
+        }
     }
 
     private function executiveUsers(): Builder

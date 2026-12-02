@@ -12,8 +12,8 @@ import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
 import 'package:real_estate_mobile/features/agreements/data/agreement_repository.dart';
 import 'package:real_estate_mobile/features/agreements/presentation/agreement_detail_screen.dart';
 import 'package:real_estate_mobile/features/agreements/presentation/rental_contract_detail_screen.dart';
+import 'package:real_estate_mobile/features/community/presentation/community_dialogs.dart';
 import 'package:real_estate_mobile/features/messages/data/message_repository.dart';
-import 'package:real_estate_mobile/features/messages/presentation/conversation_screen.dart';
 import 'package:real_estate_mobile/features/properties/data/favorites_repository.dart';
 
 AuthUser _user(int id) => AuthUser.fromJson({'id': id, 'name': 'Synthetic actor $id',
@@ -121,14 +121,21 @@ Future<void> _page(WidgetTester tester, _Harness h, String kind) async {
   final screen = switch (kind) {
     'agreement' => const AgreementDetailScreen(agreementId: 37),
     'contract' => const RentalContractDetailScreen(contractId: 37),
-    _ => const ConversationScreen(threadId: 10),
+    _ => Consumer(builder: (context, ref, _) => Scaffold(
+      body: TextButton(
+        onPressed: () => showCommunityReportDialog(
+          context,
+          ref: ref,
+          label: 'الإعلان',
+        ),
+        child: const Text('الإبلاغ عن الإعلان'),
+      ),
+    )),
   };
   await tester.pumpWidget(UncontrolledProviderScope(container: h.container, child: MaterialApp(home: screen)));
   await tester.pumpAndSettle();
   if (kind == 'report') {
-    await tester.tap(find.byTooltip('أمان المحادثة'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('إبلاغ عن المحادثة'));
+    await tester.tap(find.text('الإبلاغ عن الإعلان'));
     await tester.pumpAndSettle();
     await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
       'Private account A report');

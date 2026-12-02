@@ -9,11 +9,12 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
+use Tests\Concerns\OpensConsentedSupportConversation;
 use Tests\TestCase;
 
 class UatThreeRoleSupportWorkspaceApiTest extends TestCase
 {
-    use RefreshDatabase;
+    use OpensConsentedSupportConversation, RefreshDatabase;
 
     public function test_shared_support_queue_claim_is_atomic_and_manager_can_reassign(): void
     {
@@ -22,11 +23,7 @@ class UatThreeRoleSupportWorkspaceApiTest extends TestCase
         [$agentB, $agentBHeaders] = $this->user('ws-agent-b@example.test', '+967733300003', ['support_agent']);
         [, $managerHeaders] = $this->user('ws-manager@example.test', '+967733300004', ['platform_admin']);
 
-        $caseId = (int) $this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
-            'channel' => 'human',
-            'body' => 'أريد أكلم موظف. A support ticket that must be claimed from the shared queue.',
-            'client_key' => (string) \Illuminate\Support\Str::uuid(),
-        ])->assertCreated()->json('data.id');
+        $caseId = (int) $this->openConsentedSupportConversation($requesterHeaders, 'A support ticket that must be claimed from the shared queue.')->json('data.id');
 
         $firstQueue = $this->withHeaders($agentAHeaders)
             ->getJson('/api/admin/workspace/tasks?scope=inbox&type=support_ticket')
@@ -134,11 +131,7 @@ class UatThreeRoleSupportWorkspaceApiTest extends TestCase
         [, $agentHeaders] = $this->user('ws-dash-agent@example.test', '+967733300012', ['support_agent']);
         [, $managerHeaders] = $this->user('ws-dash-manager@example.test', '+967733300013', ['platform_admin']);
 
-        $this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
-            'channel' => 'human',
-            'body' => 'أريد أكلم موظف. Dashboard metric source.',
-            'client_key' => (string) \Illuminate\Support\Str::uuid(),
-        ])->assertCreated();
+        $this->openConsentedSupportConversation($requesterHeaders, 'Dashboard metric source.');
 
         $this->withHeaders($agentHeaders)
             ->getJson('/api/admin/workspace/dashboard')
@@ -161,6 +154,31 @@ class UatThreeRoleSupportWorkspaceApiTest extends TestCase
             ->getJson('/api/admin/workspace/staff')
             ->assertOk()
             ->assertJsonStructure(['data' => [['id', 'name', 'role', 'open_tasks', 'closed_tasks', 'overdue_tasks', 'average_response_minutes']]]);
+    }
+
+    public function test_staff_badges_count_unclaimed_tasks_and_distinct_unread_conversations(): void
+    {
+        [, $requester] = $this->user('ws-badge-requester@example.test', '+967733300041');
+        [, $agent] = $this->user('ws-badge-agent@example.test', '+967733300042', ['support_agent']);
+        [, $otherAgent] = $this->user('ws-badge-other@example.test', '+967733300043', ['support_agent']);
+        $counts = '/api/admin/workspace/dashboard?workspace_v2=1&navigation_counts_only=1';
+        $caseId = $this->openConsentedSupportConversation($requester, 'Staff badge regression.')->json('data.id');
+        $taskId = SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $caseId)->sole()->id;
+
+        $this->getJson($counts, $requester)->assertForbidden();
+        $this->getJson($counts, $agent)->assertOk()
+            ->assertJsonPath('data.inbox_new', 1)
+            ->assertJsonPath('data.unread_support_conversations', 0);
+        $this->postJson("/api/admin/workspace/tasks/$taskId/claim", [], $agent)->assertOk();
+        $this->getJson($counts, $agent)->assertOk()->assertJsonPath('data.inbox_new', 0);
+
+        foreach (['هذه رسالتي الأولى بعد الاستلام.', 'أضفت معلومات جديدة عن البلاغ.'] as $body) {
+            $this->postJson("/api/support/cases/$caseId/messages", ['body' => $body], $requester)->assertOk();
+        }
+        $this->getJson($counts, $agent)->assertOk()->assertJsonPath('data.unread_support_conversations', 1);
+        $this->getJson($counts, $otherAgent)->assertOk()->assertJsonPath('data.unread_support_conversations', 0);
+        $this->getJson("/api/admin/support/cases/$caseId", $agent)->assertOk();
+        $this->getJson($counts, $agent)->assertOk()->assertJsonPath('data.unread_support_conversations', 0);
     }
 
     public function test_regular_user_cannot_open_administrative_workspace(): void

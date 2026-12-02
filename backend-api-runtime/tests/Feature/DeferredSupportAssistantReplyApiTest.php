@@ -103,31 +103,40 @@ class DeferredSupportAssistantReplyApiTest extends TestCase
             && data_get($http->data(), 'generationConfig.thinkingConfig.thinkingLevel') === 'MEDIUM');
     }
 
-    public function test_handoff_wins_over_a_pending_assistant_turn_without_creating_duplicate_tasks(): void
+    public function test_handoff_requires_a_persisted_offer_and_disables_old_assistant_jobs_after_consent(): void
     {
         config(['gemini.enabled' => false]);
         Http::fake();
         $headers = $this->account();
         $case = $this->postJson('/api/support/interactions', [
             'channel' => 'assistant', 'client_key' => (string) Str::uuid(),
-            'body' => 'كيف أنشر إعلان؟',
+            'body' => 'كيف أبلغ عن إعلان فيه احتيال؟',
         ], $headers)->assertCreated()->assertJsonCount(2, 'data.messages');
         $caseId = $case->json('data.id');
 
         $message = [
-            'body' => 'أبغى أكلم موظف', 'client_key' => (string) Str::uuid(), 'defer_assistant' => true,
+            'body' => 'أرسلت البلاغ ولكن الإعلان ما زال منشورًا.', 'client_key' => (string) Str::uuid(), 'defer_assistant' => true,
         ];
         $pending = $this->postJson("/api/support/cases/$caseId/messages", $message, $headers)->assertOk()
             ->assertJsonCount(3, 'data.messages')->json('data.assistant_pending_message_id');
         $this->assertIsInt($pending);
         $this->postJson("/api/support/cases/$caseId/messages", $message, $headers)->assertOk()
             ->assertJsonPath('data.assistant_pending_message_id', $pending)->assertJsonCount(3, 'data.messages');
-        $this->postJson("/api/support/cases/$caseId/handoff", [], $headers)->assertOk()
-            ->assertJsonPath('data.channel', 'human')->assertJsonCount(4, 'data.messages');
+        $this->postJson("/api/support/cases/$caseId/handoff", [
+            'offer_message_id' => $pending, 'accepted' => true,
+        ], $headers)->assertConflict();
+        $offer = $this->postJson("/api/support/cases/$caseId/assistant-reply", ['message_id' => $pending], $headers)
+            ->assertOk()->assertJsonPath('data.assistant_handoff_state', 'offered')
+            ->assertJsonCount(4, 'data.messages')->json('data.assistant_handoff_offer_message_id');
+        $this->assertIsInt($offer);
+        $this->assertDatabaseMissing('support_tasks', ['source_type' => 'support_ticket', 'source_id' => $caseId]);
+        $this->postJson("/api/support/cases/$caseId/handoff", [
+            'offer_message_id' => $offer, 'accepted' => true,
+        ], $headers)->assertOk()->assertJsonPath('data.channel', 'human')->assertJsonCount(5, 'data.messages');
 
         $this->postJson("/api/support/cases/$caseId/assistant-reply", ['message_id' => $pending], $headers)->assertOk()
             ->assertJsonPath('data.assistant_pending_message_id', null)
-            ->assertJsonPath('data.channel', 'human')->assertJsonCount(4, 'data.messages');
+            ->assertJsonPath('data.channel', 'human')->assertJsonCount(5, 'data.messages');
         $this->assertSame(1, SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $caseId)->count());
         Http::assertNothingSent();
     }

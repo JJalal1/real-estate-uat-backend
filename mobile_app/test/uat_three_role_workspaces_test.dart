@@ -12,7 +12,8 @@ void main() {
     expect(shell, contains("label: 'الوارد'"));
     expect(shell, contains('SupportMapScreen('));
     expect(shell, contains('SupportMessagesScreen('));
-    expect(shell, contains('الدخول كمستخدم'));
+    expect(shell, isNot(contains('الدخول كمستخدم')));
+    expect(shell, isNot(contains('العودة إلى الدعم')));
     expect(shell, isNot(contains("label: 'مهامي'")));
     expect(shell, isNot(contains("label: 'الأعمال'")));
     expect(shell, isNot(contains("label: 'الفريق'")));

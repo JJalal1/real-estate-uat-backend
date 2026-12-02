@@ -21,6 +21,8 @@ class SupportReportGroups
 {
     public const REQUIRED_ACCOUNTS = 6;
 
+    private const FEEDBACK_TARGETS = ['comment', 'rating'];
+
     public function __construct(
         private readonly SupportTaskService $tasks,
         private readonly SupportCaseService $cases,
@@ -83,12 +85,21 @@ class SupportReportGroups
         $this->assertReview($actor, $task);
         $input = $request->validate([
             'page' => ['sometimes', 'integer', 'min:1'],
-            'type' => ['nullable', Rule::in(['listing', 'advertiser', 'conversation_thread', 'comment', 'rating'])],
+            'type' => ['nullable', Rule::in(['listing', 'advertiser', 'conversation_thread', 'comment', 'rating', 'feedback'])],
         ]);
         $target = User::query()->with('accountVerificationProfile')->findOrFail($group->reported_user_id);
         $type = $input['type'] ?? null;
+        // The listing community submits advertiser reports with property context.
+        // Keep that classification if the listing is later deleted.
+        $feedback = fn ($query) => $query->whereIn('target_type', self::FEEDBACK_TARGETS)
+            ->orWhere(fn ($account) => $account->where('target_type', 'advertiser')
+                ->where(fn ($context) => $context->whereNotNull('context_property_id')
+                    ->orWhereHas('events', fn ($event) => $event
+                        ->where('event', SupportReportEvidence::CAPTURE_EVENT)
+                        ->whereNotNull('metadata->property_id'))));
         $page = $group->reports()
-            ->when($type !== null, fn ($query) => $query->where('target_type', $type))
+            ->when($type === 'feedback', fn ($query) => $query->where($feedback))
+            ->when($type !== null && $type !== 'feedback', fn ($query) => $query->where('target_type', $type))
             ->orderBy('target_type')
             ->orderByRaw("CASE WHEN target_type = 'listing' THEN target_id ELSE context_property_id END")
             ->orderBy('id')->paginate(30, [
@@ -120,6 +131,10 @@ class SupportReportGroups
             'status' => $task->status,
             'distinct_reporters' => $group->reports()->whereNotNull('requester_user_id')->distinct()->count('requester_user_id'),
             'total_reports' => $type === null ? $page->total() : $group->reports()->count(),
+            'report_counts' => [
+                'listing' => $group->reports()->where('target_type', 'listing')->count(),
+                'feedback' => $group->reports()->where($feedback)->count(),
+            ],
             'filtered_total' => $page->total(),
             'page' => $page->currentPage(),
             'last_page' => $page->lastPage(),
@@ -132,12 +147,14 @@ class SupportReportGroups
             ],
             'reports' => $reports->map(function (SupportCase $case) use ($actor, $target, $listings, $messageIds, $files, $threads, $evidence): array {
                 $property = $listings->get($case->target_type === 'listing' ? $case->target_id : $case->context_property_id);
+                $snapshot = $evidence->get($case->id);
                 return [
                     'id' => $case->id, 'type' => $case->target_type,
+                    'context_property_id' => $case->context_property_id ?? ($snapshot['property_id'] ?? null),
                     'reporter_id' => $case->requester_user_id, 'reporter_name' => $case->requester_name_snapshot,
                     'reason' => $case->reason_code, 'details' => $case->description,
                     'created_at' => $case->created_at?->toIso8601String(),
-                    'evidence' => $evidence->get($case->id),
+                    'evidence' => $snapshot,
                     'property' => $property ? [
                         'id' => $property->id, 'title' => $property->title, 'status' => $property->status,
                         'belongs_to_target' => (int) $property->user_id === (int) $target->id,
@@ -241,7 +258,7 @@ class SupportReportGroups
                     'ban_listing' => 'حُظر إعلانك',
                     'suspend_listing' => 'أُوقف إعلانك مؤقتًا',
                     'ban_account' => 'حُظر حسابك وأُخفيت إعلاناتك',
-                    'suspend_account' => 'أُوقف حسابك وإعلاناتك مؤقتًا',
+                    'suspend_account' => 'تم إيقاف حسابك مؤقتًا',
                 };
                 $this->notify($target, $moderation, $title);
             }

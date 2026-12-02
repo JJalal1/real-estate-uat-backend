@@ -9,7 +9,7 @@ class MessageUnreadBadge extends ConsumerWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => _UnreadBadge(
+  Widget build(BuildContext context, WidgetRef ref) => InboxCountBadge(
         count: ref.watch(messageUnreadCountProvider),
         noun: 'رسالة غير مقروءة',
         badgeKey: const ValueKey('message-unread-total'),
@@ -23,7 +23,7 @@ class PlatformNotificationUnreadBadge extends ConsumerWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => _UnreadBadge(
+  Widget build(BuildContext context, WidgetRef ref) => InboxCountBadge(
         count: ref.watch(platformNotificationUnreadCountProvider),
         noun: 'إشعار غير مقروء',
         badgeKey: const ValueKey('platform-notification-unread-total'),
@@ -31,12 +31,13 @@ class PlatformNotificationUnreadBadge extends ConsumerWidget {
       );
 }
 
-class _UnreadBadge extends StatelessWidget {
-  const _UnreadBadge({
+class InboxCountBadge extends StatelessWidget {
+  const InboxCountBadge({
     required this.count,
     required this.noun,
     required this.badgeKey,
     required this.child,
+    super.key,
   });
 
   final int count;

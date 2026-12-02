@@ -14,6 +14,7 @@ import '../../community/presentation/community_dialogs.dart';
 import '../../messages/presentation/message_thread_card.dart';
 import '../../properties/data/property_repository.dart';
 import '../../properties/domain/property_details.dart';
+import '../../regions/presentation/governorate_picker.dart';
 import '../data/broker_repository.dart';
 import '../domain/broker_models.dart';
 import 'broker_workspaces.dart';
@@ -24,13 +25,17 @@ class BrokerGovernorateFilter extends ConsumerWidget {
   const BrokerGovernorateFilter({this.onChanged, super.key});
   final VoidCallback? onChanged;
   @override
-  Widget build(BuildContext context, WidgetRef ref) => DropdownButtonFormField<String>(
-    value: ref.watch(brokerGovernorateProvider), isExpanded: true,
-    decoration: const InputDecoration(labelText: 'المحافظة'), hint: const Text('كل المحافظات'),
-    items: [const DropdownMenuItem<String>(value: null, child: Text('كل المحافظات')),
-      for (final name in brokerGovernorates) DropdownMenuItem(value: name, child: Text(name))],
-    onChanged: (value) { ref.read(brokerGovernorateProvider.notifier).state = value; onChanged?.call(); },
-  );
+  Widget build(BuildContext context, WidgetRef ref) => GovernorateField<String>(
+        value: ref.watch(brokerGovernorateProvider),
+        options: {
+          null: 'كل المحافظات',
+          for (final name in brokerGovernorates) name: name,
+        },
+        onChanged: (value) {
+          ref.read(brokerGovernorateProvider.notifier).state = value;
+          onChanged?.call();
+        },
+      );
 }
 
 class BrokerDirectoryScreen extends ConsumerStatefulWidget {

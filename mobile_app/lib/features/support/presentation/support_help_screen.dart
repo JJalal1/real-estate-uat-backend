@@ -14,8 +14,10 @@ import '../../messages/data/unread_inbox_repository.dart';
 import '../../../core/platform/client_request_key.dart';
 import '../../../core/platform/stage5_media_picker.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../account/data/account_request_scope.dart';
+import '../../account/presentation/suspension_date.dart';
 import '../../messages/presentation/conversation_widgets.dart';
 import '../../properties/data/property_repository.dart';
 import '../../properties/presentation/add_property_wizard_screen.dart';
@@ -30,27 +32,53 @@ class SupportHelpScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final unread = ref.watch(supportUnreadCountProvider);
     return Scaffold(
-      appBar: const AppAppBar(title: 'الدعم'),
+      appBar: const AppAppBar(title: 'المساعدة والدعم'),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.s16),
         children: [
-          AppButton(
-            label: 'التواصل مع الدعم',
-            expand: true,
-            onPressed: () => _open(context, const SupportHelpConversationScreen()),
+          Card(
+            color: Theme.of(context).colorScheme.primaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.s16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const _SupportChatAvatar(assistant: true, size: 56),
+                  const SizedBox(height: AppSpacing.s8),
+                  Text(
+                    'المساعد الذكي',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: AppSpacing.s4),
+                  const Text('اسأل عن استخدام التطبيق أو اشرح المشكلة التي تواجهك.'),
+                  if (unread > 0) ...[
+                    const SizedBox(height: AppSpacing.s8),
+                    AppStatusBadge(
+                      label: '$unread غير مقروءة',
+                      tone: AppStatusTone.info,
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.s12),
+                  AppButton(
+                    label: 'فتح المساعد الذكي',
+                    expand: true,
+                    onPressed: () => _open(
+                      context,
+                      const SupportHelpConversationScreen(resumeAssistant: true),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: AppSpacing.s12),
-          _option(
-            'سجل المحادثات',
-            Icons.history_outlined,
-            () => context.push('/support?view=cases'),
-            unread: unread,
-          ),
-          const SizedBox(height: AppSpacing.s4),
-          _option(
-            'الأسئلة الشائعة',
-            Icons.help_outline,
-            () => _open(context, const _SupportFaqScreen()),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.help_outline),
+              title: const Text('الأسئلة الشائعة'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => _open(context, const _SupportFaqScreen()),
+            ),
           ),
         ],
       ),
@@ -59,29 +87,6 @@ class SupportHelpScreen extends ConsumerWidget {
 
   void _open(BuildContext context, Widget page) => Navigator.of(context)
       .push<void>(MaterialPageRoute(builder: (_) => page));
-
-  Widget _option(
-    String title,
-    IconData icon,
-    VoidCallback onTap, {
-    int unread = 0,
-  }) =>
-      Card(
-        child: ListTile(
-          leading: Icon(icon),
-          title: Text(title),
-          trailing: unread > 0
-              ? ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 128),
-                  child: AppStatusBadge(
-                    label: '$unread غير مقروءة',
-                    tone: AppStatusTone.info,
-                  ),
-                )
-              : const Icon(Icons.chevron_left),
-          onTap: onTap,
-        ),
-      );
 }
 
 class _SupportFaqScreen extends ConsumerStatefulWidget {
@@ -131,7 +136,7 @@ class _SupportFaqScreenState extends ConsumerState<_SupportFaqScreen> {
                   onChanged: (value) => setState(() => _search = value)),
               const SizedBox(height: 12),
               if (questions.isEmpty)
-                const Text('ما لقينا إجابة مطابقة. تقدر تتحدث مع الدعم.'),
+                const Text('ما لقينا إجابة مطابقة. تقدر تسأل المساعد الذكي.'),
               for (final item in questions)
                 Card(
                     child: ExpansionTile(
@@ -146,12 +151,18 @@ class _SupportFaqScreenState extends ConsumerState<_SupportFaqScreen> {
 }
 
 class SupportHelpConversationScreen extends ConsumerStatefulWidget {
-  const SupportHelpConversationScreen(
-      {super.key, this.caseId, this.channel = 'assistant', this.listingId});
+  const SupportHelpConversationScreen({
+    super.key,
+    this.caseId,
+    this.channel = 'assistant',
+    this.listingId,
+    this.resumeAssistant = false,
+  });
 
   final int? caseId;
   final String channel;
   final int? listingId;
+  final bool resumeAssistant;
 
   @override
   ConsumerState<SupportHelpConversationScreen> createState() =>
@@ -200,10 +211,21 @@ class _SupportHelpConversationScreenState
   bool get _isCurrent => _scope.isCurrent &&
       _sessionEpoch == Stage6SecureSessionStore.instance.sessionEpoch;
 
-  Future<void> _restorePending() async {
+  Future<void> _restorePending({bool reconcileIntake = false}) async {
     var source = _draftId;
     var row = await _draftStore.read('outbox', source, private: true);
-    if (row == null && widget.caseId == null && widget.listingId == null &&
+    final activeCase = _case;
+    if (row == null && reconcileIntake && activeCase != null && mounted && _isCurrent) {
+      final intakeId = '${_draftPrefix}assistant';
+      final intake = await _draftStore.read('outbox', intakeId, private: true);
+      // The first send may have reached the server before this screen got a case ID.
+      if (intake != null && activeCase.messages.any((message) =>
+          message.actorRole == 'requester' && message.clientKey == intake['key'])) {
+        source = intakeId;
+        row = intake;
+      }
+    }
+    if (row == null && _case == null && widget.caseId == null && widget.listingId == null &&
         mounted && _isCurrent) {
       for (final previous in ['human', 'ticket']) {
         source = '$_draftPrefix$previous';
@@ -245,11 +267,11 @@ class _SupportHelpConversationScreenState
     _sessionEpoch = Stage6SecureSessionStore.instance.sessionEpoch;
     _draftStore = ref.read(offlineStoreProvider);
     _draftPrefix = 'support:${ref.read(authControllerProvider).asData?.value?.id}:';
-    unawaited(_restorePending());
-    if (widget.caseId != null) {
+    if (widget.resumeAssistant || widget.caseId != null) {
       _loading = true;
       Future<void>.microtask(_refresh);
     }
+    if (!widget.resumeAssistant) unawaited(_restorePending());
     _poll = Timer.periodic(const Duration(seconds: 5), (_) {
       if (mounted && _foreground &&
           _case != null &&
@@ -282,19 +304,23 @@ class _SupportHelpConversationScreenState
 
   Future<void> _refresh({bool silent = false}) async {
     final id = _case?.summary.id ?? widget.caseId;
+    final findActive = id == null && widget.resumeAssistant;
     if (_busy || (_assistant && _replyInProgress) ||
-        _refreshing || id == null || !_isCurrent) {
+        _refreshing || (id == null && !findActive) || !_isCurrent) {
       return;
     }
     _refreshing = true;
     final revision = ++_revision;
     try {
-      final data = await ref.read(supportRepositoryProvider).details(id);
+      final repository = ref.read(supportRepositoryProvider);
+      final activeId = id ?? (await repository.activeAssistantConversation())?.id;
+      if (!mounted || !_isCurrent || revision != _revision) return;
+      final data = activeId == null ? null : await repository.details(activeId);
       if (mounted && _isCurrent && revision == _revision) {
         final outgoing = _outgoing;
         final accepted = outgoing != null && _containsOutgoing(data, outgoing);
         if (accepted) _discardAcceptedDraft(outgoing);
-        if (_case?.messages.length != data.messages.length) {
+        if (_case?.messages.length != data?.messages.length) {
           ref.read(unreadInboxRevisionProvider.notifier).state++;
         }
         setState(() {
@@ -302,11 +328,16 @@ class _SupportHelpConversationScreenState
           if (accepted) _outgoing = null;
           _error = null;
           _loading = false;
-          if (data.assistantPendingMessageId != _lastReplyAttempt) {
+          if (data?.assistantPendingMessageId != _lastReplyAttempt) {
             _replyNeedsRetry = false;
           }
         });
-        unawaited(_requestAssistantReply());
+        if (findActive) {
+          await _restorePending(reconcileIntake: true).catchError((Object _) {});
+        }
+        if (mounted && _isCurrent && revision == _revision) {
+          unawaited(_requestAssistantReply());
+        }
       }
     } catch (error) {
       if (mounted && _isCurrent && revision == _revision && !silent) {
@@ -466,26 +497,44 @@ class _SupportHelpConversationScreenState
     }
   }
 
-  Future<void> _handoff(int caseId) async {
-    if (_busy || !_isCurrent) return;
-    ++_revision;
+  Future<void> _answerHandoff(
+    int caseId,
+    int offerId, {
+    required bool accepted,
+  }) async {
+    if (_busy || _replyInProgress || _outgoing != null || !_isCurrent ||
+        _case?.assistantHandoffOfferMessageId != offerId) {
+      return;
+    }
+    final revision = ++_revision;
+    var refreshAfterFailure = false;
     setState(() => _busy = true);
     try {
-      final data = await ref.read(supportRepositoryProvider).handoff(caseId);
-      if (!mounted || !_isCurrent) return;
+      final data = await ref.read(supportRepositoryProvider).answerHandoffOffer(
+        caseId,
+        offerMessageId: offerId,
+        accepted: accepted,
+      );
+      if (!mounted || !_isCurrent || revision != _revision) return;
       setState(() {
         _case = data;
         _error = null;
+        _replyNeedsRetry = false;
       });
       ref.read(unreadInboxRevisionProvider.notifier).state++;
     } catch (error) {
-      if (mounted && _isCurrent) _show(friendlyApiError(error));
+      if (mounted && _isCurrent && revision == _revision) {
+        _show(friendlyApiError(error));
+        refreshAfterFailure = true;
+      }
     } finally {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _replyNeedsRetry = _isCurrent && _case?.assistantPendingMessageId != null;
-        });
+      if (mounted && _isCurrent && revision == _revision) {
+        setState(() => _busy = false);
+        if (refreshAfterFailure) {
+          unawaited(_refresh(silent: true));
+        } else {
+          unawaited(_requestAssistantReply());
+        }
       }
     }
   }
@@ -497,7 +546,19 @@ class _SupportHelpConversationScreenState
     final data = _case;
     final summary = data?.summary;
     final assistant = _assistant;
-    const title = 'التواصل مع الدعم';
+    final waiting = data?.assistantHandoffState == 'waiting';
+    final showAssistant = (data != null || widget.caseId == null) &&
+        (assistant || waiting);
+    final showEmployee = !showAssistant && summary?.assignedToUserId != null;
+    final title = showAssistant
+        ? 'المساعد الذكي'
+        : showEmployee
+            ? 'موظف الدعم'
+            : 'التواصل مع الدعم';
+    final offerId = assistant && summary?.isClosed == false &&
+            data?.assistantHandoffState == 'offered'
+        ? data?.assistantHandoffOfferMessageId
+        : null;
     final linkedListing = (summary?.targetType == 'listing' && summary?.kind != 'report')
         ? summary?.targetId
         : widget.listingId;
@@ -506,19 +567,35 @@ class _SupportHelpConversationScreenState
     final pendingReply = assistant && data?.assistantPendingMessageId != null;
     final typing = pendingReply && outgoing == null && !_replyNeedsRetry;
     final latestRows = (outgoing == null ? 0 : 1) + (typing ? 1 : 0);
-    final status = summary != null
-        ? _caseStatus(summary)
-        : assistant
-            ? 'مع المساعد الذكي'
-            : null;
-    final scheme = Theme.of(context).colorScheme;
+    final status = data == null ? null : _caseStatus(data);
+    final offerDisabled = _busy || outgoing != null || pendingReply || _replyInProgress;
     return Scaffold(
-      appBar: AppAppBar(title: title),
+      appBar: showAssistant || showEmployee
+          ? AppBar(
+              toolbarHeight: AppSizes.appBarMinHeight,
+              title: Row(
+                children: [
+                  _SupportChatAvatar(assistant: showAssistant),
+                  const SizedBox(width: AppSpacing.s8),
+                  Flexible(
+                    child: Text(
+                      title,
+                      style: AppTypography.screenTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : AppAppBar(title: title),
       body: _loading
           ? const AppLoadingState(label: 'جارٍ تحميل المحادثة…')
           : _error != null && data == null
               ? AppErrorState(message: _error!, onRetry: _refresh)
-              : Column(children: [
+              : _SupportChatWallpaper(
+                visible: showAssistant,
+                child: Column(children: [
                   if (status != null)
                     Align(
                       alignment: AlignmentDirectional.centerStart,
@@ -545,7 +622,7 @@ class _SupportHelpConversationScreenState
                   if (summary == null && assistant && outgoing == null)
                     const Padding(
                       padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
-                      child: Text('يرد عليك المساعد الذكي أولًا. تقدر ترسل لقطة شاشة، وإذا احتجت موظفًا تستمر المحادثة نفسها مع مركز الدعم.'),
+                      child: Text('اشرح المشكلة والخطوات التي جرّبتها. يمكنك إرفاق لقطة شاشة عند الحاجة.'),
                     ),
                   Expanded(
                     child: messages.isEmpty && latestRows == 0
@@ -596,14 +673,22 @@ class _SupportHelpConversationScreenState
                                 );
                               }
                               final message = messages[messages.length - (index - latestRows) - 1];
+                              final speaker = switch (message.actorRole) {
+                                'assistant' => 'المساعد الذكي',
+                                'staff' || 'support' => 'موظف الدعم',
+                                _ => null,
+                              };
                               return ConversationMessageBubble(
                                 key: ValueKey(message.id),
                                 body: message.body,
                                 mine: message.actorRole == 'requester',
                                 createdAt: message.createdAt,
-                                beforeBody: message.actorRole == 'assistant'
-                                    ? const Text('المساعد الذكي', style: TextStyle(fontWeight: FontWeight.w600))
-                                    : null,
+                                beforeBody: speaker == null
+                                    ? null
+                                    : Text(
+                                        speaker,
+                                        style: const TextStyle(fontWeight: FontWeight.w600),
+                                      ),
                                 afterBody: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -614,6 +699,25 @@ class _SupportHelpConversationScreenState
                                         onPressed: () => context.push(path),
                                         child: const Text('فتح الصفحة'),
                                       ),
+                                    if (message.id == offerId) ...[
+                                      const SizedBox(height: AppSpacing.s8),
+                                      AppButton(
+                                        label: 'أوافق على التحويل',
+                                        expand: true,
+                                        onPressed: offerDisabled
+                                            ? null
+                                            : () => _answerHandoff(
+                                                summary!.id, message.id, accepted: true),
+                                      ),
+                                      AppButton(
+                                        label: 'المتابعة مع المساعد',
+                                        style: AppButtonStyle.text,
+                                        onPressed: offerDisabled
+                                            ? null
+                                            : () => _answerHandoff(
+                                                summary!.id, message.id, accepted: false),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               );
@@ -625,19 +729,6 @@ class _SupportHelpConversationScreenState
                       onPressed: _busy ? null : () => _requestAssistantReply(retry: true),
                       icon: const Icon(Icons.refresh),
                       label: const Text('إعادة محاولة رد المساعد'),
-                    ),
-                  if (assistant && summary != null && !summary.isClosed)
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        side: BorderSide(color: scheme.outline),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(AppRadii.control),
-                        ),
-                      ),
-                      onPressed: _busy || outgoing != null
-                          ? null
-                          : () => _handoff(summary.id),
-                      child: const Text('تواصل مع موظف الدعم'),
                     ),
                   if (summary?.isClosed != true) ...[
                     if (_attachment case final file?)
@@ -667,18 +758,86 @@ class _SupportHelpConversationScreenState
                     ),
                   ],
                 ]),
+              ),
     );
   }
 
-  String _caseStatus(SupportCaseSummary summary) =>
-      switch ((summary.status, summary.channel)) {
-        ('resolved', _) => 'أُغلقت المحادثة',
-        ('dismissed', _) => 'أُغلقت الحالة',
-        ('waiting_requester', _) => 'بانتظار توضيحك',
-        (_, 'assistant') => 'مع المساعد الذكي',
-        ('open', _) => 'بانتظار موظف الدعم',
+  String? _caseStatus(SupportCaseDetails data) => switch ((
+        data.summary.status,
+        data.summary.channel,
+        data.assistantHandoffState,
+      )) {
+        ('resolved', _, _) => 'أُغلقت المحادثة',
+        ('dismissed', _, _) => 'أُغلقت الحالة',
+        (_, _, 'waiting') => 'بانتظار استلام موظف الدعم',
+        ('waiting_requester', _, _) => 'بانتظار توضيحك',
+        (_, _, 'assigned') => 'استلم موظف الدعم المحادثة',
+        (_, 'assistant', _) => null,
+        ('open', _, _) => 'بانتظار موظف الدعم',
         _ => 'مع موظف الدعم',
       };
+}
+
+class _SupportChatAvatar extends StatelessWidget {
+  const _SupportChatAvatar({required this.assistant, this.size = 38});
+
+  final bool assistant;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return ClipOval(
+      child: Image.asset(
+        assistant
+            ? 'assets/ebroker/images/support_assistant_avatar.png'
+            : 'assets/ebroker/images/support_agent_avatar.png',
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        excludeFromSemantics: true,
+        errorBuilder: (context, error, stackTrace) => Container(
+          height: size,
+          width: size,
+          color: colors.primaryContainer,
+          child: Icon(
+            assistant ? Icons.smart_toy_outlined : Icons.support_agent_outlined,
+            color: colors.onPrimaryContainer,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SupportChatWallpaper extends StatelessWidget {
+  const _SupportChatWallpaper({required this.visible, required this.child});
+
+  final bool visible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!visible) return child;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Opacity(
+          opacity: dark ? 0.06 : 0.35,
+          child: Image.asset(
+            'assets/ebroker/chat_background/support_assistant_wallpaper.png',
+            fit: BoxFit.none,
+            scale: 2,
+            repeat: ImageRepeat.repeat,
+            excludeFromSemantics: true,
+            errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
 }
 
 class _AssistantTypingIndicator extends StatelessWidget {
@@ -871,6 +1030,59 @@ class _ModerationDecision extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (data['active_account_suspension'] == true) {
+      final start = formatSuspensionDate(context, data['started_at']);
+      final end = formatSuspensionDate(context, data['ends_at']);
+      final reason = data['reason']?.toString().trim();
+      return ListView(
+        padding: const EdgeInsets.all(AppSpacing.s16),
+        children: [
+          const AppInlineMessage(
+            title: 'حسابك موقوف مؤقتًا',
+            message: 'إليك تفاصيل الإيقاف وما يمكنك استخدامه خلال هذه الفترة.',
+            tone: AppStatusTone.warning,
+            icon: Icons.shield_outlined,
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          if (reason != null && reason.isNotEmpty) ...[
+            AppSurface(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('سبب الإيقاف', style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: AppSpacing.s8),
+                SelectableText(reason),
+              ],
+            )),
+            const SizedBox(height: AppSpacing.s12),
+          ],
+          AppSurface(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('المدة بتوقيت اليمن', style: Theme.of(context).textTheme.titleSmall),
+              if (start != null) AppListRow(title: 'بداية الإيقاف', subtitle: start),
+              if (end != null) AppListRow(title: 'نهاية الإيقاف', subtitle: end),
+            ],
+          )),
+          const SizedBox(height: AppSpacing.s12),
+          AppSurface(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('الوصول خلال الإيقاف', style: Theme.of(context).textTheme.titleSmall),
+              const AppListRow(
+                leading: Icon(Icons.check_circle_outline),
+                title: 'متاح',
+                subtitle: 'الرئيسية وحسابي',
+              ),
+              const AppListRow(
+                leading: Icon(Icons.lock_outline),
+                title: 'موقوف مؤقتًا',
+                subtitle: 'إعلاناتي والرسائل',
+              ),
+            ],
+          )),
+        ],
+      );
+    }
     final propertyId = data['property_id'];
     final propertyTitle = data['property_title'] as String?;
     final scope = switch (data['scope']) {

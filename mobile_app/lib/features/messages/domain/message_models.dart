@@ -1,12 +1,14 @@
 class MessageInboxPage<T> {
   const MessageInboxPage({required this.items, required this.currentPage,
-    required this.lastPage, required this.total, this.unreadCount});
+    required this.lastPage, required this.total, this.unreadCount,
+    this.activeAccountSuspension = false});
 
   final List<T> items;
   final int currentPage;
   final int lastPage;
   final int total;
   final int? unreadCount;
+  final bool activeAccountSuspension;
   bool get hasMore => currentPage < lastPage;
 }
 

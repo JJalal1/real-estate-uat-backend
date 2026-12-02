@@ -16,6 +16,7 @@ import '../../account/domain/yemen_admin_divisions.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 import '../../admin/presentation/general_manager_finance_screens.dart';
 import '../../broker/data/broker_repository.dart';
+import '../../regions/presentation/governorate_picker.dart';
 import '../../reviews/domain/listing_duplicate_candidate.dart';
 import '../../reviews/presentation/listing_review_workspace_screen.dart';
 import '../data/support_repository.dart';
@@ -42,6 +43,7 @@ class SupportTasksScreen extends ConsumerStatefulWidget {
     this.initialTaskId,
     this.initialAssigneeId,
     this.openConversationFirst = false,
+    this.onSupportConversationClaimed,
     this.title,
   });
 
@@ -55,6 +57,7 @@ class SupportTasksScreen extends ConsumerStatefulWidget {
   final int? initialTaskId;
   final int? initialAssigneeId;
   final bool openConversationFirst;
+  final VoidCallback? onSupportConversationClaimed;
   final String? title;
 
   @override
@@ -399,11 +402,22 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
                   options: const {'urgent': 'عاجل', 'normal': 'عادي', 'low': 'منخفض'},
                   onSelected: (value) => setState(() => _reportPriority = value),
                 ),
-                _reportFilter(
-                  value: _reportGovernorate,
-                  all: 'كل المحافظات',
-                  options: {for (final name in YemenAdminDivisions.governorates) name: name},
-                  onSelected: (value) => setState(() => _reportGovernorate = value),
+                ActionChip(
+                  avatar: const Icon(Icons.expand_more, size: 18),
+                  label: Text(_reportGovernorate ?? 'كل المحافظات'),
+                  onPressed: () async {
+                    final selection = await showGovernoratePicker<String>(
+                      context,
+                      options: {
+                        null: 'كل المحافظات',
+                        for (final name in YemenAdminDivisions.governorates) name: name,
+                      },
+                      value: _reportGovernorate,
+                    );
+                    if (!mounted || selection == null) return;
+                    setState(() => _reportGovernorate = selection.$1);
+                    _load();
+                  },
                 ),
               ]),
             ),
@@ -545,6 +559,9 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
       if (!current()) return;
       _message('تم استلام المهمة.');
       ref.read(supportWorkspaceRevisionProvider.notifier).state++;
+      if (claimed.isAssistantHandoff && claimed.conversationCaseId != null) {
+        widget.onSupportConversationClaimed?.call();
+      }
       await _open(claimed, false);
     } catch (error) {
       if (!current()) return;
@@ -655,6 +672,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
     try {
       final snapshot = await ref.read(supportRepositoryProvider).adminSnapshot(caseId);
       if (!mounted || !scope.isCurrent || snapshot == null) return;
+      ref.read(supportWorkspaceRevisionProvider.notifier).state++;
       final reason = snapshot.details.summary.reasonCode;
       if (snapshot.details.summary.targetType == 'broker_deal_outcome' ||
           reason == 'external_listing_closure' || reason == 'deal_price_confirmation') {
@@ -1227,6 +1245,8 @@ class _TaskCard extends StatelessWidget {
           ])),
           if (isReport && task.priority == 'urgent')
             const AppStatusBadge(label: 'عاجل', tone: AppStatusTone.warning),
+          if (task.isAssistantHandoff && task.priority == 'urgent')
+            const AppStatusBadge(label: 'مهمة جدًا', tone: AppStatusTone.error),
           if (onManage != null && !task.canClaim)
             IconButton(icon: const Icon(Icons.more_vert, size: 18), tooltip: 'خيارات المهمة',
               onPressed: actionPending ? null : onManage),
@@ -1764,7 +1784,6 @@ const _inboxCategories = [
   'report',
   'support_ticket',
   'listing_review',
-  'support_question',
   'payment_review',
   'receivable_followup',
 ];

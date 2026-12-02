@@ -14,15 +14,24 @@ import 'package:real_estate_mobile/features/messages/domain/notification_destina
 import 'package:real_estate_mobile/features/messages/presentation/notifications_screen.dart';
 
 class _Authenticated extends AuthController {
+  _Authenticated({this.suspensionId});
+
+  final int? suspensionId;
+
   @override
-  Future<AuthUser?> build() async => AuthUser.fromJson({'id': 1, 'name': 'حساب اصطناعي', 'account_status': 'active'});
+  Future<AuthUser?> build() async => AuthUser.fromJson({
+    'id': 1, 'name': 'حساب اصطناعي', 'account_status': 'active',
+    'phone_verified_at': '2026-12-01T00:00:00Z',
+    'temporary_account_suspension_id': suspensionId,
+  });
   void logoutLocally() { state = const AsyncData(null); }
 }
 
 class _NotificationsRepository implements MessageRepository {
-  _NotificationsRepository({this.notification});
+  _NotificationsRepository({this.notification, this.activeAccountSuspension = false});
 
   final AppNotificationItem? notification;
+  final bool activeAccountSuspension;
   Object? failure;
   Completer<void>? pending;
   int singleReads = 0;
@@ -35,7 +44,9 @@ class _NotificationsRepository implements MessageRepository {
     listReads++;
     if (pendingList != null) return pendingList!.future;
     final custom = notification;
-    if (custom != null) return read ? const [] : [custom];
+    if (custom != null) {
+      return read && !activeAccountSuspension ? const [] : [read ? custom.withReadReceipt() : custom];
+    }
     return [
         AppNotificationItem(
           id: 1,
@@ -51,8 +62,9 @@ class _NotificationsRepository implements MessageRepository {
   @override
   Future<NotificationPage> notificationsPage({int page = 1, int perPage = 40,
       bool platformHistory = false, bool unreadOnly = false}) async {
-    final rows = (await notifications()).where((item) => !item.isRead).toList(growable: false);
-    return NotificationPage(items: rows, currentPage: page, lastPage: page, total: rows.length);
+    final rows = (await notifications()).where((item) => activeAccountSuspension || !item.isRead).toList(growable: false);
+    return NotificationPage(items: rows, currentPage: page, lastPage: page, total: rows.length,
+      activeAccountSuspension: activeAccountSuspension);
   }
   @override
   Future<void> readNotification(int id) async {
@@ -88,6 +100,10 @@ Future<GoRouter> _mount(
         body: Text('decision-${state.pathParameters['id']}'),
       ),
     ),
+    GoRoute(
+      path: '/support/moderation/:id',
+      builder: (_, state) => Scaffold(body: Text('moderation-${state.pathParameters['id']}')),
+    ),
   ]);
   addTearDown(router.dispose);
   await tester.pumpWidget(ProviderScope(
@@ -104,6 +120,34 @@ void main() {
     requestOptions: RequestOptions(path: '/notifications/1/read'),
     type: DioExceptionType.connectionError,
   );
+
+  testWidgets('temporary suspension shows one account notice and keeps it after reading', (tester) async {
+    final repository = _NotificationsRepository(
+      activeAccountSuspension: true,
+      notification: const AppNotificationItem(
+        id: 8,
+        type: 'support_moderation',
+        title: 'تم إيقاف حسابك مؤقتًا',
+        isRead: false,
+        entityType: 'support_moderation',
+        entityId: 42,
+        data: {'ends_at': '2026-12-03T00:43:00Z'},
+      ),
+    );
+    final router = await _mount(tester, repository, auth: _Authenticated(suspensionId: 42));
+    expect(find.text('إشعارات الحساب'), findsOneWidget);
+    expect(find.text('تم إيقاف حسابك مؤقتًا'), findsOneWidget);
+    expect(find.textContaining('بتوقيت اليمن'), findsOneWidget);
+    expect(find.text('غير المقروءة'), findsNothing);
+    expect(find.text('قراءة الكل'), findsNothing);
+    await tester.tap(find.text('عرض التفاصيل'));
+    await tester.pumpAndSettle();
+    expect(find.text('moderation-42'), findsOneWidget);
+    expect(repository.singleReads, 1);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('تم إيقاف حسابك مؤقتًا'), findsOneWidget);
+  });
 
   testWidgets('publication opens the approved listing by its notification entity', (tester) async {
     final repository = _NotificationsRepository(notification: AppNotificationItem.fromJson({

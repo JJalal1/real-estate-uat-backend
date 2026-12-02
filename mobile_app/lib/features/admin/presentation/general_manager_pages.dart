@@ -14,6 +14,7 @@ import 'general_manager_operations_screen.dart' show openExecutiveRecords;
 import '../../financial/data/financial_repository.dart';
 import '../../financial/domain/financial_models.dart' show financialAmounts;
 import '../../properties/data/property_repository.dart';
+import '../../regions/presentation/governorate_picker.dart';
 import '../data/general_manager_repository.dart';
 import '../domain/general_manager_insights.dart';
 
@@ -452,17 +453,10 @@ class _GeneralManagerPropertyDistributionScreenState
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
-          DropdownButton<int>(
-            isExpanded: true,
+          GovernorateField<int>(
             value: value,
             onChanged: (next) => setState(() => _selection = next ?? _all),
-            items: [
-              for (final option in options.entries)
-                DropdownMenuItem(
-                  value: option.key,
-                  child: Text(option.value, overflow: TextOverflow.ellipsis),
-                ),
-            ],
+            options: options,
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,

@@ -10,11 +10,12 @@ use App\Models\User;
 use App\Services\AccessControlService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Tests\Concerns\OpensConsentedSupportConversation;
 use Tests\TestCase;
 
 class UatAdminSupportWorkspaceApiTest extends TestCase
 {
-    use RefreshDatabase;
+    use OpensConsentedSupportConversation, RefreshDatabase;
 
     public function test_owner_dashboard_safe_settings_and_audit_are_available_without_exposing_secrets(): void
     {
@@ -90,11 +91,7 @@ class UatAdminSupportWorkspaceApiTest extends TestCase
         [$agent,$agentHeaders]=$this->user('workspace-agent@example.test','+967733330002',['support_agent']);
         [$target]=$this->user('workspace-target@example.test','+967733330003');
         [, $requesterHeaders]=$this->user('workspace-requester@example.test','+967733330004');
-        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
-            'channel' => 'human',
-            'body' => 'أريد أكلم موظف. أحتاج مساعدة من فريق الدعم في هذه الحالة.',
-            'client_key' => (string) \Illuminate\Support\Str::uuid(),
-        ])->assertCreated()->json('data.id');
+        $caseId=(int)$this->openConsentedSupportConversation($requesterHeaders, 'أحتاج مساعدة من فريق الدعم في هذه الحالة.')->json('data.id');
 
         $this->withHeaders($agentHeaders)->getJson('/api/admin/support/summary')->assertOk();
         $this->withHeaders($agentHeaders)->getJson('/api/admin/support/worklog')->assertOk();
@@ -112,11 +109,7 @@ class UatAdminSupportWorkspaceApiTest extends TestCase
         [$manager,$managerHeaders]=$this->user('workspace-manager@example.test','+967733330005',['platform_admin']);
         [$agent,$agentHeaders]=$this->user('workspace-agent2@example.test','+967733330006',['support_agent']);
         [, $requesterHeaders]=$this->user('workspace-requester2@example.test','+967733330007');
-        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions', [
-            'channel' => 'human',
-            'body' => 'أريد أكلم موظف. اختبار إسناد التذكرة وإعادة فتحها من مشرف المنصة.',
-            'client_key' => (string) \Illuminate\Support\Str::uuid(),
-        ])->assertCreated()->json('data.id');
+        $caseId=(int)$this->openConsentedSupportConversation($requesterHeaders, 'اختبار إسناد التذكرة وإعادة فتحها من مشرف المنصة.')->json('data.id');
 
         $this->withHeaders($managerHeaders)->putJson('/api/admin/support/cases/'.$caseId.'/assign',['user_id'=>$agent->id])
             ->assertOk()->assertJsonPath('data.assigned_to_user_id',$agent->id);

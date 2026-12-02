@@ -1,10 +1,10 @@
 # بناء عقار للآيفون
 
-يبدأ فرع `apple` من الحفظ `b7382d1` الذي بُني منه أندرويد UAT 1867. الشاشات والخطوط والاتجاه العربي ورحلات الاستخدام تأتي من تطبيق Flutter نفسه. يوفّر مشروع `mobile_app/ios` واجهات iOS للوظائف الأصلية مثل تخزين الجلسة والتصوير والصوت والإشعارات.
+يضم فرع `apple` مصدر أندرويد UAT 1868 عند `16e13f4` لتوحيد الشاشات العربية ورحلات الاستخدام وواجهة الخادم. تشمل المطابقة تحويل محادثة المساعد إلى الدعم بموافقة المستخدم، ومراجعة البلاغات وإشعارات الإيقاف المؤقت، واختيار المحافظة بالبحث. يوفّر مشروع `mobile_app/ios` واجهات iOS للوظائف الأصلية مثل تخزين الجلسة والتصوير والصوت والإشعارات.
 
 ## بناء التحقق
 
-يعمل [مسار GitHub Actions](../.github/workflows/apple-ios.yml) عند الدفع إلى `apple` وعند فتح طلب دمج إليه. يستخدم macOS 26 وFlutter 3.38.10 وأدوات Xcode مع iOS SDK 26 أو أحدث. يراجع ملفات أندرويد ومسار بنائها الموقّع مقابل مرجع 1867، ويبني تطبيق iPhone غير موقّع باستخدام عنوان محجوز للاختبار. يشغّل تحليل Flutter واختبارات الخرائط والتحديث والإشعارات والاتصال الضعيف والصوت. يشغّل أيضًا اختبارات Laravel لمسارات التحديث والروابط والإشعارات لكلتا المنصتين على قاعدة SQLite مؤقتة.
+يعمل [مسار GitHub Actions](../.github/workflows/apple-ios.yml) عند الدفع إلى `apple` وعند فتح طلب دمج إليه. يستخدم macOS 26 وFlutter 3.38.10 وأدوات Xcode مع iOS SDK 26 أو أحدث. يطابق ملفات أندرويد ومسار بنائها الموقّع مع مرجع 1868، ويبني تطبيق iPhone غير موقّع يستهدف خادم الآيفون الاختباري. يشغّل تحليل Flutter واختبارات الخرائط والتحديث والإشعارات والاتصال الضعيف والصوت، إضافة إلى اختبارات اختيار المحافظة وتحويل المحادثة للدعم والبلاغات والإيقاف المؤقت. تتحقق اختبارات Laravel من توافق واجهة الخادم للمنصتين.
 
 Flutter 3.38 يدعم Xcode 26 ويتضمن دعم دورة حياة `UIScene`. يستهدف المشروع iOS 15.5 لأجل اعتماد ML Kit. يتحقق مسار البناء من نسخة الجهاز لأن بعض إصدارات مكتبات ML Kit تحتاج جهاز iPhone لاختبارها على أجهزة Mac بمعالجات Apple Silicon. [إصدار Flutter 3.38](https://flutter.dev/blog/whats-new-in-flutter-3-38) · [متطلبات Apple](https://developer.apple.com/support/upcoming-requirements/) · [متطلبات ML Kit](https://developers.google.com/ml-kit/release-notes/)
 
@@ -12,7 +12,7 @@ Flutter 3.38 يدعم Xcode 26 ويتضمن دعم دورة حياة `UIScene`. 
 
 يشغّل GitHub Actions قاعدة PostgreSQL مع PostGIS مؤقتة، ويطبّق عليها ترحيلات المشروع من الصفر. بعدها يشغّل API محليًا داخل المهمة ويتحقق عبر HTTP من صحة قاعدة البيانات، واستقلال نتيجة التحديث للآيفون، ونتيجة أندرويد الافتراضية، وخلو قائمة روابط Apple حتى ضبط الفريق. هذا الفحص يستخدم قاعدة مستقلة وبيانات اختبار.
 
-للاستضافة المشتركة مع جهاز فعلي، استخدم [تعريف Render للآيفون](../render.apple-uat.yaml) على فرع `apple`. يحتاج خدمة مستقلة ومشروع Supabase جديدًا مع PostGIS وحاوية خاصة باسم `aqer-ios-uat`. مرّر اتصال قاعدة المشروع الجديد ومفتاح التخزين من إعدادات Render، وحدّد `APP_URL` من عنوان HTTPS لخدمة الآيفون. تحقق من عنوان المشروع ومعرّف قاعدة البيانات قبل تشغيل الترحيلات لأول مرة، ثم شغّل الترحيلات على القاعدة الجديدة وحدها. يضبط التعريف النشر التلقائي والترحيلات عند بدء التشغيل على الإيقاف. [تعريفات Render](https://render.com/docs/blueprint-spec) · [إضافة PostGIS في Supabase](https://supabase.com/docs/guides/database/extensions/postgis)
+خادم الآيفون الاختباري يعمل على `https://aqer-ios-uat-api-0f8y.onrender.com` من فرع `apple`. يصف [تعريف Render للآيفون](../render.apple-uat.yaml) بنية البيئة المستقلة مع Supabase وPostGIS وحاوية التخزين الخاصة `aqer-ios-uat`. تُضبط بيانات الاتصال والتخزين في إعدادات خدمة Render. [تعريفات Render](https://render.com/docs/blueprint-spec) · [إضافة PostGIS في Supabase](https://supabase.com/docs/guides/database/extensions/postgis)
 
 سجّل تطبيق iOS في مشروع **Firebase الاختباري** بمعرّف `com.aqer.yemen.ios.uat`. نزّل ملف `GoogleService-Info.plist` للإعداد المحلي، وطابق مشروع Firebase مع `FCM_PROJECT_ID` عند تهيئة الخادم. إذا توفرت فوترة Google Maps في المشروع الاختباري، فعّل **Maps SDK for iOS** وقيّد المفتاح بمعرّف الحزمة وخدمة الخرائط. تسجيل تطبيق Firebase وتجهيز الخرائط ممكنان قبل إضافة مفتاح APNs. [تسجيل iOS في Firebase](https://firebase.google.com/docs/ios/setup) · [تهيئة Maps SDK for iOS](https://developers.google.com/maps/documentation/ios-sdk/config)
 
@@ -35,7 +35,7 @@ python3 scripts/check_ios_google_config.py \
 
    ```xcconfig
    AQER_IOS_BUNDLE_ID = com.aqer.yemen.ios.uat
-   AQER_IOS_ASSOCIATED_DOMAIN = ios-uat.example.com
+   AQER_IOS_ASSOCIATED_DOMAIN = aqer-ios-uat-api-0f8y.onrender.com
    AQER_IOS_MAPS_API_KEY = REPLACE_WITH_IOS_RESTRICTED_KEY
    AQER_IOS_FIREBASE_PLIST = /absolute/path/to/GoogleService-Info.plist
    ```
@@ -46,6 +46,8 @@ python3 scripts/check_ios_google_config.py \
 من مجلد `mobile_app` على Mac مع القيم الخاصة ببيئة UAT:
 
 ```bash
+export AQER_IOS_API_BASE_URL=https://aqer-ios-uat-api-0f8y.onrender.com/api
+export AQER_IOS_SHARE_BASE_URL=https://aqer-ios-uat-api-0f8y.onrender.com
 cp ../docs/ui-transplant-v3/pubspec_overrides.yaml pubspec_overrides.yaml
 flutter pub get
 flutter run -d "$AQER_IOS_DEVICE_ID" \
@@ -74,7 +76,7 @@ flutter build ipa --release \
 
 ## قبول المطابقة على جهازين
 
-قارن iPhone موقّعًا مع أندرويد 1867 باستخدام نفس عينة بيانات UAT والأدوار. سجّل حفظ المصدر ورقم البناء وإصدار النظام لكل جهاز.
+قارن iPhone موقّعًا مع أندرويد 1868 باستخدام نفس عينة بيانات UAT والأدوار. سجّل حفظ المصدر ورقم البناء وإصدار النظام لكل جهاز.
 
 | المسار | التحقق على iPhone |
 | --- | --- |
@@ -83,4 +85,5 @@ flutter build ipa --release \
 | الحساب والعمل دون اتصال | استعادة الجلسة، عزل بيانات الحساب بعد الخروج وتبديل المستخدم، استرجاع مسودة، وانتظار الرسالة في الطابور ثم تسليمها مرة واحدة بعد عودة الاتصال. |
 | الكاميرا والملفات والصوت | التقاط السيلفي بالكاميرا، اختيار الصور والمستند وعرض PDF، طلب إذن الميكروفون، الإملاء العربي والعودة إلى التسجيل عند عدم توفره. |
 | الإشعارات والروابط | رفض الإذن وقبوله وتحديث التسجيل، فتح الإعلان من Safari، ضغط إشعار متعلق بالحساب الحالي، ثم التحقق بعد تسجيل الخروج. تختبر إشعارات APNs على جهاز فعلي لأن iOS قد يؤخّر رسائل الخلفية أو يتجاوزها، خصوصًا بعد إغلاق التطبيق بالسحب. [إشعارات الخلفية](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app) |
+| دعم 1868 | عرض التحويل من المساعد وقبول المستخدم، استلام الموظف للمحادثة الأصلية، مراجعة البلاغات، وعرض إشعار الإيقاف المؤقت ووقته بتوقيت اليمن. |
 | الصلاحيات | النشر والمراجعة والمحادثة والمالية بأدوار المستخدم والدلال والدعم والإدارة، مع مقارنة النتائج والحدود المطبّقة من الخادم. |

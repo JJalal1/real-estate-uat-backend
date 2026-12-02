@@ -105,6 +105,8 @@ class SupportTaskItem {
   final Map<String, dynamic> metadata;
   int? get totalReports => _nullableInt(metadata['total_reports']);
   int? get distinctReporters => _nullableInt(metadata['distinct_reporters']);
+  bool get isAssistantHandoff =>
+      sourceType == 'support_ticket' && metadata['assistant_handoff'] == true;
   bool get awaitingExecutiveDecision =>
       status == 'escalated' && metadata['executive_escalation'] is Map;
 
