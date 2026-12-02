@@ -153,14 +153,28 @@ jobs:
         run: |
           export APP_KEY="base64:$(php -r 'echo base64_encode(str_repeat("x", 32));')"
           export DB_URL='postgresql://postgres.abcdefghijklmnopqrst:fixture%40password@aws-0-eu-central-1.pooler.supabase.com:5432/postgres'
+          php -l app/Support/IosUatDatabaseUrl.php
+          php -l config/database.php
           php -l docker/verify-ios-uat.php
           sh -n docker/uat-entrypoint.sh
           php docker/verify-ios-uat.php
           DB_URL="$DB_URL?sslmode=require" php docker/verify-ios-uat.php
+          raw_password_url="${DB_URL/fixture%40password/fixture#?\/@+%}"
+          DB_URL="$raw_password_url" php docker/verify-ios-uat.php
+          DB_URL="$raw_password_url" php -r '
+              require "vendor/autoload.php";
+              $config = require "config/database.php";
+              $connection = (new Illuminate\Support\ConfigurationUrlParser)->parseConfiguration($config["connections"]["pgsql"]);
+              exit($connection["password"] === "fixture#?/@+%"
+                  && $connection["username"] === "postgres.abcdefghijklmnopqrst"
+                  && $connection["host"] === "aws-0-eu-central-1.pooler.supabase.com"
+                  && $connection["sslmode"] === "require" ? 0 : 1);
+          '
           if DB_URL= php docker/verify-ios-uat.php; then exit 1; fi
           if DB_URL="${DB_URL/abcdefghijklmnopqrst/foreignproject000000}" php docker/verify-ios-uat.php; then exit 1; fi
           if DB_URL="$DB_URL?username=postgres.foreignproject000000" php docker/verify-ios-uat.php; then exit 1; fi
           if DB_URL="$DB_URL?sslmode=require&host=example.invalid" php docker/verify-ios-uat.php; then exit 1; fi
+          if DB_URL="$DB_URL#not-a-password" php docker/verify-ios-uat.php; then exit 1; fi
           if DB_URL="${DB_URL/fixture%40password/%5BYOUR-DATABASE-PASSWORD%5D}" php docker/verify-ios-uat.php; then exit 1; fi
           if SUPABASE_URL=https://foreignproject000000.supabase.co php docker/verify-ios-uat.php; then exit 1; fi
           if APP_KEY=base64:invalid php docker/verify-ios-uat.php; then exit 1; fi

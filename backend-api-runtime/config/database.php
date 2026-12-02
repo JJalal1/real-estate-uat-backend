@@ -1,7 +1,15 @@
 <?php
 
+use App\Support\IosUatDatabaseUrl;
 use Illuminate\Support\Str;
 use Pdo\Mysql;
+
+$iosUatProjectRef = (string) env('AQER_IOS_UAT_SUPABASE_PROJECT_REF', '');
+$postgresUrl = env('DB_URL');
+
+if ($iosUatProjectRef !== '') {
+    $postgresUrl = IosUatDatabaseUrl::normalize((string) $postgresUrl, $iosUatProjectRef);
+}
 
 return [
 
@@ -86,7 +94,7 @@ return [
 
         'pgsql' => [
             'driver' => 'pgsql',
-            'url' => env('DB_URL'),
+            'url' => $postgresUrl,
             'host' => env('DB_HOST', '127.0.0.1'),
             'port' => env('DB_PORT', '5432'),
             'database' => env('DB_DATABASE', 'laravel'),
