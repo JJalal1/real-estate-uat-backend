@@ -167,7 +167,7 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::get('/support/cases/{case}/files/{file}', [SupportController::class, 'fileMine'])->whereNumber('file');
     Route::get('/support/listing-decisions/{property}', [SupportController::class, 'listingDecision']);
     Route::post('/support/listing-decisions/{property}/review', [SupportController::class, 'reviewListingDecision']);
-    Route::get('/support/moderation/{action}', [SupportController::class, 'moderationNotice']);
+    Route::get('/support/moderation/{action}', [SupportController::class, 'moderationNotice'])->name('support.moderation.notice');
     Route::get('/support/publication-holds/{case}', [SupportController::class, 'publicationHold']);
     Route::post('/support/publication-holds/{case}/review', [SupportController::class, 'reviewPublicationHold']);
     Route::get('/support/cases/mine', [SupportController::class, 'mine']);
@@ -215,11 +215,11 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::post('/messages/threads/{thread}/external-call', [MessagingController::class, 'startExternalCall'])->middleware('throttle:12,1');
     Route::post('/messages/threads/{thread}/read', [MessagingController::class, 'markRead']);
     Route::post('/messages/threads/{thread}/report', [MessagingController::class, 'report'])->middleware('throttle:10,1,content-report');
-    Route::get('/notifications', [NotificationController::class, 'index']);
-    Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
-    Route::post('/notifications/read-all', [NotificationController::class, 'readAll']);
-    Route::post('/notifications/history/read-all', [NotificationController::class, 'readAllHistory']);
-    Route::post('/notifications/{notification}/read', [NotificationController::class, 'read']);
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount'])->name('notifications.unread-count');
+    Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::post('/notifications/history/read-all', [NotificationController::class, 'readAllHistory'])->name('notifications.history.read-all');
+    Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
     Route::post('/push/devices', [\App\Http\Controllers\Api\PushDeviceController::class, 'store'])->middleware('throttle:20,1,push-device-register');
     Route::delete('/push/devices', [\App\Http\Controllers\Api\PushDeviceController::class, 'destroy'])->middleware('throttle:20,1,push-device-remove');
 

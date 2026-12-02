@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\ConversationReport;
+use App\Models\ListingComment;
 use App\Models\Property;
 use App\Models\Role;
 use App\Models\SupportCase;
@@ -10,7 +11,9 @@ use App\Models\SupportModerationAction;
 use App\Models\SupportTask;
 use App\Models\SupportTaskEvent;
 use App\Models\User;
+use App\Models\UserNotification;
 use App\Services\ApiTokenService;
+use App\Services\UserNotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -143,6 +146,7 @@ class UnifiedSupportReportsApiTest extends TestCase
         $this->postJson("$base/report-decision", $ban, $manager)->assertOk();
         $this->postJson("$base/report-decision", $ban, $manager)->assertOk();
         $this->assertSame(2, SupportModerationAction::query()->where('property_id', $one->id)->count());
+        $previous = app(UserNotificationService::class)->create($owner->id, 'listing_approved', 'إشعار قبل الإيقاف');
         $end = now()->addHour();
         $this->postJson("$base/report-decision", $this->decision('suspend_account', ['expires_at' => $end->toIso8601String()]), $manager)->assertOk();
         $this->getJson('/api/support/cases/mine', $ownerHeaders)->assertForbidden()
@@ -150,7 +154,13 @@ class UnifiedSupportReportsApiTest extends TestCase
         $this->postJson('/api/auth/login', ['login' => $owner->email, 'password' => 'Synthetic-passphrase-35'])
             ->assertForbidden()->assertJsonPath('code', 'ACCOUNT_MODERATED');
         $this->getJson("/api/properties/{$two->id}")->assertNotFound();
+        $this->getJson('/api/notifications?platform_history=1', $ownerHeaders)
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('meta.active_account_suspension', true);
         $this->travel(61)->minutes();
+        $this->getJson('/api/notifications?platform_history=1', $ownerHeaders)->assertOk()
+            ->assertJsonFragment(['id' => $previous->id, 'title' => 'إشعار قبل الإيقاف'])
+            ->assertJsonMissingPath('meta.active_account_suspension');
+        $this->assertNull($previous->fresh()->read_at);
         $this->getJson("/api/properties/{$two->id}")->assertOk();
         $this->getJson("/api/properties/{$one->id}")->assertNotFound();
         $this->getJson("/api/properties/{$sold->id}")->assertNotFound();
@@ -276,13 +286,33 @@ class UnifiedSupportReportsApiTest extends TestCase
             }
         }
         $this->report('advertiser', $owner->id, $reporters[0]);
+        $this->postJson('/api/reports', $this->reportBody('advertiser', $owner->id) + ['property_id' => $listing->id], $reporters[1])
+            ->assertCreated();
+        $comment = ListingComment::query()->create([
+            'property_id' => $listing->id, 'author_user_id' => $owner->id,
+            'author_name_snapshot' => $owner->name, 'status' => 'visible', 'body' => 'تعليق للاختبار',
+        ]);
+        $this->report('comment', $comment->id, $reporters[0]);
         $task = SupportTask::query()->where('source_type', 'report')->sole();
         $base = "/api/admin/workspace/tasks/{$task->id}";
         $this->postJson("$base/claim", [], $staff)->assertOk();
         $this->getJson("$base/reports?type=advertiser", $staff)->assertOk()
-            ->assertJsonPath('data.total_reports', 31)->assertJsonPath('data.distinct_reporters', 6)
-            ->assertJsonPath('data.filtered_total', 1)->assertJsonPath('data.last_page', 1)
-            ->assertJsonCount(1, 'data.reports')->assertJsonPath('data.reports.0.type', 'advertiser');
+            ->assertJsonPath('data.total_reports', 33)->assertJsonPath('data.distinct_reporters', 6)
+            ->assertJsonPath('data.filtered_total', 2)->assertJsonPath('data.last_page', 1)
+            ->assertJsonCount(2, 'data.reports')->assertJsonPath('data.reports.0.type', 'advertiser');
+        $this->getJson("$base/reports?type=feedback", $staff)->assertOk()
+            ->assertJsonPath('data.total_reports', 33)->assertJsonPath('data.distinct_reporters', 6)
+            ->assertJsonPath('data.report_counts.listing', 30)->assertJsonPath('data.report_counts.feedback', 2)
+            ->assertJsonPath('data.filtered_total', 2)->assertJsonCount(2, 'data.reports')
+            ->assertJsonPath('data.reports.0.type', 'advertiser')
+            ->assertJsonPath('data.reports.0.context_property_id', $listing->id)
+            ->assertJsonPath('data.reports.1.type', 'comment');
+
+        $listing->delete();
+        $this->getJson("$base/reports?type=feedback", $staff)->assertOk()
+            ->assertJsonPath('data.report_counts.feedback', 2)
+            ->assertJsonPath('data.reports.0.context_property_id', $listing->id)
+            ->assertJsonPath('data.reports.0.property', null);
     }
 
     public function test_selected_message_evidence_keeps_the_original_listing_and_stops_after_review_closes(): void
@@ -365,6 +395,8 @@ class UnifiedSupportReportsApiTest extends TestCase
     public function test_claimed_agent_can_restrict_an_account_but_other_staff_cannot_and_reasons_are_private(): void
     {
         [$advertiser, $owner] = $this->account();
+        $notifications = app(UserNotificationService::class);
+        $previous = $notifications->create($advertiser->id, 'listing_approved', 'إشعار سابق');
         [, $staff] = $this->account('support_agent');
         [, $otherStaff] = $this->account('support_agent');
         $listing = $this->listing($advertiser);
@@ -379,11 +411,41 @@ class UnifiedSupportReportsApiTest extends TestCase
         $this->postJson("$url/claim", [], $staff)->assertOk();
         $this->postJson("$url/report-decision", $decision, $otherStaff)->assertConflict();
         $this->postJson("$url/report-decision", $decision, $staff)->assertOk();
-        $actionId = SupportModerationAction::query()->sole()->id;
+        $action = SupportModerationAction::query()->sole();
+        $actionId = $action->id;
+        $notice = UserNotification::query()->where('entity_type', 'support_moderation')->where('entity_id', $actionId)->sole();
         $this->getJson("/api/support/moderation/$actionId", $otherStaff)->assertNotFound();
-        $this->getJson('/api/auth/me', $owner)->assertForbidden()
-            ->assertJsonPath('reason', $decision['reason']);
+        $this->getJson('/api/auth/me', $owner)->assertOk()
+            ->assertJsonPath('data.user.temporary_account_suspension_id', $actionId)
+            ->assertJsonMissingPath('reason');
+        $this->getJson('/api/messages/threads', $owner)->assertForbidden()->assertJsonPath('code', 'ACCOUNT_MODERATED');
+        $this->getJson('/api/properties/mine/list', $owner)->assertForbidden()->assertJsonPath('code', 'ACCOUNT_MODERATED');
         $this->getJson("/api/properties/{$listing->id}")->assertNotFound()->assertJsonMissingPath('reason');
+
+        $this->getJson('/api/notifications?platform_history=1', $owner)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $notice->id)->assertJsonPath('data.0.title', 'تم إيقاف حسابك مؤقتًا')
+            ->assertJsonPath('data.0.data.ends_at', $action->expires_at->toIso8601String())
+            ->assertJsonPath('meta.active_account_suspension', true)->assertJsonPath('meta.unread_count', 1);
+        $this->getJson('/api/notifications/unread-count', $owner)->assertOk()->assertJsonPath('data.count', 1);
+        $this->assertFalse($notifications->mayDeliver($previous));
+        $this->assertTrue($notifications->mayDeliver($notice));
+        $this->postJson("/api/notifications/{$previous->id}/read", [], $owner)->assertNotFound();
+        $this->postJson('/api/notifications/read-all', [], $owner)->assertOk()->assertJsonPath('data.updated', 1);
+        $this->postJson('/api/notifications/history/read-all', [], $owner)->assertOk()->assertJsonPath('data.updated', 0);
+        $this->getJson('/api/notifications?platform_history=1&unread_only=1', $owner)
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('meta.unread_count', 0);
+        $this->getJson("/api/support/moderation/$actionId", $owner)->assertOk()
+            ->assertJsonPath('data.active_account_suspension', true)
+            ->assertJsonPath('data.started_at', $action->created_at->toIso8601String())
+            ->assertJsonPath('data.ends_at', $action->expires_at->toIso8601String())
+            ->assertJsonPath('data.reason', $decision['reason']);
+
+        $this->postJson("$url/report-decision", $this->decision('lift', ['moderation_id' => $actionId]), $staff)->assertOk();
+        $this->getJson('/api/auth/me', $owner)->assertOk()->assertJsonPath('data.user.temporary_account_suspension_id', null);
+        $this->getJson('/api/notifications?platform_history=1', $owner)
+            ->assertOk()->assertJsonFragment(['id' => $previous->id, 'title' => 'إشعار سابق'])
+            ->assertJsonMissingPath('meta.active_account_suspension');
+        $this->assertNull($previous->fresh()->read_at);
     }
 
     public function test_ai_reads_a_support_screenshot_and_keeps_it_on_handoff(): void
@@ -406,10 +468,12 @@ class UnifiedSupportReportsApiTest extends TestCase
             ->json('data.id');
         Http::assertSent(fn ($http) => data_get($http->data(), 'contents.0.parts.1.inlineData.mimeType') === 'image/jpeg');
         $this->assertDatabaseMissing('support_tasks', ['source_type' => 'support_ticket', 'source_id' => $caseId]);
-        $this->postJson("/api/support/cases/$caseId/messages", ['body' => 'ما انحلت المشكلة'], $headers)
-            ->assertOk()->assertJsonPath('data.channel', 'human')
+        $offered = $this->postJson("/api/support/cases/$caseId/messages", ['body' => 'حسابي موقوف وما انحلت المشكلة'], $headers)
+            ->assertOk()->assertJsonPath('data.channel', 'assistant')->assertJsonPath('data.assistant_handoff_state', 'offered')
             ->assertJsonCount(1, 'data.messages.0.attachments')->assertJsonCount(4, 'data.messages');
-        $this->postJson("/api/support/cases/$caseId/handoff", [], $headers)->assertOk()->assertJsonCount(4, 'data.messages');
+        $this->postJson("/api/support/cases/$caseId/handoff", [
+            'offer_message_id' => $offered->json('data.assistant_handoff_offer_message_id'), 'accepted' => true,
+        ], $headers)->assertOk()->assertJsonCount(5, 'data.messages')->assertJsonCount(1, 'data.messages.0.attachments');
         $this->assertSame(1, SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $caseId)->count());
     }
 

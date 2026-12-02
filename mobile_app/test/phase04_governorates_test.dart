@@ -8,6 +8,7 @@ import 'package:real_estate_mobile/features/discovery/data/discovery_location.da
 import 'package:real_estate_mobile/features/discovery/data/marketplace_repository.dart';
 import 'package:real_estate_mobile/features/discovery/domain/smart_search_filters.dart';
 import 'package:real_estate_mobile/features/discovery/presentation/marketplace_home_screen.dart';
+import 'package:real_estate_mobile/features/regions/presentation/governorate_picker.dart';
 
 class _Store extends DiscoveryLocationStore {
   DiscoveryLocationPreferences saved = const DiscoveryLocationPreferences();
@@ -59,11 +60,17 @@ void main() {
   });
 
   test('manual selection wins over a delayed server classification and GPS stays out of preferences', () async {
-    final store = _Store(), access = _Access(), response = Completer<HomeLocation>();
+    final store = _Store()
+      ..saved = const DiscoveryLocationPreferences(permissionResolved: true);
+    final access = _Access(), response = Completer<HomeLocation>();
+    final classificationStarted = Completer<void>();
     var state = const HomeLocation();
-    final coordinator = DiscoveryLocationCoordinator(store, access, () => state, (value) => state = value, resolve: (_) => response.future);
+    final coordinator = DiscoveryLocationCoordinator(store, access, () => state, (value) => state = value, resolve: (_) {
+      classificationStarted.complete();
+      return response.future;
+    });
     await coordinator.initialize(); final request = coordinator.useDevice();
-    await Future<void>.delayed(Duration.zero);
+    await classificationStarted.future;
     const manual = HomeLocation(latitude: 16.1, longitude: 52.2, governorate: 'المهرة', governorateCode: 'AL_MAHRAH', label: 'المهرة', manual: true);
     await coordinator.selectManual(manual);
     response.complete(const HomeLocation(latitude: 13.9667, longitude: 44.1833, governorate: 'إب', governorateCode: 'IBB', device: true));
@@ -105,9 +112,46 @@ void main() {
       body: TextButton(onPressed: () async { selected = await showModalBottomSheet<HomeLocation>(context: context, builder: (_) => const MarketplaceLocationSheet()); }, child: const Text('المحافظات')))))));
     await tester.tap(find.text('المحافظات')); await tester.pumpAndSettle();
     expect(find.text('أمانة العاصمة'), findsOneWidget); expect(find.text('صنعاء'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('governorate-search')), 'سقطري');
+    await tester.pumpAndSettle();
     final last = find.byKey(const ValueKey('home-governorate-SOCOTRA'));
-    await tester.scrollUntilVisible(last, 250); await tester.tap(last); await tester.pumpAndSettle();
+    await tester.tap(last);
+    await tester.pumpAndSettle();
+    expect(selected, isNull);
+    await tester.tap(find.byKey(const ValueKey('governorate-apply')));
+    await tester.pumpAndSettle();
     expect(selected?.governorate, 'أرخبيل سقطرى'); expect(selected?.governorateCode, 'SOCOTRA'); expect(selected?.manual, isTrue);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('filter stages a cleared governorate until applied', (tester) async {
+    final changes = <int?>[];
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: GovernorateField<int>(
+      value: 2,
+      options: const {null: 'كل المحافظات', 2: 'عدن', 3: 'إب'},
+      onChanged: changes.add,
+    ))));
+    final apply = find.byKey(const ValueKey('governorate-apply'));
+    final all = find.byKey(const ValueKey('governorate-option-all'));
+    final aden = find.byKey(const ValueKey('governorate-option-2'));
+
+    await tester.tap(find.text('عدن'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListTile>(aden).selected, isTrue);
+    await tester.tap(all);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListTile>(all).selected, isTrue);
+    expect(changes, isEmpty);
+    await tester.tap(find.byTooltip('إغلاق'));
+    await tester.pumpAndSettle();
+    expect(changes, isEmpty);
+
+    await tester.tap(find.text('عدن'));
+    await tester.pumpAndSettle();
+    await tester.tap(all);
+    await tester.pumpAndSettle();
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    expect(changes, [null]);
   });
 }

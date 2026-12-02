@@ -594,12 +594,14 @@ class AppAppBar extends StatelessWidget implements PreferredSizeWidget {
 }
 
 class AppNavDestination {
-  const AppNavDestination({required this.label, required this.icon, this.decorateIcon, this.unreadCount = 0});
+  const AppNavDestination({required this.label, required this.icon, this.decorateIcon,
+    this.unreadCount = 0, this.unreadNoun = 'رسالة غير مقروءة'});
 
   final String label;
   final IconData icon;
   final Widget Function(Widget icon)? decorateIcon;
   final int unreadCount;
+  final String unreadNoun;
 }
 
 class AppNavigationBar extends StatelessWidget {
@@ -651,7 +653,7 @@ class AppNavigationBar extends StatelessWidget {
       final color = active ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant;
       final icon = _icon(context, item, active, color, 24.rw(context));
       final semanticsLabel = item.unreadCount > 0
-          ? '${item.label}، ${arabicDigits(item.unreadCount.toString())} رسالة غير مقروءة'
+          ? '${item.label}، ${arabicDigits(item.unreadCount.toString())} ${item.unreadNoun}'
           : item.label;
       items.add(Expanded(
         child: Semantics(button: true, selected: active, label: semanticsLabel, excludeSemantics: true,

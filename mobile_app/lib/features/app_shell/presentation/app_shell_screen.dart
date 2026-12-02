@@ -28,6 +28,7 @@ import '../../broker/presentation/broker_workspaces.dart';
 import '../../discovery/presentation/marketplace_search_panel.dart';
 import '../../discovery/presentation/smart_search_assistant.dart';
 import 'listing_creation_menu.dart';
+import '../../support/data/support_workspace_repository.dart';
 import '../../support/presentation/support_tasks_screen.dart';
 import '../../support/presentation/support_staff_messages.dart';
 import '../../support/presentation/support_map_screen.dart';
@@ -44,8 +45,6 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
   int _index = 0;
   bool _exitDialogOpen = false, _createMenuOpen = false, _openingEditor = false;
   String? _lastMode;
-  String? _workspaceActor;
-  bool _personalWorkspace = false;
   final Set<int> _visitedIndices = <int>{0};
 
   Timer? _marketTimer;
@@ -81,8 +80,14 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
   Future<void> _checkMarket() async {
     if (_checkingMarket || !mounted) return;
     final user = ref.read(authControllerProvider).asData?.value;
-    if (user != null) ref.invalidate(supportUnreadPageProvider);
     final mode = _modeFor(user);
+    if (mode == 'agent' && user != null) {
+      ref.invalidate(supportNavigationCountsProvider(
+        (user.id, Stage6SecureSessionStore.instance.sessionEpoch),
+      ));
+      return;
+    }
+    if (user != null) ref.invalidate(supportUnreadPageProvider);
     if (!const {'anonymous', 'regular', 'advertiser', 'broker', 'platform'}.contains(mode)) return;
     _checkingMarket = true;
     try {
@@ -183,32 +188,18 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authControllerProvider).asData?.value;
-    final actorKey = '${user?.id ?? 'guest'}:${Stage6SecureSessionStore.instance.sessionEpoch}';
-    if (_workspaceActor != actorKey) {
-      _workspaceActor = actorKey;
-      _personalWorkspace = false;
-    }
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    final actorKey = '${user?.id ?? 'guest'}:$epoch';
     final mode = _modeFor(user);
-    final supportAccount = user != null &&
-        !user.isPlatformOwner && !user.hasRole('super_admin') &&
-        user.hasRole('support_agent');
-    final account = supportAccount
-        ? AccountScreen(
-            personalWorkspace: _personalWorkspace,
-            workspaceActionLabel: _personalWorkspace
-                ? 'العودة إلى الدعم'
-                : 'الدخول كمستخدم',
-            onWorkspaceAction: () => setState(() {
-              _personalWorkspace = !_personalWorkspace;
-            }),
-          )
-        : const AccountScreen();
-    final shell = _shellFor(mode, account);
+    final shell = _shellFor(mode);
     final unreadCount = shell.items.any((item) => item.showsUnreadMessages)
         ? ref.watch(messageUnreadCountProvider)
         : 0;
+    final supportCounts = mode == 'agent' && user != null
+        ? ref.watch(supportNavigationCountsProvider((user.id, epoch))).valueOrNull
+        : null;
 
-    final accountScope = '$mode:$actorKey:$_personalWorkspace';
+    final accountScope = '$mode:$actorKey';
     if (_lastMode != accountScope) {
       _lastMode = accountScope;
       _index = 0;
@@ -263,14 +254,28 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
             ]),
             bottomNavigationBar: AppNavigationBar(
               destinations: shell.items
-                  .map((item) => AppNavDestination(
-                    label: item.label,
-                    icon: item.icon,
-                    unreadCount: item.showsUnreadMessages ? unreadCount : 0,
-                    decorateIcon: item.showsUnreadMessages
-                        ? (icon) => MessageUnreadBadge(child: icon)
-                        : null,
-                  ))
+                  .map((item) {
+                    final supportBadge = item.supportBadge;
+                    final staffCount = switch (supportBadge) {
+                      _SupportBadge.inbox => supportCounts?.inbox ?? 0,
+                      _SupportBadge.messages => supportCounts?.unreadConversations ?? 0,
+                      null => 0,
+                    };
+                    return AppNavDestination(
+                      label: item.label,
+                      icon: item.icon,
+                      unreadCount: item.showsUnreadMessages ? unreadCount : staffCount,
+                      unreadNoun: supportBadge?.noun ?? 'رسالة غير مقروءة',
+                      decorateIcon: item.showsUnreadMessages
+                          ? (icon) => MessageUnreadBadge(child: icon)
+                          : supportBadge == null ? null : (icon) => InboxCountBadge(
+                              count: staffCount,
+                              noun: supportBadge.noun,
+                              badgeKey: ValueKey('support-${supportBadge.name}-count'),
+                              child: icon,
+                            ),
+                    );
+                  })
                   .toList(growable: false),
               selectedIndex: _index,
               onSelected: _selectTab,
@@ -291,16 +296,15 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
     if (user.isPlatformOwner == true || roles.contains('super_admin')) {
       return 'platform';
     }
-    if (!_personalWorkspace) {
-      if (roles.contains('support_agent')) return 'agent';
-    }
+    if (roles.contains('support_agent')) return 'agent';
     if (user.hasMarketplaceProfessionalProfile == true) {
       return user.isBroker == true ? 'broker' : 'advertiser';
     }
     return 'regular';
   }
 
-  _ShellData _shellFor(String mode, AccountScreen account) {
+  _ShellData _shellFor(String mode) {
+    const account = AccountScreen();
     switch (mode) {
       case 'broker':
         return _ShellData(pages: [
@@ -318,16 +322,20 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
         return _ShellData(
           pages: [
             const SupportAgentHomeScreen(),
-            const SupportTasksScreen(initialScope: 'inbox', title: 'الوارد'),
+            SupportTasksScreen(
+              initialScope: 'inbox',
+              title: 'الوارد',
+              onSupportConversationClaimed: () => _selectTab(3),
+            ),
             const SupportMapScreen(),
             const SupportMessagesScreen(),
             account,
           ],
           items: const [
             _NavItemData(label: 'لوحة الدعم', icon: Icons.dashboard_outlined),
-            _NavItemData(label: 'الوارد', icon: Icons.inbox_outlined),
+            _NavItemData(label: 'الوارد', icon: Icons.inbox_outlined, supportBadge: _SupportBadge.inbox),
             _NavItemData(label: 'الخريطة', icon: Icons.map_outlined),
-            _NavItemData(label: 'الرسائل', icon: Icons.chat_bubble_outline),
+            _NavItemData(label: 'الرسائل', icon: Icons.chat_bubble_outline, supportBadge: _SupportBadge.messages),
             _NavItemData(label: 'حسابي', icon: Icons.account_circle_outlined),
           ],
         );
@@ -384,8 +392,18 @@ class _ShellData {
 }
 
 class _NavItemData {
-  const _NavItemData({required this.label, required this.icon, this.showsUnreadMessages = false});
+  const _NavItemData({required this.label, required this.icon, this.showsUnreadMessages = false,
+    this.supportBadge});
   final String label;
   final IconData icon;
   final bool showsUnreadMessages;
+  final _SupportBadge? supportBadge;
+}
+
+enum _SupportBadge {
+  inbox('مهمة بانتظار الاستلام'),
+  messages('محادثة دعم غير مقروءة');
+
+  const _SupportBadge(this.noun);
+  final String noun;
 }

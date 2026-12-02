@@ -71,6 +71,9 @@ void main() {
       expect(find.text('استخدم موقعي'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('home-governorate-DHAMAR')));
       await tester.pumpAndSettle();
+      expect(find.text('أين تبحث؟'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('governorate-apply')));
+      await tester.pumpAndSettle();
       expect(scope.read(homeLocationProvider).governorateCode, 'DHAMAR');
       expect(store.value.manual?.governorateCode, 'DHAMAR');
       expect(find.text('أين تبحث؟'), findsNothing);

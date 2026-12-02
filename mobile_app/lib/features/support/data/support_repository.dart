@@ -43,6 +43,21 @@ class SupportRepository {
       _casePage('/support/cases/mine', page: page, perPage: perPage, maxPerPage: 50,
           filters: const {'view': 'conversations'});
 
+  Future<SupportCaseSummary?> activeAssistantConversation() async {
+    final result = await _casePage('/support/cases/mine',
+        page: 1, perPage: 1, maxPerPage: 50,
+        filters: const {'view': 'assistant'});
+    final candidate = result.items.firstOrNull;
+    // Older servers ignore the view flag and can return an unrelated support case.
+    return candidate != null &&
+            candidate.kind == 'support_ticket' &&
+            candidate.targetType == null &&
+            candidate.reasonCode == 'other' &&
+            !candidate.isClosed
+        ? candidate
+        : null;
+  }
+
   Future<SupportCaseDetails> details(int caseId) async {
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final response = await _dio.get<Map<String, dynamic>>(
@@ -77,8 +92,15 @@ class SupportRepository {
       _casePost('/support/cases/$caseId/assistant-reply',
           data: {'message_id': messageId});
 
-  Future<SupportCaseDetails> handoff(int caseId) =>
-      _casePost('/support/cases/$caseId/handoff');
+  Future<SupportCaseDetails> answerHandoffOffer(
+    int caseId, {
+    required int offerMessageId,
+    required bool accepted,
+  }) =>
+      _casePost('/support/cases/$caseId/handoff', data: {
+        'offer_message_id': offerMessageId,
+        'accepted': accepted,
+      });
 
 
   Future<SupportCaseDetails> reviewListingDecision(

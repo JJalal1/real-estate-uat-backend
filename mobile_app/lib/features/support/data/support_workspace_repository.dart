@@ -5,6 +5,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/data/auth_repository.dart';
+import '../../messages/data/unread_inbox_repository.dart';
 import '../domain/support_workspace_models.dart';
 
 final supportWorkspaceRepositoryProvider =
@@ -17,6 +18,13 @@ final supportWorkspaceRepositoryProvider =
 });
 
 final supportWorkspaceRevisionProvider = StateProvider<int>((_) => 0);
+
+final supportNavigationCountsProvider = FutureProvider.autoDispose.family<
+    ({int inbox, int unreadConversations}), (int, int)>((ref, _) {
+  ref.watch(supportWorkspaceRevisionProvider);
+  ref.watch(unreadInboxRevisionProvider);
+  return ref.watch(supportWorkspaceRepositoryProvider).navigationCounts();
+});
 
 class SupportWorkspaceRepository {
   SupportWorkspaceRepository(this._dio, this._auth,
@@ -67,6 +75,16 @@ class SupportWorkspaceRepository {
 
   Future<SupportWorkspaceDashboard> agentDashboard() =>
       _dashboard(actingAsAgent: true);
+
+  Future<({int inbox, int unreadConversations})> navigationCounts() async {
+    final data = await _workspaceData('GET', '/admin/workspace/dashboard',
+        query: {'workspace_v2': 1, 'navigation_counts_only': 1});
+    if (data is! Map) throw StateError('Invalid workspace counts response.');
+    return (
+      inbox: _intValue(data['inbox_new']),
+      unreadConversations: _intValue(data['unread_support_conversations']),
+    );
+  }
 
   Future<SupportWorkspaceDashboard> _dashboard({bool actingAsAgent = false}) async {
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;

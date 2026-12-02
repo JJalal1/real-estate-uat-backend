@@ -81,14 +81,22 @@ class _Tasks implements SupportWorkspaceRepository {
     return {
     'target': {'id': 99, 'name': 'Synthetic reported account', 'status': 'active'},
     'total_reports': 6, 'distinct_reporters': 6, 'last_page': 1,
+    'report_counts': {'listing': 4, 'feedback': 2},
     'filtered_total': type == null ? 6 : 1,
     'status': completed ? 'rejected' : 'in_progress',
     'permissions': {'decide': !completed, 'contact': !completed, 'listing': true, 'account': true},
     'reports': [
-      {'id': 9, 'reporter_id': 26, 'reporter_name': 'Synthetic reporter',
-        'type': 'listing', 'reason': 'fraud', 'details': 'Synthetic listing evidence',
-        'property': {'id': 103, 'title': 'Synthetic listed property', 'belongs_to_target': true},
-        'files': <Object>[]},
+      if (type != 'feedback')
+        {'id': 9, 'reporter_id': 26, 'reporter_name': 'Synthetic reporter',
+          'type': 'listing', 'reason': 'fraud', 'details': 'Synthetic listing evidence',
+          'property': {'id': 103, 'title': 'Synthetic listed property', 'belongs_to_target': true},
+          'files': <Object>[]},
+      if (type != 'listing')
+        {'id': 10, 'reporter_id': 27, 'reporter_name': 'Synthetic feedback reporter',
+          'type': 'advertiser', 'context_property_id': 103, 'reason': 'abuse',
+          'details': 'Synthetic account evidence',
+          'property': {'id': 103, 'title': 'Synthetic listed property', 'belongs_to_target': true},
+          'files': <Object>[]},
     ],
     'actions': <Object>[],
     };
@@ -174,6 +182,25 @@ void main() {
     expect(tasks.reportQueries, [(1, null), (1, 'listing')]);
     expect(find.text('نتائج التصفية · ١'), findsOneWidget);
     expect(find.text('٦ بلاغات من ٦ حسابات مختلفة'), findsOneWidget);
+    expect(find.text('Synthetic listing evidence'), findsNothing);
+    await tester.tap(find.widgetWithText(ListTile, 'احتيال'));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic listing evidence'), findsOneWidget);
+    expect(find.text('فتح الإعلان المبلّغ عنه'), findsOneWidget);
+    expect(find.text('فتح ملف المستخدم'), findsNothing);
+    await tester.tap(find.widgetWithText(TextButton, 'إغلاق'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'التعليقات والتقييمات'));
+    await tester.pumpAndSettle();
+    expect(tasks.reportQueries, [(1, null), (1, 'listing'), (1, 'feedback')]);
+    expect(find.widgetWithText(ChoiceChip, 'محادثات'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, 'الحساب'), findsNothing);
+    await tester.tap(find.widgetWithText(ListTile, 'إساءة'));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic account evidence'), findsOneWidget);
+    expect(find.text('فتح ملف المستخدم'), findsOneWidget);
+    expect(find.text('فتح الإعلان المرتبط'), findsOneWidget);
+    expect(find.text('إيقاف الإعلان مؤقتًا'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

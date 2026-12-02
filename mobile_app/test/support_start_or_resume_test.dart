@@ -146,7 +146,7 @@ class _SupportApi {
 
 Future<void> _openSupport(
     WidgetTester tester, _SupportApi api, _Drafts drafts, {
-    String initialLocation = '/support',
+    String initialLocation = '/support?view=cases',
 }) async {
   final router = GoRouter(initialLocation: initialLocation, routes: [
     GoRoute(
@@ -182,7 +182,6 @@ Future<void> _openSupport(
     container: container,
     child: MaterialApp.router(routerConfig: router),
   ));
-  if (initialLocation == '/support') await tester.tap(find.text('سجل المحادثات'));
   await tester.pumpAndSettle();
 }
 
@@ -287,7 +286,7 @@ void main() {
     await _tap(tester, find.byTooltip('Back'));
 
     await _tap(tester, find.text('محادثة جديدة'));
-    expect(find.text('مع المساعد الذكي'), findsOneWidget);
+    expect(find.text('المساعد الذكي'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'مسودة أُغلقت قبل الإرسال');
     await _tap(tester, find.byTooltip('Back'));
     expect(api.sends, hasLength(1));
@@ -368,12 +367,8 @@ void main() {
     expect(find.text('المساعد يكتب…'), findsOneWidget);
     expect(api.sends.last.path, '/support/cases/42/assistant-reply');
     expect(api.sends.last.data, {'message_id': 42});
-    expect(
-      tester.widget<TextButton>(
-        find.widgetWithText(TextButton, 'تواصل مع موظف الدعم'),
-      ).onPressed,
-      isNotNull,
-    );
+    expect(find.text('تواصل مع موظف الدعم'), findsNothing);
+    expect(find.text('أوافق على التحويل'), findsNothing);
 
     reply.complete({
       'data': {
@@ -469,56 +464,120 @@ void main() {
     expect(api.sends.last.data, {'message_id': 42});
   });
 
-  testWidgets('staff handoff supersedes a late assistant response',
+  testWidgets('consent queues the same support case and it resumes after claim',
       (tester) async {
     const firstQuestion = 'أحتاج مساعدة في الإعلان';
-    const followup = 'هذا توضيح للموظف';
-    final reply = Completer<Map<String, dynamic>>();
-    final accepted = {
+    const offerText = 'تحتاج المشكلة إلى مراجعة عاجلة. هل ترغب في التحويل؟';
+    const followup = 'جرّبت الخطوات وما زالت المشكلة مستمرة';
+    const waitingReply = 'أضيف توضيحًا وأنا بانتظار الموظف';
+    final offered = {
       ..._conversation(42, 'محادثة الدعم', firstQuestion),
       'channel': 'assistant',
-      'assistant_pending_message_id': 42,
+      'reason_code': 'other',
+      'assistant_handoff_state': 'offered',
+      'assistant_handoff_offer_message_id': 43,
+      'messages': [
+        {'id': 42, 'actor_role': 'requester', 'body': firstQuestion},
+        {'id': 43, 'actor_role': 'assistant', 'body': offerText},
+      ],
     };
-    final handedOff = {
-      ...accepted,
+    final secondOffer = {
+      ...offered,
+      'assistant_handoff_offer_message_id': 45,
+      'messages': [
+        ...(offered['messages'] as List),
+        {'id': 44, 'actor_role': 'requester', 'body': followup},
+        {'id': 45, 'actor_role': 'assistant', 'body': 'هل ترغب الآن في التحويل؟'},
+      ],
+    };
+    final waiting = {
+      ...secondOffer,
       'channel': 'human',
-      'assistant_pending_message_id': null,
+      'assistant_handoff_state': 'waiting',
+      'assistant_handoff_offer_message_id': null,
     };
-    final api = _SupportApi(respond: (request) => switch (request.path) {
-          '/support/interactions' => {'data': accepted},
-          '/support/cases/42/assistant-reply' => reply.future,
-          '/support/cases/42/handoff' => {'data': handedOff},
-          '/support/cases/42/messages' => {
-              'data': {
-                ...handedOff,
-                'messages': [
-                  ...(handedOff['messages'] as List),
-                  {'id': 43, 'actor_role': 'requester', 'body': followup},
-                ],
-              },
-            },
-          _ => null,
-        });
-    await _openSupport(tester, api, _Drafts());
-    await _tap(tester, find.text('محادثة جديدة'));
-    await tester.enterText(find.byType(TextField), firstQuestion);
-    await tester.tap(find.byTooltip('إرسال الرسالة'));
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('المساعد يكتب…'), findsOneWidget);
+    Map<String, dynamic> current = offered;
+    final api = _SupportApi(respond: (request) {
+      switch (request.path) {
+        case '/support/cases/mine':
+          return {
+            'data': [current],
+            'meta': {'current_page': 1, 'last_page': 1, 'total': 1},
+          };
+        case '/support/cases/42':
+          return {'data': current};
+        case '/support/cases/42/handoff':
+          final accepted = (request.data as Map)['accepted'] == true;
+          current = accepted ? waiting : {
+            ...offered,
+            'assistant_handoff_state': null,
+            'assistant_handoff_offer_message_id': null,
+          };
+          return {'data': current};
+        case '/support/cases/42/messages':
+          current = current['channel'] == 'assistant' ? secondOffer : {
+            ...current,
+            'messages': [
+              ...(current['messages'] as List),
+              {'id': 46, 'actor_role': 'requester', 'body': waitingReply},
+            ],
+          };
+          return {'data': current};
+        default:
+          return null;
+      }
+    });
+    await _openSupport(tester, api, _Drafts(), initialLocation: '/support');
+    await _tap(tester, find.text('فتح المساعد الذكي'));
+    expect(api.requests.any((request) =>
+        request.path == '/support/cases/mine' &&
+        request.queryParameters['view'] == 'assistant'), isTrue);
+    expect(find.text(firstQuestion), findsOneWidget);
+    expect(find.text(offerText), findsOneWidget);
+    expect(api.sends, isEmpty);
 
-    await _tap(tester, find.text('تواصل مع موظف الدعم'));
-    expect(find.text('المساعد يكتب…'), findsNothing);
-    expect(find.text('بانتظار موظف الدعم'), findsOneWidget);
+    await _tap(tester, find.text('المتابعة مع المساعد'));
+    expect(api.sends.single.data, {'offer_message_id': 43, 'accepted': false});
+    expect(find.text('أوافق على التحويل'), findsNothing);
     await _send(tester, followup);
+    expect(api.sends.last.path, '/support/cases/42/messages');
+    await _tap(tester, find.text('أوافق على التحويل'));
+    expect(api.sends.last.path, '/support/cases/42/handoff');
+    expect(api.sends.last.data, {'offer_message_id': 45, 'accepted': true});
+    expect(find.text('بانتظار استلام موظف الدعم'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'المساعد الذكي'), findsOneWidget);
+    expect(find.text('أوافق على التحويل'), findsNothing);
+    await _send(tester, waitingReply);
     expect(api.sends.last.path, '/support/cases/42/messages');
     expect(api.sends.last.data, isNot(contains('defer_assistant')));
 
-    reply.complete({'data': accepted});
+    await _tap(tester, find.byTooltip('Back'));
+    final beforeReopen = api.requests.where((request) =>
+        request.path == '/support/cases/42').length;
+    await _tap(tester, find.text('فتح المساعد الذكي'));
+    expect(find.text('بانتظار استلام موظف الدعم'), findsOneWidget);
+    expect(api.requests.where((request) =>
+        request.path == '/support/cases/42').length, greaterThan(beforeReopen));
+    expect(api.sends, hasLength(4));
+
+    current = {
+      ...current,
+      'status': 'in_progress',
+      'assigned_to_user_id': 12,
+      'assistant_handoff_state': 'assigned',
+      'messages': [
+        ...(current['messages'] as List),
+        {'id': 47, 'actor_role': 'staff', 'body': 'سأراجع البلاغ معك.'},
+      ],
+    };
+    await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    expect(find.text('بانتظار موظف الدعم'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'موظف الدعم'), findsOneWidget);
+    expect(find.text('استلم موظف الدعم المحادثة'), findsOneWidget);
     expect(find.text(firstQuestion), findsOneWidget);
     expect(find.text(followup), findsOneWidget);
+    expect(find.text(waitingReply), findsOneWidget);
+    expect(find.text('سأراجع البلاغ معك.'), findsOneWidget);
     expect(find.text('المساعد يكتب…'), findsNothing);
   });
 

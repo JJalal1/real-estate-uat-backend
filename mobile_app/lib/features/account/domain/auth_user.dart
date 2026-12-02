@@ -87,6 +87,7 @@ class AuthUser {
     this.listingEligible,
     this.listingManagementEligible,
     this.publicationHoldCaseId,
+    this.temporaryAccountSuspensionId,
     this.paymentOnlyReceivableId,
     this.paymentOnlyReason,
   });
@@ -112,6 +113,7 @@ class AuthUser {
   final bool? listingEligible;
   final bool? listingManagementEligible;
   final int? publicationHoldCaseId;
+  final int? temporaryAccountSuspensionId;
   final int? paymentOnlyReceivableId;
   final String? paymentOnlyReason;
   final bool isPlatformOwner;
@@ -119,7 +121,7 @@ class AuthUser {
   final List<String> permissions;
 
   bool get isPhoneVerified => phoneVerifiedAt != null;
-  bool get isActive => accountStatus == 'active' && isPhoneVerified;
+  bool get isActive => accountStatus == 'active' && isPhoneVerified && temporaryAccountSuspensionId == null;
   bool get needsPhoneVerification =>
       accountStatus == 'pending_verification' || !isPhoneVerified;
   bool get needsProfileCompletion => profileCompletedAt == null &&
@@ -203,6 +205,7 @@ class AuthUser {
             : null,
         listingManagementEligible: json['can_manage_existing_listings'] as bool?,
         publicationHoldCaseId: int.tryParse(json['publication_hold_case_id']?.toString() ?? ''),
+        temporaryAccountSuspensionId: int.tryParse(json['temporary_account_suspension_id']?.toString() ?? ''),
         paymentOnlyReceivableId: int.tryParse(json['payment_only_receivable_id']?.toString() ?? ''),
         paymentOnlyReason: _nullable(json['payment_only_reason']),
         isPlatformOwner: json['is_platform_owner'] == true,

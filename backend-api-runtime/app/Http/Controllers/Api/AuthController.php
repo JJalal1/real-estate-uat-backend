@@ -9,6 +9,7 @@ use App\Services\AccessControlService;
 use App\Services\ApiTokenService;
 use App\Services\AuditLogService;
 use App\Services\LegacyOwnershipService;
+use App\Services\TemporaryAccountSuspension;
 use App\Services\VerificationCodeService;
 use App\Services\WhatsAppVerificationSender;
 use App\Services\EmailVerificationSender;
@@ -292,7 +293,9 @@ class AuthController extends Controller
 
     public function me(Request $request): JsonResponse
     {
-        return response()->json(['data'=>['user'=>$this->userData($request->user())]]);
+        $user = $this->userData($request->user());
+        $user['temporary_account_suspension_id'] = TemporaryAccountSuspension::forRequest($request)?->id;
+        return response()->json(['data' => ['user' => $user]]);
     }
 
     public function updateProfile(Request $request): JsonResponse

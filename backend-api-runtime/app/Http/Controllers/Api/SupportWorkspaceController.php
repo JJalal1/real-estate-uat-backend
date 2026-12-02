@@ -17,7 +17,16 @@ class SupportWorkspaceController extends Controller
     public function __construct(private readonly SupportTaskService $tasks) {}
     public function dashboard(Request $request): JsonResponse
     {
-        $request->validate(['acting_as_agent' => ['nullable', 'boolean'], 'workspace_v2' => ['nullable', 'boolean']]);
+        $request->validate([
+            'acting_as_agent' => ['nullable', 'boolean'],
+            'workspace_v2' => ['nullable', 'boolean'],
+            'navigation_counts_only' => ['nullable', 'boolean'],
+        ]);
+        if ($request->boolean('navigation_counts_only')) {
+            return response()->json(['data' => $this->tasks->navigationCounts(
+                $request->user(), $request->boolean('acting_as_agent'),
+            )]);
+        }
         return response()->json(['data' => $this->tasks->dashboard(
             $request->user(), $request->boolean('acting_as_agent'), $request->boolean('workspace_v2'),
         )]);

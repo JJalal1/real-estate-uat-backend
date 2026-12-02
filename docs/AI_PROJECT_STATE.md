@@ -1,3 +1,11 @@
+# Aqer assistant handoff and support workspace
+
+This candidate starts from the signed Android UAT 1867 source `b7382d1`. The customer starts with the assistant. The server can offer a human handoff after a high-importance issue stays unresolved following an attempt to help. Consent references a specific offer in the existing conversation. Accepting creates one urgent task in the shared inbox, the first authorized claim wins, and customer messages and staff replies keep the same case ID. Support messages count assigned conversations with unread customer replies. The inbox counts tasks waiting for a claimant.
+
+Report review groups incoming listing and community reports by source, with individual evidence and target links. Historical reports remain available in the case review under existing permissions. The active temporary account suspension is readable through the owner's notifications and decision details. Other notifications are filtered during the restriction and become visible again when it ends. The app uses a shared searchable governorate picker with single selection and an all-governorates option in filters.
+
+Test the application with the matching backend. Older clients have an unconditional handoff control and the API now requires a valid offer and consent. A handset check and UAT rollout are separate from source review.
+
 # Alazzi manager workspace and platform dues
 
 This change starts from the exact signed Alazzi UAT 1866 source, `5c7956338ba9cdcc5e1ae8a9ef59f727496ea4fc`. The manager bottom navigation is Home, Market, Administration, Finance, and Account. Home shows escalated decisions and eligible unassigned receivables, period-scoped completed deals and confirmed receipts, and the current outstanding balance. Home and Finance open the same outstanding-receivables list.

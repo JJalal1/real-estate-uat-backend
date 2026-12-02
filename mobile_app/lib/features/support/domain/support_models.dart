@@ -156,6 +156,8 @@ class SupportCaseDetails {
     this.requesterName,
     this.requesterEmail,
     this.assistantPendingMessageId,
+    this.assistantHandoffOfferMessageId,
+    this.assistantHandoffState,
   });
 
   final SupportCaseSummary summary;
@@ -164,6 +166,8 @@ class SupportCaseDetails {
   final String? requesterName;
   final String? requesterEmail;
   final int? assistantPendingMessageId;
+  final int? assistantHandoffOfferMessageId;
+  final String? assistantHandoffState;
   final List<SupportMessageItem> messages;
   final List<SupportEventItem> events;
   final Map<String, dynamic>? targetPreview;
@@ -184,6 +188,9 @@ class SupportCaseDetails {
       requesterName: _nullable(requesterMap['name']),
       requesterEmail: _nullable(requesterMap['email']),
       assistantPendingMessageId: _nullableInt(json['assistant_pending_message_id']),
+      assistantHandoffOfferMessageId:
+          _nullableInt(json['assistant_handoff_offer_message_id']),
+      assistantHandoffState: _nullable(json['assistant_handoff_state']),
       messages: rows
           .whereType<Map<String, dynamic>>()
           .map(SupportMessageItem.fromJson)

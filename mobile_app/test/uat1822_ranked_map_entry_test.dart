@@ -129,6 +129,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('تعز'));
     await tester.pumpAndSettle();
+    expect(native.animations, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('governorate-apply')));
+    await tester.pumpAndSettle();
     final point = (native.animations.single as List)[1] as List;
     expect(point[0], closeTo(13.58, 0.000001));
     expect(point[1], closeTo(44.02, 0.000001));

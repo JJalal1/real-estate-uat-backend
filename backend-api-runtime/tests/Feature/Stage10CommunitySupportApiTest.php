@@ -14,35 +14,65 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Tests\Concerns\OpensConsentedSupportConversation;
 use Tests\TestCase;
 
 class Stage10CommunitySupportApiTest extends TestCase
 {
-    use RefreshDatabase;
+    use OpensConsentedSupportConversation, RefreshDatabase;
 
     public function test_assistant_handoff_retains_the_thread_and_existing_clients_still_start_with_the_assistant(): void
     {
-        [, $requester] = $this->user('help-requester@example.test', '+967720000031');
-        [, $agent] = $this->user('help-agent@example.test', '+967720000032', ['support_agent']);
+        [$requesterUser, $requester] = $this->user('help-requester@example.test', '+967720000031');
+        [$agentUser, $agent] = $this->user('help-agent@example.test', '+967720000032', ['support_agent']);
         [, $outsider] = $this->user('help-outsider@example.test', '+967720000033');
-        $intake = ['channel' => 'assistant', 'body' => 'كيف أتابع بلاغي؟', 'client_key' => (string) Str::uuid()];
+        [, $manager] = $this->user('help-manager@example.test', '+967720000030', ['super_admin']);
+        $intake = ['channel' => 'assistant', 'body' => 'كيف أبلغ عن إعلان فيه احتيال؟', 'client_key' => (string) Str::uuid()];
         $caseId = $this->withHeaders($requester)->postJson('/api/support/interactions', $intake)->assertCreated()
             ->assertJsonPath('data.channel', 'assistant')
             ->assertJsonPath('data.messages.1.actor_role', 'assistant')->json('data.id');
         $this->assertDatabaseMissing('support_tasks', ['source_type' => 'support_ticket', 'source_id' => $caseId]);
         $this->withHeaders($outsider)->postJson("/api/support/cases/$caseId/handoff")->assertNotFound();
-        $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/messages", ['body' => 'ما انحلت المشكلة'])
-            ->assertOk()->assertJsonPath('data.id', $caseId)->assertJsonPath('data.channel', 'human');
+        $offer = $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/messages", ['body' => 'ما انحلت المشكلة'])
+            ->assertOk()->assertJsonPath('data.id', $caseId)->assertJsonPath('data.channel', 'assistant')
+            ->assertJsonPath('data.assistant_handoff_state', 'offered')->json('data.assistant_handoff_offer_message_id');
+        $this->assertIsInt($offer);
+        $this->assertDatabaseMissing('support_tasks', ['source_type' => 'support_ticket', 'source_id' => $caseId]);
+        $handoff = ['offer_message_id' => $offer, 'accepted' => true];
+        $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/handoff", $handoff)
+            ->assertOk()->assertJsonPath('data.assistant_handoff_state', 'waiting')->assertJsonPath('data.channel', 'human');
+        $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/handoff", $handoff)
+            ->assertOk()->assertJsonCount(5, 'data.messages');
         $this->withHeaders($requester)->postJson('/api/support/interactions', $intake)
-            ->assertCreated()->assertJsonPath('data.id', $caseId)->assertJsonCount(4, 'data.messages');
+            ->assertCreated()->assertJsonPath('data.id', $caseId)->assertJsonCount(5, 'data.messages');
         $this->assertSame(1, SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $caseId)->count());
+        $task = SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $caseId)->sole();
+        $this->assertSame('urgent', $task->priority);
+        $this->assertTrue($task->metadata['assistant_handoff']);
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $agentUser->id, 'type' => 'support_handoff_waiting', 'entity_id' => $task->id, 'read_at' => null,
+        ]);
+        $this->withHeaders($manager)->postJson("/api/admin/support/cases/$caseId/reply", [
+            'body' => 'محاولة الرد قبل استلام المحادثة.',
+        ])->assertConflict();
         $this->claimSupportTask($agent, 'support_ticket', $caseId);
+        $this->assertDatabaseMissing('user_notifications', [
+            'user_id' => $agentUser->id, 'type' => 'support_handoff_waiting', 'entity_id' => $task->id, 'read_at' => null,
+        ]);
+        $this->withHeaders($requester)->getJson("/api/support/cases/$caseId")
+            ->assertOk()->assertJsonPath('data.assistant_handoff_state', 'assigned')
+            ->assertJsonPath('data.assigned_to_user_id', $agentUser->id);
+        $this->withHeaders($requester)->getJson('/api/support/cases/mine?view=assistant&per_page=1')
+            ->assertOk()->assertJsonPath('data.0.id', $caseId);
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $requesterUser->id, 'type' => 'support_handoff_claimed', 'entity_type' => 'support_case', 'entity_id' => $caseId,
+        ]);
         $this->withHeaders($agent)->postJson("/api/admin/support/cases/$caseId/reply", ['body' => 'هذا رد الموظف.'])
-            ->assertOk()->assertJsonPath('data.messages.4.body', 'هذا رد الموظف.');
-        $this->assertDatabaseHas('user_notifications', ['entity_type' => 'support_case', 'entity_id' => $caseId]);
+            ->assertOk()->assertJsonPath('data.messages.5.body', 'هذا رد الموظف.');
+        $this->assertDatabaseHas('user_notifications', ['type' => 'support_reply', 'entity_type' => 'support_case', 'entity_id' => $caseId]);
 
         $this->withHeaders($requester)->postJson('/api/support/interactions', [
-            'channel' => 'human', 'body' => $intake['body'], 'client_key' => (string) Str::uuid(),
+            'channel' => 'human', 'body' => 'أريد أكلم موظف.', 'client_key' => (string) Str::uuid(),
         ])->assertCreated()->assertJsonPath('data.channel', 'assistant')->assertJsonCount(2, 'data.messages');
     }
 
@@ -60,11 +90,15 @@ class Stage10CommunitySupportApiTest extends TestCase
         $this->assertStringContainsString('6,000,000 × 4% = 240,000', $calculated->json('data.messages.3.body'));
         $this->assertDatabaseMissing('support_tasks', ['source_type' => 'support_ticket', 'source_id' => $caseId]);
 
-        $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/handoff")
-            ->assertOk()->assertJsonPath('data.id', $caseId)->assertJsonPath('data.channel', 'human')->assertJsonCount(5, 'data.messages');
-        $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/handoff")
-            ->assertOk()->assertJsonCount(5, 'data.messages');
-        $this->assertSame(1, SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $caseId)->count());
+        $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/handoff")->assertUnprocessable();
+        $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/handoff", [
+            'offer_message_id' => $calculated->json('data.messages.3.id'), 'accepted' => true,
+        ])->assertConflict();
+        foreach (range(1, 2) as $_attempt) {
+            $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/messages", ['body' => 'ما انحلت المشكلة'])
+                ->assertOk()->assertJsonPath('data.channel', 'assistant')->assertJsonPath('data.assistant_handoff_state', null);
+        }
+        $this->assertDatabaseMissing('support_tasks', ['source_type' => 'support_ticket', 'source_id' => $caseId]);
     }
 
     public function test_assistant_requests_details_when_an_initial_question_has_no_grounded_answer(): void
@@ -79,10 +113,19 @@ class Stage10CommunitySupportApiTest extends TestCase
         $caseId = $result->json('data.id');
         $this->assertDatabaseMissing('support_tasks', ['source_type' => 'support_ticket', 'source_id' => $caseId]);
 
-        $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/messages", [
-            'body' => 'تظهر شاشة فارغة بعد رفع مستند هويتي.',
-        ])->assertOk()->assertJsonPath('data.id', $caseId)->assertJsonPath('data.channel', 'human');
-        $this->assertSame(1, SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $caseId)->count());
+        $offer = $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/messages", [
+            'body' => 'حسابي موقوف وتظهر شاشة فارغة بعد رفع مستند هويتي.',
+        ])->assertOk()->assertJsonPath('data.id', $caseId)->assertJsonPath('data.assistant_handoff_state', 'offered')
+            ->json('data.assistant_handoff_offer_message_id');
+        $decline = ['offer_message_id' => $offer, 'accepted' => false];
+        $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/handoff", $decline)
+            ->assertOk()->assertJsonPath('data.channel', 'assistant')->assertJsonPath('data.assistant_handoff_state', null);
+        $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/handoff", $decline)
+            ->assertOk()->assertJsonCount(5, 'data.messages');
+        $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/handoff", [
+            'offer_message_id' => $offer, 'accepted' => true,
+        ])->assertConflict();
+        $this->assertDatabaseMissing('support_tasks', ['source_type' => 'support_ticket', 'source_id' => $caseId]);
     }
 
     public function test_a_followup_calculation_remains_private_until_staff_handoff(): void
@@ -99,7 +142,7 @@ class Stage10CommunitySupportApiTest extends TestCase
         $this->withHeaders($requester)->getJson('/api/support/cases/mine?view=conversations')
             ->assertOk()->assertJsonPath('meta.total', 1);
 
-        $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/handoff")->assertOk();
+        $this->withHeaders($requester)->postJson("/api/support/cases/$caseId/handoff")->assertUnprocessable();
         $this->withHeaders($requester)->getJson('/api/support/cases/mine?view=conversations')
             ->assertOk()->assertJsonPath('data.0.id', $caseId)->assertJsonPath('meta.total', 1);
     }
@@ -136,12 +179,17 @@ class Stage10CommunitySupportApiTest extends TestCase
         ], $requester)->assertCreated()->assertJsonCount(2, 'data.messages')->json('data.id');
         $this->assertNotSame($firstId, $secondId);
         foreach ([$firstId, $secondId] as $id) {
-            $this->postJson("/api/support/cases/$id/handoff", [], $requester)->assertOk();
+            $offer = $this->postJson("/api/support/cases/$id/messages", [
+                'body' => 'حسابي مخترق ولم تحل المشكلة.',
+            ], $requester)->assertOk()->assertJsonPath('data.assistant_handoff_state', 'offered');
+            $this->postJson("/api/support/cases/$id/handoff", [
+                'offer_message_id' => $offer->json('data.assistant_handoff_offer_message_id'), 'accepted' => true,
+            ], $requester)->assertOk();
             $this->assertSame(1, SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $id)->count());
         }
         $this->postJson("/api/support/cases/$firstId/messages", ['body' => 'أكمل المحادثة الأولى هنا.'], $requester)
-            ->assertOk()->assertJsonPath('data.id', $firstId)->assertJsonCount(4, 'data.messages');
-        $this->getJson("/api/support/cases/$secondId", $requester)->assertOk()->assertJsonCount(3, 'data.messages');
+            ->assertOk()->assertJsonPath('data.id', $firstId)->assertJsonCount(6, 'data.messages');
+        $this->getJson("/api/support/cases/$secondId", $requester)->assertOk()->assertJsonCount(5, 'data.messages');
         $this->assertDatabaseCount('message_threads', 0);
     }
 
@@ -150,14 +198,12 @@ class Stage10CommunitySupportApiTest extends TestCase
         [, $requester] = $this->user('support-live-user@example.test', '+967720000082');
         [$agent, $staff] = $this->user('support-live-agent@example.test', '+967720000083', ['support_agent']);
         [, $outsider] = $this->user('support-live-outsider@example.test', '+967720000084');
-        $caseId = $this->postJson('/api/support/interactions', [
-            'channel' => 'human', 'body' => 'أريد أكلم موظف. بداية محادثة الدعم.', 'client_key' => (string) Str::uuid(),
-        ], $requester)->assertCreated()->json('data.id');
+        $caseId = $this->openConsentedSupportConversation($requester, 'بداية محادثة الدعم.')->json('data.id');
         $this->claimSupportTask($staff, 'support_ticket', $caseId);
         $url = "/api/admin/support/cases/$caseId";
         $auditCount = fn () => DB::table('audit_logs')->where('actor_user_id', $agent->id)
             ->where('action', 'support.private_case_opened')->count();
-        $initial = $this->getJson($url, $staff)->assertOk()->assertJsonCount(2, 'data.messages');
+        $initial = $this->getJson($url, $staff)->assertOk()->assertJsonCount(5, 'data.messages');
         $etag = $initial->headers->get('ETag');
         $this->assertNotEmpty($etag);
         $this->assertTrue($initial->headers->hasCacheControlDirective('private'));
@@ -170,13 +216,13 @@ class Stage10CommunitySupportApiTest extends TestCase
 
         $this->postJson("/api/support/cases/$caseId/messages", ['body' => 'وصلت رسالة جديدة.'], $requester)->assertOk();
         $updated = $this->getJson($url, $staff + ['If-None-Match' => $etag])->assertOk()
-            ->assertJsonPath('data.messages.2.body', 'وصلت رسالة جديدة.');
+            ->assertJsonPath('data.messages.5.body', 'وصلت رسالة جديدة.');
         $next = $updated->headers->get('ETag');
         $this->assertNotSame($etag, $next);
         $this->assertSame(2, $auditCount());
         $this->getJson($url, $staff + ['If-None-Match' => $next])->assertNoContent(304);
         $this->assertSame(2, $auditCount());
-        $this->getJson($url, $staff)->assertOk()->assertJsonCount(3, 'data.messages');
+        $this->getJson($url, $staff)->assertOk()->assertJsonCount(6, 'data.messages');
         $this->assertSame(3, $auditCount());
 
         [, $unassignedStaff] = $this->user('support-live-other-agent@example.test', '+967720000085', ['support_agent']);
@@ -187,7 +233,7 @@ class Stage10CommunitySupportApiTest extends TestCase
 
         // Conversations retained from the older intake still refresh after claim.
         SupportCase::query()->findOrFail($caseId)->forceFill(['channel' => 'ticket'])->save();
-        $retained = $this->getJson($url, $staff)->assertOk()->assertJsonCount(3, 'data.messages');
+        $retained = $this->getJson($url, $staff)->assertOk()->assertJsonCount(6, 'data.messages');
         $retainedEtag = $retained->headers->get('ETag');
         $this->assertNotEmpty($retainedEtag);
         $this->getJson($url, $staff + ['If-None-Match' => $retainedEtag])->assertNoContent(304);
@@ -253,18 +299,14 @@ class Stage10CommunitySupportApiTest extends TestCase
         [, $requesterHeaders]=$this->user('s10-sla-requester@example.test','+967720000015');
         [, $agentHeaders]=$this->user('s10-sla-agent@example.test','+967720000016',['support_agent']);
         [, $managerHeaders]=$this->user('s10-sla-manager@example.test','+967720000017',['platform_admin']);
-        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions',[
-            'channel'=>'human','body'=>'أريد أكلم موظف. This case will be made overdue for the automated test.','client_key'=>(string) Str::uuid(),
-        ])->assertCreated()->json('data.id');
+        $caseId=(int)$this->openConsentedSupportConversation($requesterHeaders, 'This case will be made overdue for the automated test.')->json('data.id');
         SupportCase::query()->whereKey($caseId)->update(['sla_due_at'=>now()->subMinute()]);
         $this->withHeaders($managerHeaders)->postJson('/api/admin/support/escalate-overdue')->assertOk()->assertJsonPath('data.escalated_count',1);
-        $this->assertDatabaseHas('support_cases',['id'=>$caseId,'escalation_level'=>1,'priority'=>'high']);
+        $this->assertDatabaseHas('support_cases',['id'=>$caseId,'escalation_level'=>1,'priority'=>'urgent']);
         $this->assertDatabaseHas('support_case_events',['support_case_id'=>$caseId,'event'=>'sla_escalated']);
         $this->assertDatabaseHas('audit_logs',['action'=>'support.sla_escalated','subject_id'=>$caseId]);
 
-        $waitingId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions',[
-            'channel'=>'human','body'=>'أريد أكلم موظف. Support will ask the requester for more information.','client_key'=>(string) Str::uuid(),
-        ])->assertCreated()->json('data.id');
+        $waitingId=(int)$this->openConsentedSupportConversation($requesterHeaders, 'Support will ask the requester for more information.')->json('data.id');
         $this->claimSupportTask($agentHeaders, 'support_ticket', $waitingId);
         $this->withHeaders($agentHeaders)->patchJson("/api/admin/support/cases/$waitingId/status",['status'=>'waiting_requester'])->assertOk();
         SupportCase::query()->whereKey($waitingId)->update(['sla_due_at'=>now()->subMinute()]);
@@ -276,9 +318,7 @@ class Stage10CommunitySupportApiTest extends TestCase
     {
         [, $requesterHeaders]=$this->user('s10-history-requester@example.test','+967720000018');
         [$agent,$agentHeaders]=$this->user('s10-history-agent@example.test','+967720000019',['support_agent']);
-        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/interactions',[
-            'channel'=>'human','body'=>'أريد أكلم موظف. Immutable support history test case.','client_key'=>(string) Str::uuid(),
-        ])->assertCreated()->json('data.id');
+        $caseId=(int)$this->openConsentedSupportConversation($requesterHeaders, 'Immutable support history test case.')->json('data.id');
         $this->claimSupportTask($agentHeaders, 'support_ticket', $caseId);
         $this->withHeaders($agentHeaders)->postJson("/api/admin/support/cases/$caseId/reply",['body'=>'Snapshot reply from support.'])->assertOk();
         $message=DB::table('support_case_messages')->where('support_case_id',$caseId)->where('actor_user_id',$agent->id)->first();

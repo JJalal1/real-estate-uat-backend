@@ -19,6 +19,8 @@ jobs:
     if: github.event.deleted != true
     runs-on: macos-26
     timeout-minutes: 45
+    env:
+      IOS_UAT_ORIGIN: https://aqer-ios-uat-api-0f8y.onrender.com
     defaults:
       run:
         working-directory: mobile_app
@@ -30,7 +32,7 @@ jobs:
       - name: Verify the Android baseline in the Apple branch
         working-directory: .
         run: |
-          baseline=b7382d1c2908652ea173564b113b4f7751769518
+          baseline=16e13f4406780c88290284095e3cb8d5bce42d80
           git merge-base --is-ancestor "$baseline" HEAD
           git diff --exit-code "$baseline" HEAD -- mobile_app/android .github/workflows/uat-alazzi-1846.yml
       - name: Verify the Apple toolchain
@@ -55,8 +57,9 @@ jobs:
             --build-number="$GITHUB_RUN_NUMBER" \
             --dart-define=APP_BUILD_NUMBER="$GITHUB_RUN_NUMBER" \
             --dart-define=APP_ENVIRONMENT=uat \
-            --dart-define=API_BASE_URL=https://aqer-ios.example.invalid/api \
-            --dart-define=APP_SHARE_BASE_URL=https://aqer-ios.example.invalid
+            --dart-define=API_BASE_URL="$IOS_UAT_ORIGIN/api" \
+            --dart-define=APP_SHARE_BASE_URL="$IOS_UAT_ORIGIN" \
+            --dart-define=AQER_GOOGLE_MAPS_IOS=true
       - name: Verify the compiled iPhone app
         run: |
           app=build/ios/iphoneos/Runner.app
@@ -101,7 +104,11 @@ jobs:
             test/offline_connection_detection_test.dart \
             test/offline_message_outbox_test.dart \
             test/offline_photo_and_draft_test.dart \
-            test/in_app_voice_search_test.dart
+            test/in_app_voice_search_test.dart \
+            test/phase04_governorates_test.dart \
+            test/support_start_or_resume_test.dart \
+            test/support_task_pagination_test.dart \
+            test/uat_notification_actions_test.dart
 
   verify-platform-api:
     name: Verify Android and iOS API compatibility
@@ -202,12 +209,16 @@ jobs:
         run: |
           touch .env
           printf 'APP_KEY=base64:%s\n' "$(php -r 'echo base64_encode(random_bytes(32));')" >> "$GITHUB_ENV"
-      - name: Test release metadata, links and push registration
+      - name: Test release metadata, push and support contracts
         run: >-
           php artisan test --fail-on-warning --fail-on-risky
           tests/Feature/LaunchReadinessWave4Test.php
           tests/Feature/PushLaunchPrepTest.php
           tests/Feature/PushDeliveryLifecycleTest.php
+          tests/Feature/Stage10CommunitySupportApiTest.php
+          tests/Feature/Stage11MessagingNotificationsApiTest.php
+          tests/Feature/UatSupportCompletedInboxFlowApiTest.php
+          tests/Feature/UnifiedSupportReportsApiTest.php
       - name: Boot a clean iOS UAT database and exercise HTTP
         env:
           APP_ENV: staging

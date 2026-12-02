@@ -6,6 +6,7 @@ import '../../../core/network/api_error_message.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/presentation/actor_scoped_page.dart';
+import '../../regions/presentation/governorate_picker.dart';
 import '../../support/data/support_workspace_repository.dart';
 import '../../support/domain/support_workspace_models.dart';
 import '../../support/presentation/support_report_task_screen.dart';
@@ -802,18 +803,17 @@ class _ProvincePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<int>(
-      tooltip: 'المحافظة',
-      initialValue: selected ?? 0,
-      onSelected: (id) => onSelected(id == 0 ? null : id),
-      itemBuilder: (_) => [
-        const PopupMenuItem(value: 0, child: Text('كل المحافظات')),
-        for (final entry in names.entries)
-          PopupMenuItem(value: entry.key, child: Text(entry.value)),
-      ],
-      child: Chip(
-          avatar: const Icon(Icons.place_outlined, size: 18),
-          label: Text(names[selected] ?? 'كل المحافظات')),
+    return ActionChip(
+      avatar: const Icon(Icons.place_outlined, size: 18),
+      label: Text(names[selected] ?? 'كل المحافظات'),
+      onPressed: () async {
+        final choice = await showGovernoratePicker<int>(
+          context,
+          options: {null: 'كل المحافظات', ...names},
+          value: selected,
+        );
+        if (context.mounted && choice != null) onSelected(choice.$1);
+      },
     );
   }
 }

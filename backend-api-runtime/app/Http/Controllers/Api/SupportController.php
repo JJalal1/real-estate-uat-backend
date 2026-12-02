@@ -22,6 +22,7 @@ use App\Services\SupportCaseFiles;
 use App\Services\SupportHelpService;
 use App\Services\SupportReportEvidence;
 use App\Services\SupportReportGroups;
+use App\Services\TemporaryAccountSuspension;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
@@ -50,8 +51,13 @@ class SupportController extends Controller
         /** @var User $user */ $user=$request->user();
         $cases = SupportCase::query()->where('requester_user_id', $user->id)
             ->where(fn ($case) => $case->where('kind', '<>', 'report')->orWhereNotNull('report_contacted_at'));
+        if ($request->query('view') === 'assistant') {
+            $cases->where('kind', 'support_ticket')->whereNull('target_type')->whereNull('target_id')
+                ->whereNotNull('intake_key')->whereIn('channel', ['assistant', 'human'])
+                ->whereIn('status', SupportCaseService::ACTIVE_STATUSES);
+        }
         $unread = DB::table('user_notifications')->where('user_id',$user->id)->where('entity_type','support_case')
-            ->where('type','support_reply')->whereNull('read_at');
+            ->whereIn('type', ['support_reply', 'support_handoff_claimed'])->whereNull('read_at');
         $public = SupportCaseMessage::query()->whereColumn('support_case_id','support_cases.id')->where('is_internal',false)->latest('id')->limit(1);
         $page=(clone $cases)->select('support_cases.*')
             ->addSelect(['last_message_preview'=>(clone $public)->select('body'), 'visible_activity_at'=>(clone $public)->select('created_at'),
@@ -139,7 +145,16 @@ class SupportController extends Controller
 
     public function handoff(Request $request, SupportCase $case): JsonResponse
     {
-        return response()->json(['data' => $this->detail($this->help->handoff($case, $request->user()), false)]);
+        $user = $request->user();
+        abort_unless((int) $case->requester_user_id === (int) $user->id && $case->visibleToRequester(), 404);
+        $input = $request->validate([
+            'offer_message_id' => ['required', 'integer', 'min:1'],
+            'accepted' => ['required', 'boolean'],
+        ]);
+        $updated = $this->help->handoff($case, $user, (int) $input['offer_message_id'], (bool) $input['accepted']);
+
+        return response()->json(['data' => $this->detail($updated, false)])
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function fileMine(Request $request, SupportCase $case, int $file): Response
@@ -278,6 +293,8 @@ class SupportController extends Controller
     public function moderationNotice(Request $request, SupportModerationAction $action): JsonResponse
     {
         abort_unless((int) $action->user_id === (int) $request->user()->id, 404);
+        $suspension = TemporaryAccountSuspension::forRequest($request);
+        abort_if($suspension !== null && (int) $suspension->id !== (int) $action->id, 404);
         $lifted = $action->lifted_at !== null;
         $notice = \App\Models\UserNotification::query()->where('user_id', $action->user_id)
             ->where('entity_type', 'support_moderation')->where('entity_id', $action->id)
@@ -296,6 +313,9 @@ class SupportController extends Controller
             'title' => $notice->title, 'reason' => $reason,
             'scope' => $action->scope, 'property_id' => $action->property_id, 'property_title' => $propertyTitle,
             'lifted' => $lifted, 'expired' => $expired,
+            'active_account_suspension' => $suspension !== null,
+            'started_at' => $action->created_at?->toIso8601String(),
+            'ends_at' => $expiresAt?->toIso8601String(),
             'until' => !$lifted && !$expired ? $expiresAt?->copy()->setTimezone('Asia/Aden')->format('Y-m-d H:i') : null,
             'can_request_review' => false,
         ]])->header('Cache-Control', 'private, no-store');
@@ -426,7 +446,7 @@ class SupportController extends Controller
                 $this->audit->record($user, 'finance.receivable_conversation_opened', $current,
                     ['receivable_id' => $current->target_id, 'task_id' => $current->review_task_id], $request, $user->id);
             }
-            DB::table('user_notifications')->where('user_id',$user->id)->where('type','support_reply')
+            DB::table('user_notifications')->where('user_id',$user->id)->whereIn('type', ['support_reply', 'support_handoff_claimed'])
                 ->where('entity_type','support_case')->where('entity_id',$case->id)->whereNull('read_at')->update(['read_at'=>now()]);
             return response()->json(['data'=>$this->detail($current,false)]);
         });
@@ -757,6 +777,9 @@ class SupportController extends Controller
                 'created_at'=>$message->created_at?->toIso8601String(),
             ])->values(),
         ]);
+        if (!$admin) {
+            $data += $this->help->handoffData($case, $last);
+        }
         if($admin){
             $data['events']=$events->map(fn(SupportCaseEvent $event)=>[
                 'id'=>$event->id,'event'=>$event->event,

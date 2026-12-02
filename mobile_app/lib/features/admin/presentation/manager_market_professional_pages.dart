@@ -104,15 +104,14 @@ class _ManagerBrokerDirectoryScreenState
           const SizedBox(height: 9),
           Row(children: [
             Expanded(
-              child: _MarketFilter<String?>(
-                label: _province ?? 'كل المحافظات',
-                icon: Icons.location_on_outlined,
-                selected: _province,
+              child: GovernorateField<String>(
+                value: _province,
+                decoration: const InputDecoration(isDense: true),
                 options: {
                   null: 'كل المحافظات',
                   for (final name in brokerGovernorates) name: name
                 },
-                onSelected: (value) => setState(() => _province = value),
+                onChanged: (value) => setState(() => _province = value),
               ),
             ),
             const SizedBox(width: 8),

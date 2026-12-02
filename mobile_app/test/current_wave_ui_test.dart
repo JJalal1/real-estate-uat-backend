@@ -190,6 +190,10 @@ void main() {
     await tester.tap(find.text('استخدم موقعي'));await tester.pumpAndSettle();
     expect(access.requests,1);expect(access.fixes,2);expect(repository.queries.last.device,true);expect(repository.queries.last.latitude,12.8);expect(find.text('عدن'),findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('home-location')));await tester.pumpAndSettle();await tester.tap(find.text('تعز'));await tester.pumpAndSettle();
+    expect(repository.queries.last.governorate, 'عدن');
+    expect(store.value.manual, isNull);
+    await tester.tap(find.byKey(const ValueKey('governorate-apply')));
+    await tester.pumpAndSettle();
     expect(repository.queries.last.governorate,'تعز');expect(store.value.manual!.governorate,'تعز');expect(access.requests,1);
     await finishWave6(tester);
     await pumpWave6(tester,const MarketplaceHomeScreen(),allowLocation:true,locationStore:store,locationAccess:access,marketplace:repository);

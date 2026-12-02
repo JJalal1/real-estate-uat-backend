@@ -21,8 +21,6 @@ import '../../broker/presentation/broker_activity.dart';
 import '../data/message_repository.dart';
 import '../data/message_typing_repository.dart';
 import '../data/unread_inbox_repository.dart';
-import '../../community/data/community_repository.dart';
-import '../../community/presentation/community_dialogs.dart';
 import '../../account/data/account_safety_repository.dart';
 import '../../account/data/auth_controller.dart';
 import '../../account/data/account_request_scope.dart';
@@ -345,7 +343,6 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
   }
 
   Future<void> _showMessageMenu(
-    MessageThreadSummary thread,
     PrivateMessageItem message,
     Offset anchor,
   ) async {
@@ -354,7 +351,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     final renderObject = overlay?.context.findRenderObject();
     if (renderObject is! RenderBox) return;
     final position = renderObject.globalToLocal(anchor);
-    final action = await showMenu<_MessageMenuAction>(
+    final copy = await showMenu<bool>(
       context: context,
       useRootNavigator: true,
       position: RelativeRect.fromSize(
@@ -362,82 +359,17 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
       ),
       items: const [
         PopupMenuItem(
-          value: _MessageMenuAction.copy,
+          value: true,
           child: Row(children: [
             Icon(Icons.copy_outlined, size: 18),
             SizedBox(width: 8),
             Flexible(child: Text('نسخ')),
           ]),
         ),
-        PopupMenuItem(
-          value: _MessageMenuAction.report,
-          child: Row(children: [
-            Icon(Icons.flag_outlined, size: 18),
-            SizedBox(width: 8),
-            Flexible(child: Text('الإبلاغ عن هذه الرسالة')),
-          ]),
-        ),
       ],
     );
-    if (!mounted || !_scope.isCurrent || action == null) return;
-    switch (action) {
-      case _MessageMenuAction.copy:
-        await Clipboard.setData(ClipboardData(text: message.body));
-      case _MessageMenuAction.report:
-        await _report(thread, message: message);
-    }
-  }
-
-  Future<void> _report(
-    MessageThreadSummary thread, {
-    bool account = false,
-    PrivateMessageItem? message,
-  }) async {
-    if (!mounted || !_scope.isCurrent) return;
-    final String? property;
-    if (message != null) {
-      property = message.listingPreview?.title;
-    } else {
-      property = !account && thread.reportedId == thread.operationalId
-          ? thread.propertyTitle
-          : null;
-    }
-    final input = await showCommunityReportDialog(
-      context,
-      ref: ref,
-      label: message != null ? 'رسالة' : (account ? 'الحساب' : 'المحادثة'),
-      target: thread.otherUserName,
-      property: property,
-      messageExcerpt: message?.body,
-      conversation: !account,
-    );
-    if (input == null) return;
-    try {
-      if (!mounted || !_scope.isCurrent) return;
-      // A selected message may belong to any property context in the unified chat.
-      final reportThreadId = message == null ? thread.reportedId : thread.id;
-      final report = account
-          ? await ref.read(communityRepositoryProvider).report(
-              targetType: 'advertiser', targetId: thread.otherUserId, conversationId: reportThreadId,
-              reason: input.reason, details: input.details, attachment: input.attachment,
-            )
-          : await ref.read(messageRepositoryProvider).report(
-              reportThreadId,
-              reason: input.reason,
-              details: input.details,
-              attachment: input.attachment,
-              messageId: message?.id,
-            );
-      if (mounted && _scope.isCurrent) {
-        showReportReceipt(context, alreadyReceived: report);
-      }
-    } catch (error) {
-      if (mounted && _scope.isCurrent) {
-        ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(friendlyApiError(error))));
-      }
-    } finally {
-      await clearReportEvidence(input.attachment);
+    if (copy == true && mounted && _scope.isCurrent) {
+      await Clipboard.setData(ClipboardData(text: message.body));
     }
   }
 
@@ -483,9 +415,6 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                 PopupMenuButton<String>(tooltip: 'أمان المحادثة', enabled: !_blocking,
                   icon: const Icon(Icons.shield_outlined),
                   itemBuilder: (_) => [
-                    const PopupMenuItem(value: 'report', child: Text('إبلاغ عن المحادثة')),
-                    if (thread.otherUserId > 0)
-                      const PopupMenuItem(value: 'report_account', child: Text('إبلاغ عن الحساب')),
                     if (thread.otherUserId > 0) PopupMenuItem(value: 'block',
                       child: Text(thread.blockedByMe ? 'إلغاء الحظر' : 'حظر الحساب')),
                     const PopupMenuItem(value: 'refresh', child: Text('تحديث')),
@@ -493,8 +422,6 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                   onSelected: (action) {
                     if (!_scope.isCurrent) return;
                     switch (action) {
-                      case 'report': _report(thread);
-                      case 'report_account': _report(thread, account: true);
                       case 'block': _changeBlock();
                       case 'refresh': _load();
                     }
@@ -505,7 +432,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
         body: Column(children: [
           if (_details != null && (_loading || _error != null)) AppRefreshStatus(loading: _loading, error: _error, onRetry: _load),
           if (!_loading && thread?.canSend == false) Padding(padding: const EdgeInsets.all(12), child: Text(thread!.blockedByMe
-            ? 'هذا الحساب محظور لديك. تبقى المحادثة السابقة محفوظة.' : 'الرسائل الجديدة غير متاحة حاليًا. يبقى تاريخ المحادثة والبلاغ متاحين.')),
+            ? 'هذا الحساب محظور لديك. تبقى المحادثة السابقة محفوظة.' : 'الرسائل الجديدة غير متاحة حاليًا. تبقى المحادثة السابقة محفوظة.')),
           if (_blocking) const LinearProgressIndicator(),
           Expanded(
             child: _loading && _details == null
@@ -639,7 +566,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                   item.senderUserId == thread.otherUserId &&
                   item.messageType == 'text' &&
                   item.body.trim().isNotEmpty
-              ? (press) => _showMessageMenu(thread, item, press.globalPosition)
+              ? (press) => _showMessageMenu(item, press.globalPosition)
               : null,
           beforeBody: item.listingPreview == null
               ? null
@@ -649,8 +576,6 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     );
   }
 }
-
-enum _MessageMenuAction { copy, report }
 
 class _ConversationListingPreview extends StatelessWidget {
   const _ConversationListingPreview({required this.listing});

@@ -18,6 +18,7 @@ import '../../broker/presentation/broker_public_profile.dart'
     show brokerGovernorates;
 import '../../discovery/presentation/marketplace_search_panel.dart';
 import '../../properties/data/property_repository.dart';
+import '../../regions/presentation/governorate_picker.dart';
 import '../data/general_manager_repository.dart';
 import '../domain/general_manager_insights.dart';
 
@@ -108,12 +109,11 @@ class _ManagerMarketScreenState extends ConsumerState<ManagerMarketScreen> {
           child: Row(children: [
             Expanded(
               flex: 11,
-              child: _MarketFilter<int?>(
-                label: _provinceNames[_province] ?? 'كل المحافظات',
-                icon: Icons.location_on_outlined,
-                selected: _province,
+              child: GovernorateField<int>(
+                value: _province,
+                decoration: const InputDecoration(isDense: true),
                 options: {null: 'كل المحافظات', ..._provinceNames},
-                onSelected: (province) => setState(() => _province = province),
+                onChanged: (province) => setState(() => _province = province),
               ),
             ),
             const SizedBox(width: 10),
