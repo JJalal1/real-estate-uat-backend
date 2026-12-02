@@ -163,6 +163,7 @@ jobs:
           DB_URL="$raw_password_url" php docker/verify-ios-uat.php
           DB_URL="$raw_password_url" php -r '
               require "vendor/autoload.php";
+              require "bootstrap/app.php";
               $config = require "config/database.php";
               $connection = (new Illuminate\Support\ConfigurationUrlParser)->parseConfiguration($config["connections"]["pgsql"]);
               exit($connection["password"] === "fixture#?/@+%"
