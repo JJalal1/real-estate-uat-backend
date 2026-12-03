@@ -1,7 +1,7 @@
 name: Doha migration acceptance
 on:
   push:
-    branches: [work/doha-cloud-pilot]
+    branches: [work/doha-cloud-pilot, work/doha-launch]
 permissions:
   contents: read
 concurrency:
@@ -80,7 +80,25 @@ jobs:
         run: |
           bash -n infra/google-cloud/doha-pilot.sh
           cd backend-api-runtime
-          php artisan test --filter 'GoogleCloudStorageProtocolTest|VideoCloudStorageProtocolTest|CloudAssetStorage'
+          bash tests/Integration/UatStartupProbeGates.sh
+          php artisan test --filter 'GoogleCloudStorageProtocolTest|VideoCloudStorageProtocolTest|UatStartupProbeGateTest|CloudAssetStorage'
+      - name: Check production configuration against PostgreSQL 17 and PostGIS
+        working-directory: backend-api-runtime
+        env:
+          APP_ENV: production
+          APP_URL: https://aqer-api.example.test
+          APP_DEBUG: 'false'
+          ASSET_STORAGE_ENABLED: 'true'
+          ASSET_STORAGE_PROVIDER: gcs
+          GCS_BUCKET: aqer-yemen-media-example
+          UAT_TEST_OTP_ENABLED: 'false'
+        run: |
+          php artisan cloud:check --production --skip-storage-probe
+          if refusal="$(UAT_TEST_OTP_ENABLED=true php artisan cloud:check --production --skip-storage-probe 2>&1)"; then
+            echo 'Production accepted a test-only OTP setting.' >&2
+            exit 1
+          fi
+          grep -F 'UAT_TEST_OTP_ENABLED must be false for production.' <<< "$refusal"
       - name: Measure virtual users on the isolated fixture
         shell: bash
         run: |

@@ -35,13 +35,13 @@ return [
         ],
     ],
 
-    'uat_storage_provider' => env('UAT_STORAGE_PROVIDER', 'supabase'),
+    'uat_storage_provider' => env('ASSET_STORAGE_PROVIDER', env('UAT_STORAGE_PROVIDER', 'supabase')),
     'google_cloud_storage' => ['bucket' => env('GCS_BUCKET')],
 
     'supabase_storage' => [
         // Server-only UAT object storage. The secret key must exist only in the
         // hosting provider's environment variables and must never enter Flutter.
-        'enabled' => filter_var(env('UAT_CLOUD_STORAGE_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+        'enabled' => filter_var(env('ASSET_STORAGE_ENABLED', env('UAT_CLOUD_STORAGE_ENABLED', false)), FILTER_VALIDATE_BOOLEAN),
         'url' => env('SUPABASE_URL'),
         'server_key' => env('SUPABASE_STORAGE_SERVER_KEY'),
         // Public, unprivileged key required by Supabase's signed TUS endpoint.

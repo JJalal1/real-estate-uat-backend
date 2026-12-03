@@ -33,11 +33,23 @@ Artisan::command('uat:video-storage-probe', function (CloudAssetStorageService $
     }
 })->purpose('Probe private Supabase Storage video protocol using disposable synthetic bytes.');
 
-Artisan::command('uat:cloud-check {--skip-storage-probe}', function (CloudAssetStorageService $storage) {
+Artisan::command('uat:cloud-check {--skip-storage-probe}', function (): int {
+    return $this->call('cloud:check', [
+        '--skip-storage-probe' => $this->option('skip-storage-probe'),
+    ]);
+})->purpose('Verify Cloud UAT environment without printing secrets.');
+
+Artisan::command('cloud:check {--production} {--skip-storage-probe}', function (CloudAssetStorageService $storage): int {
+    $production = $this->option('production');
+    $expectedEnv = $production ? 'production' : 'staging';
+    $environment = $production ? 'Cloud Run production' : 'Cloud UAT';
     $errors = [];
 
-    if (! app()->environment('staging')) {
-        $errors[] = 'APP_ENV must be staging for the Cloud UAT service.';
+    if (! app()->environment($expectedEnv)) {
+        $errors[] = "APP_ENV must be {$expectedEnv} for {$environment}.";
+    }
+    if ($production && config('app.debug')) {
+        $errors[] = 'APP_DEBUG must be false for production.';
     }
 
     $appUrl = rtrim((string) config('app.url'), '/');
@@ -53,30 +65,36 @@ Artisan::command('uat:cloud-check {--skip-storage-probe}', function (CloudAssetS
         $errors[] = 'APP_KEY is missing.';
     }
 
-    if (! $storage->cloudEnabled()) {
-        $errors[] = 'UAT_CLOUD_STORAGE_ENABLED must be true.';
+    if (! (bool) config('services.supabase_storage.enabled', false)) {
+        $errors[] = $production ? 'ASSET_STORAGE_ENABLED must be true.' : 'UAT_CLOUD_STORAGE_ENABLED must be true.';
     }
     $provider = config('services.uat_storage_provider');
+    if ($production && $provider !== 'gcs') {
+        $errors[] = 'ASSET_STORAGE_PROVIDER must be gcs for this Cloud Run deployment.';
+    }
+    $storageName = $provider === 'gcs' ? 'Google Cloud Storage' : 'Supabase Storage';
     if ($provider === 'gcs') {
         if (! preg_match('/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/D', (string) config('services.google_cloud_storage.bucket'))) {
             $errors[] = 'GCS_BUCKET must be a valid Cloud Storage bucket name.';
         }
-    } elseif ($provider === 'supabase') {
-        foreach ([
-            'url' => 'SUPABASE_URL',
-            'server_key' => 'SUPABASE_STORAGE_SERVER_KEY',
-            'bucket' => 'SUPABASE_STORAGE_BUCKET',
-        ] as $setting => $variable) {
-            if (trim((string) config('services.supabase_storage.'.$setting)) === '') {
-                $errors[] = $variable.' is missing.';
-            }
+    } elseif ($provider === 'supabase' && ! $production) {
+        if (trim((string) config('services.supabase_storage.url')) === '') {
+            $errors[] = 'SUPABASE_URL is missing.';
         }
-    } else {
+        if (trim((string) config('services.supabase_storage.server_key')) === '') {
+            $errors[] = 'SUPABASE_STORAGE_SERVER_KEY is missing.';
+        }
+        if (trim((string) config('services.supabase_storage.bucket')) === '') {
+            $errors[] = 'SUPABASE_STORAGE_BUCKET is missing.';
+        }
+    } elseif (! $production) {
         $errors[] = 'UAT_STORAGE_PROVIDER must be supabase or gcs.';
     }
 
     $otp = (array) config('services.whatsapp.uat_test_otp', []);
-    if ((bool) ($otp['enabled'] ?? false)) {
+    if ($production && ($otp['enabled'] ?? false)) {
+        $errors[] = 'UAT_TEST_OTP_ENABLED must be false for production.';
+    } elseif ((bool) ($otp['enabled'] ?? false)) {
         if (! preg_match('/^\d{6}$/', (string) ($otp['code'] ?? ''))) {
             $errors[] = 'UAT_TEST_OTP_CODE must contain exactly 6 digits while UAT test OTP is enabled.';
         }
@@ -94,7 +112,7 @@ Artisan::command('uat:cloud-check {--skip-storage-probe}', function (CloudAssetS
             $schema = trim((string) ($extension->schema_name ?? ''));
 
             if ($schema === '') {
-                $errors[] = 'PostGIS is not enabled in the UAT database.';
+                $errors[] = 'PostGIS is not enabled in the configured database.';
             } else {
                 $searchPath = array_values(array_filter(array_map(
                     static fn (string $value): string => trim($value, " \t\n\r\0\x0B\""),
@@ -113,7 +131,7 @@ Artisan::command('uat:cloud-check {--skip-storage-probe}', function (CloudAssetS
         try {
             $storage->probe();
         } catch (\Throwable) {
-            $errors[] = 'Cloud object storage connectivity check failed.';
+            $errors[] = "{$storageName} connectivity check failed.";
         }
     }
 
@@ -124,11 +142,12 @@ Artisan::command('uat:cloud-check {--skip-storage-probe}', function (CloudAssetS
         return 1;
     }
 
-    $this->info($this->option('skip-storage-probe')
-        ? 'Cloud UAT configuration check passed: HTTPS, PostgreSQL/PostGIS, Storage settings, and UAT guards are ready; remote Storage was not probed.'
-        : 'Cloud UAT environment check passed: HTTPS, PostgreSQL/PostGIS, cloud object storage, and UAT guards are ready.');
+    $storageResult = $this->option('skip-storage-probe')
+        ? "{$storageName} configuration is ready; remote Storage was not probed."
+        : "{$storageName} connectivity check passed.";
+    $this->info("{$environment} check passed: HTTPS and PostgreSQL/PostGIS verified. {$storageResult}");
     return 0;
-})->purpose('Verify Cloud UAT environment without printing secrets.');
+})->purpose('Verify the selected cloud runtime environment without printing secrets.');
 
 Artisan::command('uat:doha-capacity', function (CloudAssetStorageService $storage): int {
     if (! app()->environment('staging') || getenv('CLOUD_RUN_JOB') !== 'aqer-doha-bootstrap'

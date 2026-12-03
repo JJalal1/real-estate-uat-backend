@@ -17,6 +17,14 @@ sed -ri "s#<VirtualHost \*:[0-9]+>#<VirtualHost *:${listen_port}>#" /etc/apache2
 
 php artisan config:clear
 
+# Serving a production revision must not seed demo data, run migrations,
+# clear shared cache state, or start a second copy of scheduled jobs.
+if [ -n "${K_SERVICE:-}" ] && [ "${APP_ENV:-}" = "production" ]; then
+  php artisan cloud:check --production --skip-storage-probe
+  php artisan config:cache
+  exec apache2-foreground
+fi
+
 # Verify HTTPS, PostgreSQL/PostGIS, Storage configuration, and UAT guards.
 # A synthetic Storage write/read/delete is opt-in so routine cold starts do
 # not create remote objects.
