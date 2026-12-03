@@ -25,36 +25,46 @@ if [[ "$operation" == export ]]; then
 fi
 
 [[ -s "$archive" ]] || { echo 'Backup archive is absent.' >&2; exit 1; }
-[[ "$database" =~ ^aqer_(restore_rehearsal|candidate_[a-z0-9_]+)$ ]] || {
-  echo 'Restore target must be a new Aqer candidate or rehearsal database.' >&2
+[[ "$database" =~ ^aqer_(yemen|restore_rehearsal|candidate_[a-z0-9_]+)$ ]] || {
+  echo 'Restore target must be a named Aqer launch, candidate, or rehearsal database.' >&2
   exit 1
 }
-
-psql_cmd=(psql -X --no-align --tuples-only --set=ON_ERROR_STOP=1 --dbname="$database")
-nonempty="$("${psql_cmd[@]}" --command="
-  SELECT count(*) FROM pg_class c
-  WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v','m','S')
-    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_class'::regclass AND d.objid=c.oid AND d.deptype='e')
-")"
-if [[ "$nonempty" != 0 ]]; then
-  echo 'Restore refused because the target public schema is occupied.' >&2
-  exit 1
-fi
-if [[ "$("${psql_cmd[@]}" --command="SELECT count(*) FROM pg_extension WHERE extname='postgis'")" != 1 ]]; then
-  echo 'Create PostGIS in the same schema as the source before restoring.' >&2
-  exit 1
-fi
 
 table_list="$(mktemp)"
 trap 'rm -f "$table_list"' EXIT
 pg_restore --list "$archive" |
   sed -E '/^[0-9]+; [0-9]+ [0-9]+ (SCHEMA - public |COMMENT - SCHEMA public |EXTENSION - postgis |COMMENT - EXTENSION postgis )/d' > "$table_list"
-pg_restore --use-list="$table_list" --dbname="$database" --single-transaction   --exit-on-error --no-owner --no-privileges "$archive"
 
-# The table hardening migration also installs an event trigger for future
-# tables. A schema-scoped dump preserves its function but omits the trigger.
-"${psql_cmd[@]}" <<'SQL'
+# Send COMMIT only after the archive decoder and all database statements succeed.
+# Keep the emptiness check, application data, and RLS trigger in one transaction.
+{
+  cat <<'SQL'
 BEGIN;
+SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('aqer application snapshot restore'));
+DO $restore_preflight$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_class c
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v','m','S')
+            AND NOT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_depend d
+                WHERE d.classid = 'pg_catalog.pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e'
+            )
+    ) THEN
+        RAISE EXCEPTION 'Restore refused because the target public schema is occupied.';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_extension WHERE extname = 'postgis') THEN
+        RAISE EXCEPTION 'Create PostGIS in the same schema as the source before restoring.';
+    END IF;
+END;
+$restore_preflight$;
+SQL
+  pg_restore --use-list="$table_list" --file=- --no-owner --no-privileges "$archive" || exit 1
+
+  # A schema-scoped dump preserves the hardening function but omits the event
+  # trigger. A trigger error must roll back the restored tables and data.
+  cat <<'SQL'
 REVOKE ALL ON FUNCTION public.enable_rls_for_new_public_tables() FROM PUBLIC;
 CREATE EVENT TRIGGER enable_rls_on_public_table_create
 ON ddl_command_end
@@ -65,3 +75,4 @@ SELECT 'users', count(*) FROM public.users
 UNION ALL SELECT 'properties', count(*) FROM public.properties
 UNION ALL SELECT 'property_images', count(*) FROM public.property_images;
 SQL
+} | psql -X --quiet --no-align --tuples-only --set=ON_ERROR_STOP=1 --set=VERBOSITY=terse --dbname="$database"

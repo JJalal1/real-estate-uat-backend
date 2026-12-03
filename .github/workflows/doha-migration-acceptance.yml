@@ -67,13 +67,34 @@ jobs:
             --env PGHOST --env PGPORT --env PGUSER \
             --volume "$PWD/infra/google-cloud:/migration:ro" \
             --volume "$dump_dir:/scratch" --entrypoint bash postgis/postgis:17-3.5 -se <<'SCRIPT'
-          createdb aqer_restore_rehearsal
-          psql -X -v ON_ERROR_STOP=1 -d aqer_restore_rehearsal -c "CREATE EXTENSION IF NOT EXISTS postgis"
+          createdb aqer_yemen
+          psql -X -v ON_ERROR_STOP=1 -d aqer_yemen -c "CREATE EXTENSION IF NOT EXISTS postgis"
           bash /migration/postgres-snapshot.sh export aqer_capacity /scratch/aqer.dump
-          bash /migration/postgres-snapshot.sh restore aqer_restore_rehearsal /scratch/aqer.dump
-          test "$(psql -X -At -d aqer_restore_rehearsal -c 'SELECT count(*) FROM properties')" = 10000
-          test "$(psql -X -At -d aqer_restore_rehearsal -c 'SELECT count(*) FROM property_images')" = 20000
-          test "$(psql -X -At -d aqer_restore_rehearsal -c "SELECT count(*) FROM pg_class WHERE oid='public.users'::regclass AND relrowsecurity")" = 1
+          bash /migration/postgres-snapshot.sh restore aqer_yemen /scratch/aqer.dump
+          test "$(psql -X -At -d aqer_yemen -c 'SELECT count(*) FROM properties')" = 10000
+          test "$(psql -X -At -d aqer_yemen -c 'SELECT count(*) FROM property_images')" = 20000
+          test "$(psql -X -At -d aqer_yemen -c "SELECT count(*) FROM pg_class WHERE oid='public.users'::regclass AND relrowsecurity")" = 1
+          test "$(psql -X -At -d aqer_yemen -c "SELECT count(*) FROM pg_event_trigger WHERE evtname='enable_rls_on_public_table_create'")" = 1
+          if occupied="$(bash /migration/postgres-snapshot.sh restore aqer_yemen /scratch/aqer.dump 2>&1)"; then
+            echo 'Snapshot tool accepted a populated target.' >&2
+            exit 1
+          fi
+          grep -F 'target public schema is occupied' <<< "$occupied"
+
+          createdb aqer_restore_rehearsal
+          psql -X -v ON_ERROR_STOP=1 -d aqer_restore_rehearsal <<'SQL'
+          CREATE EXTENSION IF NOT EXISTS postgis;
+          CREATE FUNCTION public.restore_rehearsal_noop() RETURNS event_trigger
+              LANGUAGE plpgsql AS 'BEGIN RETURN; END;';
+          CREATE EVENT TRIGGER enable_rls_on_public_table_create
+              ON ddl_command_end WHEN TAG IN ('SELECT INTO') EXECUTE FUNCTION public.restore_rehearsal_noop();
+          SQL
+          if trigger_failure="$(bash /migration/postgres-snapshot.sh restore aqer_restore_rehearsal /scratch/aqer.dump 2>&1)"; then
+            echo 'Snapshot tool ignored a restore trigger conflict.' >&2
+            exit 1
+          fi
+          grep -F 'event trigger "enable_rls_on_public_table_create" already exists' <<< "$trigger_failure"
+          test "$(psql -X -At -d aqer_restore_rehearsal -c "SELECT to_regclass('public.properties') IS NULL")" = t
           SCRIPT
       - name: Verify the Cloud Run deployment script and storage wire contracts
         shell: bash
