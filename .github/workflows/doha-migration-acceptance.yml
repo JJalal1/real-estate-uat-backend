@@ -120,6 +120,32 @@ jobs:
             exit 1
           fi
           grep -F 'UAT_TEST_OTP_ENABLED must be false for production.' <<< "$refusal"
+      - name: Verify production Firebase identity and push lifecycle
+        working-directory: backend-api-runtime
+        env:
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ':memory:'
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+        run: php artisan test --filter 'PushDeliveryLifecycleTest|PushLaunchPrepTest'
+      - name: Build and start the production Cloud Run image
+        working-directory: backend-api-runtime
+        run: |
+          docker build --platform linux/amd64 --file Dockerfile.uat --tag aqer-doha-release-check .
+          docker image inspect --format 'Candidate image ID {{.Id}}' aqer-doha-release-check
+          container="$(docker run --detach --network host --env-file .env \
+            --env PORT=8099 --env K_SERVICE=aqer-api --env APP_ENV=production \
+            --env APP_DEBUG=false --env APP_URL=https://aqer-api.example.test \
+            --env DB_CONNECTION --env DB_HOST --env DB_PORT --env DB_DATABASE \
+            --env DB_USERNAME --env DB_SEARCH_PATH --env UAT_TEST_OTP_ENABLED=false \
+            --env ASSET_STORAGE_ENABLED=true --env ASSET_STORAGE_PROVIDER=gcs \
+            --env GCS_BUCKET=aqer-yemen-media-example aqer-doha-release-check)"
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          if ! health="$(curl --silent --show-error --fail --max-time 5 --retry 20 --retry-connrefused --retry-delay 2 http://127.0.0.1:8099/api/health)"; then
+            docker logs "$container"
+            exit 1
+          fi
+          python3 -c 'import json,sys; health=json.load(sys.stdin); assert health.get("database") is True and health.get("postgis") is True' <<< "$health"
       - name: Measure virtual users on the isolated fixture
         shell: bash
         run: |

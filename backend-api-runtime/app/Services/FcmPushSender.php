@@ -31,9 +31,7 @@ class FcmPushSender
             return false;
         }
 
-        return app()->environment(['staging', 'testing']) || (
-            ! in_array('uat', explode('.', strtolower($bundle)), true) && config('push.fcm.project_id') !== 'aqer-yemen'
-        );
+        return $this->allowsAppIdentity($bundle);
     }
 
     public function send(UserNotification $notification, UserPushDevice $device): void
@@ -235,10 +233,24 @@ class FcmPushSender
         if (! preg_match('/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){2,}$/D',$package) || $package==='com.example.real_estate_mobile') {
             throw new RuntimeException('Approved FCM Android package is not configured.');
         }
-        if (! app()->environment(['staging','testing']) && ($package==='com.aqer.yemen.uat' || $this->projectId()==='aqer-yemen')) {
+        if (! $this->allowsAppIdentity($package)) {
             throw new RuntimeException('UAT Firebase identity is forbidden in production.');
         }
         return $package;
+    }
+
+    private function allowsAppIdentity(string $identifier): bool
+    {
+        if (app()->environment(['staging', 'testing'])) {
+            return true;
+        }
+
+        if (in_array('uat', explode('.', strtolower($identifier)), true)) {
+            return false;
+        }
+
+        return trim((string) config('push.fcm.project_id')) !== 'aqer-yemen'
+            || (app()->environment('production') && config('push.fcm.allow_aqer_yemen_in_production', false));
     }
 
     private function projectId(): string

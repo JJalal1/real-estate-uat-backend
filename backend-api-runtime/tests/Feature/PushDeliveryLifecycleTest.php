@@ -17,10 +17,18 @@ class PushDeliveryLifecycleTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function fixture(): array
+    private function fixture(string $project = 'synthetic-project'): array
     {
-        $credentials=base64_encode(json_encode(['client_email'=>'synthetic@example.test','private_key'=>'unused-cached-test-key','project_id'=>'synthetic-project']));
-        config(['push.enabled'=>true,'push.fcm.project_id'=>'synthetic-project','push.fcm.service_account_json_base64'=>$credentials]);
+        $credentials = base64_encode(json_encode([
+            'client_email' => 'synthetic@example.test',
+            'private_key' => 'unused-cached-test-key',
+            'project_id' => $project,
+        ], JSON_THROW_ON_ERROR));
+        config([
+            'push.enabled' => true,
+            'push.fcm.project_id' => $project,
+            'push.fcm.service_account_json_base64' => $credentials,
+        ]);
         Cache::store('file')->put('fcm-oauth-token:'.hash('sha256',$credentials),'synthetic-cached-oauth',60);
         Http::preventStrayRequests();
         $user=User::create(['name'=>'Synthetic push actor','email'=>'push-lifecycle@example.test','password'=>'fixture-only','account_status'=>User::STATUS_ACTIVE]);
@@ -273,11 +281,66 @@ class PushDeliveryLifecycleTest extends TestCase
 
     public function test_production_rejects_uat_identity_before_any_network_request(): void
     {
-        [, $notification,$device]=$this->fixture();
-        $this->app->instance('env','production');
+        [, $notification, $device] = $this->fixture('aqer-yemen');
+        $this->app->instance('env', 'production');
+        config([
+            'push.fcm.allow_aqer_yemen_in_production' => true,
+            'push.fcm.android_package' => 'com.aqer.yemen.uat.offline',
+            'push.fcm.ios_bundle_id' => 'com.aqer.yemen.ios.uat',
+        ]);
         Http::fake();
-        try { app(FcmPushSender::class)->send($notification,$device); $this->fail('UAT push must fail closed'); }
-        catch (\RuntimeException $error) { $this->assertStringContainsString('forbidden in production',$error->getMessage()); }
+        $sender = app(FcmPushSender::class);
+        $this->assertFalse($sender->supportsIos());
+        try {
+            $sender->send($notification, $device);
+            $this->fail('UAT push must fail closed');
+        } catch (\RuntimeException $error) {
+            $this->assertStringContainsString('forbidden in production', $error->getMessage());
+        }
         Http::assertNothingSent();
+    }
+
+    public function test_production_requires_explicit_use_of_the_shared_firebase_project(): void
+    {
+        [, $notification, $device] = $this->fixture('aqer-yemen');
+        $this->app->instance('env', 'production');
+        config([
+            'push.fcm.android_package' => 'com.aqer.yemen.release',
+            'push.fcm.ios_bundle_id' => 'com.aqer.yemen.release.ios',
+        ]);
+        Http::fake();
+        $sender = app(FcmPushSender::class);
+        $this->assertFalse($sender->supportsIos());
+        try {
+            $sender->send($notification, $device);
+            $this->fail('The shared project requires explicit production configuration');
+        } catch (\RuntimeException $error) {
+            $this->assertStringContainsString('forbidden in production', $error->getMessage());
+        }
+        Http::assertNothingSent();
+    }
+
+    public function test_production_can_send_to_release_applications_using_the_shared_firebase_project(): void
+    {
+        [, $notification, $device] = $this->fixture('aqer-yemen');
+        $this->app->instance('env', 'production');
+        config([
+            'push.fcm.allow_aqer_yemen_in_production' => true,
+            'push.fcm.android_package' => 'com.aqer.yemen.release',
+            'push.fcm.ios_bundle_id' => 'com.aqer.yemen.release.ios',
+        ]);
+        $endpoint = 'https://fcm.googleapis.com/v1/projects/aqer-yemen/messages:send';
+        Http::fake([$endpoint => Http::response(['name' => 'synthetic-message'], 200)]);
+
+        $sender = app(FcmPushSender::class);
+        $sender->send($notification, $device);
+        $device->update(['platform' => 'ios']);
+        $sender->send($notification, $device);
+
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($request) => $request->url() === $endpoint
+            && data_get($request->data(), 'message.android.restricted_package_name') === 'com.aqer.yemen.release');
+        Http::assertSent(fn ($request) => $request->url() === $endpoint
+            && data_get($request->data(), 'message.apns.headers.apns-topic') === 'com.aqer.yemen.release.ios');
     }
 }
