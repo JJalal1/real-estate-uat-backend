@@ -27,8 +27,8 @@
 | معرّف المثيل `Instance ID` | `aqer-postgres` |
 | المنطقة `Region` | Doha (`me-central1`) |
 | التوافر المنطقي `Zonal availability` | Single zone للقياس الأولي على موارد الإطلاق. يراجع الفريق احتياج التوافر قبل استقبال الزيارات العامة. |
-| إعداد الجهاز `Machine configuration` | General purpose، Dedicated core، ثم Custom لاختيار 1 vCPU و3.75 GiB RAM (3840 MiB) إن ظهر هذا الحجم |
-| نوع وحجم القرص `Storage` | SSD بحجم 10 GB كبداية |
+| إعداد الجهاز `Machine` | من `General purpose - Dedicated core` اختر الإعداد الجاهز `1 vCPU, 3.75 GB` الذي ظهر في النموذج (3840 MiB RAM) |
+| نوع وحجم القرص `Storage` | اختر `SSD` واضبط `Storage capacity` على 10 GB؛ عرض النموذج 250 GB افتراضيًا |
 | الاستعادة والحماية | نسخ احتياطي آلي، واستعادة إلى نقطة زمنية (PITR)، وحماية من الحذف |
 | اسم قاعدة Laravel داخل المثيل | `aqer_yemen` بعد اكتمال إنشاء المثيل |
 | اتصال Laravel بقاعدة البيانات | تكامل Cloud Run مع Cloud SQL باستخدام هوية التشغيل وموصل Cloud SQL. تبقى قائمة الشبكات المصرح بها فارغة عند اختيار عنوان عام للمثيل. |
