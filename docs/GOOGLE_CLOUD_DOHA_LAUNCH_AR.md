@@ -49,9 +49,67 @@
 
 تُحدّث حالة كل اختيار هنا عند ظهور نتيجة التحقق في اللوحة أو GitHub. تُسجل أسماء الموارد والإعدادات فقط. مكان كلمات المرور والمفاتيح هو Secret Manager.
 
+## تحقق 4 ديسمبر 2026
+
+### Google Cloud
+
+ظهر عنوان النافذة للمشروع باسم Aqer Yemen UAT. أوقف Codex التحكم في Edge لتعذّر التحقق من عنوان التبويب، ولم يظهر تثبيت محلي لـ`gcloud` مع جلسة Google صالحة. تبقى حالة `aqer-postgres` الفعلية معلّقة إلى حين قراءة [Cloud SQL → Instances](https://console.cloud.google.com/sql/instances?project=aqer-yemen). عند ظهور المثيل تُقرأ صفحة **Overview** والإعدادات والنسخ الاحتياطية. إذا كان الإنشاء جاريًا يُنتظر اكتماله. اختلاف المنطقة يتطلب مثيلًا في الدوحة، واختلاف الإصدار الرئيسي يؤثر في توافق الاستعادة. توثَّق الإعدادات الفعلية وأثر الاختلاف قبل إنشاء بديل.
+
+### مصدر البيانات والرجوع
+
+المرجع المعتمد من سجل الاختبار هو قاعدة Android في مشروع Supabase `real-estate-uat-frankfurt`، وحاوية `real-estate-uat` الخاصة. مشروع `aqer-ios-uat` بيئة اختبار مستقلة، وتحتاج أي بيانات يراد ضمها منه إلى قرار منفصل. وصول Supabase في هذه المرحلة أتاح الجرد فقط. يبدأ التصدير والتحقق من المحتوى عند توفر اتصال PostgreSQL وقناة نسخ ملفات مخوَّلة.
+
+| الدليل من Supabase | القيمة في هذا الجرد |
+| --- | --- |
+| PostgreSQL | 17.6 |
+| PostGIS | `3.3.7` في `extensions` |
+| امتدادات التطبيق في `extensions` | `pgcrypto` بإصدار 1.3 و`uuid-ossp` بإصدار 1.1 |
+| صفوف `users` / `properties` / `property_images` | 58 / 148 / 261 |
+| ترحيلات Laravel | 76 اسمًا، تطابق ملفات الفرع |
+| حماية الجداول | RLS مفعّلة على 96 جدولًا في `public`، وسياسات الوصول فيه صفر، ومشغّل الحماية للجداول الجديدة فعّال |
+| كائنات الحاوية الخاصة | 1,221 كائنًا بإجمالي 182,887,094 بايت حسب بيانات Storage، منها 900 تحت `private/` و321 تحت `public/` |
+
+أكد Render أن خدمة Android `real-estate-uat-api-frankfurt` حية على النشر `dep-dc73gqcipgvc73ddq9ug` من الالتزام `51fd74f`، وخدمة iOS `aqer-ios-uat-api-0f8y` حية على `dep-dc88tgmq1p3s73d0hrog` من `1ac8c68`. كلا الالتزامين أصلان في فرع الدوحة. هذه مراجع الرجوع لكل تطبيق. كان طابور `jobs` فارغًا عند الجرد. يُعاد جرد المصدر والحاوية والطابور عند التصدير لأن الأعداد تتغيّر مع الكتابات.
+
+### الاستعادة في الدوحة
+
+- جهّز `extensions` وPostGIS و`pgcrypto` و`uuid-ossp` قبل الاستعادة. عيّن `DB_SEARCH_PATH=public,extensions`. توثّق Google حاليًا PostGIS `3.5.2` على PostgreSQL 17، مقابل `3.3.7` في المصدر. افحص الإصدارات المتاحة في المثيل، واستعد أولًا في قاعدة فارغة تبدأ بـ`aqer_candidate_`، ثم افحص الهندسات والفهارس ونتائج البحث المكاني قبل الاستعادة في `aqer_yemen`.
+- استخدم `infra/google-cloud/postgres-snapshot.sh` لتصدير `public` ثم الاستعادة عبر Cloud SQL Auth Proxy بهوية ترحيل تقدر على إنشاء مشغّل الحدث. طابق الأعداد وسجل الترحيلات وحالة RLS والمشغّل بعد الاستعادة. اختبر قراءة التطبيق وكتابته بهوية قاعدة لا تملك الجداول أو صلاحية تجاوز RLS. مع تفعيل RLS وصفر سياسات في المصدر، تحتاج هوية التشغيل إلى منح DML وسياسات موجّهة إلى دورها فقط، مع استمرار رفض الوصول العام.
+- استخدم `aqer-yemen-media` في `me-central1` بعد التحقق من توفر الاسم وملكيته. فعّل الصلاحيات الموحدة ومنع الوصول العام. انقل مفاتيح الكائنات وبيانات النوع كما هي، وطابق العدد والحجم وتحقق من المحتوى بالقراءة أو التجزئة. البيانات الوصفية في جرد Supabase وحدها لا تثبت سلامة الملفات. احفظ أرشيف قاعدة البيانات في مكان خاص منفصل عن حاوية الوسائط وعن صلاحيات تشغيل التطبيق.
+- هوية Cloud Run المقترحة `aqer-api-runtime` لها `roles/cloudsql.client` و`roles/storage.objectUser` على حاوية الوسائط و`roles/secretmanager.secretAccessor` على أسرارها المحددة. استخدم أسرار الخدمة العامة في Secret Manager مع سياسة نسخ متماثل يديرها المستخدم وتحدد `me-central1` لتخزينها وحقنها في Cloud Run. اربط إصدارات محددة من الأسرار بالمراجعة. استخدم `APP_KEY` الحالي من Android لاختبار فك الحقول المشفّرة مثل رموز تسجيل أجهزة الإشعارات.
+- جدول Supabase النشط `aqer-frankfurt-due-reminders` يعمل كل دقيقة خارج نطاق مخطط `public`. عوّض وظيفته في الدوحة عبر `php artisan schedule:run` في Cloud Run Job يستدعيه Cloud Scheduler في `me-central1`. اختبر `push:readiness` ثم شغّل مستهلك الإشعارات في Cloud Run Worker Pool في الدوحة بصورة `Dockerfile.queue-worker` التي توفر `pcntl`. تحقق من إعادة تسجيل أجهزة الإصدار قبل إرسال الإشعارات الحقيقية، ونسّق تفعيل الجدولة عند التحويل لتجنب التكرار.
+
+### حاوية Laravel والإعدادات
+
+- الالتزام المرشح `ac5091657bb09e04af978853ef698a458904c520`. صورة الويب من `backend-api-runtime/Dockerfile.uat` باسم الالتزام، وتُثبّت في النشر بمعرّف الصورة `sha256` بعد رفعها إلى Artifact Registry في الدوحة. عيّن `APP_ENV=production` و`APP_DEBUG=false` و`UAT_TEST_OTP_ENABLED=false` و`ASSET_STORAGE_ENABLED=true` و`ASSET_STORAGE_PROVIDER=gcs` و`GCS_BUCKET`. يقرأ المدخل `PORT` الخاص بـCloud Run ويجري `cloud:check --production` ثم يبدأ Apache. يشغّل الفحص الكامل للوسائط مرة منفصلة بعد تدقيق صلاحيات الحاوية.
+- اتصال PostgreSQL عبر `DB_HOST=/cloudsql/aqer-yemen:me-central1:aqer-postgres` و`DB_DATABASE=aqer_yemen`. استخدم متغيرات اتصال Cloud SQL من هذه المراجعة فقط. اضبط `APP_URL` على أصل HTTPS للخدمة. التحقق الأول عبر هوية Invoker داخل المشروع. بعد النشر اقرأ `status.url` للخدمة `aqer-api`، وأضف `/api` عند ضبط `API_BASE_URL` في التطبيقين.
+- اربط إعدادات Maps SDK بمُعرّف Android وشهادة التوقيع، وبمعرّف حزمة iOS. إعداد بحث العناوين عبر `GOOGLE_ADDRESS_SEARCH_ENABLED` و`GOOGLE_GEOCODING_SERVER_KEY`. لتفعيل Gemini في الإنتاج عيّن `GEMINI_ENABLED=true` واربط `GEMINI_API_KEY` وراجع النموذج والحد اليومي. اختبر كذلك مزود البريد وWhatsApp OTP ببيانات اختبار يملكها الفريق.
+- يسمح `FCM_ALLOW_AQER_YEMEN_IN_PRODUCTION=true` باستخدام `FCM_PROJECT_ID=aqer-yemen` مع معرّفات الإصدار فقط. اضبط `FCM_ANDROID_PACKAGE` و`FCM_IOS_BUNDLE_ID` على معرّفي الإصدار المعتمدين، واربط `FCM_SERVICE_ACCOUNT_FILE` بملف Secret Manager. فعّل `PUSH_NOTIFICATIONS_ENABLED` للمرشح عند اختبار إرسال مضبوط. يرفض التطبيق معرّفات UAT في الإنتاج. تحقق من إعداد APNs ومن استقبال تنبيه على الجهازين. يبقى رقم بناء المتجر ومعرّف الحزمة النهائية لكل منصة بانتظار تحقق حسابات الإطلاق.
+
+### بوابة التحقق والتحويل
+
+1. اختبر `/api/health`، ثم الدخول عبر OTP، والبحث النصي والمكاني، والصورة العامة، ورفض قراءة المستند الخاص دون إذن ثم قراءته بإذن. اختبر وظائف Gemini وطابور الإشعارات وسجّل نتيجة كل مزود. سجّل لكل من Android وiOS البناء والجهاز أو المحاكي والشبكة والخطوات التي جُرّبت فعليًا.
+2. نفّذ حمل قراءة عبر Cloud Run proxy على خدمة المرشح بهوية مخوّلة. اختر مسارات تعمل على النسخة المستعادة. ابدأ بإحماء خفيف ثم 1 و5 و10 مستخدمين. ارفع إلى 30 ثم 50 إذا بقيت الأخطاء صفرًا وp95 تحت ثانيتين وظهر هامش في اتصالات Cloud SQL وموارد Cloud Run. أوقف الزيادة عند أول خطأ أو ارتفاع ملحوظ، وسجّل زمن الاستجابة وعدد الطلبات والأخطاء واتصالات PostgreSQL والذاكرة والمعالج لكل مرحلة. `scripts/probe_doha_capacity.py` يثبت قياس العينة الاصطناعية ذات 10,000 إعلان.
+3. بعد عرض النتائج، خذ نسخة نهائية للقاعدة والملفات ضمن نافذة إيقاف كتابة قصيرة متفق عليها. عند قبول المطابقة، ابْنِ الإصدارين الموقّعين بعنوان HTTPS الجديد عبر `--dart-define=API_BASE_URL=<عنوان-الخدمة>/api` و`APP_ENVIRONMENT=production`. استخدم حساب وفريق التوقيع المعتمد لكل منصة، واضبط روابط النطاق وشهادات Android وملفات iOS وAPNs في نسختي الاختبار.
+4. للرجوع أعد توجيه كل تطبيق إلى خدمته المرجعية أعلاه. عند وجود كتابات جديدة في الدوحة، أوقف الكتابة وثبّت نسخة منها وسوِّها مع مصدر الرجوع قبل تبديل العنوان. اعرض التحقق والقرار للمالك قبل نشر تحويل الزيارات.
+
+### مصادر الأدلة
+
+- [GitHub Actions 47209188816](https://github.com/JJalal1/real-estate-uat-backend/actions/runs/47209188816) شغّل التزام `9ea0649` على قاعدة اصطناعية. الأثر `doha-capacity-evidence` برقم `15776743720`. كانت مراحل 10 و30 و50 مستخدمًا 64 و195 و325 طلبًا، بزمن p95 يساوي 221.7 و293.6 و338.4 مللي ثانية. الاستعادة وحالات رفض الاستعادة واختبار إعداد الإنتاج نجحت.
+- [GitHub Actions 47222924070](https://github.com/JJalal1/real-estate-uat-backend/actions/runs/47222924070) على مرشح الإطلاق. نجح بناء صورة `linux/amd64` وتشغيل Apache وفحص `/api/health` مع PostgreSQL 17 وPostGIS في GitHub. معرّف الصورة في بيئة CI هو `sha256:ecc3e43e45b3d166b4e385f7de8012ee231d5654455ff54646d9f9a579699e5a`. نجح 27 اختبارًا لدورة الإشعارات وإعداد Firebase و12 اختبارًا لعقود التخزين وبدء التشغيل. قياس القراءة عبر خادم PHP التجريبي أتم 584 طلبًا بلا أخطاء، وكانت قيم p95 عند 10 و30 و50 مستخدمًا 182.7 و206.1 و242.2 مللي ثانية. أثر القياس `15781723390`.
+- في الدوحة، التحقق من المثيل والنقل والنشر والحمل معلّق على وصول Google Cloud. اختبار الجهازين على خدمة الدوحة معلّق على نشر المرشح.
+
 ## مراجع Google Cloud
 
 - [إنشاء مثيل Cloud SQL for PostgreSQL](https://cloud.google.com/sql/docs/postgres/create-instance)
 - [المناطق المتاحة لـCloud SQL](https://cloud.google.com/sql/docs/postgres/region-availability-overview)
 - [اتصال Cloud Run بقاعدة Cloud SQL](https://cloud.google.com/sql/docs/postgres/connect-run)
 - [إرشادات تشغيل Cloud SQL](https://cloud.google.com/sql/docs/postgres/operational-guidelines)
+- [إصدارات امتدادات Cloud SQL المتاحة](https://docs.cloud.google.com/sql/docs/postgres/extensions)
+- [أدوار PostgreSQL في Cloud SQL ومشغّلات الحدث](https://docs.cloud.google.com/sql/docs/postgres/users)
+- [تهيئة الأسرار في Cloud Run](https://docs.cloud.google.com/run/docs/configuring/services/secrets)
+- [اختيار مكان النسخ المتماثل في Secret Manager](https://docs.cloud.google.com/secret-manager/docs/choosing-replication)
+- [عنوان HTTPS لخدمة Cloud Run](https://docs.cloud.google.com/run/docs/triggering/https-request)
+- [تنزيل ملفات Supabase Storage](https://supabase.com/docs/guides/storage/management/download-objects)
+- [مناطق Cloud Scheduler](https://docs.cloud.google.com/scheduler/docs/locations)
+- [تشغيل Cloud Run Worker Pools](https://docs.cloud.google.com/run/docs/deploy-worker-pools)
