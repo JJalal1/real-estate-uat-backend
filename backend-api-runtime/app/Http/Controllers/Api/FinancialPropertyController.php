@@ -109,7 +109,12 @@ class FinancialPropertyController extends PropertyController
         $ids = array_values(array_filter(array_map(fn (array $row) => (int) ($row['id'] ?? 0), $rows)));
         $properties = Property::query()->withoutGlobalScopes()->whereIn('id', $ids)->get()->keyBy('id');
         $terms = DB::table('property_sai_terms')->whereIn('id', $properties->pluck('current_sai_term_id')->filter()->unique())
-            ->get()->keyBy('id');
+            ->get([
+                'id', 'purpose', 'payer', 'source_mode', 'sai_policy_version', 'sai_rate_percent',
+                'sai_amount_type', 'fixed_sai_amount', 'fixed_sai_currency',
+                'selection_amount_type', 'selection_basis_amount', 'selection_currency',
+                'platform_terms_status', 'platform_share_percent',
+            ])->keyBy('id');
         $attested = DB::table('property_sai_attestations')->whereIn('property_id', $ids)
             ->get(['property_id', 'sai_term_id'])->mapWithKeys(fn ($row) => [$row->property_id.':'.$row->sai_term_id => true]);
         return array_map(function (array $row) use ($properties, $terms, $attested): array {
