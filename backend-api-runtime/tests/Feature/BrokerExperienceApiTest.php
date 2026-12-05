@@ -34,6 +34,24 @@ class BrokerExperienceApiTest extends TestCase
         $this->travelTo(now()->startOfSecond());
     }
 
+    public function test_scheduled_mode_browses_published_listings_without_running_request_reminders(): void
+    {
+        config(['background.reminders_via_scheduler' => true]);
+        [$broker] = $this->actor('scheduled-availability', true);
+        $listing = $this->listing($broker);
+        $listing->forceFill(['availability_due_at' => now()->subDay()])->saveQuietly();
+
+        $this->getJson('/api/properties')->assertOk()->assertJsonFragment(['id' => $listing->id]);
+        $this->getJson('/api/properties/nearby?latitude=15.35&longitude=44.2')
+            ->assertOk()->assertJsonFragment(['id' => $listing->id]);
+
+        $this->assertNull($listing->fresh()->availability_notified_at);
+        $this->assertDatabaseMissing('user_notifications', [
+            'user_id' => $broker->id,
+            'type' => 'broker_availability_due',
+        ]);
+    }
+
     public function test_availability_reminders_leave_overdue_listings_public_and_preserve_review_authority(): void
     {
         [$broker,$headers]=$this->actor('period',true);

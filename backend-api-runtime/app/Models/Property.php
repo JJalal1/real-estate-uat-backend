@@ -90,8 +90,10 @@ class Property extends Model
     public function scopePubliclyAvailable(Builder $query): Builder
     {
         return $query->where('status', 'published')->where('availability_status', 'available')
-            ->whereHas('user', fn (Builder $owner) => $owner->whereNull('support_publication_hold_case_id')->withoutSupportAccountRestriction())
-            ->whereDoesntHave('moderationActions', fn (Builder $rule) => $rule->where('scope', 'listing')->effective());
+            ->whereHas('user', fn (Builder $owner) => $owner->select('users.id')
+                ->whereNull('support_publication_hold_case_id')->withoutSupportAccountRestriction())
+            ->whereDoesntHave('moderationActions', fn (Builder $rule) => $rule->select('support_moderation_actions.id')
+                ->where('scope', 'listing')->effective());
     }
 
     public function scopePubliclyVisible(Builder $query): Builder
