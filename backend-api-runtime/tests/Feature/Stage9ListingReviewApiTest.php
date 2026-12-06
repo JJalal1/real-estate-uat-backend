@@ -60,8 +60,10 @@ class Stage9ListingReviewApiTest extends TestCase
             }
         }
         [, $otherHeaders] = $this->user('s9-other@example.test', '+967710000003');
-        $this->withHeaders($otherHeaders)->head("/api/listing-documents/$documentId")->assertForbidden();
-        $this->withHeaders(['Authorization' => ''])->head("/api/listing-documents/$documentId")->assertUnauthorized();
+        foreach (['get', 'head'] as $method) {
+            $this->withHeaders($otherHeaders)->{$method}("/api/listing-documents/$documentId")->assertForbidden();
+            $this->withHeaders(['Authorization' => ''])->{$method}("/api/listing-documents/$documentId")->assertUnauthorized();
+        }
         $this->getJson('/api/properties')->assertJsonPath('meta.total', 0);
 
         $this->withHeaders($ownerHeaders)->postJson("/api/properties/$id/submit")
