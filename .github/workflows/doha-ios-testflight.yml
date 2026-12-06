@@ -1,0 +1,223 @@
+name: Doha iPhone TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: Next unused build number for the iPhone test app in App Store Connect
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aqer-doha-ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    name: Sign and upload an internal Doha test build
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 45
+    environment: doha-ios-testflight
+    defaults:
+      run:
+        working-directory: mobile_app
+        shell: bash
+    env:
+      IOS_BUILD_NUMBER: ${{ inputs.build_number }}
+      IOS_BUNDLE_ID: ${{ vars.DOHA_IOS_BUNDLE_ID }}
+      IOS_TEAM_ID: ${{ vars.DOHA_IOS_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 1ac8c68b77bf7d04cd0b76b4c7bd238dc54d7568 # apple source verified by the Doha macOS build
+          persist-credentials: false
+
+      - name: Verify the trial target and Apple toolchain
+        env:
+          DOHA_IOS_API_ORIGIN: ${{ secrets.DOHA_IOS_API_ORIGIN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$IOS_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          [[ "$IOS_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]
+          [[ "$IOS_BUNDLE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9.-]+$ ]]
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          test "${sdk%%.*}" -ge 26
+          pod --version
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          origin = os.environ['DOHA_IOS_API_ORIGIN'].rstrip('/')
+          parsed = urlsplit(origin)
+          if (any(character.isspace() for character in origin) or parsed.scheme != 'https'
+                  or not parsed.hostname or parsed.username is not None or parsed.password is not None or parsed.path
+                  or parsed.query or parsed.fragment):
+              raise SystemExit('Configure the approved HTTPS Doha test origin without a path or credentials.')
+          if parsed.hostname in {'aqer-ios-uat-api-0f8y.onrender.com',
+                                 'real-estate-uat-api-frankfurt.onrender.com'}:
+              raise SystemExit('Configure the Doha test access origin for the iPhone build.')
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              output.write(f'IOS_API_ORIGIN={origin}\n')
+          Path('ios/Flutter/Aqer.local.xcconfig').write_text(
+              f'AQER_IOS_BUNDLE_ID = {os.environ["IOS_BUNDLE_ID"]}\n'
+              f'AQER_IOS_ASSOCIATED_DOMAIN = {parsed.hostname}\n', encoding='utf-8')
+          PY
+          echo "Apple source commit: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+
+      - name: Resolve Flutter dependencies
+        run: |
+          cp ../docs/ui-transplant-v3/pubspec_overrides.yaml pubspec_overrides.yaml
+          flutter pub get
+
+      - name: Check and install the App Store distribution profile
+        env:
+          PROFILE_BASE64: ${{ secrets.DOHA_IOS_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          profile_dir="$(mktemp -d "$RUNNER_TEMP/aqer-ios.XXXXXX")"
+          echo "IOS_SIGNING_DIR=$profile_dir" >> "$GITHUB_ENV"
+          python3 - "$profile_dir/profile.mobileprovision" <<'PY'
+          import base64
+          import os
+          import sys
+          from pathlib import Path
+
+          encoded = ''.join(os.environ['PROFILE_BASE64'].split())
+          if not encoded:
+              raise SystemExit('Configure the App Store distribution profile for the iPhone test app.')
+          Path(sys.argv[1]).write_bytes(base64.b64decode(encoded, validate=True))
+          PY
+          security cms -D -i "$profile_dir/profile.mobileprovision" > "$profile_dir/profile.plist"
+          python3 - "$profile_dir" <<'PY'
+          import datetime
+          import os
+          import plistlib
+          import re
+          import shutil
+          import sys
+          from pathlib import Path
+
+          temp = Path(sys.argv[1])
+          team = os.environ['IOS_TEAM_ID']
+          bundle = os.environ['IOS_BUNDLE_ID']
+          profile = plistlib.loads((temp / 'profile.plist').read_bytes())
+          entitlements = profile['Entitlements']
+          identifier = entitlements.get('application-identifier')
+          valid_ids = {f'{prefix}.{bundle}' for prefix in profile['ApplicationIdentifierPrefix']}
+          if team not in profile['TeamIdentifier'] or identifier not in valid_ids:
+              raise SystemExit('The profile must match the iPhone test bundle and Apple team.')
+          if ('ProvisionedDevices' in profile or profile.get('ProvisionsAllDevices')
+                  or entitlements.get('get-task-allow') is not False):
+              raise SystemExit('Use an App Store distribution profile for TestFlight.')
+          if profile['ExpirationDate'] <= datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None):
+              raise SystemExit('The App Store distribution profile expired.')
+          if (entitlements.get('aps-environment') != 'production'
+                  or not entitlements.get('com.apple.developer.associated-domains')):
+              raise SystemExit('Enable Push Notifications and Associated Domains for the iPhone test app.')
+
+          profile_uuid = profile['UUID']
+          if not re.fullmatch(r'[0-9a-fA-F-]{36}', profile_uuid):
+              raise SystemExit('Invalid distribution profile UUID.')
+          profiles = Path.home() / 'Library/Developer/Xcode/UserData/Provisioning Profiles'
+          profiles.mkdir(parents=True, exist_ok=True)
+          installed = profiles / f'{profile_uuid}.mobileprovision'
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              output.write(f'IOS_INSTALLED_PROFILE={installed}\n')
+          shutil.copyfile(temp / 'profile.mobileprovision', installed)
+
+          with Path('ios/Flutter/Aqer.local.xcconfig').open('a', encoding='utf-8') as config:
+              config.write(f'DEVELOPMENT_TEAM = {team}\n'
+                           'CODE_SIGN_STYLE = Manual\n'
+                           'CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution\n'
+                           f'PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*] = {profile_uuid}\n')
+          options = {'method': 'app-store-connect', 'destination': 'export',
+                     'signingStyle': 'manual', 'signingCertificate': 'Apple Distribution', 'teamID': team,
+                     'provisioningProfiles': {bundle: profile_uuid},
+                     'manageAppVersionAndBuildNumber': False, 'testFlightInternalTestingOnly': True}
+          (temp / 'ExportOptions.plist').write_bytes(plistlib.dumps(options))
+          PY
+
+      - name: Configure iPhone test maps and notifications
+        env:
+          MAPS_API_KEY: ${{ secrets.DOHA_IOS_MAPS_KEY }}
+          FIREBASE_PLIST_BASE64: ${{ secrets.DOHA_IOS_FIREBASE_PLIST_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          config=ios/Flutter/Aqer.local.xcconfig
+          if [[ -n "$MAPS_API_KEY" ]]; then
+            if [[ ! "$MAPS_API_KEY" =~ ^[A-Za-z0-9_-]+$ ]]; then
+              echo 'Check the iPhone test Maps API key format.' >&2
+              exit 1
+            fi
+            printf 'AQER_IOS_MAPS_API_KEY = %s\n' "$MAPS_API_KEY" >> "$config"
+          fi
+          if [[ -n "$FIREBASE_PLIST_BASE64" ]]; then
+            plist="$IOS_SIGNING_DIR/GoogleService-Info.plist"
+            printf '%s' "$FIREBASE_PLIST_BASE64" | base64 -D > "$plist"
+            if [[ "$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' "$plist")" != "$IOS_BUNDLE_ID" ]]; then
+              echo 'The Firebase test configuration must match the iPhone test bundle.' >&2
+              exit 1
+            fi
+            printf 'AQER_IOS_FIREBASE_PLIST = %s\n' "$plist" >> "$config"
+          fi
+
+      - uses: apple-actions/import-codesign-certs@63fff01cd422d4b7b855d40ca1e9d34d2de9427d # v3
+        with:
+          p12-file-base64: ${{ secrets.DOHA_IOS_DISTRIBUTION_P12_BASE64 }}
+          p12-password: ${{ secrets.DOHA_IOS_DISTRIBUTION_P12_PASSWORD }}
+
+      - name: Build and verify the signed iPhone IPA
+        id: ipa
+        run: |
+          set -euo pipefail
+          flutter build ipa --release --no-pub \
+            --export-options-plist="$IOS_SIGNING_DIR/ExportOptions.plist" \
+            --build-number="$IOS_BUILD_NUMBER" \
+            --dart-define=APP_BUILD_NUMBER="$IOS_BUILD_NUMBER" \
+            --dart-define=APP_ENVIRONMENT=uat \
+            --dart-define=API_BASE_URL="$IOS_API_ORIGIN/api" \
+            --dart-define=APP_SHARE_BASE_URL="$IOS_API_ORIGIN" \
+            --dart-define=AQER_GOOGLE_MAPS_IOS=true
+          shopt -s nullglob
+          set -- "$PWD"/build/ios/ipa/*.ipa
+          test "$#" -eq 1
+          ipa="$1"
+          unzip -q "$ipa" -d "$IOS_SIGNING_DIR/unpacked"
+          app="$IOS_SIGNING_DIR/unpacked/Payload/Runner.app"
+          codesign --verify --deep --strict "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "$IOS_BUNDLE_ID"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "$IOS_BUILD_NUMBER"
+          echo "path=$ipa" >> "$GITHUB_OUTPUT"
+
+      - name: Upload to internal TestFlight
+        uses: apple-actions/upload-testflight-build@9fd28d4e690396e43caca69cef54cccccce77034 # v3.0.1
+        with:
+          app-path: ${{ steps.ipa.outputs.path }}
+          issuer-id: ${{ secrets.DOHA_IOS_ASC_ISSUER_ID }}
+          api-key-id: ${{ secrets.DOHA_IOS_ASC_KEY_ID }}
+          api-private-key: ${{ secrets.DOHA_IOS_ASC_PRIVATE_KEY }}
+
+      - name: Record the uploaded build
+        run: echo "Uploaded internal iPhone build $IOS_BUILD_NUMBER to TestFlight." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove temporary signing material
+        if: always()
+        run: |
+          rm -f -- ios/Flutter/Aqer.local.xcconfig
+          if [[ -n "${IOS_INSTALLED_PROFILE:-}" ]]; then rm -f -- "$IOS_INSTALLED_PROFILE"; fi
+          if [[ -n "${IOS_SIGNING_DIR:-}" ]]; then rm -rf -- "$IOS_SIGNING_DIR"; fi
+          security delete-keychain signing_temp 2>/dev/null || true
