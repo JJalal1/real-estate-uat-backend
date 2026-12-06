@@ -1,0 +1,174 @@
+(() => {
+  'use strict';
+
+  const web = window.AqerWeb;
+  const auth = window.AqerAuth;
+  const definitions = new Map();
+  const views = {};
+  const ui = () => window.aqUI;
+  const esc = value => ui().esc(value);
+  const id = value => /^[1-9]\d{0,11}$/.test(String(value ?? '')) ? String(value) : '';
+  const request = async (path, options) => {
+    const response = await auth.request(path, options);
+    return response && Object.hasOwn(response, 'data') ? response.data : response;
+  };
+  const list = (data, keys = []) => {
+    if (Array.isArray(data)) return data;
+    for (const key of keys) if (Array.isArray(data?.[key])) return data[key];
+    return [];
+  };
+  const text = (...values) => values.find(value => ['number','string','boolean'].includes(typeof value)
+    && String(value).trim()) ?? '';
+  const label = (key, value) => `<div><dt>${esc(key)}</dt><dd>${esc(value || '—')}</dd></div>`;
+  const details = (fields = []) => `<dl class="platform-facts">${fields.map(([key, value]) => label(key, value)).join('')}</dl>`;
+  const surface = (title, content) => `<section class="web-surface platform-surface"><h2>${esc(title)}</h2>${content}</section>`;
+  const links = (...items) => `<div class="web-actions platform-links">${items.map(([target, title, style]) =>
+    /^(platform|live-property)\//.test(target) ? documentLink(target, title, style || 'secondary') : web.anchor(target, title, style || 'secondary')).join('')}</div>`;
+  const button = (operation, title, style = 'secondary') => `<button type="button" class="${style}" data-web-action="platform:${esc(operation)}">${esc(title)}</button>`;
+  const form = (operation, fields, title, intro = '') => `<form class="form-stack platform-form" method="post" data-web-form="platform:${esc(operation)}">
+    ${intro ? `<p class="web-meta">${esc(intro)}</p>` : ''}${fields}<button type="submit" class="primary">${esc(title)}</button></form>`;
+  const field = (title, name, { type = 'text', value = '', required = false, autocomplete = 'off', max = 190, inputmode = '' } = {}) =>
+    `<label>${esc(title)}<input type="${type}" name="${name}" maxlength="${max}" autocomplete="${autocomplete}" value="${esc(value)}"${inputmode ? ` inputmode="${inputmode}"` : ''}${required ? ' required' : ''}></label>`;
+  const paragraph = (title, name, max = 2000, value = '') => `<label>${esc(title)}<textarea name="${name}" maxlength="${max}" rows="4" required>${esc(value)}</textarea></label>`;
+  const documentLink = (route, title, style = 'web-link') =>
+    `<a class="${style}" href="#${esc(route)}" data-web-detail="${esc(route)}">${esc(title)}</a>`;
+  const row = (title, subtitle, route = '') => route
+    ? `<a class="web-row" href="#${esc(route)}" data-web-detail="${esc(route)}"><span><strong>${esc(title)}</strong><small>${esc(subtitle)}</small></span></a>`
+    : `<div class="web-row"><span><strong>${esc(title)}</strong><small>${esc(subtitle)}</small></span></div>`;
+  const rows = markup => markup.length ? `<div class="web-rows">${markup.join('')}</div>` : web.notice('لا توجد نتائج للعرض.');
+  const codeInput = () => field('رمز التحقق', 'code', { required: true, max: 6, autocomplete: 'one-time-code', inputmode: 'numeric' });
+  const digits = value => String(value ?? '').trim().replace(/[٠-٩۰-۹]/g, char => String(char.charCodeAt() - (char.charCodeAt() < 1776 ? 1632 : 1776)));
+  const plain = (form, key) => String(form.get(key) ?? '').trim();
+  const valueError = message => Object.assign(new Error(message), { inputMessage: message });
+
+  function register(key, definition) {
+    definitions.set(key, definition);
+    if (!definition.detail) views[key] = definition.title;
+  }
+
+  function resolve(route) {
+    if (definitions.has(route) && !definitions.get(route).detail) return { spec: definitions.get(route), route, key: route, id: '' };
+    const match = /^platform\/([a-z-]+)\/([1-9]\d{0,11})$/.exec(route);
+    const spec = match && definitions.get(match[1]);
+    if (!spec?.detail) return null;
+    return { spec, route, key: match[1], id: match[2] };
+  }
+
+  function needsLogin(context) {
+    return context.spec.authorized !== false && !auth.signedIn();
+  }
+
+  function loginPrompt() {
+    return surface('سجّل الدخول للمتابعة', '<p>تُعرض بيانات الحساب بعد تسجيل الدخول إلى خادم الاختبار.</p>'
+      + links(['login', 'تسجيل الدخول', 'primary'], ['register', 'إنشاء حساب']));
+  }
+
+  function getPage(context) {
+    if (needsLogin(context)) return web.page(loginPrompt());
+    return web.page(`<div class="platform-page" data-platform-page="${esc(context.route)}">
+      <p data-platform-status role="status" aria-live="polite"></p>
+      <div data-platform-body aria-busy="true">${web.notice('جارٍ تحميل الصفحة…')}</div>
+    </div>`);
+  }
+
+  function render(view) {
+    const context = resolve(view);
+    return context ? getPage(context) : null;
+  }
+
+  function detail(route) {
+    const context = resolve(route);
+    return context ? [context.spec.title, getPage(context)] : null;
+  }
+
+  function errorMessage(error) {
+    if (error.inputMessage) return error.inputMessage;
+    if (error.status === 401) return 'سجّل الدخول من جديد للمتابعة.';
+    if (error.status === 403) return 'هذه البيانات أو الإجراءات غير متاحة لصلاحية حسابك.';
+    if (error.status === 404 || error.status === 410) return 'هذه الخدمة أو السجل غير متاح في خادم الاختبار.';
+    if (error.status === 409) return 'تغيّرت حالة السجل. حدّث الصفحة ثم راجع الحالة قبل التكرار.';
+    if (error.status === 422 || error.status === 400) return 'لم تُقبل البيانات. راجع القيم وشروط الخدمة الظاهرة في الصفحة.';
+    if (error.status === 429) return 'طلبات كثيرة. انتظر قليلًا وأعد المحاولة.';
+    return 'تعذّر الاتصال بخادم الاختبار. تحقق من الاتصال وحاول مرة أخرى.';
+  }
+
+  function addContext(root, context) {
+    return {
+      ...context, root,
+      api: (path, options = {}) => request(path, { authorized: context.spec.authorized !== false, ...options }),
+      status: message => {
+        const output = root.querySelector('[data-platform-status]');
+        if (output && root.isConnected) output.textContent = message;
+      },
+      active: () => root.isConnected && !root.closest('[hidden]'),
+    };
+  }
+
+  async function load(root, context) {
+    const slot = root.querySelector('[data-platform-body]');
+    const page = addContext(root, context);
+    slot.setAttribute('aria-busy', 'true');
+    try {
+      const markup = await context.spec.show(page);
+      if (page.active()) slot.innerHTML = markup;
+    } catch (error) {
+      if (!page.active()) return;
+      slot.innerHTML = error.status === 401 ? loginPrompt()
+        : surface('تعذّر فتح الصفحة', web.notice(errorMessage(error)) + '<div class="web-actions">' + button('reload', 'أعد المحاولة') + '</div>');
+    } finally {
+      slot.removeAttribute('aria-busy');
+    }
+  }
+
+  function mount() {
+    const root = document.querySelector('#other-view [data-platform-page]');
+    const context = root && resolve(root.dataset.platformPage);
+    if (context && !root.closest('[hidden]') && !root.dataset.mounted) {
+      root.dataset.mounted = 'true';
+      void load(root, context);
+    }
+  }
+
+  async function invoke(trigger, operation, fields) {
+    const root = trigger.closest('[data-platform-page]');
+    const context = root && resolve(root.dataset.platformPage);
+    if (!context || root.dataset.busy) return;
+    const page = addContext(root, context);
+    root.dataset.busy = 'true';
+    const controls = [...root.querySelectorAll('button:not([disabled])')];
+    controls.forEach(control => { control.disabled = true; });
+    page.status('');
+    try {
+      const handler = context.spec[fields ? 'submit' : 'action'];
+      const result = operation === 'reload' ? { reload: true } : await handler?.(page, operation, fields);
+      if (!page.active() || !result) return;
+      if (result.route) {
+        ui().openWebRoute(result.route);
+        return;
+      }
+      if (result.reload) await load(root, context);
+      if (result.message) page.status(result.message);
+    } catch (error) {
+      page.status(errorMessage(error));
+    } finally {
+      controls.forEach(control => { control.disabled = false; });
+      delete root.dataset.busy;
+    }
+  }
+
+  function submit(action, input) {
+    if (!action.startsWith('platform:')) return false;
+    void invoke(input, action.slice(9), new FormData(input));
+    return 'handled';
+  }
+
+  function action(action, trigger) {
+    if (!action.startsWith('platform:')) return false;
+    void invoke(trigger, action.slice(9));
+    return 'handled';
+  }
+
+  window.AqerPlatform = { views, register, render, detail, mount, submit, action, parent: route => resolve(route)?.spec.parent,
+    id, text, esc, surface, links, button, form, field, paragraph, codeInput, digits, plain, label, details,
+    row, rows, list, documentLink, request, valueError };
+})();

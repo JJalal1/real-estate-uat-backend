@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f7fa">
+  <meta name="description" content="تصفّح عقارات اليمن للبيع والإيجار، استكشف الخريطة والمشاريع العقارية، وقارن العقارات واحفظ المفضلة.">
+  <title>عقار اليمن</title>
+  <link rel="icon" href="assets/aqer-mark.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/Cairo-Regular.woff" as="font" type="font/woff" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="android-rails.css">
+  <link rel="stylesheet" href="android-brokers.css">
+  <link rel="stylesheet" href="panels.css">
+  <link rel="stylesheet" href="explore.css">
+  <link rel="stylesheet" href="web-pages.css">
+  <link rel="stylesheet" href="experience.css">
+  <link rel="stylesheet" href="platform.css">
+  <script defer src="icons.js"></script>
+  <script defer src="data.js"></script>
+  <script defer src="android-rails.js"></script>
+  <script defer src="android-brokers.js"></script>
+  <script defer src="panels.js"></script>
+  <script defer src="explore.js"></script>
+  <script defer src="web-pages.js"></script>
+  <script defer src="web-workspaces.js"></script>
+  <script defer src="web-live.js"></script>
+  <script defer src="web-auth.js"></script>
+  <script defer src="web-platform.js"></script>
+  <script defer src="platform-account.js"></script>
+  <script defer src="platform-market.js"></script>
+  <script defer src="platform-messages.js"></script>
+  <script defer src="platform-work.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">تخطَّ إلى المحتوى</a>
+<header class="desktop-header">
+  <div class="desktop-top"><div class="shell"><span>عقارات للبيع والإيجار في اليمن</span><nav aria-label="روابط المساعدة"><a href="#guides" data-view="guides">الدليل العقاري</a><a href="#support" data-view="support">الدعم</a><a href="#about" data-view="about">عن عقار اليمن</a></nav></div></div>
+  <div class="shell desktop-bar">
+    <a class="desktop-brand" href="#home" data-view="home"><img src="assets/aqer-mark.svg" alt="" width="46" height="46"><span>عقار اليمن</span></a>
+    <nav class="desktop-navigation" aria-label="التنقل على الكمبيوتر">
+      <a href="#home" data-view="home">الرئيسية</a>
+      <details class="site-menu"><summary>العقارات</summary><div>
+        <a href="#server-catalog" data-view="server-catalog">الإعلانات المنشورة</a><a href="#search" data-view="search">كتالوج المعاينة</a><a href="#categories" data-view="categories">البيع والإيجار</a><a href="#map" data-open-map>الخريطة</a><a href="#cities" data-view="cities">المحافظات</a><a href="#compare" data-view="compare">المقارنة</a>
+      </div></details>
+      <a href="#projects" data-view="projects">المشاريع</a><a href="#brokers" data-view="brokers">الدلالون</a>
+      <details class="site-menu"><summary>الخدمات</summary><div><a href="#services" data-view="services">كل الخدمات</a><a href="#add-listing" data-view="add-listing">إضافة مسودة عقار</a><a href="#my-listings" data-view="my-listings">إعلاناتي ومسوداتي</a><a href="#market" data-view="market">مؤشرات الأسعار</a><a href="#faq" data-view="faq">الأسئلة الشائعة</a></div></details>
+    </nav>
+    <div class="desktop-actions">
+      <button class="desktop-location" type="button" data-regions title="تغيير المحافظة"><i data-icon="pin" data-size="19"></i><span id="desktop-city">صنعاء</span></button>
+      <a class="web-icon" href="#saved" data-view="saved" aria-label="المفضلة"><i data-icon="heart" data-size="22"></i></a>
+      <a class="web-icon" href="#notifications" data-view="notifications" aria-label="الإشعارات"><i data-art="notification" data-size="22"></i></a>
+      <a class="desktop-account" id="desktop-account-link" href="#login" data-view="login"><i data-art="account" data-size="20"></i><span>تسجيل الدخول</span></a>
+    </div>
+  </div>
+</header>
+<header class="home-bar" id="home-bar">
+  <div class="shell home-bar-inner">
+    <a class="home-brand" href="#home" data-view="home" aria-label="عقار اليمن، الرئيسية"><img src="assets/aqer-mark.svg" alt="" width="32" height="32"></a>
+    <button class="location-button flat" id="region-top" aria-label="تغيير المنطقة"><i data-art="location" data-size="17"></i><span id="header-city">صنعاء</span></button>
+    <h1>عقار اليمن</h1>
+    <button id="notifications" class="square flat" aria-label="الإشعارات"><i data-art="notification" data-size="21"></i></button>
+    <a class="square flat" href="#directory" data-view="directory" aria-label="كل صفحات الموقع"><i data-icon="menu" data-size="22"></i></a>
+  </div>
+</header>
+<header id="sub-bar" class="sub-bar" hidden>
+  <div class="shell sub-bar-inner"><button id="back" type="button" class="square flat" aria-label="الرجوع إلى الصفحة السابقة"><i data-icon="arrow-left" data-size="20"></i></button><h1 id="screen-title"></h1><a class="square flat sub-directory" href="#directory" data-view="directory" aria-label="كل صفحات الموقع"><i data-icon="menu" data-size="22"></i></a></div>
+</header>
+<main id="main" class="shell" tabindex="-1">
+  <div id="home">
+    <section class="desktop-hero" aria-labelledby="desktop-hero-title">
+      <div class="desktop-hero-copy">
+        <h2 id="desktop-hero-title">ابحث عن عقارك<br>في اليمن</h2>
+        <p>اختر المحافظة ونوع العقار لتتصفّح إعلانات البيع والإيجار المنشورة.</p>
+        <div class="hero-actions"><a class="primary" href="#server-catalog" data-view="server-catalog">الإعلانات المنشورة</a><a class="secondary" href="#server-catalog?mode=map" data-catalog-map>استكشف الخريطة</a><button type="button" class="hero-smart" data-smart><i data-icon="sparkles" data-size="20"></i>بحث المعاينة</button></div>
+      </div>
+      <img src="assets/photos/sanaa-house.webp" alt="منزل من كتالوج عقار اليمن" width="640" height="390" fetchpriority="high">
+      <form id="wide-home-search" class="search-form-grid desktop-filters" role="search" aria-label="ابحث عن عقارك"></form>
+    </section>
+    <div class="home-tools">
+      <a class="home-search home-catalog" href="#server-catalog" data-view="server-catalog"><span><strong>ابحث عن عقارك</strong><small>الإعلانات المنشورة للبيع والإيجار</small></span><i data-art="material-search" data-size="24"></i></a>
+      <button class="home-search" id="start-search"><span>البحث في كتالوج المعاينة</span><i data-art="material-search" data-size="22"></i></button>
+      <button class="home-assistant" id="quick-search">
+        <span><strong>بحث ذكي</strong><small>صف العقار اللي تبحث عنه بكلماتك</small></span>
+        <img src="assets/home-smart-assistant.webp" alt="" width="176">
+        <i data-art="material-left" data-size="22"></i>
+      </button>
+    </div>
+    <section aria-labelledby="category-title">
+      <div class="rail-heading"><h2 id="category-title">ماذا تبحث عنه؟</h2><a class="rail-all" href="#categories" data-view="categories">رؤية الكل</a></div>
+      <div id="home-types" class="type-rail" role="group" aria-label="أنواع العقارات"></div>
+    </section>
+    <nav class="explore-links" aria-label="استكشف عقار اليمن">
+      <a href="#map" data-open-map><i data-art="material-map" data-size="20"></i><span>خريطة العقارات</span></a>
+      <a href="#projects" data-view="projects"><i data-art="building" data-size="20"></i><span>المشاريع</span></a>
+      <a href="#brokers" data-view="brokers"><i data-art="account" data-size="20"></i><span>دليل الدلالين</span></a>
+      <a href="#saved" data-view="saved"><i data-art="heart" data-size="20"></i><span>المفضلة</span></a>
+    </nav>
+    <section class="home-latest" aria-labelledby="home-latest-title">
+      <div class="home-section-head"><div><h2 id="home-latest-title">أحدث الإعلانات المنشورة</h2><p>من خادم عقار اليمن التجريبي</p></div><a class="web-link" href="#server-catalog" data-view="server-catalog">عرض الكل</a></div>
+      <div id="home-uat-feed" aria-live="polite"><div class="web-cards home-feed-placeholders" aria-hidden="true"><div></div><div></div><div></div></div></div>
+    </section>
+    <div id="home-feed"></div>
+  </div>
+  <div id="other-view" hidden></div>
+  <p class="demo-note" id="demo-note"><span>معاينة عقار اليمن</span> · الكتالوج التجريبي متاح على الموقع، وتتوفر إعلانات الخادم في صفحتها.</p>
+</main>
+<footer class="web-footer">
+  <div class="shell footer-layout">
+    <div class="footer-brand"><a href="#home" data-view="home"><img src="assets/aqer-mark.svg" alt="" width="43" height="43">عقار اليمن</a><p>تصفّح العقارات والمشاريع والدلالين حسب المحافظة.</p></div>
+    <section><h2>العقارات</h2><a href="#server-catalog" data-view="server-catalog">الإعلانات المنشورة</a><a href="#search" data-view="search">كتالوج المعاينة</a><a href="#cities" data-view="cities">المحافظات</a><a href="#map" data-open-map>الخريطة</a><a href="#projects" data-view="projects">المشاريع</a></section>
+    <section><h2>الخدمات</h2><a href="#brokers" data-view="brokers">دليل الدلالين</a><a href="#services" data-view="services">الخدمات</a><a href="#guides" data-view="guides">الدليل العقاري</a><a href="#market" data-view="market">مؤشرات الأسعار</a></section>
+    <section><h2>عقار اليمن</h2><a href="#login" data-view="login">تسجيل الدخول</a><a href="#about" data-view="about">عن الموقع</a><a href="#faq" data-view="faq">الأسئلة الشائعة</a><a href="#contact" data-view="contact">تواصل معنا</a><a href="#privacy" data-view="privacy">الخصوصية والبيانات</a><a href="#site-use" data-view="site-use">استخدام المعاينة</a></section>
+  </div>
+</footer>
+<div class="overlay-frame shell" id="floating-layer">
+  <div class="float-actions">
+    <button class="float-map" data-open-map aria-label="البحث على الخريطة"><i data-art="material-map" data-size="24"></i></button>
+    <button class="float-robot" id="float-search" aria-label="بحث ذكي"><img src="assets/android/robot.svg" alt="" width="38" height="38"></button>
+  </div>
+  <div class="comparison-tray" id="comparison-tray" hidden><button id="compare-button"></button><button id="compare-clear" aria-label="مسح المقارنة"><i data-icon="close" data-size="16"></i></button></div>
+</div>
+<nav class="bottom-nav" id="bottom-nav" aria-label="التنقل الرئيسي">
+  <div class="shell nav-inner">
+    <a href="#home" data-view="home"><i data-art="home_active" data-size="24"></i><span>الرئيسية</span></a>
+    <a href="#categories" data-view="categories"><i data-art="dashboard" data-size="24"></i><span>الأقسام</span></a>
+    <a href="#messages" data-view="messages"><i data-art="chat" data-size="24"></i><span>الرسائل</span></a>
+    <a href="#account" data-view="account"><i data-art="account" data-size="23"></i><span>حسابي</span></a>
+  </div>
+</nav>
+<dialog id="panel" aria-labelledby="dialog-title">
+  <div class="dialog-top"><button type="button" aria-label="إغلاق اللوحة" id="close-panel" class="square flat"><i data-icon="arrow-left" data-size="20"></i></button><h2 id="dialog-title"></h2><div class="detail-toolbar" data-detail-toolbar></div></div>
+  <div id="dialog-body"></div>
+</dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

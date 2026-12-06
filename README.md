@@ -1,14 +1,24 @@
-# Real Estate UAT Backend — Render/Supabase
+# عقار اليمن للويب
 
-This repository bundle was built directly from the accepted local `CLOUD_READINESS V1.0` backend source supplied by the project owner.
+واجهة عربية متجاوبة بُنيت على إصدار الموقع ٧، وتستند صفحاتها الإضافية إلى تطبيق أندرويد UAT 1868. يحتفظ هذا الفرع بملفات الموقع داخل `dist/`.
 
-It is intended for a private GitHub repository and remote Docker build on Render. It contains no `.env` files, database dumps, local storage data, APKs, private keys, or deployment credentials.
+المرجع هو [بناء أندرويد 1868 الموقّع](https://github.com/JJalal1/real-estate-uat-backend/actions/runs/46563634871).
 
-Deployment order:
-1. Configure Supabase UAT (PostGIS + private Storage bucket).
-2. Push this repository content to the private GitHub repository.
-3. Create/sync the Render Blueprint from `render.yaml`.
-4. Enter the `sync: false` values in Render Dashboard only.
-5. Deploy and verify `/api/health`.
+## التشغيل المحلي
 
-See `docs/` for the exact checklist.
+```sh
+python3 -m http.server 4173 --directory dist
+```
+
+افتح [localhost:4173](http://localhost:4173/) ثم اختر **كل صفحات الموقع**. لا تحتاج الواجهة إلى بناء أو إعداد مفاتيح. تتصل بخادم الاختبار عند فتح صفحات البيانات. تسجيل دخول عقار اليمن داخل الموقع يختلف عن أي تسجيل دخول يطلبه مزود الاستضافة.
+
+## الصفحات
+
+- **الحساب** يشمل الدخول وإنشاء الحساب والاستعادة وتعديل الملف وتأكيد الجوال والبريد ومتابعة التوثيق والخصوصية والمظهر وتفضيلات الإشعارات.
+- **العقارات** تشمل الكتالوج والدليل والمشاريع والمفضلة والبحوث المحفوظة والبحث بالقرب من الجهاز. يمكن إنشاء مسودة على الخادم ورفع الصور ومستندات العقار واختيار الموقع ورسم الحدود ثم إرسال الإعلان للمراجعة.
+- **المحادثات والدعم** تشمل رسائل الحساب والإشعارات والبلاغات ومحادثات الدعم والتحويل إلى موظف عند عرض هذا الخيار.
+- **مساحات العمل** تشمل سجلات الدلال ولوحات الدعم والإدارة والاتفاقات والعقود والمستحقات ومدفوعات الحساب ورفع الإثبات لعملية قائمة. تتطلب صفحات الخادم حسابًا مع الصلاحية المناسبة. تعرض بعض صفحات الإدارة السجل للقراءة، وتتوفر إجراءات مثل استلام مهمة الدعم وبدء مراجعة إعلان من صفحتها.
+
+تبقى تجربة تصوير الهوية والسيلفي والتسجيل الصوتي والإشعارات الأصلية ضمن التطبيق. طلب مراجعة الحذف متاح من صفحة أمان الحساب. تُحفظ البحوث ومظهر الموقع وبيانات المعاينة محليًا، وتبقى جلسة الدخول في ذاكرة الصفحة. يعرض الموقع حالة الخدمة عندما يتعذر الوصول أو يرفض خادم الاختبار الطلب.
+
+هذا الفرع مخصص لمراجعة واجهة الويب. يُشغّل مع خادم الاختبار، ولا يحتوي على إعدادات نشر أو حسابات اختبار أو كلمات مرور.
