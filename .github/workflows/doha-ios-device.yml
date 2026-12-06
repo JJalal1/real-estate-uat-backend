@@ -1,0 +1,183 @@
+name: Aqer Doha iPhone build
+
+'env':
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
+on:
+  push:
+    branches: [work/doha-ios-device-20261207]
+    paths: [.github/workflows/doha-ios-device.yml]
+  workflow_dispatch:
+    inputs:
+      sign_ad_hoc:
+        description: Export an Ad Hoc IPA for registered iPhones
+        required: true
+        default: false
+        type: boolean
+      private_gateway:
+        description: Approved HTTPS gateway hostname for the private Doha test API
+        required: false
+        type: string
+      build_number:
+        description: Optional separately assigned iOS build number
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aqer-doha-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Compile unsigned iPhone verification build
+    if: github.ref == 'refs/heads/work/doha-ios-device-20261207' && !inputs.sign_ad_hoc
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile_app
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+      - name: Compile against the private Doha test origin
+        env:
+          DOHA_ORIGIN: https://aqer-handset-test-focs2w5m6q-ww.a.run.app
+        run: |
+          set -euo pipefail
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          test "${sdk%%.*}" -ge 26
+          cp ../docs/ui-transplant-v3/pubspec_overrides.yaml pubspec_overrides.yaml
+          flutter pub get
+          flutter build ios --release --no-codesign --no-pub --build-number="$GITHUB_RUN_NUMBER" \
+            --dart-define=APP_BUILD_NUMBER="$GITHUB_RUN_NUMBER" --dart-define=APP_ENVIRONMENT=uat \
+            --dart-define=API_BASE_URL="$DOHA_ORIGIN/api" --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN" \
+            --dart-define=AQER_GOOGLE_MAPS_IOS=true
+          app=build/ios/iphoneos/Runner.app
+          test -x "$app/Runner"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.aqer.yemen.ios.uat
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "$GITHUB_RUN_NUMBER"
+          zip -qr "$RUNNER_TEMP/doha-unsigned-iphone.zip" "$app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: doha-unsigned-iphone
+          path: ${{ runner.temp }}/doha-unsigned-iphone.zip
+          retention-days: 2
+
+  sign:
+    name: Export a signed Ad Hoc iPhone build
+    if: github.ref == 'refs/heads/work/doha-ios-device-20261207' && github.event_name == 'workflow_dispatch' && inputs.sign_ad_hoc
+    environment: doha-ios-device
+    runs-on: macos-26
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: mobile_app
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+      - name: Build, verify and export the signed IPA
+        env:
+          DOHA_GATEWAY: ${{ inputs.private_gateway }}
+          DOHA_APPROVED_GATEWAY: ${{ vars.DOHA_IOS_GATEWAY_HOST }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          APPLE_TEAM_ID: ${{ secrets.DOHA_IOS_TEAM_ID }}
+          CERTIFICATE_BASE64: ${{ secrets.DOHA_IOS_CERTIFICATE_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.DOHA_IOS_CERTIFICATE_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.DOHA_IOS_ADHOC_PROFILE_BASE64 }}
+          FIREBASE_PLIST_BASE64: ${{ secrets.DOHA_IOS_FIREBASE_PLIST_BASE64 }}
+          MAPS_IOS_KEY: ${{ secrets.DOHA_IOS_MAPS_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]
+          [[ "$DOHA_GATEWAY" =~ ^[a-z0-9][a-z0-9.-]+$ && "$DOHA_GATEWAY" == "$DOHA_APPROVED_GATEWAY" ]]
+          test -n "$CERTIFICATE_BASE64" && test -n "$CERTIFICATE_PASSWORD" && test -n "$PROFILE_BASE64"
+          number="${BUILD_NUMBER:-$GITHUB_RUN_NUMBER}"
+          [[ "$number" =~ ^[0-9]+$ ]]
+          bundle=com.aqer.yemen.ios.uat
+          private="$(mktemp -d)"
+          keychain="$private/doha-signing.keychain-db"
+          installed_profile=
+          cleanup() {
+            security delete-keychain "$keychain" >/dev/null 2>&1 || true
+            if [[ -n "$installed_profile" ]]; then rm -f -- "$installed_profile"; fi
+            rm -f -- "$private/cert.p12" "$private/profile.mobileprovision" "$private/profile.plist" \
+              "$private/GoogleService-Info.plist" "$private/ExportOptions.plist" ios/Flutter/Aqer.local.xcconfig
+            rmdir "$private" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          printf '%s' "$CERTIFICATE_BASE64" | base64 -D > "$private/cert.p12"
+          printf '%s' "$PROFILE_BASE64" | base64 -D > "$private/profile.mobileprovision"
+          security cms -D -i "$private/profile.mobileprovision" > "$private/profile.plist"
+          profile="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$private/profile.plist")"
+          [[ "$profile" =~ ^[a-fA-F0-9-]{36}$ ]]
+          test "$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$private/profile.plist")" = "$APPLE_TEAM_ID"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$private/profile.plist")" = "$APPLE_TEAM_ID.$bundle"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:aps-environment' "$private/profile.plist")" = production
+          test "$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:get-task-allow' "$private/profile.plist")" = false
+          /usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices:0' "$private/profile.plist" >/dev/null
+          mkdir -p "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          installed_profile="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$profile.mobileprovision"
+          cp "$private/profile.mobileprovision" "$installed_profile"
+          chain_password="$(openssl rand -hex 24)"
+          security create-keychain -p "$chain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$chain_password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security import "$private/cert.p12" -f pkcs12 -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign >/dev/null
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$chain_password" "$keychain" >/dev/null
+          security find-identity -v -p codesigning "$keychain" | grep -q 'Apple Distribution'
+          {
+            printf 'AQER_IOS_BUNDLE_ID = %s\n' "$bundle"
+            printf 'AQER_IOS_ASSOCIATED_DOMAIN = %s\n' "$DOHA_GATEWAY"
+            if [[ -n "$MAPS_IOS_KEY" ]]; then
+              [[ "$MAPS_IOS_KEY" =~ ^[A-Za-z0-9_-]+$ ]]
+              printf 'AQER_IOS_MAPS_API_KEY = %s\n' "$MAPS_IOS_KEY"
+            fi
+            if [[ -n "$FIREBASE_PLIST_BASE64" ]]; then
+              printf '%s' "$FIREBASE_PLIST_BASE64" | base64 -D > "$private/GoogleService-Info.plist"
+              test "$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' "$private/GoogleService-Info.plist")" = "$bundle"
+              printf 'AQER_IOS_FIREBASE_PLIST = %s/GoogleService-Info.plist\n' "$private"
+            fi
+          } > ios/Flutter/Aqer.local.xcconfig
+          unset CERTIFICATE_BASE64 CERTIFICATE_PASSWORD PROFILE_BASE64 FIREBASE_PLIST_BASE64 MAPS_IOS_KEY chain_password
+          cp ../docs/ui-transplant-v3/pubspec_overrides.yaml pubspec_overrides.yaml
+          flutter pub get
+          flutter build ios --release --no-codesign --no-pub --build-number="$number" \
+            --dart-define=APP_BUILD_NUMBER="$number" --dart-define=APP_ENVIRONMENT=uat \
+            --dart-define=API_BASE_URL="https://$DOHA_GATEWAY/api" --dart-define=APP_SHARE_BASE_URL="https://$DOHA_GATEWAY" \
+            --dart-define=AQER_GOOGLE_MAPS_IOS=true
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/aqer-doha.xcarchive" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY='Apple Distribution' \
+            PROVISIONING_PROFILE_SPECIFIER="$profile" -quiet archive
+          python3 - "$private/ExportOptions.plist" "$APPLE_TEAM_ID" "$bundle" "$profile" <<'PY'
+          import pathlib, plistlib, sys
+          path, team, bundle, profile = sys.argv[1:]
+          pathlib.Path(path).write_bytes(plistlib.dumps({
+              "method": "release-testing", "signingStyle": "manual", "teamID": team, "stripSwiftSymbols": True,
+              "signingCertificate": "Apple Distribution", "provisioningProfiles": {bundle: profile},
+          }))
+          PY
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/aqer-doha.xcarchive" \
+            -exportOptionsPlist "$private/ExportOptions.plist" -exportPath "$RUNNER_TEMP/doha-ipa" -quiet
+          app="$RUNNER_TEMP/aqer-doha.xcarchive/Products/Applications/Runner.app"
+          codesign --verify --deep --strict "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "$bundle"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "$number"
+          shasum -a 256 "$RUNNER_TEMP"/doha-ipa/*.ipa
+          printf 'Signed iOS build %s for registered test devices.\n' "$number"
