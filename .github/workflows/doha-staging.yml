@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 10
     environment: doha-staging
     permissions:
+      contents: read
       id-token: write
     env:
       DOHA_REGION: me-central1
@@ -29,6 +30,10 @@ jobs:
       DOHA_IMAGE: ${{ secrets.DOHA_IMAGE }}
       DOHA_RUN_SERVICE: ${{ secrets.DOHA_RUN_SERVICE }}
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           project_id: ${{ secrets.DOHA_PROJECT_ID }}
@@ -62,6 +67,7 @@ jobs:
           set -euo pipefail
           [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
           [[ -n "$EXPECTED_RUNTIME" && -n "$EXPECTED_DATABASE" && -n "$EXPECTED_BUCKET" ]]
+          [[ "$DOHA_RUN_SERVICE" == aqer-handset-test ]]
           pinned_image="$DOHA_IMAGE@$IMAGE_DIGEST"
           gcloud artifacts docker images describe "$pinned_image" \
             --project="$DOHA_PROJECT_ID" --format=none
@@ -85,35 +91,48 @@ jobs:
           config = service["spec"]["template"]["spec"]
           container = config["containers"][0]
           environment = {entry["name"]: entry.get("value") for entry in container.get("env", [])}
-          assert metadata.get("labels", {}).get("aqer-stage") == "candidate"
+          assert metadata.get("labels", {}).get("aqer-stage") == "handset-synthetic"
           assert metadata.get("annotations", {}).get("run.googleapis.com/invoker-iam-disabled") != "true"
           assert not any(member in ("allUsers", "allAuthenticatedUsers")
                          for binding in policy.get("bindings", []) for member in binding.get("members", []))
           assert config["serviceAccountName"] == os.environ["EXPECTED_RUNTIME"]
+          project_id = os.environ["DOHA_PROJECT_ID"]
+          assert config["serviceAccountName"] != f"aqer-api-runtime@{project_id}.iam.gserviceaccount.com"
           assert environment["DB_DATABASE"] == os.environ["EXPECTED_DATABASE"]
           assert environment["GCS_BUCKET"] == os.environ["EXPECTED_BUCKET"]
+          assert environment["DB_DATABASE"] == "aqer_doha_handset_test"
+          assert environment["DB_USERNAME"] == "aqer_handset_api"
+          assert environment["GCS_BUCKET"] == f"{project_id}-doha-handset-test"
           assert environment["PUSH_NOTIFICATIONS_ENABLED"] == "false"
           assert environment["UAT_RUN_MIGRATIONS"] == "false"
+          assert environment["MAIL_MAILER"] == "array"
+          assert environment["AQER_REMINDERS_VIA_SCHEDULER"] == "true"
+          assert "WHATSAPP_ACCESS_TOKEN" not in environment
+          assert "WHATSAPP_PHONE_NUMBER_ID" not in environment
           PY
 
+          suffix="gh-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           gcloud run services update "$DOHA_RUN_SERVICE" --project="$DOHA_PROJECT_ID" --region="$DOHA_REGION" \
-            --image="$pinned_image" --no-traffic --tag=github-staging --quiet --format=none
+            --image="$pinned_image" --revision-suffix="$suffix" --no-traffic --tag=github-staging --quiet --format=none
           after="$RUNNER_TEMP/aqer-candidate-service-after.json"
           gcloud run services describe "$DOHA_RUN_SERVICE" \
             --project="$DOHA_PROJECT_ID" --region="$DOHA_REGION" --format=json > "$after"
-          python3 - "$service" "$after" <<'PY'
+          python3 - "$service" "$after" "$DOHA_RUN_SERVICE-$suffix" <<'PY'
           import json
           import sys
 
-          def traffic(path):
+          def status(path):
               with open(path, encoding="utf-8") as source:
-                  return json.load(source)["status"]["traffic"]
+                  return json.load(source)["status"]
 
           def positive(rows):
               return sorted((row["revisionName"], row["percent"]) for row in rows if row.get("percent", 0))
 
-          previous, current = map(traffic, sys.argv[1:])
-          assert positive(previous) == positive(current)
-          assert any(row.get("tag") == "github-staging" and not row.get("percent", 0) for row in current)
+          previous, current = map(status, sys.argv[1:3])
+          revision = sys.argv[3]
+          assert current["latestReadyRevisionName"] == revision
+          assert positive(previous["traffic"]) == positive(current["traffic"])
+          assert any(row.get("tag") == "github-staging" and row.get("revisionName") == revision
+                     and not row.get("percent", 0) for row in current["traffic"])
           print("Private staging tag verified at zero traffic.")
           PY
