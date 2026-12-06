@@ -190,6 +190,7 @@
     all: () => listings, title: view => views[view], select: selectLabel, cities, cityOptions, typeOptions,
     view: () => currentView, authNavigation, catalogAddress,
     openWebRoute: path => documentRoutes.test(path) ? openDocument(path) : go(path),
+    goBack,
   };
 
   function rowsFor(ids) {
@@ -262,6 +263,7 @@
     return '<div class="account-banner"><h1>حسابي</h1></div><div class="account-content"><div class="account-welcome">'
       + '<div class="account-avatar">' + art('account', 30) + '</div><div><h2>حسابي</h2><p>يمكنك الدخول بحساب عقار اليمن، وتجربة القوائم والرسائل المحفوظة في هذا المتصفح.</p></div></div>'
       + auth.accountCard()
+      + (window.AqerAdmin?.entry() ? '<div class="web-actions admin-entry">' + window.AqerAdmin.entry() + '</div>' : '')
       + '<section class="account-links"><h2>تصفّح العقارات</h2>'
       + row('data-smart', 'البحث الذكي', 'sparkles')
       + row('data-view="saved"', 'المفضلة', 'heart', saves.length ? '<small>' + number.format(saves.length) + '</small>' : '')
@@ -433,10 +435,12 @@
     explore.disposeMap();
     window.AqerDisposeListingMap?.();
     const home = currentView === 'home';
+    const inAdmin = platform.isAdmin(currentView === 'web-document' ? documentRoute : currentView);
+    document.body.classList.toggle('admin-open', inAdmin);
     const showTabs = menu.includes(currentView);
     const boxed = !home && currentView !== 'account';
     byId('home-bar').hidden = byId('home').hidden = !home;
-    byId('sub-bar').hidden = !boxed;
+    byId('sub-bar').hidden = !boxed || inAdmin;
     byId('back').hidden = showTabs;
     const title = currentView === 'web-document' ? resolveDocument(documentRoute)?.[0] ?? views[currentView] : views[currentView];
     byId('screen-title').textContent = title;
@@ -446,7 +450,7 @@
     byId('demo-note').hidden = currentView === 'server-catalog' || Object.hasOwn(auth.views,currentView) ||
       Object.hasOwn(platform.views,currentView) || (currentView === 'web-document' && /^(live-property|platform)\//.test(documentRoute));
     byId('other-view').hidden = home;
-    byId('bottom-nav').hidden = !showTabs;
+    byId('bottom-nav').hidden = !showTabs || inAdmin;
     document.body.classList.toggle('standalone', !showTabs);
     document.querySelector('.float-actions').hidden = !home;
     const navItems = { home: ['home', 'home_active'], categories: ['dashboard', 'dashboard'],
@@ -477,6 +481,8 @@
 
   function go(view, push = true) {
     const requested = view;
+    if (view === 'admin' || view === 'admin-live') view = window.AqerAdmin.initial();
+    if (view === 'support-workspace') view = 'admin-support';
     if (!Object.hasOwn(views, view)) view = 'not-found';
     dismissPanel(!push && currentView === view);
     currentView = view;

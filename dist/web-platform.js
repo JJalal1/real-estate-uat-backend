@@ -19,7 +19,7 @@
   };
   const text = (...values) => values.find(value => ['number','string','boolean'].includes(typeof value)
     && String(value).trim()) ?? '';
-  const label = (key, value) => `<div><dt>${esc(key)}</dt><dd>${esc(value || '—')}</dd></div>`;
+  const label = (key, value) => `<div><dt>${esc(key)}</dt><dd>${esc(value ?? '—')}</dd></div>`;
   const details = (fields = []) => `<dl class="platform-facts">${fields.map(([key, value]) => label(key, value)).join('')}</dl>`;
   const surface = (title, content) => `<section class="web-surface platform-surface"><h2>${esc(title)}</h2>${content}</section>`;
   const links = (...items) => `<div class="web-actions platform-links">${items.map(([target, title, style]) =>
@@ -65,10 +65,12 @@
 
   function getPage(context) {
     if (needsLogin(context)) return web.page(loginPrompt());
-    return web.page(`<div class="platform-page" data-platform-page="${esc(context.route)}">
+    if (context.spec.allowed && !context.spec.allowed()) return web.page(surface('صلاحيات الإدارة', web.notice('حسابك لا يملك صلاحية الوصول إلى هذه الصفحة.')));
+    const content = `<div class="platform-page" data-platform-page="${esc(context.route)}">
       <p data-platform-status role="status" aria-live="polite"></p>
       <div data-platform-body aria-busy="true">${web.notice('جارٍ تحميل الصفحة…')}</div>
-    </div>`);
+    </div>`;
+    return context.spec.admin ? window.AqerAdmin.chrome(context,content) : web.page(content);
   }
 
   function render(view) {
@@ -96,6 +98,7 @@
     return {
       ...context, root,
       api: (path, options = {}) => request(path, { authorized: context.spec.authorized !== false, ...options }),
+      raw: (path,options = {}) => auth.request(path,{authorized:context.spec.authorized !== false,...options}),
       status: message => {
         const output = root.querySelector('[data-platform-status]');
         if (output && root.isConnected) output.textContent = message;
@@ -110,7 +113,10 @@
     slot.setAttribute('aria-busy', 'true');
     try {
       const markup = await context.spec.show(page);
-      if (page.active()) slot.innerHTML = markup;
+      if (page.active()) {
+        slot.innerHTML = markup;
+        context.spec.after?.(page,slot);
+      }
     } catch (error) {
       if (!page.active()) return;
       slot.innerHTML = error.status === 401 ? loginPrompt()
@@ -149,6 +155,7 @@
       if (result.reload) await load(root, context);
       if (result.message) page.status(result.message);
     } catch (error) {
+      if (error.status === 401 && page.active()) root.querySelector('[data-platform-body]').innerHTML = loginPrompt();
       page.status(errorMessage(error));
     } finally {
       controls.forEach(control => { control.disabled = false; });
@@ -169,6 +176,7 @@
   }
 
   window.AqerPlatform = { views, register, render, detail, mount, submit, action, parent: route => resolve(route)?.spec.parent,
+    isAdmin: route => Boolean(resolve(route)?.spec.admin && auth.signedIn() && resolve(route)?.spec.allowed?.()),
     id, text, esc, surface, links, button, form, field, paragraph, codeInput, digits, plain, label, details,
     row, rows, list, documentLink, request, valueError };
 })();

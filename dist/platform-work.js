@@ -38,18 +38,14 @@
   const workGroups = [
     ['لوحة الدلال',['broker-live','عمل الدلال'],['broker-clients','العملاء'],['broker-stock','توفر العقارات'],
       ['broker-history','نشاط الدلال والصفقات'],['broker-dues','مستحقات الدلال']],
-    ['مركز الدعم',['staff-tasks','مهام الدعم'],['staff-messages','التواصل الداخلي'],['staff-members','فريق الدعم'],
-      ['staff-log','سجل العمل'],['staff-reports','بلاغات الدعم'],['staff-receivables','متابعة المستحقات']],
-    ['لوحة الإدارة',['admin-live','مؤشرات الإدارة'],['manager-live','المدير العام'],['manager-decisions','قرارات الإدارة'],
-      ['admin-review','مراجعة الإعلانات'],['admin-identity','توثيق الحسابات'],['admin-broker-identity','توثيق الدلالين'],
-      ['admin-users-live','حسابات وصلاحيات'],['admin-settings-live','إعدادات المنصة'],
-      ['admin-regions-live','المناطق'],['admin-audit-live','سجل التدقيق'],['admin-finance-live','مالية الإدارة']],
     ['حسابي',['payments-live','مدفوعاتي'],['account-dues','الحساب المالي'],['agreements-live','الاتفاقات'],['rentals-live','عقود الإيجار']],
   ];
   register('work-center',{
     title:'مساحات العمل والحساب',parent:'account',authorized:false,
     show() {
-      return '<div class="platform-grid">' + workGroups.map(([title,...items]) => surface(title,
+      const admin = window.AqerAdmin?.entry();
+      return (admin ? surface('مساحة الإدارة','<div class="web-actions">' + admin + '</div>') : '')
+        + '<div class="platform-grid">' + workGroups.map(([title,...items]) => surface(title,
         '<p class="web-meta">تعتمد السجلات على صلاحية حسابك لدى خادم الاختبار.</p>' + links(...items))).join('') + '</div>';
     },
   });

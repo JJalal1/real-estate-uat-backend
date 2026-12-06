@@ -90,9 +90,10 @@
   }
 
   function directory() {
-    const layout = groups.map(([heading, entries]) => `<section class="web-surface"><h2>${heading}</h2>
-      ${entries.map(view => anchor(view, ui().title(view))).join('')}
-    </section>`).join('');
+    const layout = groups.map(([heading, entries]) => `<details class="web-surface directory-group"><summary>${heading}</summary>
+      <div>${entries.filter(view=>!['admin','support-workspace'].includes(view)).map(view => anchor(view, ui().title(view))).join('')}
+      ${heading === 'مساحات العمل' ? window.AqerAdmin?.entry('web-link') ?? '' : ''}</div>
+    </details>`).join('');
     return page(`<div class="web-directory">${layout}</div>`);
   }
 

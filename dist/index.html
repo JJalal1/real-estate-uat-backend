@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="web-pages.css">
   <link rel="stylesheet" href="experience.css">
   <link rel="stylesheet" href="platform.css">
+  <link rel="stylesheet" href="admin-console.css">
   <script defer src="icons.js"></script>
   <script defer src="data.js"></script>
   <script defer src="android-rails.js"></script>
@@ -31,6 +32,13 @@
   <script defer src="platform-market.js"></script>
   <script defer src="platform-messages.js"></script>
   <script defer src="platform-work.js"></script>
+  <script defer src="admin-console.js"></script>
+  <script defer src="admin-home.js"></script>
+  <script defer src="admin-accounts.js"></script>
+  <script defer src="admin-listings.js"></script>
+  <script defer src="admin-support.js"></script>
+  <script defer src="admin-finance.js"></script>
+  <script defer src="site-navigation.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -61,11 +69,11 @@
     <button class="location-button flat" id="region-top" aria-label="تغيير المنطقة"><i data-art="location" data-size="17"></i><span id="header-city">صنعاء</span></button>
     <h1>عقار اليمن</h1>
     <button id="notifications" class="square flat" aria-label="الإشعارات"><i data-art="notification" data-size="21"></i></button>
-    <a class="square flat" href="#directory" data-view="directory" aria-label="كل صفحات الموقع"><i data-icon="menu" data-size="22"></i></a>
+    <button class="square flat" type="button" data-site-menu aria-controls="site-navigation" aria-label="فتح القائمة"><i data-icon="menu" data-size="22"></i></button>
   </div>
 </header>
 <header id="sub-bar" class="sub-bar" hidden>
-  <div class="shell sub-bar-inner"><button id="back" type="button" class="square flat" aria-label="الرجوع إلى الصفحة السابقة"><i data-icon="arrow-left" data-size="20"></i></button><h1 id="screen-title"></h1><a class="square flat sub-directory" href="#directory" data-view="directory" aria-label="كل صفحات الموقع"><i data-icon="menu" data-size="22"></i></a></div>
+  <div class="shell sub-bar-inner"><button id="back" type="button" class="square flat" aria-label="الرجوع إلى الصفحة السابقة"><i data-icon="arrow-left" data-size="20"></i></button><h1 id="screen-title"></h1><button class="square flat sub-directory" type="button" data-site-menu aria-controls="site-navigation" aria-label="فتح القائمة"><i data-icon="menu" data-size="22"></i></button></div>
 </header>
 <main id="main" class="shell" tabindex="-1">
   <div id="home">
@@ -111,7 +119,7 @@
     <div class="footer-brand"><a href="#home" data-view="home"><img src="assets/aqer-mark.svg" alt="" width="43" height="43">عقار اليمن</a><p>تصفّح العقارات والمشاريع والدلالين حسب المحافظة.</p></div>
     <section><h2>العقارات</h2><a href="#server-catalog" data-view="server-catalog">الإعلانات المنشورة</a><a href="#search" data-view="search">كتالوج المعاينة</a><a href="#cities" data-view="cities">المحافظات</a><a href="#map" data-open-map>الخريطة</a><a href="#projects" data-view="projects">المشاريع</a></section>
     <section><h2>الخدمات</h2><a href="#brokers" data-view="brokers">دليل الدلالين</a><a href="#services" data-view="services">الخدمات</a><a href="#guides" data-view="guides">الدليل العقاري</a><a href="#market" data-view="market">مؤشرات الأسعار</a></section>
-    <section><h2>عقار اليمن</h2><a href="#login" data-view="login">تسجيل الدخول</a><a href="#about" data-view="about">عن الموقع</a><a href="#faq" data-view="faq">الأسئلة الشائعة</a><a href="#contact" data-view="contact">تواصل معنا</a><a href="#privacy" data-view="privacy">الخصوصية والبيانات</a><a href="#site-use" data-view="site-use">استخدام المعاينة</a></section>
+    <section><h2>عقار اليمن</h2><a href="#login" data-view="login">تسجيل الدخول</a><a href="#about" data-view="about">عن الموقع</a><a href="#faq" data-view="faq">الأسئلة الشائعة</a><a href="#contact" data-view="contact">تواصل معنا</a><a href="#privacy" data-view="privacy">الخصوصية والبيانات</a><a href="#directory" data-view="directory">كل صفحات الموقع</a></section>
   </div>
 </footer>
 <div class="overlay-frame shell" id="floating-layer">
@@ -132,6 +140,10 @@
 <dialog id="panel" aria-labelledby="dialog-title">
   <div class="dialog-top"><button type="button" aria-label="إغلاق اللوحة" id="close-panel" class="square flat"><i data-icon="arrow-left" data-size="20"></i></button><h2 id="dialog-title"></h2><div class="detail-toolbar" data-detail-toolbar></div></div>
   <div id="dialog-body"></div>
+</dialog>
+<dialog id="site-navigation" aria-labelledby="site-navigation-title">
+  <header><h2 id="site-navigation-title">القائمة</h2><button type="button" class="square flat" data-close-site-menu aria-label="إغلاق القائمة"><i data-icon="close" data-size="22"></i></button></header>
+  <nav aria-label="أقسام الموقع" data-site-links></nav>
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 </body>

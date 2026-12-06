@@ -32,10 +32,14 @@
   }
 
   function safeAccount(user) {
+    const claims = list => Array.isArray(list) ? [...new Set(list.filter(value => typeof value === 'string'))] : [];
     return {
       id: Number(user.id) || 0,
       name: typeof user.name === 'string' && user.name.trim() ? user.name.trim() : 'حساب عقار اليمن',
-      suspended: user.account_status === 'suspended' || Boolean(user.temporary_account_suspension_id),
+      suspended: ['suspended','banned'].includes(user.account_status) || Boolean(user.temporary_account_suspension_id),
+      owner: user.is_platform_owner === true,
+      roles: claims(user.roles),
+      permissions: claims(user.permissions),
     };
   }
 
@@ -53,7 +57,7 @@
         <p>أنت مسجّل الدخول إلى حساب عقار اليمن في بيئة الاختبار.</p>
         ${session.user.suspended ? web.notice('على الحساب قيد مؤقت صادر من الخادم.') : ''}
         <p class="web-meta">جلسة الدخول تستمر أثناء فتح الصفحة. صلاحيات صفحات الحساب والعمل يحددها خادم الاختبار.</p>
-        <div class="web-actions">${web.anchor('account','افتح حسابي','primary')}
+        <div class="web-actions">${window.AqerAdmin?.entry() ?? ''}${web.anchor('account','افتح حسابي','secondary')}
           <button type="button" class="secondary" data-web-action="auth-logout" ${busy ? 'disabled' : ''}>${busy ? 'جارٍ تسجيل الخروج…' : 'تسجيل الخروج'}</button></div>
         ${message ? web.notice(message) : ''}
       </section>`);
@@ -149,6 +153,29 @@
         ui().authNavigation();
       }
       throw error;
+    }
+  }
+
+  async function file(path) {
+    if (!/^\/(?!\/)[\w/-]+$/.test(path)) throw new Error('Invalid private file path');
+    const snapshot = signedIn() && session;
+    if (!snapshot) throw Object.assign(new Error('Authentication required'), { status:401 });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(),20000);
+    try {
+      const response = await fetch(api + path, {
+        headers:{Authorization:'Bearer ' + snapshot.token,Accept:'image/jpeg,image/png,image/webp,application/pdf'},
+        credentials:'omit', cache:'no-store', redirect:'error', signal:controller.signal,
+      });
+      if (!response.ok) throw Object.assign(new Error('Private file unavailable'),{status:response.status});
+      const mime = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+      if (!['image/jpeg','image/png','image/webp','application/pdf'].includes(mime)) throw new Error('Unsupported document type');
+      const body = await response.blob();
+      if (!signedIn() || session !== snapshot) throw Object.assign(new Error('Session changed'),{status:401});
+      if (body.size > 20 * 1024 * 1024) throw new Error('Document is too large');
+      return new Blob([body],{type:mime});
+    } finally {
+      clearTimeout(timeout);
     }
   }
 
@@ -337,5 +364,6 @@
   }
 
   window.AqerAuth = { views, signedIn, accountId: () => signedIn() ? session.user.id : 0,
-    accountCard, render: () => ui().view() === 'recover-account' ? recoverView() : render(), submit, action, request };
+    account: () => signedIn() ? { ...session.user, roles:[...session.user.roles], permissions:[...session.user.permissions] } : null,
+    accountCard, render: () => ui().view() === 'recover-account' ? recoverView() : render(), submit, action, request, file };
 })();
