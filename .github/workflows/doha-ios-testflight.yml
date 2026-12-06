@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: refs/heads/apple
+          ref: 1ac8c68b77bf7d04cd0b76b4c7bd238dc54d7568 # apple source verified by the Doha macOS build
           persist-credentials: false
 
       - name: Verify the trial target and Apple toolchain
@@ -41,6 +41,7 @@ jobs:
           DOHA_IOS_API_ORIGIN: ${{ secrets.DOHA_IOS_API_ORIGIN }}
         run: |
           set -euo pipefail
+          umask 077
           [[ "$IOS_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]
           [[ "$IOS_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]
           [[ "$IOS_BUNDLE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9.-]+$ ]]
@@ -149,6 +150,31 @@ jobs:
           (temp / 'ExportOptions.plist').write_bytes(plistlib.dumps(options))
           PY
 
+      - name: Configure iPhone test maps and notifications
+        env:
+          MAPS_API_KEY: ${{ secrets.DOHA_IOS_MAPS_KEY }}
+          FIREBASE_PLIST_BASE64: ${{ secrets.DOHA_IOS_FIREBASE_PLIST_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          config=ios/Flutter/Aqer.local.xcconfig
+          if [[ -n "$MAPS_API_KEY" ]]; then
+            if [[ ! "$MAPS_API_KEY" =~ ^[A-Za-z0-9_-]+$ ]]; then
+              echo 'Check the iPhone test Maps API key format.' >&2
+              exit 1
+            fi
+            printf 'AQER_IOS_MAPS_API_KEY = %s\n' "$MAPS_API_KEY" >> "$config"
+          fi
+          if [[ -n "$FIREBASE_PLIST_BASE64" ]]; then
+            plist="$IOS_SIGNING_DIR/GoogleService-Info.plist"
+            printf '%s' "$FIREBASE_PLIST_BASE64" | base64 -D > "$plist"
+            if [[ "$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' "$plist")" != "$IOS_BUNDLE_ID" ]]; then
+              echo 'The Firebase test configuration must match the iPhone test bundle.' >&2
+              exit 1
+            fi
+            printf 'AQER_IOS_FIREBASE_PLIST = %s\n' "$plist" >> "$config"
+          fi
+
       - uses: apple-actions/import-codesign-certs@63fff01cd422d4b7b855d40ca1e9d34d2de9427d # v3
         with:
           p12-file-base64: ${{ secrets.DOHA_IOS_DISTRIBUTION_P12_BASE64 }}
@@ -191,6 +217,7 @@ jobs:
       - name: Remove temporary signing material
         if: always()
         run: |
+          rm -f -- ios/Flutter/Aqer.local.xcconfig
           if [[ -n "${IOS_INSTALLED_PROFILE:-}" ]]; then rm -f -- "$IOS_INSTALLED_PROFILE"; fi
           if [[ -n "${IOS_SIGNING_DIR:-}" ]]; then rm -rf -- "$IOS_SIGNING_DIR"; fi
           security delete-keychain signing_temp 2>/dev/null || true
