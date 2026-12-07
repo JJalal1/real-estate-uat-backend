@@ -7,8 +7,6 @@
     ['', 'كل أنواع العقارات'], ['apartment', 'شقة'], ['house', 'منزل'], ['villa', 'فيلا'],
     ['building', 'عمارة'], ['floor', 'دور'], ['land', 'أرض'], ['shop', 'محل'], ['office', 'مكتب'], ['farm', 'مزرعة'],
   ];
-  const demoTypes = new Map([['شقق','apartment'],['منازل','house'],['فلل','villa'],['عمائر','building'],
-    ['أراضٍ','land'],['محلات','shop'],['مكاتب','office'],['مزارع','farm']]);
   const typeNames = new Map(types);
   const purposes = [['', 'الكل'], ['sale', 'للبيع'], ['rent', 'للإيجار']];
   const currencies = new Map([['YER','ريال يمني'],['YER_NEW','ريال يمني جديد'],['SAR','ريال سعودي'],['USD','دولار أمريكي']]);
@@ -81,14 +79,6 @@
     page = /^\d{1,3}$/.test(requestedPage) ? Math.max(1, Number(requestedPage)) : 1;
     mode = modes.has(query.get('mode')) ? query.get('mode') : 'grid';
     return true;
-  }
-
-  function startBrowse(values) {
-    parameters = chooseFilters({
-      search: values.query, governorate: values.city, type: demoTypes.get(values.type),
-      purpose: values.purpose === 'بيع' ? 'sale' : values.purpose === 'إيجار' ? 'rent' : '',
-    });
-    page = 1;
   }
 
   function listPage() {
@@ -484,5 +474,5 @@
     return true;
   }
 
-  window.AqerLive = { listPage, detail, mount, collection, comparison, submit, action, applyMode, catalogRoute, restoreRoute, startBrowse };
+  window.AqerLive = { listPage, detail, mount, collection, comparison, submit, action, applyMode, catalogRoute, restoreRoute };
 })();

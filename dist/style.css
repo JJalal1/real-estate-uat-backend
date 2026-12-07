@@ -41,18 +41,14 @@ svg{vertical-align:middle;flex:none}
 .sub-bar h1{font-size:22px;font-weight:700}
 #back{margin-inline-start:-8px;transform:scaleX(-1)}
 #main{padding-bottom:calc(var(--nav-height) + 34px + env(safe-area-inset-bottom));min-height:calc(100dvh - 59px)}
-.home-tools{padding:8px 18px 0;display:grid;gap:8px}
-.home-search,.home-assistant{display:flex;align-items:center;width:100%;text-align:start;border-radius:10px}
-.home-search{justify-content:space-between;min-height:57px;padding:12px 13px 12px 16px;padding-inline-start:16px;border:1px solid var(--line);background:#fff;color:var(--muted)}
+.home-tools{padding:10px 18px 0}
+.home-assistant{display:flex;align-items:center;width:100%;text-align:start;border-radius:10px}
 .home-assistant{padding:6px 12px;background:#e0f4f3;color:#142e47;gap:4px}
 .home-assistant>span{display:grid;gap:2px;flex:1;min-width:0}
 .home-assistant strong{font-size:19px;font-weight:700}
 .home-assistant small{font-size:12px}
 .home-assistant img{width:min(44%,176px);height:auto}
 .home-assistant i{color:#007c86}
-.rail-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 18px 0;min-height:47px}
-.rail-heading h2{font-size:17px;font-weight:700}
-.rail-all{color:var(--muted);font-weight:600;font-size:14px;padding:7px 3px;border-radius:7px;white-space:nowrap}
 .type-rail{display:flex;align-items:center;gap:6px;overflow:auto;scrollbar-width:none;padding:0 18px}
 .type-rail::-webkit-scrollbar{display:none}
 .type-button,.purpose-button{display:flex;align-items:center;justify-content:center;flex:none;gap:8px;min-height:48px;padding:10px 16px;border:1px solid var(--line);border-radius:10px;color:var(--ink);background:white;white-space:nowrap;font-weight:600;font-size:13px}
@@ -146,9 +142,6 @@ body:has(#panel[open]){overflow:hidden}
 .dialog-top #close-panel{transform:scaleX(-1)}
 .dialog-top .detail-toolbar button{transform:none}
 .home-assistant [data-art=material-left]{transform:scaleX(-1)}
-.home-search{min-height:53px;padding-inline-end:12px}
-.rail-heading{min-height:52px}
-.rail-all{min-height:48px;padding:0 12px}
 #home-feed{padding-top:0}
 .lookup-field{display:flex;align-items:center;gap:4px;padding-inline-start:12px;background:#fff;border:1px solid var(--line);border-radius:10px;color:var(--muted)}
 .lookup-field .lookup-search{border:0;padding-inline-start:5px}

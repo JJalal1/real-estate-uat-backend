@@ -45,7 +45,6 @@
   let saves = readIds(savedKey), compareIds = readIds(compareKey).slice(0, 2), recentIds = readIds(recentKey);
   let homeCity = read('aqer.location', 'صنعاء');
   if (!cities.includes(homeCity)) homeCity = 'صنعاء';
-  let homeType = '';
   let categoryPurpose = 'إيجار', categoryType = '';
   let currentView = 'home';
   let page = 1;
@@ -216,36 +215,28 @@
     return matches;
   }
 
-  function typeRow(selected, isHome) {
-    const types = isHome ? categories : [categories[0], categories[1], categories[2], categories[3],
+  function typeRow(selected) {
+    const types = [categories[0], categories[1], categories[2], categories[3],
       categories[4], categories[7], categories[5], categories[6]];
     const button = ([label, asset], value = label) =>
       '<button class="type-button" data-type="' + esc(value) + '" aria-pressed="' + (value === selected)
       + '">' + (asset ? art(asset) : '') + esc(label) + '</button>';
-    return (isHome ? '' : button(['الكل', null], '')) + types.map(type => button(type)).join('');
+    return button(['الكل', null], '') + types.map(type => button(type)).join('');
   }
 
   function modelHome() {
-    const regional = matching({ city: homeCity, type: homeType });
+    const regional = matching({ city: homeCity });
     const recent = rowsFor(recentIds).slice(0, 6);
     const options = { savedIds: saves, compareIds };
-    const brokerRail = homeType ? '' : (window.AqerAndroidBrokers?.rail(homeCity) || '');
+    const brokerRail = window.AqerAndroidBrokers?.rail(homeCity) || '';
     const previousWrap = byId('home-feed');
     const scrollPositions = [...previousWrap.querySelectorAll('.android-rail-row, .android-broker-row')]
       .map(row => row.scrollLeft);
     byId('header-city').textContent = homeCity;
-    const desktopSearch = byId('wide-home-search');
-    if (!desktopSearch.hasChildNodes()) {
-      desktopSearch.classList.add('is-search');
-      desktopSearch.innerHTML = searchFields({ ...defaultCriteria, city: homeCity });
-    }
-    byId('home-types').querySelectorAll('[data-type]').forEach(btn => {
-      btn.setAttribute('aria-pressed', String(btn.dataset.type === homeType));
-    });
     const latest = regional.length ? rails.rail('أحدث عقارات المعاينة', regional.slice(0, 8), { ...options, actionId: 'latest' }) : '';
     const worth = regional.length > 1 ? rails.rail('عقارات تستحق نظرة', regional.filter((_,i) => i % 2 === 0).slice(0, 6),
       { ...options, actionId: 'spotlight', wide: true }) : '';
-    previousWrap.innerHTML = brokerRail + latest + worth + (regional.length ? '' : empty('لا توجد عقارات مطابقة الآن', 'اختر نوع عقار أو محافظة أخرى.'))
+    previousWrap.innerHTML = brokerRail + latest + worth + (regional.length ? '' : empty('لا توجد عقارات مطابقة الآن', 'اختر محافظة أخرى.'))
       + (recent.length ? rails.rail('شوهد مؤخرًا', recent, { ...options, actionId: 'recent' }) : '');
     [...previousWrap.querySelectorAll('.android-rail-row, .android-broker-row')].forEach((row, i) => {
       if (scrollPositions[i]) row.scrollLeft = scrollPositions[i];
@@ -313,7 +304,7 @@
     const rows = matching({ ...categoryFilters, purpose: categoryPurpose, type: categoryType });
     const title = categoryType || (categoryPurpose === 'إيجار' ? 'عقارات للإيجار' : 'عقارات للبيع');
     return '<div class="purpose-row">' + pair + '</div><div class="type-rail" role="group" aria-label="أنواع العقارات">'
-      + typeRow(categoryType, false) + '</div>' + summary(rows, title, true);
+      + typeRow(categoryType) + '</div>' + summary(rows, title, true);
   }
 
   function searchFields(selection, inputId = '') {
@@ -412,7 +403,7 @@
       return '<div class="web-actions platform-links platform-entry">' + web.anchor(...option,'primary') + '</div>' + supplemental;
     }
     if (supplemental !== null) return supplemental;
-    const rows = matching({ city: homeCity, type: homeType });
+    const rows = matching({ city: homeCity });
     return summary(currentView === 'spotlight' ? rows.filter((_, i) => i % 2 === 0) : rows, '');
   }
 
@@ -540,8 +531,6 @@
     byId('region-confirm').onclick = () => {
       homeCity = selected;
       write('aqer.location', homeCity);
-      const desktopCityField = byId('wide-home-search').elements.namedItem('city');
-      if (desktopCityField) desktopCityField.value = selected;
       close();
       render();
     };
@@ -633,7 +622,7 @@
     if (listing) mapCriteria = { ...defaultCriteria, city: listing.city, query: listing.title };
     else if (currentView === 'search') mapCriteria = { ...criteria };
     else if (currentView === 'categories') mapCriteria = { ...categoryFilters, type: categoryType, purpose: categoryPurpose };
-    else mapCriteria = { ...defaultCriteria, city: homeCity, type: homeType };
+    else mapCriteria = { ...defaultCriteria, city: homeCity };
     go('map');
   }
 
@@ -683,7 +672,6 @@
     return ['saved', 'recent', 'login', 'profile'].includes(currentView) ? 'account' : 'home';
   }
 
-  byId('home-types').innerHTML = typeRow('', true);
   document.querySelectorAll('[data-art]').forEach(node => {
     node.classList.add('art');
     node.style.setProperty('--art', 'url(assets/android/' + node.dataset.art + '.svg)');
@@ -695,11 +683,6 @@
   document.querySelector('.skip').onclick = event => { event.preventDefault(); byId('main').focus(); };
   byId('region-top').onclick = picker;
   byId('notifications').onclick = () => go('notifications');
-  byId('start-search').onclick = () => {
-    criteria = { ...defaultCriteria };
-    go('search');
-    byId('query')?.focus();
-  };
   byId('quick-search').onclick = byId('float-search').onclick = smart;
   byId('back').onclick = () => goBack(pageBackTarget());
   byId('close-panel').onclick = close;
@@ -709,7 +692,7 @@
   document.addEventListener('submit', event => {
     const form = event.target;
     const webAction = form.dataset.webForm;
-    if (!webAction && !['search-form', 'wide-home-search', 'map-filters', 'project-filters', 'broker-filters'].includes(form.id)) return;
+    if (!webAction && !['search-form', 'map-filters', 'project-filters', 'broker-filters'].includes(form.id)) return;
     event.preventDefault();
     const values = Object.fromEntries(new FormData(form));
     if (webAction) {
@@ -717,11 +700,6 @@
         || workspace.submit(webAction, values) || web.submit(webAction, values);
       if (result === true) render();
       else if (typeof result === 'string' && result !== 'handled') openDocument(result);
-      return;
-    }
-    if (form.id === 'wide-home-search') {
-      live.startBrowse(values);
-      go('server-catalog');
       return;
     }
     if (form.id === 'search-form') {
@@ -780,8 +758,7 @@
     if (data.save) { toggleSaved(data.save); return; }
     if (data.compare) { toggleCompare(data.compare); return; }
     if ('type' in data) {
-      if (currentView === 'home') homeType = homeType === data.type ? '' : data.type;
-      else categoryType = data.type;
+      categoryType = data.type;
       page = 1;
       render();
       return;

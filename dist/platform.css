@@ -30,10 +30,10 @@
 .platform-entry{padding:12px 18px}
 @media(max-width:600px){.platform-form button[type=submit]{width:100%}}
 :root[data-theme=dark]{color-scheme:dark;--page:#111d27;--ink:#e3edf3;--muted:#a9bdcc;--line:#354953;--dark:#a8e2db;--teal:#72cec2;--mint:#203f42;--visit-navy:#12313d;--visit-border:#3b555e;--visit-mint:#213b41}
-:root[data-theme=dark] :is(.web-surface,.web-card,.web-row,.account-welcome,.account-links,.bottom-nav,.sub-bar,.web-footer,.desktop-header,.site-menu>div,.desktop-filters,.catalog-filter,#panel,.dialog-top,.live-card,.live-card-actions button,.live-toolbar-actions button,.type-button,.purpose-button,.home-search,.search-sidebar,.search-screen input,.form-stack input,.form-stack select,input,select,textarea){background:#192a35;color:var(--ink)}
-:root[data-theme=dark] :is(.primary,.home-catalog,.desktop-top){background:#075d5c;color:#fff}
+:root[data-theme=dark] :is(.web-surface,.web-card,.web-row,.account-welcome,.account-links,.bottom-nav,.sub-bar,.web-footer,.desktop-header,.site-menu>div,.catalog-filter,#panel,.dialog-top,.live-card,.live-card-actions button,.live-toolbar-actions button,.type-button,.purpose-button,.search-sidebar,.search-screen input,.form-stack input,.form-stack select,input,select,textarea){background:#192a35;color:var(--ink)}
+:root[data-theme=dark] :is(.primary,.desktop-top){background:#075d5c;color:#fff}
 @media(prefers-color-scheme:dark){
   :root[data-theme=system]{color-scheme:dark;--page:#111d27;--ink:#e3edf3;--muted:#a9bdcc;--line:#354953;--dark:#a8e2db;--teal:#72cec2;--mint:#203f42;--visit-navy:#12313d;--visit-border:#3b555e;--visit-mint:#213b41}
-  :root[data-theme=system] :is(.web-surface,.web-card,.web-row,.account-welcome,.account-links,.bottom-nav,.sub-bar,.web-footer,.desktop-header,.site-menu>div,.desktop-filters,.catalog-filter,#panel,.dialog-top,.type-button,.purpose-button,.home-search,.live-card-actions button,.live-toolbar-actions button,.search-sidebar,input,select,textarea){background:#192a35;color:var(--ink)}
-  :root[data-theme=system] :is(.primary,.home-catalog,.desktop-top){background:#075d5c;color:#fff}
+  :root[data-theme=system] :is(.web-surface,.web-card,.web-row,.account-welcome,.account-links,.bottom-nav,.sub-bar,.web-footer,.desktop-header,.site-menu>div,.catalog-filter,#panel,.dialog-top,.type-button,.purpose-button,.live-card-actions button,.live-toolbar-actions button,.search-sidebar,input,select,textarea){background:#192a35;color:var(--ink)}
+  :root[data-theme=system] :is(.primary,.desktop-top){background:#075d5c;color:#fff}
 }

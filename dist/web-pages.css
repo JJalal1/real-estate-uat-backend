@@ -125,11 +125,6 @@ body.standalone .web-footer{padding-bottom:28px}
   .hero-actions{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:4px}
   .hero-smart{display:flex;align-items:center;gap:5px;padding:8px 5px;color:var(--teal);font-weight:800}
   .desktop-hero>img{width:100%;height:clamp(230px,26vw,320px);object-fit:cover;border-radius:12px}
-  .desktop-filters{grid-column:1/-1;border:1px solid var(--line);border-radius:12px;background:#fff;padding:12px;box-shadow:0 7px 16px #192f4810}
-  .desktop-filters label{display:grid;gap:3px;font-weight:700;font-size:14px}
-  .desktop-filters input{width:100%;border:1px solid var(--line);border-radius:10px;background:#fff}
-  .desktop-filters.is-search{grid-template-columns:minmax(180px,1.7fr) repeat(3,minmax(120px,1fr)) auto}
-  .desktop-filters input,.desktop-filters select{min-height:45px}
   .search-layout{display:grid;grid-template-columns:minmax(210px,260px) minmax(0,1fr);gap:13px;padding:0 18px;align-items:start}
   .search-layout .search-sidebar{position:sticky;top:118px;padding:13px;border:1px solid var(--line);border-radius:12px;background:#fff}
   .search-layout .search-form-grid{grid-template-columns:1fr}
