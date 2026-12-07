@@ -13,7 +13,7 @@ class WebCorsTest extends TestCase
     {
         $this->loadCorsConfig(self::ORIGIN);
 
-        $this->options('/api/auth/me', [
+        $this->options('/api/auth/me', [], [
             'Origin' => self::ORIGIN,
             'Access-Control-Request-Method' => 'GET',
             'Access-Control-Request-Headers' => 'authorization',
@@ -33,7 +33,7 @@ class WebCorsTest extends TestCase
         $this->loadCorsConfig(self::ORIGIN);
         $lookalike = self::ORIGIN.'.example.com';
 
-        $this->options('/api/auth/me', [
+        $this->options('/api/auth/me', [], [
             'Origin' => $lookalike,
             'Access-Control-Request-Method' => 'GET',
         ])->assertNoContent()->assertHeaderMissing('Access-Control-Allow-Origin');
@@ -60,7 +60,7 @@ class WebCorsTest extends TestCase
     {
         $this->loadCorsConfig(null);
 
-        $this->options('/api/auth/me', [
+        $this->options('/api/auth/me', [], [
             'Origin' => self::ORIGIN,
             'Access-Control-Request-Method' => 'GET',
         ])->assertNoContent()->assertHeader('Access-Control-Allow-Origin', '*');
