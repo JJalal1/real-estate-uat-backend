@@ -53,6 +53,20 @@ void main() {
       expect(AdaptiveImagePolicy.variantUrl(url,'thumb'),url);
     }
   });
+  test('derivatives under a deployment prefix stay on the configured API', () {
+    final api = Uri.parse('http://127.0.0.1:18761/test-prefix/api');
+    final target = '$api/property-media/4?v=approved';
+    expect(
+      AdaptiveImagePolicy.variantUrl(target, 'thumb', apiBase: api),
+      '$target&variant=thumb',
+    );
+    for (final url in [
+      target.replaceFirst('test-prefix', 'different-prefix'),
+      target.replaceFirst('127.0.0.1', 'localhost'),
+    ]) {
+      expect(AdaptiveImagePolicy.supportsVariants(url, apiBase: api), isFalse);
+    }
+  });
   test('native state requests are deduplicated and missing bridge is conservative', () async {
     var calls=0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(

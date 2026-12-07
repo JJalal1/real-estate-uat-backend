@@ -52,15 +52,24 @@ class AdaptiveImagePolicy {
     return 'gallery';
   }
 
-  static bool supportsVariants(String url) {
+  static bool supportsVariants(String url, {Uri? apiBase}) {
     final uri = Uri.tryParse(url);
-    return uri != null && uri.userInfo.isEmpty &&
-      (RegExp(r'^/api/property-media/[1-9][0-9]*$').hasMatch(uri.path) ||
-       RegExp(r'^/api/listing-editor-drafts/[a-f0-9-]{36}/images/(?:[a-f0-9-]{36}|property-[1-9][0-9]*)$').hasMatch(uri.path));
+    if (uri == null || uri.userInfo.isNotEmpty) return false;
+    var path = uri.path;
+    if (apiBase != null &&
+        apiBase.path.endsWith('/api') &&
+        const ['http', 'https'].contains(uri.scheme) &&
+        uri.origin == apiBase.origin &&
+        path.startsWith('${apiBase.path}/')) {
+      path = path.substring(apiBase.path.length - '/api'.length);
+    }
+    return RegExp(r'^/api/property-media/[1-9][0-9]*$').hasMatch(path) ||
+        RegExp(r'^/api/listing-editor-drafts/[a-f0-9-]{36}/images/(?:[a-f0-9-]{36}|property-[1-9][0-9]*)$')
+            .hasMatch(path);
   }
 
-  static String variantUrl(String url, String variant) {
-    if (!supportsVariants(url)) return url; // preserve legacy/CDN contracts
+  static String variantUrl(String url, String variant, {Uri? apiBase}) {
+    if (!supportsVariants(url, apiBase: apiBase)) return url;
     final uri = Uri.parse(url);
     return uri.replace(queryParameters: {...uri.queryParameters, 'variant': variant}).toString();
   }

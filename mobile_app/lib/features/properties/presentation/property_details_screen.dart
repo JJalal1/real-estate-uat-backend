@@ -23,13 +23,16 @@ import 'property_compare_actions.dart';
 import 'property_location_preview.dart';
 import 'property_fullscreen_gallery.dart';
 import '../../../core/local/listing_viewer_key_store.dart';
+import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/data/auth_controller.dart';
 import '../../account/data/auth_return_intent.dart';
+import '../../account/presentation/actor_scoped_page.dart';
 import '../../community/presentation/listing_community_screen.dart';
 import '../../messages/data/message_repository.dart';
+import '../../reviews/presentation/owner_listing_documents_screen.dart';
 import '../data/favorites_repository.dart';
 import '../data/recent_properties_store.dart';
 import '../data/property_repository.dart';
@@ -296,6 +299,9 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
                     child: const Text('تحديث حالة الإعلان'),
                   ),
                 const PopupMenuItem(value: 'edit', child: Text('تعديل الإعلان')),
+                if (property.proofDocumentCount > 0)
+                  const PopupMenuItem(value: 'documents',
+                    child: Text(OwnerListingDocumentsScreen.title)),
                 const PopupMenuItem(value: 'mine', child: Text('إعلاناتي')),
               ],
             ) : null,
@@ -620,6 +626,22 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
   }
 
   Future<void> _ownerAction(String action, PropertyDetails property) async {
+    if (action == 'documents') {
+      final scope = ref.read(accountRequestScopeProvider);
+      final actor = ref.read(authControllerProvider).asData?.value?.id;
+      final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+      if (actor == null || !scope.isCurrent) return;
+      await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+        builder: (_) => ActorBoundPage(
+          title: OwnerListingDocumentsScreen.title,
+          actorId: actor,
+          sessionEpoch: epoch,
+          requestScope: scope,
+          builder: (_) => OwnerListingDocumentsScreen(propertyId: property.id),
+        ),
+      ));
+      return;
+    }
     if (action == 'update' && !_updatingListing) {
       setState(() => _updatingListing = true);
       try {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/adaptive_image_policy.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/platform/media_network_monitor.dart';
 import '../../../core/offline/offline_connection.dart';
 import 'listing_draft_photo.dart';
@@ -62,7 +63,8 @@ class _AdaptivePropertyPhotoState extends ConsumerState<AdaptivePropertyPhoto> w
       final monitor = ref.read(mediaNetworkMonitorProvider);
       final variant = monitor.policy.choose(use: offline ? PropertyImageUse.card : widget.use, logicalEdge: edge,
         pixelRatio: dpr, network: snapshot.data!);
-      return ListingDraftPhoto(key:ValueKey(_retryGeneration),url: AdaptiveImagePolicy.variantUrl(widget.url, variant),
+      final apiBase = Uri.parse(ref.read(dioProvider).options.baseUrl);
+      return ListingDraftPhoto(key:ValueKey(_retryGeneration),url: AdaptiveImagePolicy.variantUrl(widget.url, variant, apiBase: apiBase),
         allowPrefetch: !widget.authenticated && widget.use == PropertyImageUse.card,
         authenticated: widget.authenticated, fit: widget.fit,
         cacheWidth: variant == 'zoom' ? 3072 : (edge * dpr).round().clamp(128, 1920).toInt(),
