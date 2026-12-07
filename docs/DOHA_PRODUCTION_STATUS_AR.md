@@ -69,6 +69,13 @@
 - **التحقق** نجحت الاختبارات العشرة المحلية بلا ملاحظات في تحليل الملفات الثمانية. نجح أيضًا فحص خادم Laravel وفحص واجهة مراجعة الإعلانات في GitHub. [تشغيل الخادم](https://github.com/JJalal1/real-estate-uat-backend/actions/runs/47923127617) · [تشغيل Flutter](https://github.com/JJalal1/real-estate-uat-backend/actions/runs/47923127839) · [الالتزام المفحوص](https://github.com/JJalal1/real-estate-uat-backend/commit/667e42e4b022172ef5f8194ad668b7fc3a123e8a)
 - **الخطوة التالية** تحقق من صورة Cloud Run من الالتزام نفسه على مراجعة خاصة، ثم نفذ الرحلات من نسخ المتاجر الداخلية ومن الموقع.
 
+
+### ٨. بناء صورة الإطلاق
+
+- **التنفيذ** بنى Cloud Build شجرة الخادم من الالتزام `667e42e4` ونشر البصمة `sha256:5bf3818d80d1c544caeb5e95e20360220911d3172ee523ea7002ac49a7f365c6` في سجل الحاويات الخاص. [التزام GitHub](https://github.com/JJalal1/real-estate-uat-backend/commit/667e42e4b022172ef5f8194ad668b7fc3a123e8a) · [تشغيل Cloud Build](https://console.cloud.google.com/cloud-build/builds;region=me-central1/20e82918-5171-4ccd-b647-979cf7ab1478?project=aqer-yemen)
+- **التحقق** نجح 77 اختبارًا و1,301 تحققًا. اجتاز الحاوي فحص PostgreSQL وPostGIS وتشغيل Apache وقفل مهمة التذكيرات. اجتاز الأصل المعتمد فحص CORS برأس `Authorization`. اجتاز Laravel وFlutter فحص الجاهزية على رأس الطلب. [تشغيل GitHub](https://github.com/JJalal1/real-estate-uat-backend/actions/runs/47923127887)
+- **الخطوة التالية** افحص البصمة نفسها على مراجعة خاصة بحصة صفر باستخدام دور القراءة وبيانات المرشح المحفوظة.
+
 ## تحديث السجل
 
 - بعد كل خطوة، حدّث صفها بالنتيجة الفعلية وتاريخها ورابط طلب الدمج أو تشغيل GitHub Actions عند توفره. أضف دليلًا مختصرًا على الفحص والخطوة التالية، وأثبت سبب أي عائق قائم.
