@@ -39,6 +39,32 @@ class UatHttpsMediaTest extends TestCase
             ->assertJsonPath('data.0.property.main_image', 'https://real-estate-uat-api-frankfurt.onrender.com/api/property-media/'.$image->id.'?variant=card');
     }
 
+    public function test_catalog_details_only_read_listing_data_with_the_public_role(): void
+    {
+        [, $property, $image] = $this->listing();
+        config(['app.marketplace_catalog_only' => true, 'background.reminders_via_scheduler' => true]);
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+
+        $this->getJson('/api/properties/'.$property->id, ['Authorization' => 'Bearer not-a-session'])
+            ->assertOk()
+            ->assertJsonPath('data.id', $property->id)
+            ->assertJsonPath('data.is_owner', false)
+            ->assertJsonPath('data.images.0.id', $image->id)
+            ->assertJsonMissingPath('data.advertiser')
+            ->assertJsonMissingPath('data.proof_document_count');
+
+        $sql = implode("\n", array_column(DB::getQueryLog(), 'query'));
+        DB::disableQueryLog();
+        foreach (['api_tokens', 'account_verification_', 'advertiser_ratings', 'listing_comments', 'listing_documents'] as $table) {
+            $this->assertStringNotContainsString($table, $sql);
+        }
+        $this->assertDoesNotMatchRegularExpression('/select\s+\*\s+from\s+"users"/i', $sql);
+
+        $property->forceFill(['status' => 'draft'])->saveQuietly();
+        $this->getJson('/api/properties/'.$property->id)->assertNotFound();
+    }
+
     public function test_forwarded_host_and_client_ip_cannot_change_the_request_or_throttle_identity(): void
     {
         Route::get('/__test/proxy-context', fn (Request $request) => response()->json([
