@@ -46,6 +46,14 @@ class Stage9ListingReviewApiTest extends TestCase
         $imageId = (int) \DB::table('property_images')->where('property_id', $id)->value('id');
         $documentId = (int) \DB::table('listing_documents')->where('property_id', $id)->value('id');
 
+        $this->withHeaders($ownerHeaders)->getJson("/api/properties/$id/proof-documents")
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $documentId)
+            ->assertJsonPath('data.0.url', "/api/listing-documents/$documentId")
+            ->assertJsonMissingPath('data.0.path');
+        $this->withHeaders(['Authorization' => ''])->getJson("/api/properties/$id/proof-documents")
+            ->assertUnauthorized();
+
         $this->withHeaders(['Authorization' => ''])->get("/api/property-media/$imageId")->assertNotFound();
         $this->withHeaders($modHeaders)->get("/api/property-media/$imageId")->assertOk();
         foreach ([$ownerHeaders, $modHeaders] as $authorizedHeaders) {
@@ -60,6 +68,7 @@ class Stage9ListingReviewApiTest extends TestCase
             }
         }
         [, $otherHeaders] = $this->user('s9-other@example.test', '+967710000003');
+        $this->withHeaders($otherHeaders)->getJson("/api/properties/$id/proof-documents")->assertForbidden();
         foreach (['get', 'head'] as $method) {
             $this->withHeaders($otherHeaders)->{$method}("/api/listing-documents/$documentId")->assertForbidden();
             $this->withHeaders(['Authorization' => ''])->{$method}("/api/listing-documents/$documentId")->assertUnauthorized();
