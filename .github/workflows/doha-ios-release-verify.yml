@@ -1,0 +1,65 @@
+name: Verify the Doha iOS release source
+
+on:
+  push:
+    branches: [work/doha-ios-release-verify-20261208]
+    paths:
+      - 'mobile_app/**'
+      - '.github/workflows/doha-ios-release-verify.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    name: Compile with the shared Doha HTTPS origin
+    if: github.ref == 'refs/heads/work/doha-ios-release-verify-20261208'
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile_app
+    env:
+      DOHA_ORIGIN: https://aqer-api-982331876719.me-central1.run.app
+      VERIFY_BUNDLE_ID: com.aqer.yemen.ios.uat
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+
+      - name: Verify Flutter and the iPhone SDK
+        run: |
+          set -euo pipefail
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          test "${sdk%%.*}" -ge 26
+          pod --version
+          cp ../docs/ui-transplant-v3/pubspec_overrides.yaml pubspec_overrides.yaml
+          flutter pub get
+
+      - name: Compile and inspect the unsigned app
+        run: |
+          set -euo pipefail
+          host="${DOHA_ORIGIN#https://}"
+          printf 'AQER_IOS_ASSOCIATED_DOMAIN = %s\n' "$host" > ios/Flutter/Aqer.local.xcconfig
+          flutter build ios --release --no-codesign --no-pub \
+            --build-number="$GITHUB_RUN_NUMBER" \
+            --dart-define=APP_ENVIRONMENT=production \
+            --dart-define=APP_BUILD_NUMBER="$GITHUB_RUN_NUMBER" \
+            --dart-define=API_BASE_URL="$DOHA_ORIGIN/api" \
+            --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN" \
+            --dart-define=AQER_GOOGLE_MAPS_IOS=true
+          app=build/ios/iphoneos/Runner.app
+          test -x "$app/Runner"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "$VERIFY_BUNDLE_ID"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "$GITHUB_RUN_NUMBER"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$app/Info.plist")" = iPhoneOS
+          LC_ALL=C grep -aFq "$DOHA_ORIGIN/api" "$app/Frameworks/App.framework/App"
+          printf 'Unsigned iPhone compile verified for commit `%s` and build `%s`.\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" >> "$GITHUB_STEP_SUMMARY"
