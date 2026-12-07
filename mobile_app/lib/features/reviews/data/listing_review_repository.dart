@@ -120,17 +120,42 @@ class ListingReviewRepository {
     return row;
   }
 
+  Future<List<ReviewMediaItem>> ownerDocuments(int propertyId) async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/properties/$propertyId/proof-documents',
+      options: await _sessionOptions(),
+    );
+    _requestScope?.verify();
+    final rows = response.data?['data'];
+    if (rows is! List || rows.any((row) => row is! Map<String, dynamic>)) {
+      throw const FormatException('Invalid listing documents response');
+    }
+    return rows.cast<Map<String, dynamic>>()
+        .map(ReviewMediaItem.fromDocumentJson).toList(growable: false);
+  }
+
   Future<Uint8List> protectedImage(String url, {CancelToken? cancelToken}) async {
-    final base=Uri.parse(_dio.options.baseUrl), target=Uri.parse(_dio.options.baseUrl).resolve(url);
+    final base = Uri.parse(_dio.options.baseUrl);
+    final location = Uri.parse(url);
+    final target = !location.hasScheme && !location.hasAuthority &&
+            location.path.startsWith('/api/') && base.path.endsWith('/api')
+        ? base.resolveUri(location.replace(path: '${base.path}${location.path.substring(4)}'))
+        : base.resolveUri(location);
     final allowedPath = RegExp('^${RegExp.escape(base.path)}/(?:'
       '(?:property-media|listing-documents)/[0-9]+|'
       'admin/listing-review/listings/[0-9]+/duplicates/[0-9]+/images/[0-9]+)\$');
-    if (target.origin != base.origin || !allowedPath.hasMatch(target.path)) {
+    if (!target.hasAuthority || target.userInfo.isNotEmpty ||
+        target.origin != base.origin || !allowedPath.hasMatch(target.path)) {
       throw StateError('Invalid protected image location');
     }
     final cancel=cancelToken ?? CancelToken();
     final response = await _dio.get<List<int>>(target.toString(),
-      options: (await _sessionOptions()).copyWith(responseType: ResponseType.bytes), cancelToken: cancel)
+      options: (await _sessionOptions()).copyWith(
+        responseType: ResponseType.bytes,
+        followRedirects: false,
+      ),
+      cancelToken: cancel,
+    )
       .timeout(const Duration(seconds: 25), onTimeout: () { cancel.cancel('Image deadline'); throw TimeoutException('تعذر تحميل الصورة.'); });
     _requestScope?.verify();
     final bytes=response.data;

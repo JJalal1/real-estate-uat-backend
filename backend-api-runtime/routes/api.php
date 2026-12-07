@@ -134,6 +134,7 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::post('/properties/{property}/identity/check', [PropertyIdentityController::class, 'check']);
     Route::post('/properties/{property}/identity/self-verify', [PropertyIdentityController::class, 'selfVerify']);
     Route::put('/properties/{property}/sai', [PropertySaiController::class, 'update']);
+    Route::get('/properties/{property}/proof-documents', [ListingReviewController::class, 'ownerDocuments']);
     Route::post('/properties/{property}/proof-documents', [PropertyController::class, 'uploadProofDocuments']);
     Route::delete('/properties/{property}/proof-documents/{document}', [PropertyController::class, 'deleteProofDocument']);
     Route::get('/listing-documents/{document}', [ListingReviewController::class, 'document']);

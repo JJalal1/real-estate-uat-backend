@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'reminders_via_scheduler' => env('AQER_REMINDERS_VIA_SCHEDULER', false),
+
     // Every producer is opt-in. Each queue has its own consumer process.
     'features' => [
         'push_messages' => env('BG_PUSH_MESSAGES', false),

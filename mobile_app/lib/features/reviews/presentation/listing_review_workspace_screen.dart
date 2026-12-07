@@ -644,7 +644,10 @@ class _ListingReviewCaseScreenState
 
   Widget _section(String title, List<Widget> children) => AppSurface(
     padding: EdgeInsets.zero,
-    child: ExpansionTile(title: Text(title), children: children),
+    child: Material(
+      type: MaterialType.transparency,
+      child: ExpansionTile(title: Text(title), children: children),
+    ),
   );
 
   Widget _details(ReviewListingDetail item) => _section('تفاصيل الإعلان', [
@@ -679,32 +682,35 @@ class _ListingReviewCaseScreenState
     final detection = bundle.detail.duplicateDetection;
     final candidates = bundle.duplicates;
     return AppSurface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AppSectionHeader(
-            title: 'إعلانات مشابهة (${arabicDigits('${candidates.length}')})',
-          ),
-          if (detection != null) ...[
-            const SizedBox(height: AppSpacing.s4),
-            ListingDuplicateNotice(detection: detection),
-          ],
-          for (final candidate in candidates)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: SizedBox.square(
-                dimension: 52,
-                child: switch (candidate.imageUrl) {
-                  final String url => ReviewProtectedPhoto(url: url, thumbnail: true),
-                  null => const Icon(Icons.home_outlined),
-                },
-              ),
-              title: Text('${candidate.title} · ${arabicDigits('${candidate.listingId}')}'),
-              subtitle: Text('${candidate.publicationLabel} · ${arabicDigits('${candidate.distanceM}')} متر'),
-              trailing: const Icon(Icons.compare_arrows, semanticLabel: 'قارن الإعلانين'),
-              onTap: _busy ? null : () => _openComparison(bundle.detail, candidate, isClaimed),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AppSectionHeader(
+              title: 'إعلانات مشابهة (${arabicDigits('${candidates.length}')})',
             ),
-        ],
+            if (detection != null) ...[
+              const SizedBox(height: AppSpacing.s4),
+              ListingDuplicateNotice(detection: detection),
+            ],
+            for (final candidate in candidates)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: SizedBox.square(
+                  dimension: 52,
+                  child: switch (candidate.imageUrl) {
+                    final String url => ReviewProtectedPhoto(url: url, thumbnail: true),
+                    null => const Icon(Icons.home_outlined),
+                  },
+                ),
+                title: Text('${candidate.title} · ${arabicDigits('${candidate.listingId}')}'),
+                subtitle: Text('${candidate.publicationLabel} · ${arabicDigits('${candidate.distanceM}')} متر'),
+                trailing: const Icon(Icons.compare_arrows, semanticLabel: 'قارن الإعلانين'),
+                onTap: _busy ? null : () => _openComparison(bundle.detail, candidate, isClaimed),
+              ),
+          ],
+        ),
       ),
     );
   }

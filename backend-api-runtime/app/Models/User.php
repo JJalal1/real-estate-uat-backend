@@ -89,7 +89,8 @@ class User extends Authenticatable
 
     public function scopeWithoutSupportAccountRestriction(Builder $query): Builder
     {
-        return $query->whereDoesntHave('moderationActions', fn (Builder $rule) => $rule->where('scope', 'account')->effective());
+        return $query->whereDoesntHave('moderationActions', fn (Builder $rule) => $rule->select('support_moderation_actions.id')
+            ->where('scope', 'account')->effective());
     }
 
     public function supportAccountRestriction(): ?SupportModerationAction

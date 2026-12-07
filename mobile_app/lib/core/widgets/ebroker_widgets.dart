@@ -350,20 +350,22 @@ class EbrokerWizardCategoryCard extends StatelessWidget {
 // Keep the purchased fallback composition, using our identity rather than
 // displaying the template vendor's eBroker wordmark in our marketplace.
 class EbrokerPropertyPlaceholder extends StatelessWidget {
-  const EbrokerPropertyPlaceholder({this.size = 44, this.type, super.key});
+  const EbrokerPropertyPlaceholder({this.size = 44, this.type, this.failed = false, super.key});
   final double size;
   final String? type;
+  final bool failed;
   @override
   Widget build(BuildContext context) => ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerLow,
     child: LayoutBuilder(builder: (context, constraints) {
       final captionHeight = MediaQuery.textScalerOf(context).scale(12.rf(context)) * 1.3;
       final compact = constraints.maxHeight < size + 4 + captionHeight;
       final image = PropertyTypeIcon(type: type, size: size, color: Theme.of(context).colorScheme.primary.withValues(alpha: .45));
-      if (compact) return Semantics(label: 'تعذر عرض صورة العقار', child: Center(child: image));
+      final label = failed ? 'تعذر عرض الصورة' : 'لا توجد صورة';
+      if (compact) return Semantics(label: label, child: Center(child: image));
       return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
         image,
         const SizedBox(height: 4),
-        EbrokerText('تعذر عرض الصورة', size: 10, maxLines: 1, align: TextAlign.center,
+        EbrokerText(label, size: 10, maxLines: 1, align: TextAlign.center,
           color: Theme.of(context).colorScheme.primary),
       ]));
     }));

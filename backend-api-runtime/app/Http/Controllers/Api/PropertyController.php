@@ -350,7 +350,7 @@ class PropertyController extends Controller
         $sectionOrder=array_values(array_filter(array_merge(['nearby','spotlight','latest'],$purposeOrder),fn($key)=>!empty($sections[$key])));
         $ranking = app(BrokerRankingService::class);
         $governorate = $context['governorate'];
-        $brokers = $governorate === null ? [] : $ranking->query($governorate)
+        $brokers = $governorate === null || config('app.marketplace_catalog_only') ? [] : $ranking->query($governorate)
             ->whereRaw(BrokerRankingService::GOVERNORATE.' = ?', [$governorate])
             ->limit(5)->get()->map(fn ($user) => $ranking->publicData($user))->values()->all();
         return response()->json(['data' => ['context' => $context, 'sections' => $sections, 'section_order'=>$sectionOrder, 'brokers' => $brokers]])
@@ -384,7 +384,8 @@ class PropertyController extends Controller
 
     public function show(Request $request, Property $property): JsonResponse
     {
-        $user = $this->tokens->authenticate($request, false);
+        $catalogOnly = (bool) config('app.marketplace_catalog_only');
+        $user = $catalogOnly ? null : $this->tokens->authenticate($request, false);
         $isOwner = $user !== null && (int) $property->user_id === (int) $user->id;
         abort_unless($isOwner || $property->isPubliclyVisible(), 404);
 
@@ -400,7 +401,7 @@ class PropertyController extends Controller
             ->values();
 
         return response()->json([
-            'data' => array_merge($this->detailData($property, $request), [
+            'data' => array_merge($this->detailData($property, $request, $isOwner, $catalogOnly), [
                 'is_owner' => $isOwner,
                 'similar' => $similar,
             ]),
@@ -1192,24 +1193,11 @@ class PropertyController extends Controller
         ]);
     }
 
-    private function detailData(Property $property, Request $request): array
+    private function detailData(Property $property, Request $request, ?bool $isOwner = null, bool $catalogOnly = false): array
     {
-        $property->loadMissing(['images','user.accountVerificationProfile.documents']);
-        $ratingQuery=AdvertiserRating::query()->confirmedCustomerRatings()->where('advertiser_user_id',$property->user_id)->where('status','visible');
-        $ratingCount=(clone $ratingQuery)->count();
-        $ratingAverage=$ratingCount>0?round((float)(clone $ratingQuery)->avg('rating'),2):0.0;
-        $commentCount=ListingComment::query()->where('property_id',$property->id)->where('status','visible')->count();
-
         $data = array_merge($this->summaryData($property, $request), [
             'description' => $property->description,
             'rental_conditions' => $property->rental_conditions ?? [],
-            'advertiser' => array_merge([
-                'id'=>(int)$property->user_id,
-                'name'=>$this->advertiserDisplayName($property->user),
-                'rating_average'=>$ratingAverage,
-                'rating_count'=>$ratingCount,
-            ], $this->advertiserVerificationData($property)),
-            'community' => ['comments_count'=>$commentCount],
             'images' => $property->images
                 ->map(fn (PropertyImage $image) => [
                     'id' => $image->id,
@@ -1221,8 +1209,27 @@ class PropertyController extends Controller
                 ->values(),
         ]);
 
-        $viewer = $this->tokens->authenticate($request, false);
-        if ($viewer !== null && (int) $viewer->id === (int) $property->user_id) {
+        if (! $catalogOnly) {
+            $property->loadMissing('user.accountVerificationProfile.documents');
+            $ratingQuery = AdvertiserRating::query()->confirmedCustomerRatings()
+                ->where('advertiser_user_id', $property->user_id)->where('status', 'visible');
+            $ratingCount = (clone $ratingQuery)->count();
+            $data['advertiser'] = array_merge([
+                'id' => (int) $property->user_id,
+                'name' => $this->advertiserDisplayName($property->user),
+                'rating_average' => $ratingCount > 0 ? round((float) $ratingQuery->avg('rating'), 2) : 0.0,
+                'rating_count' => $ratingCount,
+            ], $this->advertiserVerificationData($property));
+            $data['community'] = ['comments_count' => ListingComment::query()
+                ->where('property_id', $property->id)->where('status', 'visible')->count()];
+        }
+
+        if ($isOwner === null) {
+            $viewer = $this->tokens->authenticate($request, false);
+            $isOwner = $viewer !== null && (int) $viewer->id === (int) $property->user_id;
+        }
+
+        if ($isOwner) {
             $data['contact_phone'] = $property->contact_phone;
             $data['contact_whatsapp'] = $property->contact_whatsapp;
             $data['review_status'] = $property->review_status;

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../theme/app_theme.dart';
 import '../theme/ebroker_design.dart';
@@ -8,6 +9,7 @@ import 'ebroker_add_listing_button.dart';
 import 'ebroker_property_card.dart';
 import '../formatters/money.dart';
 import '../network/adaptive_image_policy.dart';
+import '../network/api_client.dart';
 import '../../features/properties/presentation/adaptive_property_photo.dart';
 import 'viewport_media.dart';
 export '../formatters/money.dart';
@@ -735,7 +737,7 @@ class AppPropertyFact {
   final String label;
 }
 
-class AppPropertyMedia extends StatelessWidget {
+class AppPropertyMedia extends ConsumerWidget {
   const AppPropertyMedia({
     this.imageUrl,
     this.height = 190,
@@ -756,23 +758,27 @@ class AppPropertyMedia extends StatelessWidget {
   final bool authenticated;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final url = imageUrl;
+    final apiBase = url != null && url.isNotEmpty
+        ? Uri.parse(ref.watch(dioProvider).options.baseUrl)
+        : null;
     return SizedBox(
       height: height,
       width: double.infinity,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (imageUrl == null || imageUrl!.isEmpty)
+          if (url == null || url.isEmpty)
             EbrokerPropertyPlaceholder(type: propertyType)
-          else if (AdaptiveImagePolicy.supportsVariants(imageUrl!))
-            AdaptivePropertyPhoto(url: imageUrl!, authenticated: authenticated)
+          else if (AdaptiveImagePolicy.supportsVariants(url, apiBase: apiBase))
+            AdaptivePropertyPhoto(url: url, authenticated: authenticated)
           else
             ViewportMedia(builder: (_) => Image.network(
-              imageUrl!,
+              url,
               cacheWidth: cacheWidth,
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => EbrokerPropertyPlaceholder(type: propertyType),
+              errorBuilder: (_, __, ___) => EbrokerPropertyPlaceholder(type: propertyType, failed: true),
               loadingBuilder: (context, child, progress) {
                 if (progress == null) return child;
                 return const AppSkeleton(height: 190, radius: 0);

@@ -273,6 +273,16 @@ class ListingReviewController extends Controller
         ]);
     }
 
+    public function ownerDocuments(Request $request, Property $property): JsonResponse
+    {
+        abort_unless((int) $property->user_id === (int) $request->user()->id, 403);
+        $documents = $property->documents()->get(['id', 'kind', 'original_name', 'mime_type', 'size_bytes']);
+
+        return response()->json([
+            'data' => $documents->map(fn (ListingDocument $document) => $this->documentData($document)),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
     public function document(Request $request, ListingDocument $document)
     {
         $document->loadMissing('property');
@@ -298,6 +308,18 @@ class ListingReviewController extends Controller
                 'X-Content-Type-Options' => 'nosniff',
             ],
         );
+    }
+
+    private function documentData(ListingDocument $document): array
+    {
+        return [
+            'id' => $document->id,
+            'kind' => $document->kind,
+            'original_name' => $document->original_name,
+            'mime_type' => $document->mime_type,
+            'size_bytes' => $document->size_bytes,
+            'url' => '/api/listing-documents/' . $document->id,
+        ];
     }
 
     private function data(Property $p, bool $full): array
@@ -365,14 +387,8 @@ class ListingReviewController extends Controller
                 'relevance_token' => $full ? $this->workflow->mediaFingerprint($image) : null,
                 'relevance_review' => $mediaStates[$image->id] ?? ['decision'=>'pending','checker'=>'human_review','reason'=>null],
             ])->values(),
-            'proof_documents' => $p->documents->map(fn ($d) => [
-                'id' => $d->id,
-                'kind' => $d->kind,
-                'original_name' => $d->original_name,
-                'mime_type' => $d->mime_type,
-                'size_bytes' => $d->size_bytes,
-                'url' => '/api/listing-documents/' . $d->id,
-            ])->values(),
+            'proof_documents' => $p->documents
+                ->map(fn (ListingDocument $document) => $this->documentData($document))->values(),
             'active_publication_block' => $block ? $this->blockData($block) : null,
             'broker_verification' => [
                 'required' => false,
