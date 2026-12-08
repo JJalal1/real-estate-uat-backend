@@ -40,12 +40,14 @@ jobs:
           channel: stable
           cache: true
 
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+
       - name: Resolve mobile dependencies and Android SDK
         shell: bash
         run: |
           set -euo pipefail
           echo "AQER_BUILD=$((2000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
-          sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.1.13356709' >/dev/null
+          sdkmanager --install 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.1.13356709' >/dev/null
           cd mobile_app
           cp ../docs/ui-transplant-v3/pubspec_overrides.yaml pubspec_overrides.yaml
           flutter pub get
@@ -146,8 +148,11 @@ jobs:
 
   ios:
     name: Build and run the Doha iOS Simulator app
-    runs-on: macos-26
+    # This simulator uses the x86_64 slice of Google ML Kit.
+    runs-on: macos-15
     timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     defaults:
       run:
         shell: bash
@@ -166,8 +171,9 @@ jobs:
       - name: Prepare and compile the Simulator app
         run: |
           set -euo pipefail
-          sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
-          test "${sdk%%.*}" -ge 26
+          test "$(uname -m)" = x86_64
+          xcodebuild -version
+          test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = 18.5
           cp ../docs/ui-transplant-v3/pubspec_overrides.yaml pubspec_overrides.yaml
           flutter pub get
           build="$((2000 + GITHUB_RUN_NUMBER))"
@@ -188,7 +194,7 @@ jobs:
         run: |
           set -euo pipefail
           app=build/ios/iphonesimulator/Runner.app
-          sim="$(xcrun simctl list devices available -j | python3 -c 'import json, sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for ds in devices.values() for d in ds if d["name"].startswith("iPhone") and d.get("isAvailable")))')"
+          sim="$(xcrun simctl list devices available -j | python3 -c 'import json, sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime, ds in devices.items() if runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-18-") for d in ds if d["name"].startswith("iPhone") and d.get("isAvailable")))')"
           xcrun simctl boot "$sim" || xcrun simctl list devices booted | grep -Fq "$sim"
           xcrun simctl bootstatus "$sim" -b
           xcrun simctl install "$sim" "$app"
