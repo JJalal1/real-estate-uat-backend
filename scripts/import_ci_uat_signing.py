@@ -55,6 +55,8 @@ ALAZZI_SUPPORT_ASSISTANT_1865_RELEASE_BRANCH = 'refs/heads/release/alazzi-1865-s
 ALAZZI_REPORTING_SUPPORT_1866_RELEASE_BRANCH = 'refs/heads/release/alazzi-1866-reporting-support'
 ALAZZI_MANAGER_FINANCE_1867_RELEASE_BRANCH = 'refs/heads/release/alazzi-1867-manager-finance'
 ALAZZI_SUPPORT_HANDOFF_1868_RELEASE_BRANCH = 'refs/heads/release/alazzi-1868-support-handoff'
+DOHA_SHARED_PREVIEW_BRANCH = 'refs/heads/work/doha-shared-preview-20261208'
+DOHA_SHARED_PREVIEW_WORKFLOW = '.github/workflows/doha-preview-artifacts.yml'
 ALAZZI_OWNER_RELEASES = {
     ALAZZI_SUPPORT_HANDOFF_1868_RELEASE_BRANCH: '1868',
     ALAZZI_MANAGER_FINANCE_1867_RELEASE_BRANCH: '1867',
@@ -84,6 +86,7 @@ ALLOWED_BRANCHES = {
     LISTING_PHOTO_BRANCH, GOOGLE_MAPS_BRANCH, MAP_LISTING_BRANCH, MAP_LAYERS_BRANCH,
     MAP_SEARCH_TOOLBAR_BRANCH, UAT_ACCEPTANCE_BRANCH, ALAZZI_UNIFIED_BRANCH, ALAZZI_MARKETPLACE_BRANCH,
     *ALAZZI_OWNER_RELEASES,
+    DOHA_SHARED_PREVIEW_BRANCH,
 }
 INPUTS = (
     'AQER_UAT_KEYSTORE_BASE64', 'AQER_RELEASE_STORE_PASSWORD',
@@ -144,6 +147,10 @@ def guard(env):
             env.get('AQER_SIGNING_ENVIRONMENT') == 'uat'):
         raise SigningError('explicit_phase23_uat_ci_context_required')
     build = env.get('AQER_BUILD')
+    if ref == DOHA_SHARED_PREVIEW_BRANCH and (
+            env.get('GITHUB_ACTOR') != REPOSITORY.split('/', 1)[0] or
+            env.get('GITHUB_WORKFLOW_REF') != f'{REPOSITORY}/{DOHA_SHARED_PREVIEW_WORKFLOW}@{ref}'):
+        raise SigningError('explicit_doha_preview_owner_ci_context_required')
     if ref in ALAZZI_OWNER_RELEASES or build in ALAZZI_OWNER_RELEASES.values():
         owner = REPOSITORY.split('/', 1)[0]
         if not (ref in ALAZZI_OWNER_RELEASES and ALAZZI_OWNER_RELEASES[ref] == build and
