@@ -195,7 +195,7 @@
       + '<p role="status" data-map-message></p><div class="platform-pin-map" data-pin-map aria-label="تحديد موقع العقار"></div></details>'
       + `<input type="hidden" name="land_boundary_geojson" value="${esc(draft.land_boundary_geojson && typeof draft.land_boundary_geojson === 'object'
         ? JSON.stringify(draft.land_boundary_geojson) : v('land_boundary_geojson'))}">`
-      + '<details class="platform-disclosure"><summary>مواصفات العقار والملكية</summary><div class="platform-listing-fields">'
+      + '<details class="platform-disclosure" open><summary>مواصفات العقار والملكية</summary><div class="platform-listing-fields">'
       + select('نوع الملكية','tenure_type',[['','اختر الملكية'],['freehold','حر'],['waqf','وقف']],v('tenure_type'))
       + select('واجهة المبنى أو الأرض','building_facade',directions,v('building_facade'))
       + select('موقف سيارة','has_parking',[['','اختر'],['1','متوفر'],['0','غير متوفر']],v('has_parking') === '' ? '' : v('has_parking') ? '1' : '0')
@@ -209,6 +209,8 @@
   }
 
   async function saveListing(ctx, input) {
+    const editor = ctx.root.querySelector('[data-web-form="platform:listing-save"]');
+    editor.querySelectorAll('[aria-invalid="true"]').forEach(control => control.removeAttribute('aria-invalid'));
     const upload = new FormData();
     const required = ['title','type','purpose','governorate','address','price','currency','description'];
     for (const key of [...required,'district','area_value','latitude','longitude','tenure_type','has_parking','building_facade',
@@ -248,7 +250,22 @@
     }
     for (const file of documents) upload.append('proof_documents[]',file);
     if (input.has('replace_images') && files.length) upload.append('replace_images','1');
-    const data = await ctx.api('/properties' + (ctx.id ? '/' + ctx.id : ''),{method:'POST',body:upload});
+    let data;
+    try {
+      data = await ctx.api('/properties' + (ctx.id ? '/' + ctx.id : ''),{method:'POST',body:upload});
+    } catch (error) {
+      const invalid = Array.from(editor.elements).filter(control => error.invalidFields?.includes(control.name));
+      if (!invalid.length) throw error;
+      const labels = invalid.map(control => {
+        const section = control.closest('details');
+        if (section) section.open = true;
+        control.setAttribute('aria-invalid','true');
+        return control.labels?.[0]?.firstChild?.textContent?.trim();
+      }).filter(Boolean);
+      invalid[0].focus();
+      if (!labels.length) throw error;
+      throw p.valueError('راجع بيانات الإعلان في الحقول التالية. ' + labels.join('، '));
+    }
     const saved = id(data?.property?.id ?? data?.id ?? ctx.id);
     return saved ? {route:'platform/listing-status/' + saved} : {message:'تم حفظ مسودة الإعلان.',reload:true};
   }

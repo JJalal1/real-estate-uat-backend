@@ -127,6 +127,10 @@
         const failure = new Error('Authentication request failed');
         failure.status = response.status;
         failure.code = ['ACCOUNT_SUSPENDED','ACCOUNT_BANNED'].includes(payload?.code) ? payload.code : '';
+        if (response.status === 422 && payload?.errors) {
+          failure.invalidFields = [...new Set(Object.keys(payload.errors).map(key => key.split('.')[0]))]
+            .filter(key => /^[a-z][a-z0-9_]{0,49}$/.test(key));
+        }
         throw failure;
       }
       return payload;
