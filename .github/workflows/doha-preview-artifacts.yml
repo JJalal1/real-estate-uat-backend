@@ -12,8 +12,8 @@ permissions:
   contents: read
 
 env:
-  DOHA_ORIGIN: https://aqer-doha-preview-982331876719.me-central1.run.app
-  ANDROID_PACKAGE: com.aqer.yemen.uat.doha.preview
+  DOHA_ORIGIN: https://aqer-api-982331876719.me-central1.run.app
+  ANDROID_PACKAGE: com.aqer.yemen.uat.doha.production
   IOS_BUNDLE: com.aqer.yemen.ios.uat
 
 jobs:
@@ -71,7 +71,7 @@ jobs:
           AQER_RELEASE_KEY_ALIAS: ${{ secrets.AQER_RELEASE_KEY_ALIAS }}
           AQER_RELEASE_KEY_PASSWORD: ${{ secrets.AQER_RELEASE_KEY_PASSWORD }}
           ORG_GRADLE_PROJECT_AQER_UAT_APPLICATION_ID: ${{ env.ANDROID_PACKAGE }}
-          ORG_GRADLE_PROJECT_AQER_UAT_APP_NAME: عقار الدوحة تجريبي
+          ORG_GRADLE_PROJECT_AQER_UAT_APP_NAME: عقار الدوحة قبول الإطلاق
         shell: bash
         run: |
           set -euo pipefail
