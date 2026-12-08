@@ -350,7 +350,9 @@
     if (!target || target.closest('[hidden]')) return;
     const id = target.dataset.liveContent;
     const query = new URLSearchParams({ page: String(page), per_page: '12' });
-    for (const [key, value] of Object.entries(parameters)) if (value) query.set(key, value);
+    for (const [key, value] of Object.entries(parameters)) {
+      if (value) query.set(key, key === 'search' ? value.toLowerCase() : value);
+    }
     try {
       const payload = await request(id === 'list' ? '/properties?' + query : '/properties/' + id);
       if (!target.isConnected) return;
