@@ -1,0 +1,264 @@
+(() => {
+  'use strict';
+  const a = window.AqerAdmin, p = window.AqerPlatform, auth = window.AqerAuth, web = window.AqerWeb;
+  const { register, collection, section, cards, stats, table, list, caption, prettyDate, routeLink, select, actions } = a;
+  const { esc, form, button, text, id, plain, valueError } = p;
+  const exec = a.executivePath, support = a.rootPath;
+  const periods = [['day','اليوم'],['7d','آخر ٧ أيام'],['30d','آخر ٣٠ يومًا']];
+  const groups = [
+    ['مراجعات المنصة',[
+      ['admin-listings','الإعلانات والمراجعة','قائمة الطلبات والصور والمستندات والقرار'],
+      ['admin-verification','توثيق أنواع الحسابات','طلبات المالك والدلال والمكتب'],
+      ['admin-broker-verification','توثيق الدلالين','التحقق المهني والمستندات'],
+      ['admin-publication-blocks','قيود نشر الإعلانات'],
+    ]],
+    ['الحسابات والإدارة',[
+      ['admin-people','الحسابات والأدوار','الحالة والصلاحيات المباشرة'],
+      ['admin-restrictions','الحسابات المقيّدة','القيود والسجل ورفع القيد'],
+      ['admin-decisions','حالات محالة من الدعم'],
+      ['admin-audit','سجل النشاط الإداري'],
+    ]],
+    ['المنصة والتقارير',[
+      ['admin-regions','الخريطة والمناطق'],['admin-platform-settings','إعدادات المنصة'],
+      ['admin-reports','التقارير'],['admin-journey','رحلة العقار'],
+      ['admin-service-offers','الخدمات'],['admin-service-orders','طلبات الخدمات والمدفوعات'],
+    ]],
+    ['الدعم والبلاغات',[
+      ['admin-support','مركز الدعم'],['admin-inbox','وارد الدعم'],['admin-reported','البلاغات'],
+      ['admin-support-messages','الرسائل'],['admin-team','فريق الدعم'],['admin-support-log','سجل عمل الدعم'],
+    ]],
+  ];
+
+  const periodsForm = (current,governorates = []) => form('period',select('الفترة','period',periods,current.period)
+    + (governorates.length ? select('المحافظة','governorate_id',[['','كل المحافظات'],...governorates.filter(item=>id(item.id)).map(item=>[id(item.id),caption(item)])],current.governorate_id) : ''),
+    'عرض النتائج');
+  const periodConfig = { defaults:{period:'day'},filterKeys:['period','governorate_id'] };
+  const getPeriod = ctx => a.pages(ctx,periodConfig);
+  const periodQuery = current => new URLSearchParams({period:current.period,
+    ...(id(current.governorate_id) ? {governorate_id:id(current.governorate_id)} : {})});
+  const periodSubmit = (ctx,op,input) => {
+    if (op !== 'period') return;
+    a.member(input,'period',periods.map(([key])=>key));
+    return a.fillQuery(ctx,input,periodConfig);
+  };
+
+  const activityLabels = [
+    ['created','حسابات جديدة'],['registered','حسابات مسجّلة'],['active_users','المستخدمون النشطون'],
+    ['received','مهام مستلمة'],['completed','المهام المنجزة'],['overdue','الحالات المتأخرة'],
+    ['escalated','الحالات المصعدة'],['published','الإعلانات المنشورة'],['views','مشاهدات'],
+    ['messages','محادثات'],['contact_calls','اتصالات'],['searches','عمليات بحث'],['deals','الصفقات'],
+    ['signed_up','إنشاء حساب'],['initiated','بداية الرحلة'],['search','البحث'],['open_listing','فتح إعلان'],
+    ['detail_views','مشاهدة العقار'],['viewed','مشاهدة العقار'],['favorited','الحفظ في المفضلة'],
+    ['contacted','التواصل'],['phone_reveal','عرض رقم الهاتف'],['direct_thread','فتح محادثة'],
+    ['agreed','اتفاقات'],['agreements','الاتفاقات'],['accepted','الاتفاقات المقبولة'],['completed_deals','الصفقات المكتملة'],
+    ['conversations','المحادثات'],['viewings','المعاينات المسجلة'],['rental_contracts','عقود الإيجار'],
+  ];
+  function labeledMetrics(source,labels=activityLabels) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) return [];
+    return labels.map(([key,label])=>[label,typeof source[key] === 'number' || typeof source[key] === 'string' ? source[key] : undefined]);
+  }
+  const marketRecords = [['المحافظة',item=>text(item.governorate_name,item.name_ar,item.name)],['البيع',item=>text(item.sale,item.sales,item.sale_count)],
+    ['الإيجار',item=>text(item.rent,item.rentals,item.rent_count)],['الإجمالي',item=>text(item.total,item.count)]];
+  const issuer = item => text(item.reference,item.subject,item.title,item.property_title,'سجل');
+  function financeTotals(value) {
+    if (typeof value === 'number' || typeof value === 'string') return value;
+    if (!value || Array.isArray(value)) return undefined;
+    return Object.entries(value).filter(([key,amount])=>/^(YER|YER_NEW|USD|SAR)$/.test(key)&&Number.isFinite(Number(amount)))
+      .map(([currency,amount])=>new Intl.NumberFormat('ar-YE').format(Number(amount)) + ' ' + currency).join(' · ') || undefined;
+  }
+
+  register('admin-home',{
+    title:'الرئيسية',group:'admin-home',requires:['@manager'],
+    async show(ctx) {
+      const current = getPeriod(ctx);
+      const data = await ctx.api(exec + '/operations?' + periodQuery(current));
+      const follow = data?.finance_follow_up ?? {};
+      const market = data?.market_report ?? {};
+      return section('نظرة عامة',periodsForm(current,list(data,'governorates'))
+        + stats([['حالات تحتاج قرارك',data?.decisions,'admin-decisions'],['رسائل الفريق غير المقروءة',data?.unread_messages,'admin-support-messages'],
+          ['الصفقات المكتملة',text(market.completed_deals,market.deals_count,follow.completed_deals),'admin-cash'],
+          ['المقبوض المؤكد',financeTotals(follow.confirmed_amounts ?? follow.confirmed_received),'admin-cash'],
+          ['المستحق القائم',financeTotals(follow.outstanding_amounts ?? follow.outstanding_totals),'admin-receivables'],
+          ['مستحقات تنتظر الإسناد',follow.unassigned_receivables_count,'admin-unassigned']]))
+        + section('يحتاج قرارك',cards([['admin-decisions','حالات محالة من الدعم'],['admin-unassigned','مستحقات تنتظر الإسناد']]))
+        + section('حركة السوق',stats(labeledMetrics(market)) + table(list(market,'governorates','province_activity','provinces'),marketRecords)
+          + cards([['admin-market','عرض السوق'],['admin-journey','رحلة العقار']]))
+        + section('نشاط المنصة',stats(labeledMetrics(data?.summary ?? data?.totals ?? data))
+          + cards([['admin-reports','التقارير التفصيلية'],['admin-audit','آخر النشاط الإداري']]));
+    },
+    submit:periodSubmit,
+  });
+
+  register('admin-market',{
+    title:'السوق',group:'admin-market',requires:['@manager'],
+    async show(ctx) {
+      const current = getPeriod(ctx);
+      const data = await ctx.api(exec + '/market?' + periodQuery(current));
+      const inventory = data?.inventory ?? data?.listings ?? {};
+      return section('السوق العقاري',periodsForm(current,list(data,'governorates'))
+        + stats([['منشورة الآن',text(data?.published_properties,inventory.published),'admin-market-records'],
+          ['بانتظار المراجعة',text(data?.pending_listing_reviews,inventory.pending_review),'admin-listings'],
+          ['الدلالون المعتمدون',data?.approved_brokers],['المكاتب المعتمدة',data?.approved_offices],
+          ['التحقق المهني المعلق',data?.pending_professional_verifications,'admin-verification']])
+        + actions(routeLink('server-catalog','الإعلانات المنشورة'),routeLink('live-brokers','دليل الدلالين والمكاتب'),
+          '<a class="web-link" href="#server-catalog?mode=map">خريطة العقارات</a>',
+          a.has('accounts.verify_profiles') ? routeLink('admin-verification','التحقق المهني') : ''))
+        + section('الصفقات حسب المحافظة',table(list(data?.deals ?? data,'by_governorate','deals_by_governorate','province_deals'),marketRecords))
+        + section('الإعلانات حسب النوع',table(list(data,'by_type'),[['نوع العقار','type'],['الإجمالي','total']]))
+        + section('التسجيلات حسب المحافظة',table(list(data?.registrations ?? data,'by_governorate','registrations_by_governorate'),[
+          ['المحافظة',item=>text(item.governorate_name,item.name_ar,item.name)],['التسجيلات',item=>text(item.total,item.count,item.registrations)]]))
+        + section('سجلات السوق',cards([['admin-market-records','العقارات المعروضة'],['admin-verification','طلبات التحقق'],['admin-regions','المناطق والخريطة']]));
+    },
+    submit:periodSubmit,
+  });
+
+  register('admin-tools',{
+    title:'الإدارة',group:'admin-tools',
+    async show(ctx) {
+      let daily = '';
+      if (a.has('dashboard.view')) {
+        try {
+          const data = await ctx.api('/admin/dashboard');
+          daily = section('أعمال تحتاج متابعة',stats([
+            ['المستخدمون',data?.users?.total,'admin-people'],['إعلانات للمراجعة',data?.listings?.pending_review,'admin-listings'],
+            ['محادثات دعم مفتوحة',data?.support?.tickets_open,'admin-support-messages'],['بلاغات مفتوحة',data?.support?.reports_open,'admin-reported'],
+            ['طلبات توثيق الحسابات',data?.account_verifications_pending,'admin-verification'],
+            ['مدفوعات معلقة',data?.payments_pending,'admin-cash'],
+          ]) + table(list(data,'alerts'),[['التنبيه',item=>item.label],['العدد','count']]));
+        } catch (error) {
+          if (error.status === 401) throw error;
+          daily = section('مؤشرات الإدارة',web.notice('تعذّر تحميل المؤشرات. يمكنك فتح الأقسام المتاحة لحسابك.'));
+        }
+      }
+      return daily + groups.filter(([,items])=>items.some(([key])=>a.screens.get(key)?.allowed()))
+        .map(([label,items])=>section(label,cards(items))).join('');
+    },
+  });
+
+  register('admin-account',{
+    title:'حسابي',group:'admin-account',
+    show() {
+      const account = auth.account();
+      const label = a.mode() === 'manager' ? 'المدير العام' : a.mode() === 'support' ? 'الدعم' : 'إدارة المنصة';
+      return section('حساب الإدارة',p.details([['الاسم',account.name],['مساحة العمل',label]]) + actions(
+        routeLink('account-profile','الملف الشخصي'),routeLink('account-privacy','الأمان والخصوصية'),
+        routeLink('account-alerts',a.mode() === 'support' ? 'إشعارات العمل' : 'الإشعارات'),
+        routeLink('appearance','المظهر'),routeLink('payments-live','مدفوعاتي'),routeLink('login','إدارة الجلسة'),
+        routeLink('home','واجهة الموقع')));
+    },
+  });
+
+  const reports = [['received','مستلمة'],['completed','منجزة'],['overdue','متأخرة'],['escalated','مصعّدة'],
+    ['published','منشورة'],['all_properties','كل العقارات'],['market_properties','المعروضة في السوق'],['offices','المكاتب'],['verifications','التحقق المهني']];
+  const records = {path:exec + '/records',requires:['@manager'],group:'admin-tools',parent:'admin-tools',
+    filterKeys:['metric','period','search'],filters:current=>select('السجل','metric',reports,current.metric)
+      + select('الفترة','period',periods,current.period) + a.field('بحث','search',{value:current.search,max:120}),
+    columns:[['السجل',issuer],['الحالة',item=>text(item.state,item.status),'status'],
+      ['التاريخ',item=>text(item.happened_at,item.created_at),'date']],
+  };
+  collection('admin-reports',{...records,title:'التقارير',defaults:{metric:'received',period:'day'}});
+  collection('admin-market-records',{...records,title:'سجلات السوق',group:'admin-market',parent:'admin-market',
+    defaults:{metric:'market_properties',period:'7d'}});
+  register('admin-journey',{
+    title:'رحلة العقار',group:'admin-tools',parent:'admin-tools',requires:['@manager'],
+    async show(ctx) {
+      const current = getPeriod(ctx);
+      const data = await ctx.api(exec + '/operations?' + periodQuery(current));
+      return section('رحلة العقار',periodsForm(current,list(data,'governorates')) + stats(labeledMetrics(data?.journey)))
+        + section('النشاط الإداري',cards([['admin-reports','التقارير التفصيلية'],['admin-market','حركة السوق']]));
+    },
+    submit:periodSubmit,
+  });
+
+  collection('admin-decisions',{
+    title:'حالات محالة من الدعم',group:'admin-home',parent:'admin-home',requires:['@manager'],path:exec + '/decisions',
+    detail:'admin-decision',preview:exec + '/decisions/{id}',slots:['tasks','decisions','items'],
+  });
+  register('admin-decision',{
+    title:'قرار المدير العام',group:'admin-home',parent:'admin-decisions',detail:true,requires:['@manager'],
+    async show(ctx) {
+      const result = await ctx.api(exec + '/decisions/' + ctx.id);
+      const task = result?.task ?? result;
+      return section(caption(task),a.facts(task,[['المرجع','source_reference'],['الحالة','status'],['صاحب الطلب','requester_name'],
+        ['المحافظة','governorate_name'],['سبب التصعيد','escalation_reason'],['تاريخ التصعيد',item=>prettyDate(item.escalated_at)]])
+        + actions(routeLink('platform/admin-task/' + ctx.id,'ملف المهمة'))
+        + a.actionForm('decision','معالجة التصعيد',a.note('قرارك أو توجيهك','note')));
+    },
+    submit(ctx,op,input) {
+      if (op !== 'decision') return;
+      return a.change(ctx,input,exec + '/decisions/' + ctx.id + '/resolve','POST',{note:a.required(input,'note','اكتب نص القرار.')},'حُفظ قرار المدير العام.');
+    },
+  });
+
+  register('admin-support',{
+    title:'لوحة الدعم',group:'admin-support',requires:['@support'],
+    async show(ctx) {
+      const data = await ctx.api(support + '/dashboard?workspace_v2=1');
+      const counts = data?.counts ?? data?.metrics ?? data?.summary ?? data;
+      return section('مركز الدعم',stats([
+        ['الوارد الجديد',text(counts?.inbox,counts?.inbox_new),'admin-inbox'],
+        ['المهام المسندة إليك',counts?.assigned,'admin-inbox'],['المهام المستلمة',counts?.received,'admin-inbox'],
+        ['بانتظار المستخدم',counts?.waiting_user,'admin-inbox'],['المهام المنجزة',counts?.completed,'admin-inbox'],
+        ['غير مقروء',text(data?.unread_conversations,counts?.unread_conversations),'admin-support-messages'],
+        ['المتأخر',text(counts?.unreceived_overdue,counts?.overdue),'admin-inbox'],
+      ])) + section('مساحة فريق الدعم',cards([['admin-inbox','المهام والوارد'],['admin-reported','البلاغات'],
+        ['admin-support-messages','محادثات الدعم والتواصل الداخلي'],['admin-map','الخريطة'],['admin-support-receivables','مستحقات المستخدمين'],
+        ['admin-team','حسابات الدعم'],['admin-support-users','المستخدمون - الدعم'],['admin-support-log','سجل عمل الدعم']]));
+    },
+  });
+
+  const mapLoad = async (ctx,slot) => {
+    const map = slot.querySelector('#property-map');
+    if (!map) return;
+    try {
+      const region = a.pages(ctx,{defaults:{governorate:''}}).governorate;
+      if (!region) return;
+      const data = await ctx.api('/properties?per_page=30&governorate=' + encodeURIComponent(region),{authorized:false});
+      const entries = list(data,'items','properties');
+      if (!ctx.active() || !map.isConnected) return;
+      const pins = entries.flatMap(item => {
+        const lat = Number(item.latitude), lng = Number(item.longitude);
+        return id(item.id) && lat >= 11 && lat <= 20.5 && lng >= 40 && lng <= 56
+          ? [{...item,position:[Number(lat.toFixed(2)),Number(lng.toFixed(2))]}] : [];
+      });
+      if (!pins.length) { map.textContent='لا توجد إعلانات بإحداثيات في هذه المحافظة.'; return; }
+      window.AqerExplore.mountMap(pins,{locate:item=>item.position,caption:item=>text(item.type,item.title),catalog:'support-admin',
+        link:item=>routeLink('live-property/' + id(item.id),caption(item))});
+    } catch {
+      if (map.isConnected) map.textContent='تعذّر تحميل الخريطة الآن.';
+    }
+  };
+  register('admin-map',{
+    title:'الخريطة',group:'admin-map',requires:['@support'],parent:'admin-support',after:(ctx,slot)=>{void mapLoad(ctx,slot);},
+    async show(ctx) {
+      const data = await ctx.api(support + '/dashboard?workspace_v2=1');
+      const current = a.pages(ctx,{defaults:{governorate:''}});
+      const explicit = list(data,'governorates','regions');
+      const choices = explicit.map(item=>[text(item.name_ar,item.governorate_name,item.name),text(item.name_ar,item.governorate_name,item.name)]).filter(x=>x[0]);
+      let names = list(data,'governorate_codes','governorateCodes');
+      if (!choices.length && names.length) {
+        try {
+          const regions = await ctx.api('/marketplace/locations',{authorized:false});
+          names = names.map(s=>String(s).trim().toLowerCase().replaceAll('_','-'));
+          for (const item of list(regions,'governorates','items','locations')) {
+            const code=String(item.code ?? item.governorate_code ?? '').trim().toLowerCase().replaceAll('_','-');
+            const name=text(item.name_ar,item.governorate_name,item.name);
+            if (names.includes(code) && name) choices.push([name,name]);
+          }
+        } catch { /* Explicit region labels are used when available. */ }
+      }
+      if (!choices.length && a.mode() === 'manager') choices.push(...window.aqUI.cityOptions.filter(([value])=>value));
+      if (!choices.some(([value])=>value===current.governorate)) current.governorate=choices[0]?.[0] ?? '';
+      return section('خريطة العقارات',choices.length ? form('map-area',select('المحافظة','governorate',choices,current.governorate),'اعرض الخريطة')
+        + '<div id="property-map" class="explore-map admin-map" aria-label="خريطة إعلانات المحافظة"></div>'
+        : web.notice('لا تظهر على حسابك محافظات مرتبطة بفريق الدعم.'));
+    },
+    submit(ctx,op,input) {
+      if (op !== 'map-area') return;
+      const chosen = plain(input,'governorate');
+      const choices = [...ctx.root.querySelectorAll('select[name=governorate] option')].map(node=>node.value);
+      if (!choices.includes(chosen)) throw valueError('اختر محافظة متاحة لحسابك.');
+      return a.fillQuery(ctx,input,{filterKeys:['governorate']});
+    },
+  });
+})();
