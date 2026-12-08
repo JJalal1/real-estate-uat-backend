@@ -152,7 +152,7 @@ jobs:
   ios:
     name: Build and run the Doha iOS Simulator app
     # This simulator uses the x86_64 slice of Google ML Kit.
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
