@@ -192,8 +192,9 @@ jobs:
             grep -Em 35 "error:|error |warning:|BUILD FAILED" "$RUNNER_TEMP/doha-pods-build.log" || tail -60 "$RUNNER_TEMP/doha-pods-build.log"
             exit 1
           fi
+          test -f build/ios/Debug-iphonesimulator/Pods_Runner.framework/Pods_Runner
           if ! xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner "${xcode_settings[@]}" \
-            -destination "generic/platform=iOS Simulator" build > "$RUNNER_TEMP/doha-runner-build.log" 2>&1; then
+            build > "$RUNNER_TEMP/doha-runner-build.log" 2>&1; then
             grep -Em 50 "error:|error |warning:|BUILD FAILED" "$RUNNER_TEMP/doha-runner-build.log" || tail -60 "$RUNNER_TEMP/doha-runner-build.log"
             exit 1
           fi
