@@ -11,7 +11,7 @@ permissions:
 jobs:
   install:
     runs-on: macos-15-intel
-    timeout-minutes: 12
+    timeout-minutes: 16
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
@@ -50,7 +50,8 @@ jobs:
                   text=True,
               ).stdout
 
-          devices = json.loads(simctl("list", "devices", "available", "-j", capture=True))["devices"]
+          print("Enumerating available iOS simulators")
+          devices = json.loads(simctl("list", "devices", "available", "-j", timeout=125, capture=True))["devices"]
           device = next(
               entry for runtime in ("com.apple.CoreSimulator.SimRuntime.iOS-18-5",
                                     "com.apple.CoreSimulator.SimRuntime.iOS-18-6")
@@ -58,9 +59,10 @@ jobs:
               if entry["name"] == "iPhone 16" and entry.get("isAvailable")
           )
           udid = device["udid"]
+          print("Booting the iPhone 16 Simulator")
           if device["state"] != "Booted":
               simctl("boot", udid, timeout=75)
-          simctl("bootstatus", udid, "-b", timeout=170)
+          simctl("bootstatus", udid, "-b", timeout=245)
           app = Path(os.environ["RUNNER_TEMP"]) / "doha-ios-artifact/app/Runner.app"
           bundle = "com.aqer.yemen.ios.uat"
           print("Installing verified build 2008")
