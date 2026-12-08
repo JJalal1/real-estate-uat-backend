@@ -1,0 +1,79 @@
+name: Doha iOS 2008 Simulator acceptance
+
+on:
+  push:
+    branches: [work/doha-ios-simulator-acceptance-20261208]
+    paths: ['.github/workflows/doha-ios-2008-install-check.yml']
+
+permissions:
+  actions: read
+
+jobs:
+  install:
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - name: Download the exact iOS Simulator artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api 'repos/JJalal1/real-estate-uat-backend/actions/artifacts/16122288552/zip' > doha-ios-artifact.zip
+          echo '559c0bdbfacf0044bdbe85ab2cd3d32a71cfb0464f1546d3286ab4285dd33a6f  doha-ios-artifact.zip' | shasum -a 256 -c
+          unzip -q doha-ios-artifact.zip -d doha-ios-artifact
+          cd doha-ios-artifact
+          echo '63111d87247a0ca77665e5b9692c14bc60e6b8ed102b99b892d0e509f2d81e3e  Aqer-Doha-iOS-Simulator.zip' | shasum -a 256 -c
+          grep -Fx 'source_commit=3cf6e825ed68ac330ef3327a303d769072dd1756' IOS_SIMULATOR_VERIFICATION.txt
+          ditto -x -k Aqer-Doha-iOS-Simulator.zip app
+          test "$(lipo -archs app/Runner.app/Runner)" = x86_64
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' app/Runner.app/Info.plist)" = 2008
+
+      - name: Boot, install and launch build 2008
+        run: |
+          set -euo pipefail
+          python3 -u -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import time
+
+          def simctl(*args, timeout=35, capture=False):
+              return subprocess.run(
+                  ["xcrun", "simctl", *args],
+                  check=True,
+                  timeout=timeout,
+                  capture_output=capture,
+                  text=True,
+              ).stdout
+
+          devices = json.loads(simctl("list", "devices", "available", "-j", capture=True))["devices"]
+          device = next(
+              entry for runtime in ("com.apple.CoreSimulator.SimRuntime.iOS-18-5",
+                                    "com.apple.CoreSimulator.SimRuntime.iOS-18-6")
+              for entry in devices.get(runtime, [])
+              if entry["name"] == "iPhone 16" and entry.get("isAvailable")
+          )
+          udid = device["udid"]
+          if device["state"] != "Booted":
+              simctl("boot", udid, timeout=75)
+          simctl("bootstatus", udid, "-b", timeout=170)
+          app = Path(os.environ["RUNNER_TEMP"]) / "doha-ios-artifact/app/Runner.app"
+          bundle = "com.aqer.yemen.ios.uat"
+          print("Installing verified build 2008")
+          try:
+              simctl("install", udid, str(app), timeout=235)
+          except subprocess.TimeoutExpired:
+              print("Install client reached its limit. Checking the Simulator service for a completed install.")
+          simctl("get_app_container", udid, bundle, "app", timeout=30)
+          result = simctl("launch", udid, bundle, timeout=45, capture=True).strip()
+          print(result)
+          pid = int(result.rsplit(": ", 1)[1])
+          time.sleep(8)
+          os.kill(pid, 0)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("Verified artifact 16122288552, build 2008, installed and launched on iOS Simulator.\n")
+          PY
