@@ -181,9 +181,24 @@ jobs:
           flutter pub get
           build="$((2000 + GITHUB_RUN_NUMBER))"
           printf 'AQER_IOS_ASSOCIATED_DOMAIN = %s\n' "${DOHA_ORIGIN#https://}" > ios/Flutter/Aqer.local.xcconfig
-          flutter build ios --simulator --debug --no-codesign --no-pub --build-number="$build" \
+          flutter build ios --simulator --config-only --debug --no-codesign --no-pub --build-number="$build" \
             --dart-define=APP_ENVIRONMENT=uat --dart-define=APP_BUILD_NUMBER="$build" \
             --dart-define=API_BASE_URL="$DOHA_ORIGIN/api" --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN"
+          grep -Fq Pods.xcodeproj ios/Runner.xcworkspace/contents.xcworkspacedata
+          xcode_settings=(-configuration Debug -sdk iphonesimulator -arch x86_64
+                          "BUILD_DIR=$PWD/build/ios" ONLY_ACTIVE_ARCH=YES SUPPORTED_PLATFORMS=iphonesimulator
+                          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
+          if ! xcodebuild -project ios/Pods/Pods.xcodeproj -target Pods-Runner "${xcode_settings[@]}" build > "$RUNNER_TEMP/doha-pods-build.log" 2>&1; then
+            grep -Em 35 "error:|error |warning:|BUILD FAILED" "$RUNNER_TEMP/doha-pods-build.log" || tail -60 "$RUNNER_TEMP/doha-pods-build.log"
+            exit 1
+          fi
+          if ! xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner "${xcode_settings[@]}" \
+            -destination "generic/platform=iOS Simulator" build > "$RUNNER_TEMP/doha-runner-build.log" 2>&1; then
+            grep -Em 50 "error:|error |warning:|BUILD FAILED" "$RUNNER_TEMP/doha-runner-build.log" || tail -60 "$RUNNER_TEMP/doha-runner-build.log"
+            exit 1
+          fi
+          mkdir -p build/ios/iphonesimulator
+          ditto build/ios/Debug-iphonesimulator/Runner.app build/ios/iphonesimulator/Runner.app
           app=build/ios/iphonesimulator/Runner.app
           test -x "$app/Runner"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "$IOS_BUNDLE"
