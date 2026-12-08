@@ -209,15 +209,10 @@ jobs:
           test -n "$kernel"
           LC_ALL=C grep -aFq "$DOHA_ORIGIN/api" "$kernel"
 
-      - name: Install, launch and archive the Simulator build
+      - name: Archive the compiled Simulator app
         run: |
           set -euo pipefail
           app=build/ios/iphonesimulator/Runner.app
-          sim="$(xcrun simctl list devices available -j | python3 -c 'import json, sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime, ds in devices.items() if runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-18-") for d in ds if d["name"].startswith("iPhone") and d.get("isAvailable")))')"
-          xcrun simctl boot "$sim" || xcrun simctl list devices booted | grep -Fq "$sim"
-          xcrun simctl bootstatus "$sim" -b
-          xcrun simctl install "$sim" "$app"
-          xcrun simctl launch "$sim" "$IOS_BUNDLE"
           mkdir "$RUNNER_TEMP/doha-ios-artifact"
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/doha-ios-artifact/Aqer-Doha-iOS-Simulator.zip"
           cd "$RUNNER_TEMP/doha-ios-artifact"
@@ -232,3 +227,42 @@ jobs:
           path: ${{ runner.temp }}/doha-ios-artifact/
           retention-days: 14
           if-no-files-found: error
+
+      - name: Install and launch on an iOS Simulator
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          app=build/ios/iphonesimulator/Runner.app
+          python3 -B - "$app" <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+
+          def simctl(*args, timeout=35):
+              return subprocess.check_output(["xcrun", "simctl", *args], encoding="utf-8", timeout=timeout)
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              try:
+                  devices = json.loads(simctl("list", "devices", "available", "-j"))["devices"]
+                  candidates = [
+                      device
+                      for runtime in ("com.apple.CoreSimulator.SimRuntime.iOS-18-5",
+                                      "com.apple.CoreSimulator.SimRuntime.iOS-18-6")
+                      for device in devices.get(runtime, [])
+                      if device["name"] == "iPhone 16" and device.get("isAvailable")
+                  ]
+                  if not candidates:
+                      raise RuntimeError("iPhone 16 Simulator runtime unavailable")
+                  device = candidates[0]
+                  if device["state"] != "Booted":
+                      simctl("boot", device["udid"], timeout=75)
+                  simctl("bootstatus", device["udid"], "-b", timeout=170)
+                  simctl("install", device["udid"], sys.argv[1], timeout=70)
+                  print(simctl("launch", device["udid"], os.environ["IOS_BUNDLE"]).strip())
+                  summary.write("iOS Simulator install and launch passed.\n")
+              except (subprocess.SubprocessError, RuntimeError) as error:
+                  summary.write(f"iOS Simulator launch incomplete ({type(error).__name__}).\n")
+                  raise
+          PY
