@@ -195,7 +195,7 @@
       + '<p role="status" data-map-message></p><div class="platform-pin-map" data-pin-map aria-label="تحديد موقع العقار"></div></details>'
       + `<input type="hidden" name="land_boundary_geojson" value="${esc(draft.land_boundary_geojson && typeof draft.land_boundary_geojson === 'object'
         ? JSON.stringify(draft.land_boundary_geojson) : v('land_boundary_geojson'))}">`
-      + '<details class="platform-disclosure"><summary>مواصفات العقار والملكية</summary><div class="platform-listing-fields">'
+      + '<details class="platform-disclosure" open><summary>مواصفات العقار والملكية</summary><div class="platform-listing-fields">'
       + select('نوع الملكية','tenure_type',[['','اختر الملكية'],['freehold','حر'],['waqf','وقف']],v('tenure_type'))
       + select('واجهة المبنى أو الأرض','building_facade',directions,v('building_facade'))
       + select('موقف سيارة','has_parking',[['','اختر'],['1','متوفر'],['0','غير متوفر']],v('has_parking') === '' ? '' : v('has_parking') ? '1' : '0')
@@ -209,6 +209,8 @@
   }
 
   async function saveListing(ctx, input) {
+    const editor = ctx.root.querySelector('[data-web-form="platform:listing-save"]');
+    editor.querySelectorAll('[aria-invalid="true"]').forEach(control => control.removeAttribute('aria-invalid'));
     const upload = new FormData();
     const required = ['title','type','purpose','governorate','address','price','currency','description'];
     for (const key of [...required,'district','area_value','latitude','longitude','tenure_type','has_parking','building_facade',
@@ -248,9 +250,51 @@
     }
     for (const file of documents) upload.append('proof_documents[]',file);
     if (input.has('replace_images') && files.length) upload.append('replace_images','1');
-    const data = await ctx.api('/properties' + (ctx.id ? '/' + ctx.id : ''),{method:'POST',body:upload});
+    let data;
+    try {
+      data = await ctx.api('/properties' + (ctx.id ? '/' + ctx.id : ''),{method:'POST',body:upload});
+    } catch (error) {
+      const invalid = Array.from(editor.elements).filter(control => error.invalidFields?.includes(control.name));
+      if (!invalid.length) throw error;
+      const labels = invalid.map(control => {
+        const section = control.closest('details');
+        if (section) section.open = true;
+        control.setAttribute('aria-invalid','true');
+        return control.labels?.[0]?.firstChild?.textContent?.trim();
+      }).filter(Boolean);
+      invalid[0].focus();
+      if (!labels.length) throw error;
+      throw p.valueError('راجع بيانات الإعلان في الحقول التالية. ' + labels.join('، '));
+    }
     const saved = id(data?.property?.id ?? data?.id ?? ctx.id);
-    return saved ? {route:'platform/listing-status/' + saved} : {message:'تم حفظ الإعلان على خادم الاختبار.',reload:true};
+    return saved ? {route:'platform/listing-status/' + saved} : {message:'تم حفظ مسودة الإعلان.',reload:true};
+  }
+
+  function publicationBasis(property) {
+    const purpose = property?.purpose;
+    const amount = Number(purpose === 'rent' ? property.monthly_rent : property?.price);
+    const currency = property?.currency;
+    return ['sale','rent'].includes(purpose) && currencies.some(([key]) => key === currency)
+      && Number.isFinite(amount) && amount > 0 ? `${purpose}|${currency}|${amount.toFixed(2)}` : '';
+  }
+
+  function publicationForm(property, policy, access) {
+    if (policy?.sai_policy_version !== 2 || !Array.isArray(policy.allowed_rate_percents) || !publicationBasis(property)) {
+      return web.notice('راجع السعر وشروط السعي قبل إرسال الإعلان.');
+    }
+    const payer = property.purpose === 'rent'
+      ? [['tenant','المستأجر'],['landlord','المؤجر']]
+      : [['buyer','المشتري'],['seller','البائع']];
+    const rates = policy.allowed_rate_percents.filter(rate => typeof rate === 'number' && rate >= 0 && rate <= 100);
+    return form('listing-submit', select('من يتحمّل السعي','sai_payer',payer,policy.payer)
+      + select('نسبة السعي','sai_rate',[['','اختر النسبة'],...rates.map(rate => [String(rate),`${rate}%`])])
+      + `<input type="hidden" name="sai_basis" value="${esc(publicationBasis(property))}">`
+      + (policy.platform_terms_message
+        ? `<label class="platform-toggle"><input name="platform_terms" type="checkbox">${esc(policy.platform_terms_message)}</label>` : '')
+      + (access.upgrade_required
+        ? '<label class="platform-toggle"><input name="upgrade" type="checkbox" required>أوافق على ترقية حسابي إلى دلال لنشر إعلان إضافي</label>' : '')
+      + '<label class="platform-toggle"><input name="confirm" type="checkbox" required>راجعت البيانات وأريد إرسال الإعلان للمراجعة</label>',
+      'أرسل للمراجعة');
   }
 
   function disposePicker() {
@@ -340,7 +384,7 @@
         const raw = editing ? await ctx.api('/properties/' + ctx.id) : {};
         const draft = raw?.property ?? raw ?? {};
         if (editing && draft.can_edit === false) return surface(title,web.notice('هذا الإعلان غير متاح للتحرير في حالته الحالية.'));
-        return surface(title,form('listing-save',listingFields(draft,editing),'احفظ على خادم الاختبار',
+        return surface(title,form('listing-save',listingFields(draft,editing),'احفظ المسودة',
           'الحفظ يحفظ بيانات الإعلان وصوره. إرسال الإعلان للمراجعة خطوة مستقلة.'));
       },
       submit(ctx,op,input) { return op === 'listing-save' ? saveListing(ctx,input) : null; },
@@ -351,7 +395,7 @@
     title:'إعلانات حسابي',parent:'my-listings',
     async show(ctx) {
       const data = await ctx.api('/properties/mine/list?per_page=25');
-      return surface('إعلانات حسابي على خادم الاختبار',links(['listing-create','أضف إعلانًا','primary'],['my-listings','المسودات المحلية'])
+      return surface('إعلانات حسابي',links(['listing-create','أضف إعلانًا','primary'],['my-listings','المسودات المحلية'])
         + rows(list(data,['properties','listings','items']).map(item => row(text(item.title,'إعلان'),text(item.status,item.lifecycle_status),
           id(item.id) ? 'platform/listing-status/' + id(item.id) : ''))));
     },
@@ -363,16 +407,39 @@
       const raw = await ctx.api('/properties/' + ctx.id);
       const property = raw?.property ?? raw;
       const state = text(property?.status,property?.lifecycle_status);
+      const review = text(property?.review_status);
+      const canSubmit = state === 'draft' || review === 'returned_for_correction';
+      const [proofs, rules] = await Promise.all([
+        ctx.api('/properties/' + ctx.id + '/proof-documents'),
+        canSubmit ? Promise.all([ctx.api('/listing-sai-policy?purpose=' + encodeURIComponent(property.purpose) + '&sai_policy_version=2'),
+          ctx.api('/listing-access')]) : null,
+      ]);
       return surface(text(property?.title,'حالة الإعلان'),details([['الحالة',state],['السعر',property?.price],['المحافظة',property?.governorate]])
         + links(['platform/listing-edit/' + ctx.id,'تعديل الإعلان'],['platform/listing-decision/' + ctx.id,'ملاحظات المراجعة'])
-        + (['draft','returned','needs_correction','changes_requested'].includes(state)
-          ? form('listing-submit','<label class="platform-toggle"><input name="confirm" type="checkbox" required>راجعت بيانات الإعلان وأريد إرساله للمراجعة</label>',
-            'أرسل للمراجعة','يتحقق الخادم من اكتمال الشروط والتوثيق المطلوبين قبل قبول الإرسال.') : ''));
+        + (list(proofs).filter(doc => id(doc.id)).map(doc => button('view-proof/' + id(doc.id),
+          text(doc.original_name,'فتح مستند العقار'))).join(''))
+        + (rules ? publicationForm(property,...rules) : ''));
+    },
+    async action(ctx,op) {
+      const match = /^view-proof\/([1-9]\d{0,11})$/.exec(op);
+      if (match) await window.AqerAdmin.filePreview(ctx,'/listing-documents/' + match[1],'مستند العقار');
     },
     async submit(ctx,op,input) {
       if (op !== 'listing-submit') return;
       if (!input.has('confirm')) throw p.valueError('أكّد رغبتك في إرسال الإعلان.');
-      await ctx.api('/properties/' + ctx.id + '/submit',{method:'POST',body:{}});
+      const propertyPath = '/properties/' + ctx.id;
+      const basis = plain(input,'sai_basis');
+      const rate = plain(input,'sai_rate');
+      if (!rate || !/^\d{1,3}$/.test(rate) || Number(rate) > 100) throw p.valueError('اختر نسبة السعي.');
+      if (Number(rate) > 0 && !input.has('platform_terms')) throw p.valueError('أكّد قبول شروط نسبة التطبيق.');
+      await ctx.api(propertyPath + '/sai',{method:'PUT',body:{
+        sai_policy_version:2,sai_choice_basis:basis,sai_payer:plain(input,'sai_payer'),
+        sai_amount_type:'percentage',broker_sai_rate_percent:Number(rate),
+        ...(Number(rate) > 0 ? {platform_terms_decision:'accept'} : {}),
+      }});
+      await ctx.api(propertyPath + '/submit',{method:'POST',body:{publish_now:true,
+        ...(input.has('upgrade') ? {upgrade_to_broker:true} : {}),
+      }});
       return {message:'أُرسل الإعلان للمراجعة.',reload:true};
     },
   });
