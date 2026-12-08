@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const api = 'https://real-estate-uat-api-frankfurt.onrender.com/api';
+  const api = 'https://aqer-api-982331876719.me-central1.run.app/api';
   const views = { login: 'تسجيل الدخول', register: 'إنشاء حساب', 'recover-account': 'استعادة الحساب' };
   const channels = {
     whatsapp: { label: 'واتساب', field: 'phone', start: '/whatsapp/start', verify: '/whatsapp/verify' },

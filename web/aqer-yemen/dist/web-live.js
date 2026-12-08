@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const endpoint = 'https://real-estate-uat-api-frankfurt.onrender.com/api';
+  const endpoint = 'https://aqer-api-982331876719.me-central1.run.app/api';
   const origin = new URL(endpoint).origin;
   const types = [
     ['', 'كل أنواع العقارات'], ['apartment', 'شقة'], ['house', 'منزل'], ['villa', 'فيلا'],
