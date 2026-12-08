@@ -1,0 +1,209 @@
+name: Doha shared preview artifacts
+
+on:
+  push:
+    branches: [work/doha-shared-preview-20261208]
+    paths:
+      - '.github/workflows/doha-preview-artifacts.yml'
+      - 'mobile_app/**'
+      - 'scripts/import_ci_uat_signing.py'
+
+permissions:
+  contents: read
+
+env:
+  DOHA_ORIGIN: https://aqer-doha-preview-982331876719.me-central1.run.app
+  ANDROID_PACKAGE: com.aqer.yemen.uat.doha.preview
+  IOS_BUNDLE: com.aqer.yemen.ios.uat
+
+jobs:
+  android:
+    name: Sign and seal the Doha Android APK
+    if: github.actor == github.repository_owner && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      AQER_SIGNING_ENVIRONMENT: uat
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+
+      - name: Resolve mobile dependencies and Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "AQER_BUILD=$((2000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.1.13356709' >/dev/null
+          cd mobile_app
+          cp ../docs/ui-transplant-v3/pubspec_overrides.yaml pubspec_overrides.yaml
+          flutter pub get
+
+      - name: Import the approved Android signer
+        env:
+          AQER_UAT_KEYSTORE_BASE64: ${{ secrets.AQER_UAT_KEYSTORE_BASE64 }}
+          AQER_RELEASE_STORE_PASSWORD: ${{ secrets.AQER_RELEASE_STORE_PASSWORD }}
+          AQER_RELEASE_KEY_ALIAS: ${{ secrets.AQER_RELEASE_KEY_ALIAS }}
+          AQER_RELEASE_KEY_PASSWORD: ${{ secrets.AQER_RELEASE_KEY_PASSWORD }}
+          AQER_UAT_SIGNING_CERT_SHA256: ${{ secrets.AQER_UAT_SIGNING_CERT_SHA256 }}
+        run: python3 -B scripts/import_ci_uat_signing.py --required
+
+      - name: Build the signed preview APK
+        working-directory: mobile_app
+        env:
+          AQER_RELEASE_STORE_PASSWORD: ${{ secrets.AQER_RELEASE_STORE_PASSWORD }}
+          AQER_RELEASE_KEY_ALIAS: ${{ secrets.AQER_RELEASE_KEY_ALIAS }}
+          AQER_RELEASE_KEY_PASSWORD: ${{ secrets.AQER_RELEASE_KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_AQER_UAT_APPLICATION_ID: ${{ env.ANDROID_PACKAGE }}
+          ORG_GRADLE_PROJECT_AQER_UAT_APP_NAME: عقار الدوحة تجريبي
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter build apk --no-pub --release --flavor uat --build-number="$AQER_BUILD" \
+            --target-platform=android-arm64,android-x64 \
+            --dart-define=APP_ENVIRONMENT=uat --dart-define=APP_BUILD_NUMBER="$AQER_BUILD" \
+            --dart-define=APP_PACKAGE_ID="$ANDROID_PACKAGE" \
+            --dart-define=API_BASE_URL="$DOHA_ORIGIN/api" --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN"
+
+      - name: Verify identity, signature, both native targets and API origin
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=mobile_app/build/app/outputs/flutter-apk/app-uat-release.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/doha-apk-badging.txt"
+          grep -Fq "package: name='$ANDROID_PACKAGE' versionCode='$AQER_BUILD'" "$RUNNER_TEMP/doha-apk-badging.txt"
+          "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/doha-apk-signer.txt"
+          export SIGNER_SHA256="$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}' "$RUNNER_TEMP/doha-apk-signer.txt")"
+          python3 -B - "$apk" <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import sys
+          import zipfile
+
+          sys.path.insert(0, 'scripts')
+          from prepare_phase1_close import encrypt
+
+          apk = Path(sys.argv[1])
+          policy = json.loads(Path('docs/PUBLIC_UAT_DELIVERY.json').read_text())
+          assert policy['repository'] == os.environ['GITHUB_REPOSITORY']
+          assert policy['apk_delivery'] == 'recipient-encrypted-cms-only'
+          assert policy['plaintext_public_artifacts'] is False
+          recipient = Path(policy['recipient_certificate'])
+          assert not recipient.is_symlink()
+          assert hashlib.sha256(recipient.read_bytes()).hexdigest() == policy['recipient_sha256']
+          identity = json.loads(Path('docs/uat-signing-identity.json').read_text())
+          assert identity['approved_for_delivery'] and identity['github_secret_storage_verified']
+          assert identity['certificate_sha256'] == os.environ['SIGNER_SHA256']
+          url = os.environ['DOHA_ORIGIN'] + '/api'
+          arches = ('arm64-v8a', 'x86_64')
+          with zipfile.ZipFile(apk) as package:
+              assert package.testzip() is None
+              for cpu in arches:
+                  assert url.encode() in package.read(f'lib/{cpu}/libapp.so')
+                  assert package.getinfo(f'lib/{cpu}/libflutter.so').file_size > 0
+          dist = Path('doha-android-artifact')
+          dist.mkdir(mode=0o700)
+          with apk.open('rb') as stream:
+              digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+          proof = {
+              'source_commit': os.environ['GITHUB_SHA'], 'build': int(os.environ['AQER_BUILD']),
+              'package': os.environ['ANDROID_PACKAGE'], 'api': url, 'abis': arches,
+              'apk_sha256': digest, 'certificate_sha256': identity['certificate_sha256'],
+              'recipient_sha256': policy['recipient_sha256'],
+              'encrypted_installer': encrypt(apk, dist / 'installer.cms', recipient),
+          }
+          (dist / 'APK_VERIFICATION.json').write_text(json.dumps(proof, indent=2) + '\n')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write(f"Android build {proof['build']} · {proof['source_commit']} · APK SHA-256 `{digest}`\n")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aqer-doha-android-signed-encrypted-${{ github.run_attempt }}
+          path: doha-android-artifact/
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Remove the temporary signing file
+        if: always()
+        shell: bash
+        run: rm -f -- "$RUNNER_TEMP/aqer-uat-signing/uat-release.keystore"
+
+  ios:
+    name: Build and run the Doha iOS Simulator app
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile_app
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+
+      - name: Prepare and compile the Simulator app
+        run: |
+          set -euo pipefail
+          sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+          test "${sdk%%.*}" -ge 26
+          cp ../docs/ui-transplant-v3/pubspec_overrides.yaml pubspec_overrides.yaml
+          flutter pub get
+          build="$((2000 + GITHUB_RUN_NUMBER))"
+          printf 'AQER_IOS_ASSOCIATED_DOMAIN = %s\n' "${DOHA_ORIGIN#https://}" > ios/Flutter/Aqer.local.xcconfig
+          flutter build ios --simulator --debug --no-codesign --no-pub --build-number="$build" \
+            --dart-define=APP_ENVIRONMENT=uat --dart-define=APP_BUILD_NUMBER="$build" \
+            --dart-define=API_BASE_URL="$DOHA_ORIGIN/api" --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN"
+          app=build/ios/iphonesimulator/Runner.app
+          test -x "$app/Runner"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "$IOS_BUNDLE"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "$build"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$app/Info.plist")" = iPhoneSimulator
+          kernel="$(find "$app" -type f -name kernel_blob.bin -print -quit)"
+          test -n "$kernel"
+          LC_ALL=C grep -aFq "$DOHA_ORIGIN/api" "$kernel"
+
+      - name: Install, launch and archive the Simulator build
+        run: |
+          set -euo pipefail
+          app=build/ios/iphonesimulator/Runner.app
+          sim="$(xcrun simctl list devices available -j | python3 -c 'import json, sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for ds in devices.values() for d in ds if d["name"].startswith("iPhone") and d.get("isAvailable")))')"
+          xcrun simctl boot "$sim" || xcrun simctl list devices booted | grep -Fq "$sim"
+          xcrun simctl bootstatus "$sim" -b
+          xcrun simctl install "$sim" "$app"
+          xcrun simctl launch "$sim" "$IOS_BUNDLE"
+          mkdir "$RUNNER_TEMP/doha-ios-artifact"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/doha-ios-artifact/Aqer-Doha-iOS-Simulator.zip"
+          cd "$RUNNER_TEMP/doha-ios-artifact"
+          shasum -a 256 Aqer-Doha-iOS-Simulator.zip > SHA256SUMS
+          printf 'source_commit=%s\nbuild=%s\napi=%s/api\narchitecture=%s\n' \
+            "$GITHUB_SHA" "$((2000 + GITHUB_RUN_NUMBER))" "$DOHA_ORIGIN" "$(lipo -archs "$GITHUB_WORKSPACE/mobile_app/$app/Runner")" > IOS_SIMULATOR_VERIFICATION.txt
+          cat IOS_SIMULATOR_VERIFICATION.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aqer-doha-ios-simulator-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/doha-ios-artifact/
+          retention-days: 14
+          if-no-files-found: error
