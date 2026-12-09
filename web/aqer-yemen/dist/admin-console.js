@@ -264,9 +264,10 @@
     previewObjects = [];
   }
   document.querySelector('#panel')?.addEventListener('close',clearPreview);
+  auth.onChange?.(clearPreview);
   async function filePreview(ctx,path,title='المستند') {
     const version = ++previewVersion;
-    const media = await auth.file(path);
+    const media = await auth.file(path, { scope: ctx.scope });
     if (!ctx.active() || version !== previewVersion) return;
     for (const url of previewObjects) URL.revokeObjectURL(url);
     const url = URL.createObjectURL(media);

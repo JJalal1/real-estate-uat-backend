@@ -4,16 +4,16 @@
   const views = {
     directory: 'كل صفحات الموقع', cities: 'عقارات حسب المحافظة', guides: 'الدليل العقاري',
     about: 'عن عقار اليمن', faq: 'الأسئلة الشائعة', privacy: 'الخصوصية والبيانات',
-    'site-use': 'استخدام المعاينة', contact: 'تواصل معنا', services: 'الخدمات العقارية',
+    'site-use': 'استخدام الموقع', contact: 'تواصل معنا', services: 'الخدمات العقارية',
     market: 'مؤشرات الأسعار', compare: 'مقارنة العقارات', 'become-broker': 'التعريف بالدلال والمكتب العقاري',
     'server-catalog': 'الإعلانات المنشورة',
   };
   const groups = [
     ['تصفّح العقارات', ['search', 'server-catalog', 'categories', 'cities', 'map', 'nearby', 'latest', 'spotlight', 'projects', 'live-projects', 'brokers', 'live-brokers']],
     ['القوائم الشخصية', ['login', 'register', 'recover-account', 'account-profile', 'verify-phone', 'verify-email', 'account-verification',
-      'account-privacy', 'saved', 'favorites-account', 'saved-searches', 'recent', 'compare', 'account', 'profile', 'safety', 'appearance',
+      'account-privacy', 'saved', 'favorites-account', 'saved-searches', 'browser-searches', 'recent', 'compare', 'account', 'profile', 'safety', 'appearance',
       'messages', 'account-inbox', 'notifications', 'account-alerts', 'notification-preferences', 'property-journey']],
-    ['الخدمات والدعم', ['services', 'add-listing', 'listing-create', 'my-listings', 'account-listings', 'market', 'support', 'support-cases',
+    ['الخدمات والدعم', ['services', 'add-listing', 'listing-create', 'my-listings', 'account-listings', 'account-drafts', 'market', 'support', 'support-cases',
       'help-assistant', 'help-cases', 'become-broker', 'broker-verification']],
     ['مساحات العمل', ['work-center', 'payments-live', 'broker-workspace', 'support-workspace', 'admin', 'agreements', 'rentals', 'receivables']],
     ['الموقع والدليل', ['guides', 'faq', 'about', 'contact', 'privacy', 'site-use']],
@@ -36,8 +36,8 @@
       summary: 'ابدأ بالمحافظة ثم استخدم الخريطة للانتقال بين الأحياء.',
       sections: [
         ['اختر محافظة أو اكتب حيًا', 'يمكنك الجمع بين المحافظة ونوع العقار والغرض والسعر. إذا كانت النتائج قليلة، جرّب إزالة فلتر واحد.'],
-        ['انتقل إلى الخريطة', 'الخريطة التجريبية تجمع الإعلانات عند الحي التقريبي. افتح علامة على الخريطة ثم اختر العقار من القائمة.'],
-        ['احفظ ما تريد مراجعته', 'تُحفظ المفضلة وسجل المشاهدة في هذا المتصفح، ويمكنك فتحهما من حسابي أو قائمة الصفحات.'],
+        ['انتقل إلى الخريطة', 'تعرض الخريطة الإعلانات المنشورة ذات الموقع المتاح. افتح علامة ثم اختر العقار من القائمة؛ الموقع العام تقريبي.'],
+        ['احفظ ما تريد مراجعته', 'تُحفظ المفضلة في حسابك. سجل المشاهدة محلي في هذا المتصفح؛ افتح الإعلان للتحقق من أحدث حالته.'],
       ],
       action: ['map', 'افتح خريطة العقارات'],
     },
@@ -48,25 +48,27 @@
       sections: [
         ['اكتب عنوانًا واضحًا', 'اذكر نوع العقار والحي والغرض. أضف في الوصف ما يحتاجه الباحث مثل المساحة وحالة البناء والمرافق.'],
         ['حدّد السعر والعملة', 'ميّز بين سعر البيع والإيجار الشهري. اذكر العملة ووحدة المساحة عند استخدام المقارنة.'],
-        ['راجع المسودة', 'يتيح موقع المعاينة حفظ مسودة وتعديلها في نفس المتصفح. نشر الإعلان إجراء مرتبط بحسابك وخادم المشروع.'],
+        ['راجع المسودة', 'سجّل الدخول لإضافة إعلان أو استكمال مسودات حسابك. راجع الحقول والصور قبل إرسال الإعلان للمراجعة وفق قواعد المشروع.'],
       ],
       action: ['add-listing', 'جهّز مسودة عقار'],
     },
   ];
   const faqs = [
     ['كيف أبحث عن العقارات؟', 'افتح جميع العقارات، واختر المحافظة ونوع العقار والبيع أو الإيجار. تتيح التصفية المتقدمة إدخال نطاق السعر وعدد الغرف.'],
-    ['كيف تظهر العقارات على الخريطة؟', 'تعرض خريطة المعاينة مواقع تقريبية للأحياء. اضغط على العلامة لمشاهدة عقارات الحي وعرض التفاصيل.'],
+    ['كيف تظهر العقارات على الخريطة؟', 'تعرض الخريطة مواقع عامة تقريبية للإعلانات المنشورة ذات الإحداثيات المتاحة. اضغط على العلامة لعرض التفاصيل.'],
     ['كيف أقارن عقارين؟', 'اضغط «أضف للمقارنة» على عقارين، ثم افتح المقارنة من الشريط الذي يظهر أو من صفحة المقارنة.'],
-    ['أين تذهب المفضلة ومسودات الإعلانات؟', 'تُحفظ بيانات المعاينة على المتصفح الذي تستخدمه. يمكنك الوصول إليها من حسابي.'],
-    ['كيف أستخدم صفحات الحساب والدعم؟', 'تستطيع تجربة الصفحات والرسائل وطلبات الدعم محليًا. استخدم التطبيق المرتبط بخادم المشروع للطلبات والمراسلات الفعلية.'],
+    ['أين تذهب المفضلة ومسودات الإعلانات؟', 'المفضلة والمسودات مرتبطة بحسابك. افتح حسابي بعد تسجيل الدخول للوصول إليها. سجل المشاهدة والمقارنة وتفضيلات العرض محفوظة في هذا المتصفح.'],
+    ['كيف أستخدم صفحات الحساب والدعم؟', 'سجّل الدخول ثم افتح الرسائل أو الإشعارات أو مركز المساعدة. تعرض الصفحات بيانات حسابك وفق الصلاحيات التي يسمح بها الخادم.'],
   ];
   const marketFilters = { city: '', type: '', purpose: 'بيع' };
   const number = new Intl.NumberFormat('ar-YE');
   const ui = () => window.aqUI;
   const esc = value => ui().esc(value);
   const icon = (name, size = 20) => window.aqIcon(name, size);
+  const previewEnabled = () => window.AqerWorkspace?.previewEnabled() === true;
 
   function anchor(view, label, className = 'web-link') {
+    view = window.AqerWorkspace?.connectedRoute(view) ?? view;
     return `<a class="${className}" href="#${esc(view)}" data-view="${esc(view)}">${esc(label)}</a>`;
   }
 
@@ -91,7 +93,8 @@
 
   function directory() {
     const layout = groups.map(([heading, entries]) => `<details class="web-surface directory-group"><summary>${heading}</summary>
-      <div>${entries.filter(view=>!['admin','support-workspace'].includes(view)).map(view => anchor(view, ui().title(view))).join('')}
+      <div>${[...new Set(entries.filter(view=>!['admin','support-workspace'].includes(view) && (previewEnabled() || view !== 'market'))
+        .map(view=>window.AqerWorkspace?.connectedRoute(view) ?? view))].map(view => anchor(view, ui().title(view))).join('')}
       ${heading === 'مساحات العمل' ? window.AqerAdmin?.entry('web-link') ?? '' : ''}</div>
     </details>`).join('');
     return page(`<div class="web-directory">${layout}</div>`);
@@ -100,9 +103,9 @@
   function cities() {
     const listings = ui().all();
     return page(`<div class="web-cards">${ui().cities.map(city => {
-      const count = listings.filter(item => item.city === city).length;
+      const count = previewEnabled() ? listings.filter(item => item.city === city).length : null;
       return `<a href="#search" class="web-card" data-search-city="${esc(city)}">
-        <span class="web-card-icon">${icon('pin')}</span><strong>${esc(city)}</strong><small>${number.format(count)} في كتالوج المعاينة</small>
+        <span class="web-card-icon">${icon('pin')}</span><strong>${esc(city)}</strong><small>${count === null ? 'تصفّح الإعلانات المنشورة' : number.format(count) + ' في كتالوج المعاينة'}</small>
       </a>`;
     }).join('')}</div>`, 'اختر المحافظة لفتح البحث بالعقارات فيها.');
   }
@@ -128,15 +131,19 @@
   function services() {
     return page(`<div class="web-cards">
       ${card('add-listing', 'أضف عقارًا', 'جهّز مسودة بعنوان وسعر ومواصفات.', 'plus')}
-      ${card('my-listings', 'إعلاناتي ومسوداتي', 'ارجع لإعلانات المعاينة والمسودات المحلية.', 'house')}
-      ${card('support', 'مركز المساعدة', 'تصفّح المساعدة وجرّب فتح طلب دعم.', 'inbox')}
-      ${card('market', 'مؤشرات الأسعار', 'استكشف أسعار الكتالوج حسب المحافظة والنوع.', 'coins')}
+      ${card('account-listings', 'إعلاناتي', 'راجع إعلانات الحساب وحالتها.', 'house')}
+      ${card('account-drafts', 'مسوداتي', 'استكمل المسودات المحفوظة في حسابك.', 'edit')}
+      ${card('help-assistant', 'مركز المساعدة', 'اطلع على المساعدة وتابع طلب الدعم في حسابك.', 'inbox')}
+      ${previewEnabled() ? card('market', 'مؤشرات المعاينة', 'أمثلة محلية لا تمثل السوق.', 'coins') : ''}
       ${card('guides', 'الدليل العقاري', 'كيف تبحث وتقارن وتجهّز الإعلان.', 'bookmark')}
       ${card('become-broker', 'الدلالون والمكاتب', 'تعرف على الحساب المهني ودليل الدلالين.', 'building')}
     </div>`);
   }
 
   function market() {
+    if (!previewEnabled()) return page('<section class="web-surface"><h2>مؤشرات الأسعار</h2>'
+      + notice('هذه الوظيفة غير متاحة في الموقع. يمكنك تصفّح أسعار الإعلانات كما أدخلها أصحابها.')
+      + anchor('server-catalog','تصفّح الإعلانات','primary') + '</section>');
     const selected = marketFilters;
     const rows = ui().all().filter(item => (!selected.city || selected.city === item.city) &&
       (!selected.type || selected.type === item.type) && selected.purpose === item.purpose);
@@ -163,18 +170,18 @@
     return page(`<div class="web-page-section">
       <section class="web-surface"><h2>الإعلانات المنشورة</h2>${window.AqerLive.comparison()}
         <div class="web-actions">${anchor('server-catalog','تصفّح الإعلانات المنشورة','primary')}</div></section>
-      <section class="web-surface"><h2>كتالوج المعاينة</h2>
+      ${previewEnabled() ? `<section class="web-surface"><h2>كتالوج المعاينة</h2>
         ${rows.length ? `<div class="web-rows">${rows.map(window.AqerExplore.listingLink).join('')}</div>` : '<p>اختر عقارين من بطاقاتهما، ثم افتح جدول المقارنة.</p>'}
         <div class="web-actions"><button type="button" class="primary" data-open-compare ${rows.length < 2 ? 'disabled' : ''}>افتح جدول المقارنة</button>
         ${anchor('search', 'تصفّح كتالوج المعاينة', 'secondary')}</div>
-      </section></div>`);
+      </section>` : ''}</div>`, 'المقارنة محفوظة في هذا المتصفح من إعلانات سبق فتحها؛ افتح الإعلان للتحقق من أحدث تفاصيله.');
   }
 
   const information = {
     about: ['عقار اليمن', 'موقع عربي لتصفّح العقارات والمشاريع والدلالين في اليمن، مبني على اتجاه وتصميم تجربة عقار اليمن.', 'يمكنك البحث، وتصفح الخريطة، ومراجعة التفاصيل والمفضلة على الهاتف أو الكمبيوتر.'],
     faq: ['الأسئلة الشائعة'],
-    privacy: ['الخصوصية والبيانات', 'يحفظ المتصفح خيارات المظهر والبحوث والمفضلة والمسودات الموسومة بالمعاينة. تحفظ جلسة الحساب أثناء فتح الصفحة فقط.', 'ترسل الصفحات المرتبطة بالحساب بيانات النماذج ومرفقاتها إلى خادم اختبار عقار اليمن. يطلب البحث بالقرب منك إذن موقع الجهاز عند تشغيله.'],
-    'site-use': ['استخدام المعاينة', 'الصفحات الموسومة بالمعاينة تعرض أمثلة وتحفظ التعديلات محليًا. تعرض صفحات الحساب السجلات المتاحة في خادم الاختبار حسب الصلاحية.', 'مؤشرات الأسعار مبنية على كتالوج المعاينة.'],
+    privacy: ['الخصوصية والبيانات', 'يحفظ المتصفح خيارات المظهر وسجل المشاهدة والمقارنة وروابط البحوث المحلية القديمة. البحوث المحفوظة في حسابك والمفضلة والرسائل والمسودات تأتي من الخادم. جلسة الحساب الحالية أثناء فتح الصفحة فقط.', 'ترسل الصفحات المرتبطة بالحساب بيانات النماذج ومرفقاتها إلى خادم عقار اليمن وفق الصلاحيات. يطلب البحث بالقرب منك إذن موقع الجهاز عند تشغيله.'],
+    'site-use': ['استخدام الموقع', 'تعرض صفحات السوق إعلانات الخادم المنشورة، وتعرض صفحات الحساب السجلات المسموحة لحسابك. لا تحل بيانات المعاينة محل نتائج الخادم عند تعذر الاتصال.', 'المعاينة القديمة مخصصة لاختبار التصميم محليًا وتحتاج تفعيلًا صريحًا. مؤشرات الأسعار وتقدير القيمة غير متاحين في الموقع.'],
     contact: ['تواصل معنا', 'افتح مركز المساعدة للاطّلاع على الأسئلة أو إرسال طلب عبر حسابك في خادم الاختبار.'],
     'become-broker': ['الدلال أو المكتب العقاري', 'يوضح الدليل كيف يظهر الملف العام للدلال ومناطق العمل والعقارات المختارة. التحقق من الهوية المهنية يتم عبر التطبيق.', 'تستطيع هنا تصفّح ملفات الدلالين وتجهيز مسودات الإعلان.'],
   };

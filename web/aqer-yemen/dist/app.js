@@ -11,6 +11,8 @@
   const live = window.AqerLive;
   const auth = window.AqerAuth;
   const platform = window.AqerPlatform;
+  const previewEnabled = () => workspace.previewEnabled();
+  const connectedRoute = view => workspace.connectedRoute(view);
   const categories = [['شقق', 'apartment'], ['منازل', 'house'], ['فلل', 'villa'], ['عمائر', 'building'],
     ['أراضٍ', 'land'], ['محلات', 'shop'], ['مكاتب', 'office'], ['مزارع', 'farm']];
   const cities = ['أمانة العاصمة', 'صنعاء', 'عدن', 'تعز', 'حضرموت', 'إب', 'الحديدة', 'مأرب', 'لحج', 'ذمار',
@@ -42,7 +44,9 @@
   };
 
   const savedKey = 'aqer.saved.1', compareKey = 'aqer.compare.1', recentKey = 'aqer.recent.1';
-  let saves = readIds(savedKey), compareIds = readIds(compareKey).slice(0, 2), recentIds = readIds(recentKey);
+  let saves = previewEnabled() ? readIds(savedKey) : [],
+    compareIds = previewEnabled() ? readIds(compareKey).slice(0, 2) : [],
+    recentIds = previewEnabled() ? readIds(recentKey) : [];
   let homeCity = read('aqer.location', 'صنعاء');
   if (!cities.includes(homeCity)) homeCity = 'صنعاء';
   let categoryPurpose = 'إيجار', categoryType = '';
@@ -136,6 +140,7 @@
   }
 
   function toggleSaved(id) {
+    if (!previewEnabled()) return false;
     if (!hasListing(id)) return false;
     const already = saves.includes(id);
     saves = already ? saves.filter(value => value !== id) : [...saves, id];
@@ -148,6 +153,7 @@
   }
 
   function toggleCompare(id) {
+    if (!previewEnabled()) return false;
     if (!hasListing(id)) return false;
     const already = compareIds.includes(id);
     if (!already && compareIds.length === 2) {
@@ -163,6 +169,7 @@
   }
 
   function detail(id, updateUrl = true) {
+    if (!previewEnabled()) { go('server-catalog'); return; }
     const item = listings.find(row => row.id === id);
     if (!item) return;
     if (updateUrl) rememberDetail('property', id);
@@ -178,6 +185,7 @@
   }
 
   function showBroker(id) {
+    if (!previewEnabled()) { go('live-brokers'); return; }
     const profile = window.AqerAndroidBrokers.detail(id);
     if (profile) open('ملف الدلال', profile, { wide: true, screen: true });
   }
@@ -185,9 +193,9 @@
   window.aqUI = {
     open, close, icon, esc, toast, refresh: render, price: item => number.format(item.price), detail,
     isSaved: id => saves.includes(id), toggleSaved, toggleCompare,
-    compared: () => rowsFor(compareIds),
-    all: () => listings, title: view => views[view], select: selectLabel, cities, cityOptions, typeOptions,
-    view: () => currentView, authNavigation, catalogAddress,
+    compared: () => previewEnabled() ? rowsFor(compareIds) : [],
+    all: () => previewEnabled() ? listings : [], title: view => views[view], select: selectLabel, cities, cityOptions, typeOptions,
+    view: () => currentView, homeCity: () => homeCity, authNavigation, catalogAddress,
     openWebRoute: path => documentRoutes.test(path) ? openDocument(path) : go(path),
     goBack,
   };
@@ -225,6 +233,14 @@
   }
 
   function modelHome() {
+    byId('header-city').textContent = homeCity;
+    if (!previewEnabled()) {
+      byId('home-feed').innerHTML = '<section class="web-page-section"><h2>تصفّح عقار اليمن</h2><div class="web-actions">'
+        + web.anchor('categories','الأقسام','secondary') + web.anchor('live-projects','المشاريع المنشورة','secondary')
+        + web.anchor('live-brokers','دليل الدلالين والمكاتب','secondary') + web.anchor('recent','شوهد مؤخرًا','secondary')
+        + '</div></section>';
+      return;
+    }
     const regional = matching({ city: homeCity });
     const recent = rowsFor(recentIds).slice(0, 6);
     const options = { savedIds: saves, compareIds };
@@ -252,7 +268,7 @@
     const row = (action, label, glyph, note = '') => '<button class="account-link" ' + action + '>'
       + icon(glyph, 20) + '<span>' + label + '</span>' + note + icon('chevron-left', 17) + '</button>';
     return '<div class="account-banner"><h1>حسابي</h1></div><div class="account-content"><div class="account-welcome">'
-      + '<div class="account-avatar">' + art('account', 30) + '</div><div><h2>حسابي</h2><p>يمكنك الدخول بحساب عقار اليمن، وتجربة القوائم والرسائل المحفوظة في هذا المتصفح.</p></div></div>'
+      + '<div class="account-avatar">' + art('account', 30) + '</div><div><h2>حسابي</h2><p>ادخل بحساب عقار اليمن للوصول إلى إعلاناتك ومفضلتك ورسائلك وإشعاراتك.</p></div></div>'
       + auth.accountCard()
       + (window.AqerAdmin?.entry() ? '<div class="web-actions admin-entry">' + window.AqerAdmin.entry() + '</div>' : '')
       + '<section class="account-links"><h2>تصفّح العقارات</h2>'
@@ -270,6 +286,7 @@
       + row('data-view="notifications"', 'الإشعارات', 'inbox') + row('data-view="messages"', 'الرسائل', 'chat')
       + row('data-view="notification-preferences"', 'تفضيلات الإشعارات', 'inbox')
       + row('data-view="services"', 'الخدمات العقارية', 'grid') + row('data-view="my-listings"', 'إعلاناتي ومسوداتي', 'edit')
+      + row('data-view="account-drafts"', 'مسودات العقارات', 'edit')
       + row('data-view="support"', 'مركز المساعدة', 'inbox') + row('data-view="directory"', 'كل صفحات الموقع', 'menu')
       + row('data-view="work-center"', 'المدفوعات ومساحات العمل', 'grid')
       + '</section></div>';
@@ -298,9 +315,18 @@
   }
 
   function categoriesView() {
+    if (!previewEnabled()) {
+      const selected = live.filters();
+      categoryPurpose = selected.purpose === 'sale' ? 'بيع' : selected.purpose === 'rent' ? 'إيجار' : '';
+      categoryType = selected.types?.length ? '__multiple__' : categories.find(([,type]) => type === selected.type)?.[0] ?? '';
+    }
     const purposes = [['إيجار', 'للإيجار', 'key'], ['بيع', 'للبيع', 'tag']];
     const pair = purposes.map(([purpose, label, glyph]) => '<button class="purpose-button" data-purpose="'
       + purpose + '" aria-pressed="' + (purpose === categoryPurpose) + '">' + icon(glyph, 20) + label + '</button>').join('');
+    if (!previewEnabled()) {
+      return '<div class="purpose-row">' + pair + '</div><div class="type-rail" role="group" aria-label="أنواع العقارات">'
+        + typeRow(categoryType) + '</div>' + live.listPage();
+    }
     const rows = matching({ ...categoryFilters, purpose: categoryPurpose, type: categoryType });
     const title = categoryType || (categoryPurpose === 'إيجار' ? 'عقارات للإيجار' : 'عقارات للبيع');
     return '<div class="purpose-row">' + pair + '</div><div class="type-rail" role="group" aria-label="أنواع العقارات">'
@@ -373,6 +399,8 @@
     if (currentView === 'projects') return '<div class="web-actions platform-entry">' + web.anchor('live-projects','المشاريع المنشورة','primary') + '</div>' + projectsView();
     if (currentView === 'brokers') return '<div class="web-actions platform-entry">' + web.anchor('live-brokers','افتح دليل الدلالين من خادم الاختبار','primary') + '</div>' + brokersView();
     if (currentView === 'saved' || currentView === 'recent') {
+      if (!previewEnabled()) return live.collection(currentView)
+        || empty('لا توجد عقارات شوهدت مؤخرًا', 'تظهر العقارات هنا بعد فتح تفاصيل الإعلانات المنشورة.');
       const items = currentView === 'saved' ? saves : recentIds;
       const remote = live.collection(currentView);
       const link = currentView === 'saved' ? '<div class="web-actions platform-links">' + web.anchor('favorites-account','مفضلة الحساب','secondary') + '</div>' : '';
@@ -398,11 +426,12 @@
       receivables: ['account-dues','الحساب المالي'],
     };
     const supplemental = platform.render(currentView) ?? web.render(currentView) ?? workspace.render(currentView);
-    const option = supplementLinks[currentView];
+    const option = previewEnabled() ? supplementLinks[currentView] : null;
     if (supplemental !== null && option) {
       return '<div class="web-actions platform-links platform-entry">' + web.anchor(...option,'primary') + '</div>' + supplemental;
     }
     if (supplemental !== null) return supplemental;
+    if (!previewEnabled()) return unavailablePage();
     const rows = matching({ city: homeCity });
     return summary(currentView === 'spotlight' ? rows.filter((_, i) => i % 2 === 0) : rows, '');
   }
@@ -419,7 +448,7 @@
   }
 
   function catalogAddress() {
-    if (currentView === 'server-catalog') address(live.catalogRoute());
+    if (currentView === 'server-catalog' || (!previewEnabled() && currentView === 'categories')) address(live.catalogRoute());
   }
 
   function render() {
@@ -428,7 +457,7 @@
     const home = currentView === 'home';
     const inAdmin = platform.isAdmin(currentView === 'web-document' ? documentRoute : currentView);
     document.body.classList.toggle('admin-open', inAdmin);
-    const showTabs = menu.includes(currentView);
+    const showTabs = menu.some(view => connectedRoute(view) === currentView);
     const boxed = !home && currentView !== 'account';
     byId('home-bar').hidden = byId('home').hidden = !home;
     byId('sub-bar').hidden = !boxed || inAdmin;
@@ -438,8 +467,7 @@
     document.title = home ? 'عقار اليمن' : title + ' · عقار اليمن';
     authNavigation();
     byId('desktop-city').textContent = homeCity;
-    byId('demo-note').hidden = currentView === 'server-catalog' || Object.hasOwn(auth.views,currentView) ||
-      Object.hasOwn(platform.views,currentView) || (currentView === 'web-document' && /^(live-property|platform)\//.test(documentRoute));
+    byId('demo-note').hidden = !previewEnabled();
     byId('other-view').hidden = home;
     byId('bottom-nav').hidden = !showTabs || inAdmin;
     document.body.classList.toggle('standalone', !showTabs);
@@ -448,13 +476,13 @@
       messages: ['chat', 'chat_active'], account: ['account', 'account'] };
     document.querySelectorAll('.nav-inner a').forEach(link => {
       const view = link.dataset.view;
-      const isActive = view === currentView;
+      const isActive = connectedRoute(view) === currentView;
       if (isActive) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
       link.querySelector('i').style.setProperty('--art', 'url(assets/android/' + navItems[view][Number(isActive)] + '.svg)');
     });
     document.querySelectorAll('.desktop-navigation a[data-view]').forEach(link => {
-      if (link.dataset.view === currentView) link.setAttribute('aria-current', 'page');
+      if (connectedRoute(link.dataset.view) === currentView) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     });
     if (home) {
@@ -462,16 +490,27 @@
       modelHome();
     }
     else byId('other-view').innerHTML = otherView();
-    if (currentView === 'map') explore.mountMap(matching(mapCriteria));
+    if (previewEnabled() && currentView === 'map') explore.mountMap(matching(mapCriteria));
     live.mount();
     platform.mount();
-    byId('comparison-tray').hidden = compareIds.length === 0;
+    byId('comparison-tray').hidden = !previewEnabled() || compareIds.length === 0;
     byId('compare-button').textContent = compareIds.length === 2 ? 'قارن العقارين (٢/٢)' : 'اختر العقار الثاني (١/٢)';
     byId('compare-button').disabled = compareIds.length < 2;
   }
 
   function go(view, push = true) {
     const requested = view;
+    if (!previewEnabled()) {
+      view = connectedRoute(view);
+      if (['search','latest','spotlight'].includes(view)) {
+        live.applyFilters(view === 'search' ? connectedFilters(criteria) : {governorate:homeCity,sort:'latest'});
+        live.applyMode('grid'); view = 'server-catalog';
+      } else if (view === 'map') {
+        live.applyFilters(connectedFilters(mapCriteria)); live.applyMode('map'); view = 'server-catalog';
+      } else if (view === 'categories' && currentView !== 'categories') {
+        live.applyFilters(connectedFilters({...categoryFilters,purpose:categoryPurpose,type:categoryType}));
+      }
+    }
     if (view === 'admin' || view === 'admin-live') view = window.AqerAdmin.initial();
     if (view === 'support-workspace') view = 'admin-support';
     if (!Object.hasOwn(views, view)) view = 'not-found';
@@ -486,6 +525,17 @@
     render();
     window.scrollTo(0, 0);
     byId('main').focus({ preventScroll: true });
+  }
+
+  function connectedFilters(selection) {
+    return {
+      search:selection.query ?? '',governorate:selection.city ?? '',
+      type:categories.find(([label]) => label === selection.type)?.[1] ?? '',
+      purpose:selection.purpose === 'بيع' ? 'sale' : selection.purpose === 'إيجار' ? 'rent' : '',
+      min_price:String(selection.min ?? ''),max_price:String(selection.max ?? ''),
+      min_bedrooms:String(selection.beds ?? ''),
+      sort:selection.sort === 'price-asc' ? 'price_asc' : selection.sort === 'price-desc' ? 'price_desc' : 'latest',
+    };
   }
 
   function unavailablePage() {
@@ -591,12 +641,42 @@
     open('بحث ذكي', '<form id="smart-form" class="form-stack"><label>صف العقار اللي تبحث عنه بكلماتك'
       + '<input id="smart-text" required placeholder="مثال، شقة للبيع في صنعاء"></label><div class="suggestions">'
       + hints.map((hint,i) => '<button class="chip" type="button" data-hint="' + i + '">' + hint + '</button>').join('')
-      + '</div><button class="primary" type="submit">تنفيذ</button></form>', {screen:true});
+      + '</div><p class="web-status" data-smart-status role="status" aria-live="polite"></p>'
+      + '<button class="primary" type="submit">تنفيذ</button></form>', {screen:true});
     const form = byId('smart-form');
     form.onclick = e => {
       const button = e.target.closest('[data-hint]');
       if (button) byId('smart-text').value = hints[button.dataset.hint];
     };
+    if (!previewEnabled()) {
+      let revision = 0, pending = false;
+      form.onsubmit = async e => {
+        e.preventDefault();
+        if (pending) return;
+        const input = form.querySelector('#smart-text');
+        const text = input.value.trim();
+        if (!text) return;
+        const status = form.querySelector('[data-smart-status]');
+        const submit = form.querySelector('[type=submit]');
+        const requestRevision = ++revision;
+        pending = true; submit.disabled = true; input.readOnly = true;
+        status.textContent = 'جارٍ فهم شروط البحث…';
+        try {
+          const filters = await live.refineSearch(text,requestRevision);
+          if (!form.isConnected || !dialog.open || byId('smart-form') !== form) return;
+          live.applyFilters(filters); live.applyMode('grid'); go('server-catalog');
+        } catch (error) {
+          if (!form.isConnected || !dialog.open || byId('smart-form') !== form) return;
+          status.textContent = error.inputMessage || (error.status === 429 ? window.AqerApi.retryMessage(error)
+            : error.status === 422 ? window.AqerApi.validationText(error) || 'راجع وصف العقار وحاول مرة أخرى.'
+            : 'تعذّر إكمال البحث الذكي الآن. احتفظنا بوصفك؛ أعد المحاولة أو استخدم البحث والفلاتر.');
+        } finally {
+          pending = false;
+          if (form.isConnected) { submit.disabled = false; input.readOnly = false; }
+        }
+      };
+      return;
+    }
     form.onsubmit = e => {
       e.preventDefault();
       const text = normalize(byId('smart-text').value);
@@ -618,6 +698,10 @@
   }
 
   function openMap(listingId) {
+    if (!previewEnabled()) {
+      if (!['server-catalog','categories'].includes(currentView)) live.applyFilters({governorate:homeCity});
+      live.applyMode('map'); go('server-catalog'); return;
+    }
     const listing = listings.find(item => item.id === listingId);
     if (listing) mapCriteria = { ...defaultCriteria, city: listing.city, query: listing.title };
     else if (currentView === 'search') mapCriteria = { ...criteria };
@@ -630,6 +714,13 @@
     if (live.restoreRoute(hash)) {
       go('server-catalog', false);
     } else if (panelRoute.test(hash)) {
+      if (!previewEnabled()) {
+        go('not-found',false);
+        byId('other-view').innerHTML = web.page(web.notice('هذا رابط من المعاينة المحلية القديمة، وليس معرّف إعلان أو حساب منشور.')
+          + '<div class="web-actions">' + web.anchor('server-catalog','تصفح الإعلانات المنشورة','primary')
+          + web.anchor('live-projects','المشاريع','secondary') + web.anchor('live-brokers','دليل الدلالين','secondary') + '</div>');
+        return;
+      }
       const separator = hash.indexOf('/');
       const kind = hash.slice(0, separator), id = hash.slice(separator + 1);
       const valid = kind === 'property' ? hasListing(id) : kind === 'project' ? explore.hasProject(id)
@@ -668,7 +759,10 @@
       if (kind === 'record' && Object.hasOwn(views, reference)) return reference;
       return { guide: 'guides', 'live-property': 'server-catalog', thread: 'messages', 'thread-info': 'messages' }[kind] || 'directory';
     }
-    if (platform.parent(currentView)) return platform.parent(currentView);
+    if (platform.parent(currentView)) {
+      const target = connectedRoute(platform.parent(currentView));
+      return target === currentView ? 'account' : target;
+    }
     return ['saved', 'recent', 'login', 'profile'].includes(currentView) ? 'account' : 'home';
   }
 
@@ -695,6 +789,7 @@
     if (!webAction && !['search-form', 'map-filters', 'project-filters', 'broker-filters'].includes(form.id)) return;
     event.preventDefault();
     const values = Object.fromEntries(new FormData(form));
+    if (webAction === 'live-search') values.types = new FormData(form).getAll('types');
     if (webAction) {
       const result = auth.submit(webAction, values) || platform.submit(webAction, form) || live.submit(webAction, values)
         || workspace.submit(webAction, values) || web.submit(webAction, values);
@@ -719,6 +814,7 @@
     render();
   });
   document.addEventListener('change', event => {
+    if (live.changeFilter(event.target)) return;
     if (!event.target.matches('[data-results-sort]')) return;
     const filters = currentView === 'categories' ? categoryFilters : criteria;
     filters.sort = event.target.value;
@@ -754,16 +850,23 @@
     if (data.searchCity) { e.preventDefault(); criteria = { ...defaultCriteria, city: data.searchCity }; go('search'); return; }
     if (data.view) { e.preventDefault(); go(data.view); return; }
     if (data.detail) { e.preventDefault(); detail(data.detail); return; }
-    if (data.project) { e.preventDefault(); rememberDetail('project', data.project); explore.showProject(data.project); return; }
+    if (data.project) { e.preventDefault(); if (!previewEnabled()) { go('live-projects'); return; } rememberDetail('project', data.project); explore.showProject(data.project); return; }
     if (data.save) { toggleSaved(data.save); return; }
     if (data.compare) { toggleCompare(data.compare); return; }
     if ('type' in data) {
       categoryType = data.type;
+      if (!previewEnabled()) {
+        live.applySelection({type:categories.find(([label]) => label === categoryType)?.[1] ?? ''});
+      }
       page = 1;
       render();
       return;
     }
-    if (data.purpose) { categoryPurpose = data.purpose; page = 1; render(); return; }
+    if (data.purpose) {
+      categoryPurpose = data.purpose;
+      if (!previewEnabled()) live.applySelection({purpose:categoryPurpose === 'بيع' ? 'sale' : 'rent'});
+      page = 1; render(); return;
+    }
     if (data.railAction === 'brokers') {
       brokerCity = homeCity;
       brokerRole = brokerQuery = '';
@@ -773,6 +876,7 @@
     if (data.railAction) { go(data.railAction); return; }
     if (data.openBroker) {
       e.preventDefault();
+      if (!previewEnabled()) { go('live-brokers'); return; }
       rememberDetail('broker', data.openBroker);
       showBroker(data.openBroker);
       return;
@@ -813,6 +917,11 @@
   window.addEventListener('popstate', route);
   window.addEventListener('hashchange', route);
   workspace.init();
+  auth.onChange?.(() => {
+    live.clearAccount();
+    dismissPanel(false);
+    render();
+  });
   if (location.hash && location.hash !== '#home') navigate(location.hash.slice(1));
   else render();
 })();

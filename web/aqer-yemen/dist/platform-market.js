@@ -7,11 +7,11 @@
   const cities = () => window.aqUI.cityOptions;
   const types = [['apartment','شقة'],['house','منزل'],['villa','فيلا'],['building','عمارة'],['floor','دور'],
     ['land','أرض'],['shop','محل'],['office','مكتب'],['farm','مزرعة']];
-  const purposes = [['sale','للبيع'],['rent','للإيجار']];
-  const currencies = [['YER','ريال يمني'],['YER_NEW','ريال يمني جديد'],['SAR','ريال سعودي'],['USD','دولار أمريكي']];
   const select = (title,name,choices,value='') => window.aqUI.select(title,name,choices,value);
   const catalog = 'server-catalog';
   let listingMap;
+  const listingEditorSnapshots = new WeakMap();
+  const uncertainSave = 'تعذّر تأكيد حفظ المسودة. بياناتك وصورك ما زالت في النموذج. راجع إعلانات حسابك قبل إعادة الحفظ.';
   const listingLink = record => {
     const key = id(record.id);
     return key ? `<a class="web-row" href="#live-property/${key}" data-web-detail="live-property/${key}">
@@ -88,7 +88,7 @@
     async show(ctx) {
       const result = await ctx.api('/favorites');
       const items = list(result,['favorites','items','properties']).map(item=>item.property ?? item);
-      return surface('المفضلة المرتبطة بحسابك',platformListings(items) + links([catalog,'تصفّح الإعلانات'],['saved','مفضلة المتصفح']));
+      return surface('المفضلة المرتبطة بحسابك',platformListings(items) + links([catalog,'تصفّح الإعلانات'],['account','حسابي']));
     },
   });
 
@@ -165,136 +165,267 @@
     });
   }
 
-  const directions = [['','اختر الواجهة'],['north','شمالية'],['south','جنوبية'],['east','شرقية'],['west','غربية'],
-    ['northeast','شمالية شرقية'],['northwest','شمالية غربية'],['southeast','جنوبية شرقية'],['southwest','جنوبية غربية'],['multiple','أكثر من واجهة']];
-  const dimensions = [
-    ['bedrooms','غرف النوم'],['bathrooms','الحمامات'],['floor_number','رقم الدور'],
-    ['unit_number','رقم الوحدة'],['building_reference','معرّف المبنى'],['floors_count','عدد الأدوار'],
-    ['shop_openings','عدد فتحات المحل'],['monthly_rent','الإيجار الشهري'],['rental_term_months','مدة الإيجار بالأشهر'],
-    ['advance_months','الأشهر المدفوعة مقدمًا'],
-  ];
-  function listingFields(draft, editing) {
-    const v = key => draft[key] ?? '';
+  const schema = window.AqerListingSchema;
+  const sai = window.AqerListingSai;
+  const editorContexts = new WeakMap();
+  const publicationStates = new WeakMap();
+
+  function editorValues(editor) {
+    const values = new FormData();
+    for (const control of Array.from(editor.elements)) {
+      if (!control.name || control.type === 'file' || ['submit','button'].includes(control.type)) continue;
+      if (control.type === 'checkbox') { if (control.checked) values.append(control.name,'1'); }
+      else values.append(control.name,control.value);
+    }
+    return values;
+  }
+
+  function listingField(key, values, draft, editing, original = draft) {
+    const meta = schema.metadata[key], value = values[key];
+    let choices = schema.options[key];
+    if (key === 'type' && editing && draft.type === 'floor') choices = [...choices,['floor','دور (إعلان سابق)']];
+    if (key === 'currency' && editing && value && !choices.some(([choice]) => choice === value)) choices = [...choices,[value,value+' (العملة المسجلة)']];
+    if (meta.boolean) choices = [['1','نعم'],['0','لا']];
+    if (key === 'floor_number') {
+      const maximum = values.type === 'apartment' ? 7 : 50;
+      choices = Array.from({length:maximum+1},(_,index)=>[String(index),index === 0 ? 'الأرضي' : String(index)]);
+      if (value && !choices.some(([choice])=>choice === value)) choices.push([value,value+' (الدور المسجل)']);
+    }
+    let markup = choices ? select(meta.label,key,key === 'address_mode' ? choices : [['','اختر'],...choices],value)
+      : field(meta.label,key,{value,max:meta.max ?? 24,type:['contact_phone','contact_whatsapp'].includes(key) ? 'tel' : 'text',
+        inputmode:meta.number && meta.number !== 'phone' ? ['integer','floor'].includes(meta.number) ? 'numeric' : 'decimal' : ''});
+    if (key === 'monthly_rent' && editing && original.purpose === 'rent' && original.monthly_rent == null) markup=markup.replace('<input ','<input readonly ');
+    if (key === 'address' && values.address_mode === 'structured') markup=markup.replace('<input ','<input readonly ');
+    return `<div data-listing-field="${key}"${schema.visible(key,values) ? '' : ' hidden'}>${markup}</div>`;
+  }
+
+  function listingFields(draft, editing, original = draft) {
+    const values = schema.initial(draft,editing);
+    const fields = keys => keys.map(key=>listingField(key,values,draft,editing,original)).join('');
     return '<div class="platform-listing-fields">'
-      + field('عنوان الإعلان','title',{value:v('title'),required:true,max:160})
-      + select('نوع العقار','type',types,v('type'))
-      + select('الغرض','purpose',purposes,v('purpose'))
-      + select('المحافظة','governorate',cities(),v('governorate'))
-      + field('الحي أو المديرية','district',{value:v('district'),max:120})
-      + field('العنوان','address',{value:v('address'),required:true,max:250})
-      + field('السعر','price',{value:v('price'),inputmode:'decimal',required:true,max:14})
-      + select('العملة','currency',currencies,v('currency'))
-      + field('المساحة بالمتر المربع','area_value',{value:v('area_value') || v('area_m2'),inputmode:'decimal',max:10})
-      + field('خط العرض','latitude',{value:v('latitude'),inputmode:'decimal',required:!editing,max:14})
-      + field('خط الطول','longitude',{value:v('longitude'),inputmode:'decimal',required:!editing,max:14})
-      + '</div>' + p.paragraph('وصف العقار','description',5000,v('description'))
+      + fields(['title','type','purpose','governorate','address','price','monthly_rent','currency','area_value','area_unit','latitude','longitude'])
+      + '</div><p class="web-meta">اختر وحدة المساحة مع قيمتها. يبقى الموقع المحدد على الخريطة مرجع موقع الإعلان.</p>'
+      + '<details class="platform-disclosure" data-editor-address><summary>تفاصيل العنوان وطريقة كتابته</summary>'
+      + '<p class="web-meta">في نمط النص الكامل يُحفظ العنوان كله في تفاصيل الشارع، مع بقاء الجغرافيا التي أدخلتها. لا نستنتج المحافظة أو المدينة من النص. في النمط المفصل تعدّل الحقول التالية ويُحدّث العنوان الكامل منها.</p>'
+      + fields(['address_mode'])+'<div class="platform-listing-fields">'+fields(schema.addressKeys.filter(key=>key !== 'governorate'))+'</div></details>'
+      + (editing && original.purpose === 'rent' && original.monthly_rent == null
+        ? web.notice('لم يُعد الخادم قيمة الإيجار الشهري للعقار. تبقى أي قيمة مستعادة في مسودة الحساب فقط؛ تُحفظ التعديلات الأخرى دون تغيير مبلغ العقار. يتوقف تعديل المبلغ وإرسال الإعلان حتى اكتمال بيانات الخادم.') : '')
+      + `<label>وصف العقار<textarea name="description" maxlength="5000" rows="4">${esc(values.description)}</textarea></label>`
       + '<details class="platform-disclosure" data-editor-map><summary>اختر الموقع وحدود الأرض على الخريطة</summary>'
       + '<p class="web-meta">اضغط على الخريطة لتثبيت الموقع. لرسم الحدود، اختر وضع الحدود ثم أضف ثلاث زوايا على الأقل.</p>'
       + '<div class="web-actions"><button type="button" class="secondary" data-map-boundary>ابدأ رسم الحدود</button>'
       + '<button type="button" class="secondary" data-map-clear>امسح الحدود</button></div>'
       + '<p role="status" data-map-message></p><div class="platform-pin-map" data-pin-map aria-label="تحديد موقع العقار"></div></details>'
-      + `<input type="hidden" name="land_boundary_geojson" value="${esc(draft.land_boundary_geojson && typeof draft.land_boundary_geojson === 'object'
-        ? JSON.stringify(draft.land_boundary_geojson) : v('land_boundary_geojson'))}">`
+      + `<input type="hidden" name="land_boundary_geojson" value="${esc(values.land_boundary_geojson)}">`
+      + `<input type="hidden" name="unit_occupies_entire_floor" value="${esc(values.unit_occupies_entire_floor)}">`
       + '<details class="platform-disclosure" open><summary>مواصفات العقار والملكية</summary><div class="platform-listing-fields">'
-      + select('نوع الملكية','tenure_type',[['','اختر الملكية'],['freehold','حر'],['waqf','وقف']],v('tenure_type'))
-      + select('واجهة المبنى أو الأرض','building_facade',directions,v('building_facade'))
-      + select('موقف سيارة','has_parking',[['','اختر'],['1','متوفر'],['0','غير متوفر']],v('has_parking') === '' ? '' : v('has_parking') ? '1' : '0')
-      + dimensions.map(([key,title]) => field(title,key,{value:v(key),max:64})).join('')
-      + field('عدد الوحدات لكل دور بالترتيب','units_per_floor',{value:Array.isArray(draft.units_per_floor) ? draft.units_per_floor.join(', ') : '',max:250})
-      + field('هاتف التواصل','contact_phone',{value:v('contact_phone'),type:'tel',max:32})
-      + '</div></details>'
+      + fields(['tenure_type','building_facade','has_parking','parking_spaces','bedrooms','bathrooms','floor_number','unit_number','building_reference',
+        'floors_count','units_per_floor','shop_openings','section_elevator','has_separate_majlis','has_majlis_bathroom','has_yard','land_use','street_width_m',
+        'office_rooms','farm_water_source','farm_crop_type','contact_phone','contact_whatsapp',
+        'ownership_document_type','document_owner_name','owner_relationship_type','owner_relationship_note'])
+      + '</div>' + (values.unit_occupies_entire_floor === '1' ? '<p class="web-meta">نطاق الدور محفوظ كما سُجل في الإعلان السابق.</p>' : '') + '</details>'
+      + `<details class="platform-disclosure" data-listing-rental${values.purpose === 'rent' ? ' open' : ' hidden'}><summary>شروط الإيجار</summary><div class="platform-listing-fields">`
+      + fields(['rental_term_months','advance_months','rental_guarantor','rental_deposit','rental_special_0','rental_special_1','rental_special_2','rental_special_3'])
+      + '</div><p class="web-meta">الشروط الفارغة غير مختارة. يمكن إزالة شرط اختياري بإفراغه.</p></details>'
       + '<label>صور العقار<input name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>'
       + '<label>مستندات العقار عند الحاجة<input name="proof_documents" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>'
       + (editing ? '<label class="platform-toggle"><input type="checkbox" name="replace_images">استبدل الصور الحالية بالصور المختارة</label>' : '');
   }
 
-  async function saveListing(ctx, input) {
-    const editor = ctx.root.querySelector('[data-web-form="platform:listing-save"]');
-    editor.querySelectorAll('[aria-invalid="true"]').forEach(control => control.removeAttribute('aria-invalid'));
-    const upload = new FormData();
-    const required = ['title','type','purpose','governorate','address','price','currency','description'];
-    for (const key of [...required,'district','area_value','latitude','longitude','tenure_type','has_parking','building_facade',
-      'contact_phone',...dimensions.map(([name]) => name)]) {
-      const original = plain(input,key);
-      const value = ['price','area_value','latitude','longitude','contact_phone',...dimensions.map(([name]) => name)].includes(key)
-        ? p.digits(original) : original;
-      if (required.includes(key) && !value) throw p.valueError('أكمل الحقول المطلوبة، بما فيها المحافظة.');
-      if (value) upload.append(key,value);
+  function renderEditor(ctx, draft = {}, editing = false, options = {}) {
+    // An account draft may overlay unsaved fields on an existing property.
+    // Compare to the API property, not the restored editor values, on promotion.
+    const original = JSON.parse(JSON.stringify(editing && options.original ? options.original : draft));
+    const displayed = JSON.parse(JSON.stringify(draft));
+    listingEditorSnapshots.set(ctx.root,{original,displayed,editing,propertyId:editing ? id(draft.id) : '',options:{title:options.title}});
+    if (editing && !id(draft.id)) return surface(options.title || 'تعديل الإعلان',web.notice('تعذّر تحديد الإعلان. أعد فتحه من إعلانات حسابك.'));
+    if (editing && draft.can_edit === false) return surface(options.title || 'تعديل الإعلان',web.notice('هذا الإعلان غير متاح للتحرير في حالته الحالية.'));
+    return surface(options.title || (editing ? 'تعديل إعلان عقاري' : 'إضافة إعلان عقاري'),
+      (window.AqerListingDrafts?.decorate?.(ctx,displayed,editing) || '')
+      + form('listing-save',listingFields(displayed,editing,original),'احفظ بيانات الإعلان',
+        'الحفظ يحفظ بيانات الإعلان وصوره. إرسال الإعلان للمراجعة خطوة مستقلة.'));
+  }
+
+  async function afterEditor(ctx, editor = ctx.root.querySelector('[data-web-form="platform:listing-save"]')) {
+    const snapshot = listingEditorSnapshots.get(ctx.root);
+    if (!editor || !snapshot) return;
+    editorContexts.set(editor,{ctx,snapshot});
+    const sync = () => {
+      const values = schema.read(editorValues(editor),snapshot.original,snapshot.editing);
+      const address=editor.elements.namedItem('address');
+      if(address) address.readOnly=values.address_mode === 'structured';
+      const required = new Set(['title','type','purpose','address','currency',values.purpose === 'rent' ? 'monthly_rent' : 'price',
+        ...schema.required(values,snapshot.editing ? schema.version(snapshot.original) ?? 1 : 9),
+        ...(!snapshot.editing ? ['latitude','longitude'] : [])]);
+      for (const section of editor.querySelectorAll('[data-listing-field]')) {
+        const key=section.dataset.listingField, show=schema.visible(key,values);
+        section.hidden=!show;
+        for (const control of section.querySelectorAll('input,select,textarea')) {
+          control.disabled=!show || key !== 'governorate' && schema.addressKeys.includes(key) && values.address_mode === 'free';
+          control.required=show && !control.readOnly && required.has(key)
+            && (!snapshot.editing || Boolean(schema.initial(snapshot.original,true)[key]) || values.type !== snapshot.original.type || values.purpose !== snapshot.original.purpose);
+        }
+      }
+      const rental = editor.querySelector('[data-listing-rental]');
+      if (rental) rental.hidden=values.purpose !== 'rent';
+      const currency=editor.elements.namedItem('currency');
+      if (currency?.options) for (const option of currency.options) option.disabled=Boolean(option.value) && values.purpose === 'rent' && option.value !== 'YER'
+        && !(snapshot.editing && snapshot.original.purpose === 'rent' && option.value === snapshot.original.currency);
+      const areaUnit=editor.elements.namedItem('area_unit');
+      if (areaUnit?.options) for (const option of areaUnit.options) option.disabled=Boolean(option.value) && values.type === 'shop' && option.value !== 'sqm';
+    };
+    const updateAddress = event => {
+      const key=event.target.name, mode=editor.elements.namedItem('address_mode'), address=editor.elements.namedItem('address');
+      if(!mode || !address || !['address','address_mode',...schema.addressKeys].includes(key)) return;
+      if(mode.value === 'free') {
+        // The explicit geography remains intact when switching to free text.
+        const street=editor.elements.namedItem('street'); if(street) street.value=address.value;
+      } else if(key !== 'address') {
+        const values=Object.fromEntries(schema.addressKeys.map(name=>[name,editor.elements.namedItem(name)?.value || '']));
+        address.value=schema.addressCombined(values);
+      }
+      sync();
+    };
+    if (!editor.dataset.listingReady) {
+      editor.dataset.listingReady='1';
+      editor.addEventListener('input',updateAddress);
+      editor.addEventListener('change',event=>{updateAddress(event);sync();});
     }
-    if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(upload.get('price')) || Number(upload.get('price')) <= 0) {
-      throw p.valueError('أدخل سعرًا أكبر من صفر.');
+    sync();
+    await window.AqerListingDrafts?.after?.(ctx,editor);
+  }
+
+  function focusListingError(editor, error) {
+    if (!editor) return error;
+    const aliases = {fixed_sai_amount:'sai_value',broker_sai_rate_percent:'sai_value',sai_choice_basis:'sai_value',
+      platform_terms_decision:'platform_terms',rental_conditions:'rental_term_months'};
+    const invalidFields=(error.invalidFields || []).map(key=>aliases[key] || key);
+    const invalid=Array.from(editor.elements).filter(control=>invalidFields.includes(control.name));
+    const labels=[];
+    for (const control of invalid) {
+      const section=control.closest('details'); if(section) section.open=true;
+      control.setAttribute('aria-invalid','true');
+      const title=control.labels?.[0]?.firstChild?.textContent?.trim(); if(title) labels.push(title);
     }
-    const lat = upload.get('latitude'), lon = upload.get('longitude');
-    if ((!ctx.id || lat || lon) && (!lat || !lon || !Number.isFinite(Number(lat) + Number(lon))
-      || Number(lat) < -90 || Number(lat) > 90 || Number(lon) < -180 || Number(lon) > 180)) {
-      throw p.valueError('أدخل إحداثيين صحيحين لموقع العقار.');
+    invalid.find(control=>!control.disabled)?.focus();
+    const validation=window.AqerApi?.validationText(error);
+    if (validation && labels.length) error.inputMessage='راجع بيانات الإعلان في الحقول التالية. '+labels.join('، ')+'. '+validation;
+    return error;
+  }
+
+  function lockEditor(editor) {
+    const controls=Array.from(editor?.elements || []).filter(control=>!control.disabled);
+    controls.forEach(control=>{control.disabled=true;});
+    let released=false;
+    return () => { if(!released) controls.forEach(control=>{control.disabled=false;}); released=true; };
+  }
+
+  function serializeListing(ctx,input) {
+    const snapshot=listingEditorSnapshots.get(ctx.root) || {original:{},editing:false,propertyId:''};
+    let propertyInput=input;
+    // A restored account draft can know a proposed monthly amount while the
+    // owner detail API omits the actual amount. Keep the proposal in the shared
+    // checkpoint but do not reinterpret it as a financial edit of the property.
+    if(snapshot.editing && snapshot.original.purpose === 'rent' && snapshot.original.monthly_rent == null
+      && snapshot.displayed?.monthly_rent != null
+      && schema.normalize('monthly_rent',input.get('monthly_rent')) === schema.normalize('monthly_rent',snapshot.displayed.monthly_rent)) {
+      propertyInput=new FormData();
+      for(const [key,value] of input) if(key !== 'monthly_rent') propertyInput.append(key,value);
     }
-    if (!ctx.id) upload.append('listing_input_version','9');
-    upload.append('sai_policy_version','2');
-    if (upload.has('area_value')) upload.append('area_unit','sqm');
-    const boundary = plain(input,'land_boundary_geojson');
-    if (upload.get('type') === 'land' && boundary) upload.append('land_boundary_geojson',boundary);
-    const units = p.digits(plain(input,'units_per_floor')).split(/[،,\s]+/).filter(Boolean);
-    if (units.length) {
-      if (units.some(value => !/^\d{1,3}$/.test(value))) throw p.valueError('أدخل عدد الوحدات لكل دور بالأرقام.');
-      upload.append('units_per_floor',JSON.stringify(units.map(Number)));
-    }
-    const files = input.getAll('images').filter(file => file.size);
-    if (files.length > 12 || files.some(file => file.size > 8 * 1024 * 1024 || !/^image\/(jpeg|png|webp)$/.test(file.type))) {
+    const serialized=schema.serialize(propertyInput,snapshot.original,snapshot.editing);
+    const upload=new FormData();
+    for(const [key,value] of Object.entries(serialized.fields)) upload.append(key,value);
+    const files=input.getAll('images').filter(file=>file.size);
+    if(files.length>12 || files.some(file=>file.size>8*1024*1024 || !/^image\/(jpeg|png|webp)$/.test(file.type))) {
       throw p.valueError('أرفق حتى ١٢ صورة JPEG أو PNG أو WebP، بحجم يصل إلى ٨ ميغابايت للصورة.');
     }
-    for (const file of files) upload.append('images[]',file);
-    const documents = input.getAll('proof_documents').filter(file => file.size);
-    if (documents.length > 5 || documents.some(file => file.size > 10 * 1024 * 1024 || !/^image\/(jpeg|png|webp)$/.test(file.type))) {
+    for(const file of files) upload.append('images[]',file);
+    const documents=input.getAll('proof_documents').filter(file=>file.size);
+    if(documents.length>5 || documents.some(file=>file.size>10*1024*1024 || !/^image\/(jpeg|png|webp)$/.test(file.type))) {
       throw p.valueError('أرفق حتى ٥ صور للمستندات بحجم يصل إلى ١٠ ميغابايت لكل صورة.');
     }
-    for (const file of documents) upload.append('proof_documents[]',file);
-    if (input.has('replace_images') && files.length) upload.append('replace_images','1');
-    let data;
+    for(const file of documents) upload.append('proof_documents[]',file);
+    if(input.has('replace_images') && files.length) upload.append('replace_images','1');
+    return upload;
+  }
+
+  async function saveListing(ctx,input) {
+    const editor=ctx.root.querySelector('[data-web-form="platform:listing-save"]');
+    editor?.querySelectorAll('[aria-invalid="true"]').forEach(control=>control.removeAttribute('aria-invalid'));
+    const snapshot=listingEditorSnapshots.get(ctx.root);
+    if(!snapshot && ctx.id) throw p.valueError('أعد فتح الإعلان لتحميل بياناته قبل الحفظ.');
+    let data, unlock=()=>{};
     try {
-      data = await ctx.api('/properties' + (ctx.id ? '/' + ctx.id : ''),{method:'POST',body:upload});
-    } catch (error) {
-      const invalid = Array.from(editor.elements).filter(control => error.invalidFields?.includes(control.name));
-      if (!invalid.length) throw error;
-      const labels = invalid.map(control => {
-        const section = control.closest('details');
-        if (section) section.open = true;
-        control.setAttribute('aria-invalid','true');
-        return control.labels?.[0]?.firstChild?.textContent?.trim();
-      }).filter(Boolean);
-      invalid[0].focus();
-      if (!labels.length) throw error;
-      throw p.valueError('راجع بيانات الإعلان في الحقول التالية. ' + labels.join('، '));
-    }
-    const saved = id(data?.property?.id ?? data?.id ?? ctx.id);
-    return saved ? {route:'platform/listing-status/' + saved} : {message:'تم حفظ مسودة الإعلان.',reload:true};
+      let upload=serializeListing(ctx,input);
+      const prepared=await window.AqerListingDrafts?.beforeSave?.(ctx,editor,upload);
+      if(prepared === false) return null;
+      if(prepared instanceof FormData) upload=prepared;
+      if(ctx.active && !ctx.active()) return null;
+      unlock=lockEditor(editor);
+      data=await ctx.api('/properties'+(snapshot?.propertyId ? '/'+snapshot.propertyId : ''),{method:'POST',body:upload});
+    } catch(error) {
+      unlock();
+      if(error.uncertainResponse) throw p.valueError(uncertainSave);
+      throw focusListingError(editor,error);
+    } finally { unlock(); }
+    const saved=id(data?.property?.id ?? data?.id);
+    if(!saved || snapshot?.propertyId && saved !== snapshot.propertyId) throw p.valueError(uncertainSave);
+    await window.AqerListingDrafts?.saved?.(ctx,{property_id:saved,data});
+    return {route:'platform/listing-status/'+saved};
   }
 
-  function publicationBasis(property) {
-    const purpose = property?.purpose;
-    const amount = Number(purpose === 'rent' ? property.monthly_rent : property?.price);
-    const currency = property?.currency;
-    return ['sale','rent'].includes(purpose) && currencies.some(([key]) => key === currency)
-      && Number.isFinite(amount) && amount > 0 ? `${purpose}|${currency}|${amount.toFixed(2)}` : '';
+  window.AqerListingEditor=Object.freeze({render:renderEditor,after:afterEditor,serialize:serializeListing,save:saveListing,
+    read(editor) {
+      const entry=editorContexts.get(editor);
+      const values=schema.read(editorValues(editor),entry?.snapshot.original,entry?.snapshot.editing);
+      return {...values,rental_conditions:values.purpose === 'rent' ? schema.rental(values,entry?.snapshot.original) : []};
+    },
+    snapshot(root) { const data=listingEditorSnapshots.get(root); return data ? JSON.parse(JSON.stringify(data)) : null; },
+  });
+
+  function saiOptions(property,policy,mode,selected='') {
+    return [['','اختر السعي'],...sai.choices(property,policy,mode).map(option=>[option.text,
+      mode === 'fixed' ? `${option.text} ${property.currency}` : `${option.value}%`])];
   }
 
-  function publicationForm(property, policy, access) {
-    if (policy?.sai_policy_version !== 2 || !Array.isArray(policy.allowed_rate_percents) || !publicationBasis(property)) {
-      return web.notice('راجع السعر وشروط السعي قبل إرسال الإعلان.');
-    }
-    const payer = property.purpose === 'rent'
-      ? [['tenant','المستأجر'],['landlord','المؤجر']]
-      : [['buyer','المشتري'],['seller','البائع']];
-    const rates = policy.allowed_rate_percents.filter(rate => typeof rate === 'number' && rate >= 0 && rate <= 100);
-    return form('listing-submit', select('من يتحمّل السعي','sai_payer',payer,policy.payer)
-      + select('نسبة السعي','sai_rate',[['','اختر النسبة'],...rates.map(rate => [String(rate),`${rate}%`])])
-      + `<input type="hidden" name="sai_basis" value="${esc(publicationBasis(property))}">`
-      + (policy.platform_terms_message
-        ? `<label class="platform-toggle"><input name="platform_terms" type="checkbox">${esc(policy.platform_terms_message)}</label>` : '')
-      + (access.upgrade_required
-        ? '<label class="platform-toggle"><input name="upgrade" type="checkbox" required>أوافق على ترقية حسابي إلى دلال لنشر إعلان إضافي</label>' : '')
-      + '<label class="platform-toggle"><input name="confirm" type="checkbox" required>راجعت البيانات وأريد إرسال الإعلان للمراجعة</label>',
-      'أرسل للمراجعة');
+  function publicationForm(ctx,property,policy,access,envelope) {
+    const management=envelope?.sai_management, basis=sai.basis(property);
+    const valid=sai.policyValid(policy,property.purpose);
+    publicationStates.set(ctx.root,{property,policy,access,management,basis});
+    if(!valid || !basis) return web.notice(property.purpose === 'rent' && property.monthly_rent == null
+      ? 'لا يمكن تأكيد السعي قبل وصول الإيجار الشهري الصحيح من الخادم. لا نستخدم السعر المسجل بديلًا عنه.'
+      : 'تعذّر التحقق من السعر أو سياسة السعي الحالية. أعد فتح الإعلان بعد تحديث بيانات الخادم.')+button('reload-sai','أعد تحميل حالة الإعلان');
+    const confirmed=sai.confirmed(property,management,policy), chosen=confirmed ? sai.selection(management) : null;
+    const mode=chosen?.mode || 'fixed';
+    const summary=confirmed ? details([['السعي المحفوظ',management.public_display_text || (mode === 'fixed' ? chosen.text+' '+property.currency : chosen.value+'%')],
+      ['من يتحمل السعي',management.payer_label || management.payer]])
+      + '<p class="web-meta">تبقى شروط السعي المحفوظة كما هي عند إرسال الإعلان دون تغيير اختيارها.</p>'
+      : web.notice(management?.configured ? 'تغير أساس السعي أو كانت الشروط من إصدار سابق. اختر السعي للسعر والعملة الحاليين.' : 'اختر نوع السعي وقيمته للسعر والعملة الحاليين.');
+    return summary+form('listing-submit',select('نوع السعي','sai_amount_type',[['fixed','مبلغ ثابت'],['percentage','نسبة مئوية']],mode)
+      + select('قيمة السعي','sai_value',saiOptions(property,policy,mode),chosen?.text || '')
+      + `<input type="hidden" name="sai_basis" value="${esc(basis.signature)}">`
+      + `<p class="web-meta" data-sai-payer>عند اختيار شروط جديدة يتحمل السعي ${esc(policy.payer_label || (policy.payer === 'tenant' ? 'المستأجر' : 'المشتري'))}.</p>`
+      + `<label class="platform-toggle" data-sai-terms${confirmed && sai.reusable(property,management,policy,mode,chosen.text) ? ' hidden' : ''}><input name="platform_terms" type="checkbox">${esc(policy.platform_terms_message || 'أوافق على شروط نسبة التطبيق')}</label>`
+      + (access?.upgrade_required ? '<label class="platform-toggle"><input name="upgrade" type="checkbox" required>أوافق على ترقية حسابي إلى دلال لنشر إعلان إضافي</label>' : '')
+      + '<label class="platform-toggle"><input name="confirm" type="checkbox" required>راجعت البيانات وأريد إرسال الإعلان للمراجعة</label>','أرسل للمراجعة');
+  }
+
+  function afterPublication(ctx) {
+    const editor=ctx.root.querySelector('[data-web-form="platform:listing-submit"]'), state=publicationStates.get(ctx.root);
+    if(!editor || !state?.basis) return;
+    const mode=editor.elements.namedItem('sai_amount_type'), value=editor.elements.namedItem('sai_value');
+    const sync=() => {
+      const retained=sai.reusable(state.property,state.management,state.policy,mode.value,value.value);
+      const needsTerms=!retained && (sai.decimal(value.value)?.value ?? 0)>0;
+      const label=editor.querySelector('[data-sai-terms]'), terms=editor.elements.namedItem('platform_terms');
+      label.hidden=!needsTerms; terms.disabled=!needsTerms; terms.required=needsTerms;
+      value.required=true;
+    };
+    mode.addEventListener('change',() => {
+      value.innerHTML=saiOptions(state.property,state.policy,mode.value).map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join('');
+      value.value=''; sync();
+    });
+    value.addEventListener('change',sync); sync();
   }
 
   function disposePicker() {
@@ -381,66 +512,117 @@
     register(key,{
       title,parent:'account-listings',detail:editing,
       async show(ctx) {
-        const raw = editing ? await ctx.api('/properties/' + ctx.id) : {};
-        const draft = raw?.property ?? raw ?? {};
-        if (editing && draft.can_edit === false) return surface(title,web.notice('هذا الإعلان غير متاح للتحرير في حالته الحالية.'));
-        return surface(title,form('listing-save',listingFields(draft,editing),'احفظ المسودة',
-          'الحفظ يحفظ بيانات الإعلان وصوره. إرسال الإعلان للمراجعة خطوة مستقلة.'));
+        const raw=editing ? await ctx.api('/properties/'+ctx.id) : {};
+        let draft=raw?.property ?? raw ?? {};
+        if(window.AqerListingDrafts?.optionalProperty) draft=await window.AqerListingDrafts.optionalProperty(ctx,draft) ?? draft;
+        return renderEditor(ctx,draft,editing,{title});
       },
+      after(ctx) { return afterEditor(ctx); },
       submit(ctx,op,input) { return op === 'listing-save' ? saveListing(ctx,input) : null; },
     });
   }
 
+  const accountListingPages = new WeakMap();
   register('account-listings', {
     title:'إعلانات حسابي',parent:'my-listings',
     async show(ctx) {
-      const data = await ctx.api('/properties/mine/list?per_page=25');
-      return surface('إعلانات حسابي',links(['listing-create','أضف إعلانًا','primary'],['my-listings','المسودات المحلية'])
-        + rows(list(data,['properties','listings','items']).map(item => row(text(item.title,'إعلان'),text(item.status,item.lifecycle_status),
-          id(item.id) ? 'platform/listing-status/' + id(item.id) : ''))));
+      const current = accountListingPages.get(ctx.root) || 1;
+      const result = await ctx.raw('/properties/mine/list?view=workspace&per_page=25&page=' + current);
+      const data = result?.data;
+      const lastPage = Math.max(1, Number(result?.meta?.last_page) || 1);
+      return surface('إعلانات حسابي',links(['listing-create','أضف إعلانًا','primary'],['account-drafts','مسودات الحساب'])
+        + rows(list(data,['properties','listings','items']).map(item => {
+          const key=id(item.id), title=text(item.title,'إعلان');
+          if(!key) return row(title,text(item.status,item.lifecycle_status));
+          const photo=item.images?.find(image=>image.is_primary) ?? item.images?.[0] ?? item.main_image ?? item.image_urls?.[0];
+          return `<a class="web-row account-listing-row" href="#platform/listing-status/${key}" data-web-detail="platform/listing-status/${key}">`
+            + (window.AqerPrivateMedia?.markup(photo,title) || '')
+            + `<span><strong>${esc(title)}</strong><small>${esc(text(item.status,item.lifecycle_status))}</small></span></a>`;
+        }))
+        + (lastPage > 1 || current > 1 ? '<nav class="web-actions" aria-label="صفحات إعلانات حسابي">'
+          + (current > 1 ? button('listings-prev','السابق') : '')
+          + '<span>صفحة ' + new Intl.NumberFormat('ar-YE').format(current) + '</span>'
+          + (current < lastPage ? button('listings-next','التالي') : '') + '</nav>' : ''));
+    },
+    after(ctx,slot) { return window.AqerPrivateMedia?.mount(slot,ctx.scope); },
+    action(ctx,op) {
+      if (!['listings-prev','listings-next'].includes(op)) return;
+      const current = accountListingPages.get(ctx.root) || 1;
+      accountListingPages.set(ctx.root,Math.max(1,current + (op === 'listings-next' ? 1 : -1)));
+      return {reload:true};
     },
   });
 
   register('listing-status', {
     detail:true,title:'حالة الإعلان',parent:'account-listings',
     async show(ctx) {
-      const raw = await ctx.api('/properties/' + ctx.id);
-      const property = raw?.property ?? raw;
-      const state = text(property?.status,property?.lifecycle_status);
-      const review = text(property?.review_status);
-      const canSubmit = state === 'draft' || review === 'returned_for_correction';
-      const [proofs, rules] = await Promise.all([
-        ctx.api('/properties/' + ctx.id + '/proof-documents'),
-        canSubmit ? Promise.all([ctx.api('/listing-sai-policy?purpose=' + encodeURIComponent(property.purpose) + '&sai_policy_version=2'),
-          ctx.api('/listing-access')]) : null,
+      const raw=await ctx.api('/properties/'+ctx.id);
+      const property=raw?.property ?? raw;
+      const state=text(property?.status,property?.lifecycle_status), review=text(property?.review_status);
+      const canSubmit=typeof property?.can_submit === 'boolean' ? property.can_submit
+        : !['submitted','under_review','rejected_blocked','rejected_duplicate'].includes(review)
+          && (state === 'draft' || review === 'returned_for_correction');
+      const [proofs,rules]=await Promise.all([
+        ctx.api('/properties/'+ctx.id+'/proof-documents'),
+        canSubmit ? Promise.all([
+          ctx.api('/listing-sai-policy?purpose='+encodeURIComponent(property.purpose)+'&sai_policy_version=2'),
+          ctx.api('/listing-access'),ctx.api('/properties/'+ctx.id+'/sai-management'),
+        ]) : null,
       ]);
+      if(!rules) publicationStates.delete(ctx.root);
       return surface(text(property?.title,'حالة الإعلان'),details([['الحالة',state],['السعر',property?.price],['المحافظة',property?.governorate]])
-        + links(['platform/listing-edit/' + ctx.id,'تعديل الإعلان'],['platform/listing-decision/' + ctx.id,'ملاحظات المراجعة'])
-        + (list(proofs).filter(doc => id(doc.id)).map(doc => button('view-proof/' + id(doc.id),
-          text(doc.original_name,'فتح مستند العقار'))).join(''))
-        + (rules ? publicationForm(property,...rules) : ''));
+        + links(...(property.can_edit === false ? [] : [['platform/listing-edit/'+ctx.id,'تعديل الإعلان']]),
+          ['platform/listing-decision/'+ctx.id,'ملاحظات المراجعة'])
+        + list(proofs).filter(doc=>id(doc.id)).map(doc=>button('view-proof/'+id(doc.id),text(doc.original_name,'فتح مستند العقار'))).join('')
+        + (rules ? publicationForm(ctx,property,...rules) : ''));
     },
+    after:afterPublication,
     async action(ctx,op) {
-      const match = /^view-proof\/([1-9]\d{0,11})$/.exec(op);
-      if (match) await window.AqerAdmin.filePreview(ctx,'/listing-documents/' + match[1],'مستند العقار');
+      if(op === 'reload-sai') return {reload:true};
+      const match=/^view-proof\/([1-9]\d{0,11})$/.exec(op);
+      if(match) await window.AqerAdmin.filePreview(ctx,'/listing-documents/'+match[1],'مستند العقار');
     },
     async submit(ctx,op,input) {
-      if (op !== 'listing-submit') return;
-      if (!input.has('confirm')) throw p.valueError('أكّد رغبتك في إرسال الإعلان.');
-      const propertyPath = '/properties/' + ctx.id;
-      const basis = plain(input,'sai_basis');
-      const rate = plain(input,'sai_rate');
-      if (!rate || !/^\d{1,3}$/.test(rate) || Number(rate) > 100) throw p.valueError('اختر نسبة السعي.');
-      if (Number(rate) > 0 && !input.has('platform_terms')) throw p.valueError('أكّد قبول شروط نسبة التطبيق.');
-      await ctx.api(propertyPath + '/sai',{method:'PUT',body:{
-        sai_policy_version:2,sai_choice_basis:basis,sai_payer:plain(input,'sai_payer'),
-        sai_amount_type:'percentage',broker_sai_rate_percent:Number(rate),
-        ...(Number(rate) > 0 ? {platform_terms_decision:'accept'} : {}),
-      }});
-      await ctx.api(propertyPath + '/submit',{method:'POST',body:{publish_now:true,
-        ...(input.has('upgrade') ? {upgrade_to_broker:true} : {}),
-      }});
-      return {message:'أُرسل الإعلان للمراجعة.',reload:true};
+      if(op !== 'listing-submit') return;
+      if(!input.has('confirm')) throw p.valueError('أكّد رغبتك في إرسال الإعلان.');
+      const state=publicationStates.get(ctx.root), editor=ctx.root.querySelector('[data-web-form="platform:listing-submit"]');
+      if(!state?.basis || !sai.policyValid(state.policy,state.property.purpose)) throw p.valueError('أعد فتح حالة الإعلان لتحميل السعر وشروط السعي الحالية.');
+      if(state.access?.upgrade_required && !input.has('upgrade')) throw p.valueError('راجع ترقية الحساب المطلوبة قبل الإرسال.');
+      const mode=plain(input,'sai_amount_type'), value=plain(input,'sai_value'), propertyPath='/properties/'+ctx.id;
+      const unlock=lockEditor(editor);
+      try {
+        const [raw,envelope]=await Promise.all([ctx.api(propertyPath),ctx.api(propertyPath+'/sai-management')]);
+        const property=raw?.property ?? raw, management=envelope?.sai_management;
+        const basis=sai.basis(property);
+        if(!basis || basis.signature !== state.basis.signature || plain(input,'sai_basis') !== basis.signature) {
+          throw p.valueError('تغير السعر أو العملة أو الغرض. أعد تحميل حالة الإعلان واختر السعي مرة أخرى.');
+        }
+        if(property.can_submit === false) throw p.valueError('تغيرت حالة الإعلان. أعد تحميل حالته قبل الإرسال.');
+        if(state.management?.configured && management?.configured
+          && String(state.management.term_id) !== String(management.term_id)) {
+          throw p.valueError('تغيرت شروط السعي المحفوظة. أعد تحميل الإعلان لمراجعتها قبل الإرسال.');
+        }
+        if(!sai.reusable(property,management,state.policy,mode,value)) {
+          let configuration;
+          try { configuration=sai.configuration(property,state.policy,mode,value,input.has('platform_terms')); }
+          catch(error) { throw p.valueError(error.message); }
+          const result=await ctx.api(propertyPath+'/sai',{method:'PUT',body:configuration});
+          if(!sai.acknowledges(property,state.policy,result,configuration)) {
+            throw p.valueError('تعذّر تأكيد شروط السعي التي حفظها الخادم. لم نرسل الإعلان. أعد تحميل حالته وراجع الشروط قبل المحاولة مجددًا.');
+          }
+          state.management=result.sai_management;
+        } else state.management=management;
+        state.property=property;
+        if(ctx.active && !ctx.active()) return null;
+        const submitted=await ctx.api(propertyPath+'/submit',{method:'POST',body:{publish_now:true,
+          ...(input.has('upgrade') ? {upgrade_to_broker:true} : {})}});
+        const result=submitted?.property ?? submitted;
+        if(id(result?.id) !== String(ctx.id)) throw p.valueError('تعذّر تأكيد إرسال الإعلان. راجع إعلانات حسابك قبل إعادة الإرسال.');
+        return {message:result.status === 'published' ? 'تم نشر الإعلان.' : 'أُرسل الإعلان للمراجعة.',reload:true};
+      } catch(error) {
+        unlock();
+        throw focusListingError(editor,error);
+      } finally { unlock(); }
     },
   });
 
@@ -470,7 +652,7 @@
       const result = await ctx.api('/developments');
       return surface('المشاريع في خادم الاختبار',rows(list(result,['projects','developments','items']).map(item =>
         row(text(item.name,item.title,'مشروع'),text(item.governorate,item.city,item.address),
-          id(item.id) ? 'platform/development/' + id(item.id) : ''))) + links(['projects','مشاريع المعاينة']));
+          id(item.id) ? 'platform/development/' + id(item.id) : ''))) + links([catalog,'الإعلانات المنشورة']));
     },
   });
   register('development', {

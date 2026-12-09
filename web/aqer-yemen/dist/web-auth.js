@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const api = 'https://aqer-api-982331876719.me-central1.run.app/api';
+  const api = window.AqerApi.baseUrl;
   const views = { login: 'تسجيل الدخول', register: 'إنشاء حساب', 'recover-account': 'استعادة الحساب' };
   const channels = {
     whatsapp: { label: 'واتساب', field: 'phone', start: '/whatsapp/start', verify: '/whatsapp/verify' },
@@ -15,9 +15,25 @@
   let contact = '', message = '';
   let recovery = '', recoveryMessage = '', registrationName = '';
   let busy = false;
+  let epoch = 0, refreshing = null;
+  const listeners = new Set(), requests = new Set();
+
+  function changeSession(next, reason) {
+    session = next;
+    epoch += 1;
+    for (const controller of requests) controller.abort();
+    requests.clear();
+    for (const listener of listeners) {
+      try { listener({ scope: epoch, accountId: next?.user.id || 0, reason }); } catch { /* A view cannot prevent logout. */ }
+    }
+  }
+
+  function sessionChanged() {
+    return Object.assign(new Error('Session changed'), { status: 401, code: 'SESSION_CHANGED' });
+  }
 
   function signedIn() {
-    if (session?.expires && Date.now() >= session.expires) session = null;
+    if (session?.expires && Date.now() >= session.expires) changeSession(null, 'expired');
     return Boolean(session);
   }
 
@@ -54,9 +70,9 @@
     if (signedIn()) {
       return web.page(`<section class="web-surface auth-card">
         <h2>مرحبًا، ${esc(session.user.name)}</h2>
-        <p>أنت مسجّل الدخول إلى حساب عقار اليمن في بيئة الاختبار.</p>
+        <p>أنت مسجّل الدخول إلى حساب عقار اليمن.</p>
         ${session.user.suspended ? web.notice('على الحساب قيد مؤقت صادر من الخادم.') : ''}
-        <p class="web-meta">جلسة الدخول تستمر أثناء فتح الصفحة. صلاحيات صفحات الحساب والعمل يحددها خادم الاختبار.</p>
+        <p class="web-meta">جلسة الدخول تستمر أثناء فتح الصفحة. بعد إغلاقها أو إعادة تحميلها، سجّل الدخول مجددًا للوصول إلى مسوداتك المحفوظة في الحساب.</p>
         <div class="web-actions">${window.AqerAdmin?.entry() ?? ''}${web.anchor('account','افتح حسابي','secondary')}
           <button type="button" class="secondary" data-web-action="auth-logout" ${busy ? 'disabled' : ''}>${busy ? 'جارٍ تسجيل الخروج…' : 'تسجيل الخروج'}</button></div>
         ${message ? web.notice(message) : ''}
@@ -68,7 +84,7 @@
     const disabled = busy ? ' disabled' : '';
     const feedback = `<p class="auth-feedback web-status" role="status" aria-live="polite">${esc(message)}</p>`;
     const heading = registering ? '<h2>أنشئ حسابك في عقار اليمن</h2><p class="web-meta">يُتحقّق من البريد أو رقم واتساب برمز لمرة واحدة.</p>'
-      : '<h2>الدخول بحساب المشروع</h2><p class="web-meta">استخدم رقم واتساب أو البريد المرتبط بحسابك في بيئة الاختبار.</p>';
+      : '<h2>الدخول بحساب المشروع</h2><p class="web-meta">استخدم رقم واتساب أو البريد المرتبط بحسابك.</p>';
     const other = '<div class="web-actions">' + (registering ? web.anchor('login','عندي حساب','web-link')
       : web.anchor('register','إنشاء حساب','web-link') + web.anchor('recover-account','استعادة الحساب','web-link')) + '</div>';
     if (pending?.registering === registering) {
@@ -108,9 +124,10 @@
     </section>`);
   }
 
-  async function apiRequest(path, body, credential, method = 'POST') {
+  async function apiRequest(path, body, credential, method = 'POST', scoped = false) {
     if (!/^\/(?!\/)[\w/-]+(?:\?[^#]*)?$/.test(path)) throw new Error('Invalid API path');
     const controller = new AbortController();
+    if (scoped) requests.add(controller);
     const timeout = setTimeout(() => controller.abort(), 20000);
     try {
       const multipart = body instanceof FormData;
@@ -122,20 +139,16 @@
         body: multipart ? body : body ? JSON.stringify(body) : undefined, signal: controller.signal,
       });
       let payload;
-      try { payload = await response.json(); } catch { payload = {}; }
-      if (!response.ok) {
-        const failure = new Error('Authentication request failed');
-        failure.status = response.status;
-        failure.code = ['ACCOUNT_SUSPENDED','ACCOUNT_BANNED'].includes(payload?.code) ? payload.code : '';
-        if (response.status === 422 && payload?.errors) {
-          failure.invalidFields = [...new Set(Object.keys(payload.errors).map(key => key.split('.')[0]))]
-            .filter(key => /^[a-z][a-z0-9_]{0,49}$/.test(key));
-        }
-        throw failure;
+      try { payload = await response.json(); }
+      catch {
+        if (response.ok && response.status !== 204) throw Object.assign(new Error('Invalid API response'), { uncertainResponse:true });
+        payload = {};
       }
+      if (!response.ok) throw window.AqerApi.failure(response, payload);
       return payload;
     } finally {
       clearTimeout(timeout);
+      requests.delete(controller);
     }
   }
 
@@ -144,48 +157,88 @@
     return result?.data;
   }
 
-  async function request(path, { method = 'GET', body, authorized = false } = {}) {
+  async function request(path, { method = 'GET', body, authorized = false, scope } = {}) {
     const snapshot = authorized && signedIn() ? session : null;
+    const captured = epoch;
+    if (authorized && scope !== undefined && scope !== captured) throw sessionChanged();
     if (authorized && !snapshot) throw Object.assign(new Error('Authentication required'), { status: 401 });
     try {
-      const result = await apiRequest(path, body, snapshot?.token, method);
-      if (authorized && (!signedIn() || session !== snapshot)) throw Object.assign(new Error('Session changed'), { status: 401 });
+      const result = await apiRequest(path, body, snapshot?.token, method, authorized);
+      if (authorized && (!signedIn() || session !== snapshot || captured !== epoch)) throw sessionChanged();
       return result;
     } catch (error) {
+      if (authorized && captured !== epoch) throw sessionChanged();
       if (snapshot && snapshot === session && error.status === 401) {
-        session = null;
+        changeSession(null, 'unauthorized');
         ui().authNavigation();
       }
       throw error;
     }
   }
 
-  async function file(path) {
-    if (!/^\/(?!\/)[\w/-]+$/.test(path)) throw new Error('Invalid private file path');
+  async function file(path, { scope } = {}) {
+    if (!/^\/(?!\/)[\w/-]+(?:\?(?:variant=(?:thumb|card|preview|detail|gallery|zoom)(?:&v=[a-zA-Z0-9_-]{1,64})?|v=[a-zA-Z0-9_-]{1,64}))?$/.test(path)) throw new Error('Invalid private file path');
     const snapshot = signedIn() && session;
+    const captured = epoch;
+    if (scope !== undefined && scope !== captured) throw sessionChanged();
     if (!snapshot) throw Object.assign(new Error('Authentication required'), { status:401 });
     const controller = new AbortController();
+    requests.add(controller);
     const timeout = setTimeout(() => controller.abort(),20000);
     try {
       const response = await fetch(api + path, {
         headers:{Authorization:'Bearer ' + snapshot.token,Accept:'image/jpeg,image/png,image/webp,application/pdf'},
         credentials:'omit', cache:'no-store', redirect:'error', signal:controller.signal,
       });
-      if (!response.ok) throw Object.assign(new Error('Private file unavailable'),{status:response.status});
+      if (!response.ok) throw window.AqerApi.failure(response);
       const mime = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
       if (!['image/jpeg','image/png','image/webp','application/pdf'].includes(mime)) throw new Error('Unsupported document type');
       const body = await response.blob();
-      if (!signedIn() || session !== snapshot) throw Object.assign(new Error('Session changed'),{status:401});
+      if (!signedIn() || session !== snapshot || captured !== epoch) throw sessionChanged();
       if (body.size > 20 * 1024 * 1024) throw new Error('Document is too large');
       return new Blob([body],{type:mime});
+    } catch (error) {
+      if (captured !== epoch) throw sessionChanged();
+      if (snapshot === session && error.status === 401) {
+        changeSession(null, 'unauthorized');
+        ui().authNavigation();
+      }
+      throw error;
     } finally {
       clearTimeout(timeout);
+      requests.delete(controller);
     }
+  }
+
+  // The deployed contract accepts Bearer only. Never persist a token in browser
+  // storage. Revalidate a surviving in-memory session (including BFCache), and
+  // require sign-in after a full reload until the server provides a web session.
+  async function refresh() {
+    if (!signedIn()) return { restored: false, requiresLogin: true, reason: 'persistent-session-not-configured' };
+    if (refreshing) return refreshing;
+    const snapshot = session, captured = epoch;
+    refreshing = (async () => {
+      const result = await request('/auth/me', { authorized: true, scope: captured });
+      // request() and this continuation are separate microtasks. Logout may
+      // happen between them; a claims update must never resurrect its token.
+      if (captured !== epoch || session !== snapshot || !signedIn()) throw sessionChanged();
+      const user = result?.data?.user;
+      if (!user || Number(user.id) !== snapshot.user.id) {
+        if (captured === epoch) changeSession(null, 'invalid-account');
+        throw sessionChanged();
+      }
+      const previousClaims = JSON.stringify([snapshot.user.roles, snapshot.user.permissions, snapshot.user.owner, snapshot.user.suspended]);
+      snapshot.user = safeAccount(user);
+      const nextClaims = JSON.stringify([snapshot.user.roles, snapshot.user.permissions, snapshot.user.owner, snapshot.user.suspended]);
+      if (previousClaims !== nextClaims) changeSession(snapshot, 'claims-changed');
+      return { restored: true, accountId: snapshot.user.id };
+    })();
+    try { return await refreshing; } finally { refreshing = null; }
   }
 
   function errorMessage(error, phase) {
     if (error.code === 'ACCOUNT_SUSPENDED' || error.code === 'ACCOUNT_BANNED') return 'الحساب موقوف لدى خادم عقار اليمن.';
-    if (error.status === 429) return 'طلبات كثيرة خلال وقت قصير. انتظر قليلًا ثم حاول مرة أخرى.';
+    if (error.status === 429) return window.AqerApi.retryMessage(error);
     if (phase === 'verify' && (error.status === 422 || error.status === 400)) return 'الرمز غير صحيح أو انتهت صلاحيته. جرّب مرة أخرى أو اطلب رمزًا جديدًا.';
     if (phase === 'start' && (error.status === 422 || error.status === 400)) return 'تعذّر طلب الرمز. تأكد من أن بيانات الدخول مرتبطة بحسابك.';
     return 'تعذّر الاتصال بخادم تسجيل الدخول. جرّب مرة أخرى.';
@@ -255,7 +308,8 @@
       if (typeof response?.token !== 'string' || !response.token.trim() || !response.user || typeof response.user !== 'object') {
         throw new Error('Invalid authentication response');
       }
-      session = { token: response.token, expires: Date.parse(response.token_expires_at) || null, user: safeAccount(response.user) };
+      if (!(Number(response.user.id) > 0)) throw new Error('Invalid account');
+      changeSession({ token: response.token, expires: Date.parse(response.token_expires_at) || null, user: safeAccount(response.user) }, 'signed-in');
       pending = null;
       contact = '';
       registrationName = '';
@@ -272,6 +326,8 @@
     const token = session.token;
     busy = true;
     message = '';
+    pending = null;
+    changeSession(null, 'signed-out');
     update();
     try {
       await authRequest('/logout', null, token);
@@ -280,7 +336,6 @@
       message = error.status === 401 ? 'تم تسجيل الخروج.' : 'أُغلقت الجلسة في هذا المتصفح. تعذّر تأكيد إغلاقها على الخادم.';
     } finally {
       pending = null;
-      session = null;
       busy = false;
       update('contact');
     }
@@ -321,7 +376,7 @@
       await authRequest(finish ? '/password/reset' : '/password/forgot', finish
         ? { login, code, password: values.password, password_confirmation: values.confirmation } : { login });
       recovery = finish ? '' : login;
-      if (finish) session = null;
+      if (finish) changeSession(null, 'password-reset');
       recoveryMessage = finish ? 'تم تحديث كلمة المرور. يمكنك تسجيل الدخول.' : 'أدخل الرمز إذا وصلك عبر وسيلة الاستعادة.';
     } catch (error) {
       recoveryMessage = errorMessage(error, finish ? 'verify' : 'start');
@@ -369,5 +424,13 @@
 
   window.AqerAuth = { views, signedIn, accountId: () => signedIn() ? session.user.id : 0,
     account: () => signedIn() ? { ...session.user, roles:[...session.user.roles], permissions:[...session.user.permissions] } : null,
-    accountCard, render: () => ui().view() === 'recover-account' ? recoverView() : render(), submit, action, request, file };
+    accountCard, render: () => ui().view() === 'recover-account' ? recoverView() : render(), submit, action, request, file,
+    scope: () => { signedIn(); return epoch; },
+    onChange: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+    ready: () => Promise.resolve(), refresh, restore: refresh };
+  window.addEventListener?.('pageshow', event => {
+    if (event.persisted && signedIn()) void refresh().then(() => ui().authNavigation()).catch(error => {
+      if (error.status === 401) ui().authNavigation();
+    });
+  });
 })();

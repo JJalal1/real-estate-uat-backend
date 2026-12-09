@@ -2,7 +2,7 @@
   'use strict';
 
   const views = {
-    profile: 'بيانات المعاينة', safety: 'التفضيلات والبيانات', messages: 'الرسائل',
+    profile: 'تفضيلات العرض', safety: 'التفضيلات والبيانات', messages: 'الرسائل',
     notifications: 'الإشعارات', support: 'مركز المساعدة', 'support-cases': 'طلباتي لدى الدعم',
     'add-listing': 'أضف مسودة عقار', 'my-listings': 'إعلاناتي ومسوداتي',
     'broker-workspace': 'مساحة عمل الدلال', 'broker-customers': 'إدارة العملاء',
@@ -17,6 +17,32 @@
     'admin-listings': 'مراجعة الإعلانات', 'admin-verifications': 'طلبات التحقق',
     'admin-regions': 'إدارة المناطق', 'admin-decisions': 'قرارات الإدارة',
   };
+
+  // Legacy fixtures remain available for explicit local design review only.
+  // A public deployment never presents them as account or operational records.
+  const previewEnabled = () => window.AQER_PREVIEW === true
+    && ['localhost','127.0.0.1','[::1]'].includes(window.location.hostname);
+  const connectedRoutes = Object.freeze({
+    messages:'account-inbox', notifications:'account-alerts', support:'help-assistant',
+    'support-cases':'help-cases', 'add-listing':'listing-create', 'my-listings':'account-listings',
+    'broker-workspace':'broker-live', 'broker-customers':'broker-clients',
+    'broker-availability':'broker-stock', 'broker-finance':'broker-dues',
+    'broker-deals':'broker-history', 'broker-activity':'broker-history',
+    receivables:'account-dues', agreements:'agreements-live', rentals:'rentals-live',
+    'support-workspace':'admin-support', 'support-team':'admin-support-messages',
+    'support-users':'admin-team', 'support-log':'admin-support-log',
+    'support-reports':'admin-reported', 'support-decisions':'admin-decisions',
+    'admin-access':'admin-people', 'admin-settings':'admin-platform-settings',
+    'admin-verifications':'admin-verification',
+    saved:'favorites-account', projects:'live-projects', brokers:'live-brokers',
+  });
+  const connectedRoute = view => previewEnabled() ? view : connectedRoutes[view] ?? view;
+  function unavailablePreview(view) {
+    const target = connectedRoutes[view] ?? (view.startsWith('admin') ? 'admin' : 'account');
+    return web.page('<section class="web-surface"><h2>سجل معاينة محلي</h2>'
+      + web.notice('هذا الرابط يخص بيانات معاينة قديمة، ولا يمثل سجلًا في حسابك. افتح السجلات المرتبطة بالخادم.')
+      + web.anchor(target,'افتح سجلات الحساب','primary') + '</section>');
+  }
 
   const workspaces = {
     broker: {
@@ -152,7 +178,7 @@
 
   function init() {
     if (threads) return;
-    const storedThreads = get('aqer.web.threads.1', initialThreads);
+    const storedThreads = previewEnabled() ? get('aqer.web.threads.1', initialThreads) : [];
     threads = Array.isArray(storedThreads) ? storedThreads.filter(item =>
       item && typeof item.id === 'string' && typeof item.title === 'string' && Array.isArray(item.messages)) : initialThreads;
     const storedProfile = get('aqer.web.profile.1', {});
@@ -173,18 +199,18 @@
   function profileBody() {
     return web.page(`<div class="web-surface web-article">
       <form class="form-stack" data-web-form="profile">
-        <label>اسم العرض<input name="name" maxlength="65" autocomplete="off" value="${esc(profile.name)}" placeholder="اسم للمعاينة"></label>
+        ${previewEnabled() ? `<label>اسم المعاينة<input name="name" maxlength="65" autocomplete="off" value="${esc(profile.name)}"></label>` : ''}
         ${ui().select('المحافظة المفضلة', 'city', ui().cityOptions, profile.city || '')}
         ${ui().select('حجم الخط', 'textSize', [['normal', 'عادي'], ['large', 'كبير']], profile.textSize || 'normal')}
         <div class="web-actions"><button type="submit" class="primary">احفظ التفضيلات</button>${web.anchor('account','حسابي','secondary')}</div>
       </form>
-    </div>`, 'تُحفظ تفضيلات المعاينة في هذا المتصفح.');
+    </div>`, 'تُحفظ تفضيلات العرض في هذا المتصفح. لتعديل بيانات حسابك افتح الملف الشخصي.');
   }
 
   function safetyBody() {
     return web.page(`<div class="web-surface web-article">
-      <div><h2>البيانات على هذا المتصفح</h2><p>المفضلة وسجل المشاهدة والمسودات ومراسلات المعاينة تظل في المتصفح الحالي.</p></div>
-      <div><h2>حساب التطبيق</h2><p>تغيير كلمة المرور وتوثيق الهوية والحساب المهني من داخل التطبيق المرتبط بالخادم.</p></div>
+      <div><h2>البيانات على هذا المتصفح</h2><p>تفضيلات العرض وسجل المشاهدة والمقارنة وروابط البحوث القديمة محلية في هذا المتصفح. البحوث المحفوظة والمفضلة والرسائل والإشعارات المعروضة مرتبطة بحسابك على الخادم.</p></div>
+      <div><h2>حسابك</h2><p>تخضع بيانات الحساب والمستندات لصلاحيات الخادم. لا تُرسل الرسائل أو طلبات الدعم إلا من صفحات الحساب المتصلة.</p>${web.anchor('account-privacy','أمان الحساب','web-link')}</div>
       <div class="web-actions">${web.anchor('profile', 'تفضيلات العرض', 'primary')}${web.anchor('privacy', 'الخصوصية والبيانات', 'secondary')}</div>
     </div>`);
   }
@@ -310,6 +336,10 @@
     init();
     if (view === 'profile') return profileBody();
     if (view === 'safety') return safetyBody();
+    if (!previewEnabled() && Object.hasOwn(views,view)) {
+      const target = connectedRoute(view);
+      return target !== view ? window.AqerPlatform.render(target) : unavailablePreview(view);
+    }
     if (view === 'notifications') return alerts();
     if (view === 'support') return support();
     if (view === 'messages' || view === 'support-cases' || view === 'support-team') return threadList(view);
@@ -323,6 +353,9 @@
 
   function detail(route) {
     const [kind, view, id] = route.split('/');
+    if (!previewEnabled() && ['thread','thread-info','record'].includes(kind)) {
+      return ['سجل معاينة سابق',unavailablePreview(kind === 'record' ? view : 'messages')];
+    }
     if (kind === 'thread') return threadDetail(view);
     if (kind === 'thread-info') return threadInfo(view);
     if (kind === 'record') return recordDetail(view, id);
@@ -333,12 +366,13 @@
     init();
     const [kind, target] = action.split('/');
     if (kind === 'profile') {
-      profile = { name: values.name.trim(), city: values.city, textSize: values.textSize };
+      profile = { ...(previewEnabled() ? {name:String(values.name ?? '').trim()} : {}), city: values.city, textSize: values.textSize };
       save('aqer.web.profile.1', profile);
       document.body.classList.toggle('web-large-text', profile.textSize === 'large');
       ui().toast('حُفظت تفضيلات المتصفح.');
       return true;
     }
+    if (!previewEnabled()) return false;
     if (kind === 'register') { tabs[target] = values.status; return true; }
     if (kind === 'support') {
       const title = values.title.trim(), body = values.body.trim();
@@ -359,6 +393,7 @@
   }
 
   function action(value) {
+    if (!previewEnabled()) return false;
     init();
     if (value === 'read-all') initialAlerts.forEach(item => seen.add(item.id));
     else if (value.startsWith('read/')) seen.add(value.slice(5));
@@ -367,5 +402,5 @@
     return true;
   }
 
-  window.AqerWorkspace = { views, init, render, detail, submit, action };
+  window.AqerWorkspace = { views, init, render, detail, submit, action, previewEnabled, connectedRoute, connectedRoutes };
 })();

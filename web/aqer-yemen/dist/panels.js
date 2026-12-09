@@ -80,6 +80,7 @@
   }
 
   function details(item) {
+    if (!window.AqerWorkspace?.previewEnabled()) { ui().openWebRoute('server-catalog'); return; }
     if (!item) return;
     const rentable = item.purpose === 'إيجار';
     const hasPhoto = Boolean(photoURL(item));
@@ -183,6 +184,7 @@
   }
 
   function compare() {
+    if (!window.AqerWorkspace?.previewEnabled()) { ui().openWebRoute('compare'); return; }
     const rows = ui().compared();
     const attributes = [
       ['السعر', item => priceText(item)], ['الغرض', item => badge(item)], ['نوع العقار', item => esc(item.type)],
@@ -206,6 +208,7 @@
   }
 
   function draftsOnDevice() {
+    if (!window.AqerWorkspace?.previewEnabled()) return [];
     try {
       const raw = localStorage.getItem(draftKey); if (!raw) return [];
       const parsed = JSON.parse(raw);
@@ -221,9 +224,10 @@
   }
   function selectOptions(list, value) { return list.map(n => `<option${n === value ? ' selected' : ''}>${esc(n)}</option>`).join(''); }
 
-  function drafts() { showDrafts(); }
-  function newDraft() { showDrafts('', null, true); }
+  function drafts() { if (!window.AqerWorkspace?.previewEnabled()) { ui().openWebRoute('account-drafts'); return; } showDrafts(); }
+  function newDraft() { if (!window.AqerWorkspace?.previewEnabled()) { ui().openWebRoute('listing-create'); return; } showDrafts('', null, true); }
   function editDraft(id) {
+    if (!window.AqerWorkspace?.previewEnabled()) { ui().openWebRoute('account-drafts'); return; }
     const draft = draftsOnDevice().find(item => item.id === id);
     if (draft) showDrafts('', draft);
   }

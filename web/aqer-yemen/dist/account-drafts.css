@@ -1,0 +1,11 @@
+.web-row .account-photo, .web-row .account-photo-empty { width: 88px; height: 70px; flex: 0 0 88px; object-fit: cover; border-radius: 9px; background: var(--surface-muted, #eef2f5); }
+.account-listing-row, .web-row:has(> .account-photo), .web-row:has(> .account-photo-empty) { grid-template-columns: 88px minmax(0, 1fr); gap: .75rem; }
+.account-photo-empty { display: grid; place-items: center; font-size: .75rem; color: #526270; }
+.account-draft-tools { margin-block: 1rem; }
+.account-draft-tools h3 { margin-block: 0 .5rem; }
+.draft-photos { display: flex; flex-wrap: wrap; gap: .75rem; }
+.draft-photo { display: flex; flex-direction: column; width: 112px; gap: .35rem; }
+.draft-photo .account-photo, .draft-photo .account-photo-empty { width: 112px; height: 90px; object-fit: cover; border-radius: 9px; }
+[data-draft-latest] { white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-draft-resolution][hidden] { display: none; }
+.platform-form [aria-invalid="true"] { outline: 2px solid #af2339; outline-offset: 2px; }
