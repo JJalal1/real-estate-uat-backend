@@ -15,6 +15,23 @@ esac
 sed -ri "s/^Listen [0-9]+$/Listen ${listen_port}/" /etc/apache2/ports.conf
 sed -ri "s#<VirtualHost \*:[0-9]+>#<VirtualHost *:${listen_port}>#" /etc/apache2/sites-available/000-default.conf
 
+# Cloud Run routes up to 20 concurrent requests to the Doha acceptance
+# container. The Render image keeps its 12-worker PostgreSQL pooler limit.
+case "${AQER_APACHE_MAX_REQUEST_WORKERS:-12}" in
+  12) ;;
+  20)
+    if [ -z "${K_SERVICE:-}" ]; then
+      echo 'The 20-worker Apache profile requires Cloud Run.' >&2
+      exit 1
+    fi
+    sed -ri 's/^([[:space:]]*MaxRequestWorkers)[[:space:]]+[0-9]+$/\1 20/' /etc/apache2/mods-available/mpm_prefork.conf
+    ;;
+  *)
+    echo 'AQER_APACHE_MAX_REQUEST_WORKERS must be 12 or 20.' >&2
+    exit 1
+    ;;
+esac
+
 php artisan config:clear
 
 # Serving a production revision must not seed demo data, run migrations,
