@@ -2,6 +2,11 @@
 
 return [
     'reminders_via_scheduler' => env('AQER_REMINDERS_VIA_SCHEDULER', false),
+    'discovery_search_cache' => env('AQER_DISCOVERY_SEARCH_CACHE'),
+    'discovery_cache_public_feeds' => env('AQER_DISCOVERY_CACHE_PUBLIC_FEEDS', false),
+    'discovery_cache_seconds' => env('AQER_DISCOVERY_CACHE_SECONDS', 15),
+    // Numeric synthetic diagnostics only. Never enabled for production requests.
+    'synthetic_timing' => env('AQER_SYNTHETIC_TIMING', false),
 
     // Every producer is opt-in. Each queue has its own consumer process.
     'features' => [

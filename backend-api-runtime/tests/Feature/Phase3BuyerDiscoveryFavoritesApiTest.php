@@ -231,6 +231,22 @@ class Phase3BuyerDiscoveryFavoritesApiTest extends TestCase
         }
     }
 
+    public function test_similar_prices_stay_ordered_with_invisible_listings_excluded(): void
+    {
+        config(['background.discovery_cache_public_feeds' => true]);
+        [$owner] = $this->activeUser('price-neighbor-owner@example.test', '+967700003061');
+        $target = $this->property($owner, 'Target', 'published', ['price' => 1000, 'type' => 'apartment']);
+        $nearRent = $this->property($owner, 'Near below', 'published', ['price' => 990, 'type' => 'apartment']);
+        $nearSale = $this->property($owner, 'Near above', 'published', ['price' => 1020, 'type' => 'apartment']);
+        $far = $this->property($owner, 'Far above', 'published', ['price' => 1040, 'type' => 'apartment']);
+        $this->property($owner, 'Private', 'draft', ['price' => 1001, 'type' => 'apartment']);
+        $this->property($owner, 'Other type', 'published', ['price' => 1002, 'type' => 'villa']);
+
+        $this->getJson('/api/properties/'.$target->id)->assertOk()->assertJsonCount(3, 'data.similar')
+            ->assertJsonPath('data.similar.0.id', $nearRent->id)->assertJsonPath('data.similar.1.id', $nearSale->id)
+            ->assertJsonPath('data.similar.2.id', $far->id);
+    }
+
     private function activeUser(string $email, string $phone): array
     {
         $user = User::query()->create([

@@ -184,7 +184,8 @@ class UatPerformanceRegressionTest extends TestCase
         $this->assertEquals(350, $metrics->storageMs);
         $this->assertSame(1, $metrics->queries);
         $this->assertEquals(10.5, $metrics->databaseMs);
-        $this->assertSame(['queries','databaseMs','storageRequests','storageMs'], array_keys(get_object_vars($metrics)));
+        $this->assertSame(['queries','databaseMs','storageRequests','storageMs','queryGroups'], array_keys(get_object_vars($metrics)));
+        $this->assertSame([], $metrics->queryGroups, 'Query-family profiling stays opt-in.');
     }
 
     public function test_private_verification_reads_download_once_after_authorization_and_preserve_auditing(): void

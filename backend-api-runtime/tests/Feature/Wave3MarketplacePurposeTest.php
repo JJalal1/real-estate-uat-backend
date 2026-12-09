@@ -6,6 +6,7 @@ use App\Models\Governorate;
 use App\Models\Property;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class Wave3MarketplacePurposeTest extends TestCase
@@ -48,6 +49,24 @@ class Wave3MarketplacePurposeTest extends TestCase
     {
         $this->getJson('/api/marketplace')->assertOk()->assertJsonPath('data.context.purpose', null);
         $this->getJson('/api/marketplace?purpose=invalid')->assertUnprocessable()->assertJsonValidationErrors('purpose');
+    }
+
+    public function test_cached_market_sections_recheck_visibility_and_spotlight_expiration(): void
+    {
+        config(['background.discovery_search_cache' => 'array', 'background.discovery_cache_public_feeds' => true]);
+        $owner = User::create(['name' => 'Synthetic market cache owner', 'email' => 'cached-market@example.test',
+            'password' => 'fixture-only', 'account_status' => 'active', 'phone_verified_at' => now()]);
+        $first = $this->listing($owner, 'sale', ['spotlight_until' => now()->addSecond()]);
+        $second = $this->listing($owner, 'rent');
+        $this->getJson('/api/marketplace')->assertOk()->assertJsonPath('data.sections.latest.0.id', $second->id)
+            ->assertJsonPath('data.sections.spotlight.1.id', $first->id);
+
+        $this->travel(2)->seconds();
+        $this->getJson('/api/marketplace')->assertOk()->assertJsonCount(1, 'data.sections.spotlight')
+            ->assertJsonPath('data.sections.spotlight.0.id', $second->id);
+        DB::table('properties')->where('id', $second->id)->update(['status' => 'draft']);
+        $this->getJson('/api/marketplace')->assertOk()->assertJsonPath('data.sections.latest.0.id', $first->id)
+            ->assertJsonCount(0, 'data.sections.rent')->assertJsonCount(0, 'data.sections.spotlight');
     }
 
     private function listing(User $owner, string $purpose, array $overrides = []): Property

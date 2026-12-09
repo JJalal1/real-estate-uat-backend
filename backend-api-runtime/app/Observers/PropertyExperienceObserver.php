@@ -12,11 +12,27 @@ use Illuminate\Support\Str;
 
 class PropertyExperienceObserver
 {
+    public function created(Property $property): void
+    {
+        if ($property->status === 'published' && config('background.discovery_cache_public_feeds')) {
+            PropertyDiscoveryFilterService::refreshNearbyVisibilityAfterCommit();
+        }
+    }
+
+    public function deleted(Property $property): void
+    {
+        if ($property->status === 'published' && config('background.discovery_cache_public_feeds')) {
+            PropertyDiscoveryFilterService::refreshNearbyVisibilityAfterCommit();
+        }
+    }
+
     public function updated(Property $property): void
     {
         $id = (int) $property->id;
         if (($property->status === 'published' || $property->getOriginal('status') === 'published')
-            && $property->wasChanged(['status','availability_status','purpose','type','price','monthly_rent','latitude','longitude','address','title'])) {
+            && ($property->wasChanged(['status','availability_status','purpose','type','price','monthly_rent','latitude','longitude','address','title'])
+                || (config('background.discovery_cache_public_feeds')
+                    && array_diff(array_keys($property->getChanges()), ['updated_at']) !== []))) {
             PropertyDiscoveryFilterService::refreshNearbyVisibilityAfterCommit();
         }
         if ($property->status !== 'published') return;

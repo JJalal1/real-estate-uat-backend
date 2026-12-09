@@ -226,7 +226,7 @@ class PropertyDiscoveryFilterService
         $value = preg_replace('/[ًٌٍَُِّْٰـ]/u', '', $value) ?? $value;
         $value = preg_replace('/\\s+/u', ' ', $value) ?? $value;
 
-        return trim($value);
+        return mb_strtolower(trim($value), 'UTF-8');
     }
 
     public function normalizedArabicSql(string $column): string
@@ -235,6 +235,10 @@ class PropertyDiscoveryFilterService
             throw new \InvalidArgumentException('Only fixed discovery text columns may be normalized.');
         }
         $expression = "LOWER(COALESCE({$column}, ''))";
+        if (DB::getDriverName() === 'pgsql') {
+            return "TRANSLATE({$expression}, 'أإآٱىةًٌٍَُِّْٰـ', 'اااايه')";
+        }
+
         foreach ([
             'أ' => 'ا', 'إ' => 'ا', 'آ' => 'ا', 'ٱ' => 'ا', 'ى' => 'ي', 'ة' => 'ه',
             'ً' => '', 'ٌ' => '', 'ٍ' => '', 'َ' => '', 'ُ' => '', 'ِ' => '',
