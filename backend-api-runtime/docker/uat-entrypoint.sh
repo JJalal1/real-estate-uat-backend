@@ -28,6 +28,14 @@ case "${AQER_APACHE_MAX_REQUEST_WORKERS:-12}" in
     # Keep the accepted 20-process capacity warm inside an active container.
     # The Render defaults (start 3, spare 3..6, max 12) stay unchanged.
     sed -ri 's/^([[:space:]]*StartServers)[[:space:]]+[0-9]+$/\1 20/; s/^([[:space:]]*MaxSpareServers)[[:space:]]+[0-9]+$/\1 20/' /etc/apache2/mods-available/mpm_prefork.conf
+    # JSON discovery responses were sent uncompressed even when the client
+    # accepted gzip. Enable MIME-based output compression in Cloud Run only.
+    # This negotiates Accept-Encoding and leaves image/PDF bytes unchanged.
+    a2enmod deflate filter >/dev/null
+    cat > /etc/apache2/conf-enabled/aqer-json-compression.conf <<'APACHE'
+AddOutputFilterByType DEFLATE application/json
+DeflateCompressionLevel 4
+APACHE
     ;;
   *)
     echo 'AQER_APACHE_MAX_REQUEST_WORKERS must be 12 or 20.' >&2
