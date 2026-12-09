@@ -24,8 +24,22 @@ class BrokerRankingService
             ->select(['user_id', 'type', 'details->governorate as governorate', 'details->office_name as office_name']);
     }
 
-    public function query(?string $governorate = null, bool $brokersOnly = true, bool $includePublicIndividuals = false): Builder
+    public function marketplaceCandidateIds(string $governorate): QueryBuilder
     {
+        $aliases = array_merge([$governorate], match ($governorate) {
+            'صنعاء' => ['أمانة العاصمة', 'امانة العاصمة', 'صنعا'],
+            'أرخبيل سقطرى' => ['سقطرى'],
+            default => [],
+        });
+
+        return DB::table('users')->whereIn('marketplace_governorate', $aliases)->select('id')
+            ->union(DB::table('account_verification_profiles')->where('status', 'approved')->whereNotNull('reviewed_at')
+                ->whereIn('details->governorate', $aliases)->select('user_id'));
+    }
+
+    public function query(?string $governorate = null, bool $brokersOnly = true, bool $includePublicIndividuals = false, bool $marketplace = false): Builder
+    {
+        $limitCandidates = $marketplace && $brokersOnly && ! $includePublicIndividuals && $governorate !== null;
         $ratings = DB::table('advertiser_ratings as rating')
             ->join('broker_deal_outcomes as result','result.id','=','rating.broker_deal_outcome_id')
             ->where('rating.status','visible')->where('result.status','confirmed')
@@ -45,6 +59,15 @@ class BrokerRankingService
                 .'AND (availability_confirmed_at >= ? OR published_at >= ?) THEN 1 ELSE 0 END) AS recent_activity',
                 [now()->subDays(2), now()->subDays(30), now()->subDays(30)]);
         $closed=DB::table('properties')->whereIn('availability_status',['sold','rented'])->groupBy('user_id')->selectRaw("user_id, SUM(CASE WHEN availability_status = 'sold' THEN 1 ELSE 0 END) AS sold_listings, SUM(CASE WHEN availability_status = 'rented' THEN 1 ELSE 0 END) AS rented_listings");
+        if ($limitCandidates) {
+            // This is a superset of eligible professional IDs. The public profile
+            // checks below remain authoritative for legacy and enrolled accounts.
+            $candidates = $this->marketplaceCandidateIds($governorate);
+            $ratings->whereIn('rating.advertiser_user_id', $candidates);
+            $deals->whereIn('result.advertiser_user_id', $candidates);
+            $listings->whereIn('properties.user_id', $candidates);
+            $closed->whereIn('user_id', $candidates);
+        }
         $query = User::query()->where('users.account_status','active')->whereNotNull('users.phone_verified_at')
             ->withoutSupportAccountRestriction()
             ->leftJoinSub($this->approvedPublicProfiles(), 'reviewed_profile', fn ($join) => $join->on('reviewed_profile.user_id', '=', 'users.id'))
@@ -64,6 +87,7 @@ class BrokerRankingService
             ->select('users.*')->selectRaw('COALESCE(closed_property.sold_listings,0) AS sold_listings, COALESCE(closed_property.rented_listings,0) AS rented_listings')
             ->selectRaw('COALESCE(customer_rating.rating_count,0) AS rating_count, COALESCE(customer_rating.rating_average,0) AS rating_average')
             ->selectRaw('COALESCE(completed_result.completed_deals,0) AS completed_deals, COALESCE(active_property.active_listings,0) AS active_listings');
+        if ($limitCandidates) $query->whereIn('users.id', $candidates);
         // Stars remain the actual customer average. Only the independent ordering score uses confidence, settlement and recency.
         $quality = '(COALESCE(customer_rating.rating_average,0) / 5.0) * (COALESCE(customer_rating.rating_count,0) * 1.0 / (COALESCE(customer_rating.rating_count,0) + 5.0))';
         $dealCredit = 'COALESCE(completed_result.recent_deal_credit,0)';
@@ -74,6 +98,17 @@ class BrokerRankingService
             $query->orderByRaw('CASE WHEN '.self::GOVERNORATE.' = ? THEN 0 ELSE 1 END', [$governorate]);
         }
         return $query->orderByDesc('ranking_score')->orderByDesc('rating_count')->orderBy('users.id');
+    }
+
+    public function marketplaceBrokers(string $governorate, bool $optimize): array
+    {
+        if ($optimize && ! DB::query()->fromSub($this->marketplaceCandidateIds($governorate), 'regional_brokers')->exists()) {
+            return [];
+        }
+
+        return $this->query($governorate, marketplace: $optimize)
+            ->whereRaw(self::GOVERNORATE.' = ?', [$governorate])
+            ->limit(5)->get()->map(fn (User $user) => $this->publicData($user))->values()->all();
     }
 
     public function publicIdentity(User $user): array

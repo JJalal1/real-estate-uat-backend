@@ -150,6 +150,7 @@ class ActiveWaveDiscoveryTest extends TestCase
 
     public function test_marketplace_brokers_follow_the_selected_governorate_even_with_gov_crossing_listings(): void
     {
+        config(['background.discovery_cache_public_feeds' => true]);
         [$sanaaBroker] = $this->actor('دلال صنعاء', 'broker', ['governorate' => 'صنعاء']);
         [$dhamarOffice] = $this->actor('مكتب ذمار', 'office', ['governorate' => 'ذمار', 'office_name' => 'مكتب ذمار']);
         $this->listing($dhamarOffice, ['address' => 'صنعاء، السبعين']);
@@ -158,7 +159,8 @@ class ActiveWaveDiscoveryTest extends TestCase
         foreach (['صنعاء' => $sanaaBroker, 'ذمار' => $dhamarOffice] as $region => $broker) {
             $response = $this->getJson('/api/marketplace?'.http_build_query(['governorate' => $region]));
             $response->assertOk()->assertJsonPath('data.context.governorate', $region)
-                ->assertJsonCount(1, 'data.brokers')->assertJsonPath('data.brokers.0.id', $broker->id);
+                ->assertJsonCount(1, 'data.brokers')->assertJsonPath('data.brokers.0.id', $broker->id)
+                ->assertJsonPath('data.brokers.0.active_listings', 1);
         }
     }
 

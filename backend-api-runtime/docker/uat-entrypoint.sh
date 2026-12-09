@@ -25,6 +25,9 @@ case "${AQER_APACHE_MAX_REQUEST_WORKERS:-12}" in
       exit 1
     fi
     sed -ri 's/^([[:space:]]*MaxRequestWorkers)[[:space:]]+[0-9]+$/\1 20/' /etc/apache2/mods-available/mpm_prefork.conf
+    # Keep the accepted 20-process capacity warm inside an active container.
+    # The Render defaults (start 3, spare 3..6, max 12) stay unchanged.
+    sed -ri 's/^([[:space:]]*StartServers)[[:space:]]+[0-9]+$/\1 20/; s/^([[:space:]]*MaxSpareServers)[[:space:]]+[0-9]+$/\1 20/' /etc/apache2/mods-available/mpm_prefork.conf
     ;;
   *)
     echo 'AQER_APACHE_MAX_REQUEST_WORKERS must be 12 or 20.' >&2

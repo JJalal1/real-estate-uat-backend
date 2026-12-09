@@ -13,6 +13,50 @@ class DiscoverySearchQualityTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_cached_text_search_revalidates_visibility_and_recomputes_the_page(): void
+    {
+        config(['background.discovery_search_cache' => 'array']);
+        $owner = $this->owner();
+        $first = $this->listing($owner, ['title' => 'Doha cached search first']);
+        $second = $this->listing($owner, ['title' => 'Doha cached search second']);
+        $path = '/api/properties?search=Doha%20cached&per_page=1';
+
+        $this->getJson($path)->assertOk()->assertJsonPath('meta.total', 2)->assertJsonPath('data.0.id', $second->id);
+        $this->getJson($path)->assertOk()->assertJsonPath('meta.total', 2)->assertJsonPath('data.0.id', $second->id);
+        $this->getJson($path.'&page=3')->assertOk()->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('meta.last_page', 2)->assertJsonPath('meta.current_page', 3)->assertJsonCount(0, 'data');
+        DB::table('properties')->where('id', $second->id)->update(['status' => 'draft']);
+        $this->getJson($path)->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $first->id);
+    }
+
+    public function test_cached_catalog_updates_when_a_public_listing_is_created(): void
+    {
+        config(['background.discovery_search_cache' => 'array', 'background.discovery_cache_public_feeds' => true]);
+        $owner = $this->owner();
+        $first = $this->listing($owner, ['title' => 'First public listing']);
+        $this->getJson('/api/properties?per_page=1')->assertOk()->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.id', $first->id);
+
+        $latest = $this->listing($owner, ['title' => 'New public listing']);
+        $this->getJson('/api/properties?per_page=1')->assertOk()->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('data.0.id', $latest->id);
+    }
+
+    public function test_cached_search_still_rechecks_visibility_during_deferred_refresh(): void
+    {
+        config(['background.discovery_search_cache' => 'array', 'background.discovery_cache_public_feeds' => true,
+            'background.discovery_cache_seconds' => 30]);
+        $owner = $this->owner();
+        $first = $this->listing($owner, ['title' => 'Cached search first']);
+        $second = $this->listing($owner, ['title' => 'Cached search latest']);
+        $path = '/api/properties?search=Cached%20search&per_page=1';
+        $this->getJson($path)->assertOk()->assertJsonPath('meta.total', 2)->assertJsonPath('data.0.id', $second->id);
+
+        $this->travel(31)->seconds();
+        DB::table('properties')->where('id', $second->id)->update(['status' => 'draft']);
+        $this->getJson($path)->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $first->id);
+    }
+
     public function test_arabic_search_normalizes_alef_diacritics_and_matches_tokens_across_fields(): void
     {
         $owner = $this->owner();
@@ -69,6 +113,22 @@ class DiscoverySearchQualityTest extends TestCase
             ->assertOk()
             ->assertJsonPath('meta.total', 2)
             ->assertJsonPath('data.0.id', $exact->id);
+    }
+
+    public function test_latin_title_matches_mixed_case_query_in_both_search_paths(): void
+    {
+        $owner = $this->owner();
+        $match = $this->listing($owner, ['title' => 'Doha Camera QA 1902']);
+        $this->listing($owner, ['title' => 'Doha rental']);
+
+        foreach ([[], ['ranked_search' => 1, 'ranking_version' => 2]] as $ranking) {
+            $this->getJson('/api/properties?'.http_build_query([
+                'search' => 'Doha CAMERA',
+                ...$ranking,
+            ]))
+                ->assertOk()
+                ->assertJsonPath('data.0.id', $match->id);
+        }
     }
 
     public function test_common_taa_haa_spelling_keeps_scope_negative_results_and_stored_facts(): void

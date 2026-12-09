@@ -34,6 +34,8 @@ use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
 
+use function Illuminate\Support\defer;
+
 class PropertyController extends Controller
 {
     use SerializesPropertyCards;
@@ -93,19 +95,119 @@ class PropertyController extends Controller
             default => $query->orderByDesc('id'),
         };
 
-        $page = $query->paginate($perPage);
-
+        $store = config('background.discovery_search_cache');
+        $cacheCatalog = config('background.discovery_cache_public_feeds') && $validated === [];
+        if ($store && (! empty($validated['search']) || $cacheCatalog)) {
+            ksort($validated);
+            $generation = \App\Services\PropertyDiscoveryFilterService::nearbyVisibilityGeneration();
+            $pageNumber = max(1, (int) $request->query('page', 1));
+            $key = 'discovery-search-v3:'.hash('sha256', json_encode([
+                $generation, $validated, $sort, $perPage, $pageNumber,
+            ], JSON_THROW_ON_ERROR));
+            $cache = Cache::store($store);
+            $ttl = ($cacheCatalog || array_keys($validated) === ['search'])
+                ? (int) config('background.discovery_cache_seconds', 15) : 15;
+            $result = $this->cachedDiscoveryIds($cache, $key, $ttl,
+                fn () => $this->searchQuerySnapshot($query, $perPage, $pageNumber));
+            $gotCachedPage = $result !== null;
+            for ($attempt = 0; $attempt < 2; $attempt++) {
+                $result ??= $this->searchQuerySnapshot($query, $perPage, $pageNumber);
+                // Recheck filters as well as visibility. A cached ID must never
+                // bypass a changed price, category or private publication state.
+                $rows = (clone $query)->reorder()->whereIntegerInRaw('properties.id', $result['ids'])->get()->keyBy('id');
+                if ($rows->count() === count($result['ids'])) {
+                    if ($attempt > 0 && $gotCachedPage) $this->putDiscoverySnapshot($cache, $key, $ttl, $result);
+                    $items = collect($result['ids'])->map(fn (int $id) => $rows->get($id));
+                    break;
+                }
+                $result = null;
+            }
+        }
+        if (! isset($items)) {
+            $page = $query->paginate($perPage);
+            $items = collect($page->items());
+            $result = $this->searchPageSnapshot($page);
+            if (isset($cache)) $this->putDiscoverySnapshot($cache, $key, $ttl, $result);
+        }
         return response()->json([
-            'data' => collect($page->items())
-                ->map(fn (Property $property) => $this->summaryData($property, $request, knownPublic: true))
-                ->values(),
-            'meta' => [
-                'current_page' => $page->currentPage(),
-                'last_page' => $page->lastPage(),
-                'per_page' => $page->perPage(),
-                'total' => $page->total(),
-            ],
+            'data' => $items->map(fn (Property $property) => $this->summaryData($property, $request, knownPublic: true))->values(),
+            'meta' => $result['meta'],
         ])->header('X-Aqer-Filter-Contract', '2')->header('X-Aqer-Category-Filters', '1');
+    }
+
+    private function cachedDiscoveryIds(\Illuminate\Cache\Repository $cache, string $key, int $ttl, \Closure $load): ?array
+    {
+        if ($ttl > 15 && config('background.discovery_cache_public_feeds')) {
+            $snapshot = $cache->get($key);
+            if ($snapshot !== null) {
+                $freshUntil = $snapshot['fresh_until'];
+                if ($freshUntil <= now()->timestamp) {
+                    defer(function () use ($cache, $key, $ttl, $load, $freshUntil): void {
+                        $cache->lock($key.':load', 45)->get(function () use ($cache, $key, $ttl, $load, $freshUntil): void {
+                            if (($cache->get($key)['fresh_until'] ?? 0) === $freshUntil) {
+                                $this->putDiscoverySnapshot($cache, $key, $ttl, $load());
+                            }
+                        });
+                    }, $key);
+                }
+                return $snapshot['value'];
+            }
+
+            try {
+                return $cache->lock($key.':load', 45)->block(2, function () use ($cache, $key, $ttl, $load) {
+                    $snapshot = $cache->get($key);
+                    if ($snapshot !== null) return $snapshot['value'];
+
+                    $value = $load();
+                    $this->putDiscoverySnapshot($cache, $key, $ttl, $value);
+                    return $value;
+                });
+            } catch (\Illuminate\Contracts\Cache\LockTimeoutException) {
+                return $cache->get($key)['value'] ?? null;
+            }
+        }
+        $result = $cache->get($key);
+        if ($result !== null) return $result;
+
+        try {
+            return $cache->lock($key.':load', 45)->block(1, fn () => $cache->remember($key, $ttl, $load));
+        } catch (\Illuminate\Contracts\Cache\LockTimeoutException) {
+            return $cache->get($key);
+        }
+    }
+
+    private function putDiscoverySnapshot(\Illuminate\Cache\Repository $cache, string $key, int $ttl, array $value): void
+    {
+        if ($ttl > 15 && config('background.discovery_cache_public_feeds')) {
+            $cache->put($key, ['fresh_until' => now()->timestamp + $ttl, 'value' => $value], $ttl * 5);
+        } else {
+            $cache->put($key, $value, $ttl);
+        }
+    }
+
+    private function searchQuerySnapshot(Builder $query, int $perPage, int $page): array
+    {
+        // Rank and count the visible matches together before hydrating the page.
+        $rows = (clone $query)->toBase()->select('properties.id')->selectRaw('COUNT(*) OVER () AS discovery_total')
+            ->forPage($page, $perPage)->get();
+        $total = (int) ($rows->first()->discovery_total ?? ($page === 1 ? 0 : $query->toBase()->getCountForPagination()));
+
+        return ['ids' => $rows->pluck('id')->map(fn ($id) => (int) $id)->all(), 'meta' => [
+            'current_page' => $page,
+            'last_page' => max(1, (int) ceil($total / $perPage)),
+            'per_page' => $perPage,
+            'total' => $total,
+        ]];
+    }
+
+    private function searchPageSnapshot(\Illuminate\Pagination\LengthAwarePaginator $page): array
+    {
+        return ['ids' => collect($page->items())->pluck('id')->all(), 'meta' => [
+            'current_page' => $page->currentPage(),
+            'last_page' => $page->lastPage(),
+            'per_page' => $page->perPage(),
+            'total' => $page->total(),
+        ]];
     }
 
     public function inventoryVersion(): JsonResponse
@@ -184,8 +286,12 @@ class PropertyController extends Controller
                 \App\Services\PropertyDiscoveryFilterService::nearbyVisibilityGeneration().':'
                     .json_encode($cacheFacts, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             );
-            $cache = Cache::store('file');
-            $cached = $cache->get($cacheKey);
+            $shared = config('background.discovery_cache_public_feeds')
+                && array_diff(array_keys($cacheFacts), ['latitude', 'longitude', 'radius_km']) === []
+                ? config('background.discovery_search_cache') : null;
+            if ($shared) $cacheKey .= ':shared-v2:'.hash('sha256', $request->getSchemeAndHttpHost());
+            $cache = Cache::store($shared ?: 'file');
+            $cached = $shared ? null : $cache->get($cacheKey);
             if (is_array($cached)) {
                 return response()->json(['data' => $this->visibleCachedRows($cached)], 200, [
                     'Cache-Control' => 'public, max-age=0, must-revalidate',
@@ -223,6 +329,17 @@ class PropertyController extends Controller
                     ->values()
                     ->all();
             };
+
+            if ($shared) {
+                $ttl = (int) config('background.discovery_cache_seconds', 15);
+                $cachedRows = $this->cachedDiscoveryIds($cache, $cacheKey, $ttl, $load);
+                $properties = $cachedRows === null ? $load() : $this->visibleCachedRows($cachedRows);
+                return response()->json(['data' => $properties], 200, [
+                    'Cache-Control' => 'public, max-age=0, must-revalidate',
+                    'X-Aqer-Nearby-Cache' => $cachedRows === null ? 'MISS' : 'HIT',
+                    'X-Aqer-Filter-Contract' => '2',
+                ]);
+            }
 
             try {
                 $properties = $cache->lock($cacheKey.':lock', 12)->block(
@@ -306,17 +423,7 @@ class PropertyController extends Controller
             }
             $this->applyFilters($base, $regionalFilters);
         }
-        $sectionRows = [];
-        foreach (['spotlight', 'latest', 'sale', 'rent'] as $section) {
-            if (isset($v['purpose']) && in_array($section, ['sale', 'rent'], true) && $section !== $v['purpose']) {
-                $sectionRows[$section] = new EloquentCollection();
-                continue;
-            }
-            $query = clone $base;
-            if ($section === 'spotlight') $query->where('spotlight_until', '>', now());
-            if (in_array($section, ['sale', 'rent'], true)) $query->where('purpose', $section);
-            $sectionRows[$section] = $query->latest('id')->limit(6)->get();
-        }
+        $sectionRows = $this->marketplaceSections($base, $v['purpose'] ?? null, $regionalFilters ?? null);
         if (isset($v['latitude'],$v['longitude'])) {
             $nearby=$this->publicQuery()->without('images');
             $nearbyFilters=$filters;unset($nearbyFilters['governorate'], $nearbyFilters['governorate_code']);$this->applyFilters($nearby,$nearbyFilters);
@@ -348,13 +455,66 @@ class PropertyController extends Controller
 
         $purposeOrder=count($sections['rent'])>count($sections['sale'])?['rent','sale']:['sale','rent'];
         $sectionOrder=array_values(array_filter(array_merge(['nearby','spotlight','latest'],$purposeOrder),fn($key)=>!empty($sections[$key])));
-        $ranking = app(BrokerRankingService::class);
         $governorate = $context['governorate'];
-        $brokers = $governorate === null || config('app.marketplace_catalog_only') ? [] : $ranking->query($governorate)
-            ->whereRaw(BrokerRankingService::GOVERNORATE.' = ?', [$governorate])
-            ->limit(5)->get()->map(fn ($user) => $ranking->publicData($user))->values()->all();
+        $brokers = [];
+        if ($governorate !== null && ! config('app.marketplace_catalog_only')) {
+            $brokers = app(BrokerRankingService::class)->marketplaceBrokers($governorate,
+                (bool) config('background.discovery_cache_public_feeds'));
+        }
         return response()->json(['data' => ['context' => $context, 'sections' => $sections, 'section_order'=>$sectionOrder, 'brokers' => $brokers]])
             ->header('X-Aqer-Filter-Contract', '2');
+    }
+
+    private function marketplaceSections(Builder $base, ?string $purpose, ?array $regionalFilters): array
+    {
+        $asOf = now();
+        $load = static function (array $columns = ['*']) use ($base, $purpose, $asOf): array {
+            $sections = [];
+            foreach (['spotlight', 'latest', 'sale', 'rent'] as $section) {
+                $query = clone $base;
+                if ($section === 'spotlight') $query->where('spotlight_until', '>', $asOf);
+                if ($section === 'sale' || $section === 'rent') {
+                    if ($purpose !== null && $section !== $purpose) {
+                        $sections[$section] = new EloquentCollection();
+                        continue;
+                    }
+                    $query->where('purpose', $section);
+                }
+                $sections[$section] = $query->latest('id')->limit(6)->get($columns);
+            }
+            return $sections;
+        };
+
+        $store = config('background.discovery_search_cache');
+        // Cache section IDs for unfiltered regions. Time-sensitive filter combinations keep their live query path.
+        if (! $store || ! config('background.discovery_cache_public_feeds') || $regionalFilters === null
+            || array_diff(array_keys($regionalFilters), ['governorate', 'governorate_code']) !== []) {
+            return $load();
+        }
+
+        ksort($regionalFilters);
+        $revision = \App\Services\PropertyDiscoveryFilterService::nearbyVisibilityGeneration();
+        $key = 'discovery-market-sections-v2:'.hash('sha256', json_encode([$revision, $regionalFilters], JSON_THROW_ON_ERROR));
+        $cache = Cache::store($store);
+        $ttl = (int) config('background.discovery_cache_seconds', 15);
+        $snapshot = static fn (array $rows) => array_map(static fn (EloquentCollection $listings) => $listings->modelKeys(), $rows);
+        $ids = $this->cachedDiscoveryIds($cache, $key, $ttl, static fn () => $snapshot($load(['properties.id'])));
+        if ($ids !== null) {
+            $uniqueIds = array_unique(array_merge(...array_values($ids)));
+            $visible = $uniqueIds === [] ? new EloquentCollection()
+                : (clone $base)->whereIntegerInRaw('properties.id', $uniqueIds)->get()->keyBy('id');
+            if ($visible->count() === count($uniqueIds)) {
+                $sections = array_map(static fn (array $sectionIds) => new EloquentCollection(array_map(
+                    static fn ($id) => $visible->get($id), $sectionIds)), $ids);
+                if ($sections['spotlight']->every(fn (Property $listing) => $listing->spotlight_until?->gt($asOf) === true)) {
+                    return $sections;
+                }
+            }
+        }
+
+        $sections = $load();
+        $this->putDiscoverySnapshot($cache, $key, $ttl, $snapshot($sections));
+        return $sections;
     }
 
     public function marketplaceLocations(): JsonResponse
@@ -1135,7 +1295,8 @@ class PropertyController extends Controller
             'longitude' => (float) $property->longitude,
             'main_image' => $imageUrl,
             'image_urls' => $imageUrl ? [$imageUrl] : [],
-            'is_spotlight' => $property->isPubliclyAvailable() && $property->spotlight_until?->isFuture() === true,
+            // Both nearby query paths select publicly visible properties before formatting.
+            'is_spotlight' => $property->spotlight_until?->isFuture() === true,
         ];
 
         return array_intersect_key(

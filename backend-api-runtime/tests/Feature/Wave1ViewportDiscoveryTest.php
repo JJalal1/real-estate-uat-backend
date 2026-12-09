@@ -23,6 +23,8 @@ class Wave1ViewportDiscoveryTest extends TestCase
                 'published_at' => $status === 'published' ? now() : null]);
         $near = $make('Synthetic near', 15.36, 44.19);
         $far = $make('Synthetic visible far', 15.90, 44.19);
+        $near->forceFill(['spotlight_until' => now()->addDay()])->save();
+        $far->forceFill(['spotlight_until' => now()->subDay()])->save();
         $outside = $make('Synthetic outside', 17.0, 45.0);
         $private = $make('Synthetic private', 15.50, 44.20, 'draft');
         $rent = $make('Synthetic other purpose', 15.55, 44.20, 'published', 'rent');
@@ -33,8 +35,10 @@ class Wave1ViewportDiscoveryTest extends TestCase
             'south' => 15.30, 'west' => 44.10, 'north' => 16.0, 'east' => 44.30, 'purpose' => 'sale'];
         $legacy = $this->getJson('/api/properties/nearby?'.http_build_query($query))->assertOk();
         $this->assertSame([$near->id], array_column($legacy->json('data'), 'id'));
+        $legacy->assertJsonPath('data.0.is_spotlight', true);
         $viewport = $this->getJson('/api/properties/nearby?'.http_build_query($query + ['viewport' => 1]))->assertOk();
         $this->assertEqualsCanonicalizing([$near->id, $far->id], array_column($viewport->json('data'), 'id'));
+        $this->assertSame([$near->id => true, $far->id => false], array_column($viewport->json('data'), 'is_spotlight', 'id'));
         foreach ([$outside, $private, $rent] as $hidden) {
             $this->assertNotContains($hidden->id, array_column($viewport->json('data'), 'id'));
         }

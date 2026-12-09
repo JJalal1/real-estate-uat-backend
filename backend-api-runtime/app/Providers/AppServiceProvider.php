@@ -31,7 +31,7 @@ class AppServiceProvider extends ServiceProvider
         // Register once per application, not once for each handled request.
         \Illuminate\Support\Facades\DB::listen(function (\Illuminate\Database\Events\QueryExecuted $event): void {
             $metrics = request()->attributes->get(\App\Services\RequestPerformance::ATTRIBUTE);
-            if ($metrics instanceof \App\Services\RequestPerformance) $metrics->query($event->time);
+            if ($metrics instanceof \App\Services\RequestPerformance) $metrics->query($event->time, $event->sql);
         });
 
         if (! $this->app->routesAreCached()) {

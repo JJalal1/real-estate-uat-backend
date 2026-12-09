@@ -15,9 +15,14 @@ class RequestObservability
         $startedAt = hrtime(true);
         $requestId = (string) Str::uuid();
         $request->attributes->set('request_id', $requestId);
+        $run = $request->header('X-Aqer-Load-Run', '');
+        $profile = app()->environment('staging', 'testing')
+            && config('background.synthetic_timing')
+            && preg_match('/^phase1-[a-z0-9-]{1,48}$/D', $run) === 1
+            && $request->isMethod('GET') && $request->is('api/properties', 'api/marketplace');
         $metrics = null;
-        if (app()->environment('staging', 'uat', 'testing') && $request->header('X-Aqer-Diagnostics') === 'perf-109') {
-            $metrics = new \App\Services\RequestPerformance;
+        if ($profile || (app()->environment('staging', 'uat', 'testing') && $request->header('X-Aqer-Diagnostics') === 'perf-109')) {
+            $metrics = new \App\Services\RequestPerformance(profileQueries: $profile);
             $request->attributes->set(\App\Services\RequestPerformance::ATTRIBUTE, $metrics);
         }
 
@@ -35,6 +40,23 @@ class RequestObservability
             $response->headers->set('X-Aqer-Storage-Requests', (string) $metrics->storageRequests);
             // These diagnostics are deliberately opt-in and UAT-only.
             $response->headers->set('Cache-Control', 'private, no-store');
+            if ($profile) {
+                // DB time is PDO wall time, including DB round trips. It is not
+                // PostgreSQL executor time; compare pg_stat_statements separately.
+                Log::info('doha_phase1_timing', [
+                    'run' => $run,
+                    'request_id' => $requestId,
+                    'route' => $request->is('api/marketplace') ? 'marketplace' : ($request->filled('search') ? 'search' : 'properties'),
+                    'status' => $response->getStatusCode(),
+                    'app_ms' => round($appMs, 3),
+                    'db_roundtrip_ms' => round($metrics->databaseMs, 3),
+                    'storage_ms' => round($metrics->storageMs, 3),
+                    'app_other_ms' => round(max(0, $appMs - $metrics->databaseMs - $metrics->storageMs), 3),
+                    'php_bootstrap_ms' => round(max(0, $phpMs - $appMs), 3),
+                    'queries' => $metrics->queries,
+                    'query_groups' => $metrics->queryGroups,
+                ]);
+            }
         }
 
         if ($request->is('api/health') || $request->is('up')) {
