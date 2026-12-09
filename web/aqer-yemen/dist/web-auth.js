@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const api = 'https://aqer-api-982331876719.me-central1.run.app/api';
+  const api = window.AqerApi.baseUrl;
   const views = { login: 'تسجيل الدخول', register: 'إنشاء حساب', 'recover-account': 'استعادة الحساب' };
   const channels = {
     whatsapp: { label: 'واتساب', field: 'phone', start: '/whatsapp/start', verify: '/whatsapp/verify' },
@@ -122,17 +122,12 @@
         body: multipart ? body : body ? JSON.stringify(body) : undefined, signal: controller.signal,
       });
       let payload;
-      try { payload = await response.json(); } catch { payload = {}; }
-      if (!response.ok) {
-        const failure = new Error('Authentication request failed');
-        failure.status = response.status;
-        failure.code = ['ACCOUNT_SUSPENDED','ACCOUNT_BANNED'].includes(payload?.code) ? payload.code : '';
-        if (response.status === 422 && payload?.errors) {
-          failure.invalidFields = [...new Set(Object.keys(payload.errors).map(key => key.split('.')[0]))]
-            .filter(key => /^[a-z][a-z0-9_]{0,49}$/.test(key));
-        }
-        throw failure;
+      try { payload = await response.json(); }
+      catch {
+        if (response.ok && response.status !== 204) throw Object.assign(new Error('Invalid API response'), { uncertainResponse:true });
+        payload = {};
       }
+      if (!response.ok) throw window.AqerApi.failure(response, payload);
       return payload;
     } finally {
       clearTimeout(timeout);
@@ -171,13 +166,19 @@
         headers:{Authorization:'Bearer ' + snapshot.token,Accept:'image/jpeg,image/png,image/webp,application/pdf'},
         credentials:'omit', cache:'no-store', redirect:'error', signal:controller.signal,
       });
-      if (!response.ok) throw Object.assign(new Error('Private file unavailable'),{status:response.status});
+      if (!response.ok) throw window.AqerApi.failure(response);
       const mime = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
       if (!['image/jpeg','image/png','image/webp','application/pdf'].includes(mime)) throw new Error('Unsupported document type');
       const body = await response.blob();
       if (!signedIn() || session !== snapshot) throw Object.assign(new Error('Session changed'),{status:401});
       if (body.size > 20 * 1024 * 1024) throw new Error('Document is too large');
       return new Blob([body],{type:mime});
+    } catch (error) {
+      if (snapshot === session && error.status === 401) {
+        session = null;
+        ui().authNavigation();
+      }
+      throw error;
     } finally {
       clearTimeout(timeout);
     }
@@ -185,7 +186,7 @@
 
   function errorMessage(error, phase) {
     if (error.code === 'ACCOUNT_SUSPENDED' || error.code === 'ACCOUNT_BANNED') return 'الحساب موقوف لدى خادم عقار اليمن.';
-    if (error.status === 429) return 'طلبات كثيرة خلال وقت قصير. انتظر قليلًا ثم حاول مرة أخرى.';
+    if (error.status === 429) return window.AqerApi.retryMessage(error);
     if (phase === 'verify' && (error.status === 422 || error.status === 400)) return 'الرمز غير صحيح أو انتهت صلاحيته. جرّب مرة أخرى أو اطلب رمزًا جديدًا.';
     if (phase === 'start' && (error.status === 422 || error.status === 400)) return 'تعذّر طلب الرمز. تأكد من أن بيانات الدخول مرتبطة بحسابك.';
     return 'تعذّر الاتصال بخادم تسجيل الدخول. جرّب مرة أخرى.';

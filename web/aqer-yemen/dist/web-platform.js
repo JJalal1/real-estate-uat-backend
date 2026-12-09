@@ -89,8 +89,8 @@
     if (error.status === 403) return 'هذه البيانات أو الإجراءات غير متاحة لصلاحية حسابك.';
     if (error.status === 404 || error.status === 410) return 'هذه الخدمة أو السجل غير متاح في خادم الاختبار.';
     if (error.status === 409) return 'تغيّرت حالة السجل. حدّث الصفحة ثم راجع الحالة قبل التكرار.';
-    if (error.status === 422 || error.status === 400) return 'لم تُقبل البيانات. راجع القيم وشروط الخدمة الظاهرة في الصفحة.';
-    if (error.status === 429) return 'طلبات كثيرة. انتظر قليلًا وأعد المحاولة.';
+    if (error.status === 422 || error.status === 400) return window.AqerApi.validationText(error) || 'لم تُقبل البيانات. راجع القيم وشروط الخدمة الظاهرة في الصفحة.';
+    if (error.status === 429) return window.AqerApi.retryMessage(error);
     return 'تعذّر الاتصال بخادم الاختبار. تحقق من الاتصال وحاول مرة أخرى.';
   }
 

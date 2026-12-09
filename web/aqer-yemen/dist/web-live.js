@@ -1,8 +1,7 @@
 (() => {
   'use strict';
 
-  const endpoint = 'https://aqer-api-982331876719.me-central1.run.app/api';
-  const origin = new URL(endpoint).origin;
+  const endpoint = window.AqerApi.baseUrl;
   const types = [
     ['', 'كل أنواع العقارات'], ['apartment', 'شقة'], ['house', 'منزل'], ['villa', 'فيلا'],
     ['building', 'عمارة'], ['floor', 'دور'], ['land', 'أرض'], ['shop', 'محل'], ['office', 'مكتب'], ['farm', 'مزرعة'],
@@ -114,15 +113,7 @@
     </div>`)];
   }
 
-  function picture(value) {
-    if (typeof value !== 'string' || !value) return '';
-    try {
-      const url = new URL(value, origin);
-      if (url.protocol === 'https:' && !url.username && !url.password &&
-          (url.origin === origin || url.hostname.endsWith('.supabase.co'))) return url.href;
-    } catch { /* Omit invalid media. */ }
-    return '';
-  }
+  const picture = value => window.AqerApi.mediaUrl(value);
 
   function approximateCoordinates(item) {
     if (item.latitude == null || item.longitude == null) return null;
@@ -133,13 +124,21 @@
 
   function normalize(item) {
     if (!item || item.status !== 'published' || !/^\d{1,14}$/.test(String(item.id)) || typeof item.title !== 'string') return null;
-    const photos = [...new Set([item.main_image, ...(Array.isArray(item.image_urls) ? item.image_urls : [])]
-      .map(picture).filter(Boolean))].slice(0, 8);
+    const imageRows = Array.isArray(item.images) ? item.images.filter(image => image && typeof image === 'object') : [];
+    const preferred = (image, variants) => [...variants.map(key => image.variants?.[key]), image.url].map(picture).find(Boolean) || '';
+    const cardPhotos = [item.main_image, ...(Array.isArray(item.image_urls) ? item.image_urls : [])].map(picture).filter(Boolean);
+    const photos = [...new Set(cardPhotos.length ? cardPhotos : imageRows.map(image => preferred(image, ['card'])).filter(Boolean))].slice(0, 12);
+    const galleryImages = imageRows.map(image => ({
+      full: preferred(image, ['gallery', 'detail', 'preview']),
+      thumb: preferred(image, ['thumb', 'card', 'preview']),
+    })).filter(image => image.full).slice(0, 12);
+    const galleryPhotos = galleryImages.length ? galleryImages.map(image => image.full) : photos;
+    const thumbnailPhotos = galleryImages.length ? galleryImages.map(image => image.thumb || image.full) : photos;
     return {
       id: String(item.id), title: item.title, purpose: item.purpose,
       type: typeNames.get(item.type) || 'عقار', address: typeof item.address === 'string' ? item.address : '',
       price: item.display_price ?? item.price, currency: currencies.get(item.currency) || item.currency || 'ريال',
-      bedrooms: item.bedrooms, bathrooms: item.bathrooms, area: item.area_m2, photos, location: approximateCoordinates(item),
+      bedrooms: item.bedrooms, bathrooms: item.bathrooms, area: item.area_m2, photos, galleryPhotos, thumbnailPhotos, location: approximateCoordinates(item),
       description: typeof item.description === 'string' ? item.description : '',
     };
   }
@@ -255,11 +254,13 @@
   }
 
   function galleryBody(item) {
-    if (!item.photos.length) return web.notice('لا توجد صور متاحة لهذا الإعلان.');
-    const index = gallery.id === item.id && gallery.index < item.photos.length ? gallery.index : 0;
-    return `<div class="live-photo-stage">${media(item.photos[index], 'صورة العقار ' + number.format(index + 1), false)}</div>
-      ${item.photos.length > 1 ? `<div class="live-thumbnails" role="group" aria-label="صور العقار">
-        ${item.photos.map((photo,i) => `<button type="button" aria-label="عرض الصورة ${number.format(i+1)}" aria-pressed="${i === index}" data-web-action="live-photo/${item.id}/${i}">${media(photo)}</button>`).join('')}
+    const photos = item.galleryPhotos ?? item.photos;
+    const thumbnails = item.thumbnailPhotos ?? photos;
+    if (!photos.length) return web.notice('لا توجد صور متاحة لهذا الإعلان.');
+    const index = gallery.id === item.id && gallery.index < photos.length ? gallery.index : 0;
+    return `<div class="live-photo-stage">${media(photos[index], 'صورة العقار ' + number.format(index + 1), false)}</div>
+      ${photos.length > 1 ? `<div class="live-thumbnails" role="group" aria-label="صور العقار">
+        ${photos.map((photo,i) => `<button type="button" aria-label="عرض الصورة ${number.format(i+1)}" aria-pressed="${i === index}" data-web-action="live-photo/${item.id}/${i}">${media(thumbnails[i])}</button>`).join('')}
       </div>` : ''}`;
   }
 
@@ -307,9 +308,11 @@
     if (saved && Date.now() < saved.expires) return Promise.resolve(saved.data);
     const pending = inFlight.get(path);
     if (pending) return pending;
-    const promise = fetchData(path).then(data => {
-      if (cache.size >= 12) cache.delete(cache.keys().next().value);
-      cache.set(path, { data, expires: Date.now() + 60000 });
+    const promise = fetchData(path).then(({ data, cacheable }) => {
+      if (cacheable) {
+        if (cache.size >= 12) cache.delete(cache.keys().next().value);
+        cache.set(path, { data, expires: Date.now() + 60000 });
+      }
       return data;
     }).finally(() => { inFlight.delete(path); });
     inFlight.set(path, promise);
@@ -321,8 +324,11 @@
     const timeout = setTimeout(() => controller.abort(), 16000);
     try {
       const response = await fetch(endpoint + path, { signal: controller.signal, credentials: 'omit', headers: { Accept: 'application/json' } });
-      if (!response.ok) throw new Error(String(response.status));
-      return await response.json();
+      let data;
+      try { data = await response.json(); }
+      catch (error) { if (response.ok) throw error; data = {}; }
+      if (!response.ok) throw window.AqerApi.failure(response, data);
+      return { data, cacheable: !/\b(private|no-store)\b/i.test(response.headers.get('Cache-Control') || '') };
     } finally {
       clearTimeout(timeout);
     }
@@ -364,8 +370,13 @@
       });
     } catch (error) {
       if (!target.isConnected) return;
-      target.innerHTML = error.message === '404' ? web.notice('الإعلان غير متاح حاليًا.')
-        : `${web.notice('تعذّر جلب إعلانات خادم الاختبار.')}<div class="web-actions"><button type="button" class="primary" data-web-action="live-retry">أعد المحاولة</button>${web.anchor('search','تصفّح كتالوج المعاينة','secondary')}</div>`;
+      const message = error.status === 401 ? 'سجّل الدخول من جديد لفتح هذا الإعلان.'
+        : error.status === 403 ? 'هذا الإعلان غير متاح لصلاحية حسابك.'
+        : error.status === 429 ? window.AqerApi.retryMessage(error)
+        : error.status === 422 ? window.AqerApi.validationText(error) || 'راجع قيم البحث وحاول مرة أخرى.'
+        : 'تعذّر جلب إعلانات خادم الاختبار.';
+      target.innerHTML = error.status === 404 ? web.notice('الإعلان غير متاح حاليًا.')
+        : `${web.notice(message)}<div class="web-actions"><button type="button" class="primary" data-web-action="live-retry">أعد المحاولة</button>${web.anchor('search','تصفّح كتالوج المعاينة','secondary')}</div>`;
     } finally {
       if (target.isConnected) target.removeAttribute('aria-busy');
     }
@@ -464,7 +475,7 @@
     else if (key === 'live-photo') {
       const item = displayed.get(id);
       const panel = trigger.closest('[data-live-gallery]');
-      if (item && panel && /^\d$/.test(index) && Number(index) < item.photos.length) {
+      if (item && panel && /^\d{1,2}$/.test(index) && Number(index) < (item.galleryPhotos ?? item.photos).length) {
         gallery = { id, index: Number(index) };
         panel.innerHTML = galleryBody(item);
         panel.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true });
