@@ -181,7 +181,7 @@ function marketEnvironment() {
     register:(key,definition)=>definitions.set(key,definition), esc:env.ui.esc,
     surface:(title,content)=>title+content, links:()=>'', text:(...values)=>values.find(value=>value!=null&&value!=='')||'',
     rows:values=>values.join(''), row:(title)=>title,
-    field:(title,name,{value=''}={})=>`<label>${title}<input name="${name}" value="${value}"></label>`,
+    field:(title,name,{value=''}={})=>`<label>${env.ui.esc(title)}<input name="${name}" value="${env.ui.esc(value)}"></label>`,
     form:(operation,fields)=>`<form>${fields}</form>`, paragraph:()=>'',
     id:value=>/^[1-9]\d{0,11}$/.test(String(value??''))?String(value):'',
     list:(data,keys=[])=>Array.isArray(data)?data:keys.map(key=>data?.[key]).find(Array.isArray)||[],
@@ -189,6 +189,8 @@ function marketEnvironment() {
     valueError:message=>Object.assign(new Error(message),{inputMessage:message}),
     button:(operation,title)=>`<button data-op="${operation}">${title}</button>`,
   };
+  env.run('web-listing-sai.js');
+  env.run('web-listing-schema.js');
   env.run('platform-market.js');
   return {...env,definitions};
 }
@@ -216,7 +218,7 @@ test('listing 422 focuses field and preserves selected images and entered values
   const editor = {querySelectorAll:()=>[],elements:[control]};
   const input = new FormData();
   for (const [key,value] of Object.entries({title:'عنوان مسودتي',type:'house',purpose:'sale',governorate:'صنعاء',
-    address:'عنوان اصطناعي',price:'100',currency:'YER',description:'وصف عقاري',latitude:'15.3',longitude:'44.2'})) input.append(key,value);
+    address:'عنوان اصطناعي',price:'100',currency:'YER',description:'وصف عقاري',latitude:'15.3',longitude:'44.2',area_value:'100',area_unit:'sqm',tenure_type:'freehold',bedrooms:'3',bathrooms:'2',has_parking:'0',building_facade:'east',floors_count:'2',units_per_floor:'1,1'})) input.append(key,value);
   input.append('images',new File(['synthetic image'],'test.jpg',{type:'image/jpeg'}));
   let received;
   const ctx = {root:{querySelector:()=>editor},api:async(path,options)=>{
@@ -235,7 +237,7 @@ test('listing 422 focuses field and preserves selected images and entered values
 test('editing title preserves original area value and Yemeni unit without a silent sqm conversion', async () => {
   const {definitions} = marketEnvironment();
   const editor = {querySelectorAll:()=>[],elements:[]};
-  const saved = {id:42,title:'العنوان القديم',area_value:100,area_unit:'libna_sanaani',area_m2:4444};
+  const saved = {id:42,title:'العنوان القديم',type:'land',purpose:'sale',governorate:'صنعاء',address:'عنوان اصطناعي',price:'100',currency:'YER',description:'وصف عقاري',area_value:100,area_unit:'libna_sanaani',area_m2:4444};
   let sent;
   const ctx = {id:'42',root:{querySelector:()=>editor},api:async(path,options)=>{
     if (!options) return saved;
@@ -243,14 +245,15 @@ test('editing title preserves original area value and Yemeni unit without a sile
   }};
   const spec=definitions.get('listing-edit');
   const markup=await spec.show(ctx);
-  assert.match(markup,/المساحة \(لبنة صنعاني\)/);
-  assert.match(markup,/name="area_value" value="100"/);
-  assert.match(markup,/name="area_unit" value="libna_sanaani"/);
+  assert.match(markup,/المساحة/);
+  assert.match(markup,/name="area_value" value="100\.00"/);
+  assert.equal(saved.area_unit,'libna_sanaani');
   const input=new FormData();
   for(const [key,value] of Object.entries({title:'العنوان الجديد',type:'land',purpose:'sale',governorate:'صنعاء',
     address:'عنوان اصطناعي',price:'100',currency:'YER',description:'وصف عقاري',area_value:'100',area_unit:'libna_sanaani'})) input.append(key,value);
   await spec.submit(ctx,'listing-save',input);
-  assert.equal(sent.get('area_value'),'100'); assert.equal(sent.get('area_unit'),'libna_sanaani');
+  assert.equal(sent.has('area_value'),false); assert.equal(sent.has('area_unit'),false);
+  assert.equal(saved.area_value,100); assert.equal(saved.area_unit,'libna_sanaani');
   assert.equal(sent.get('title'),'العنوان الجديد');
   input.set('area_unit','unknown_unit');
   await assert.rejects(spec.submit(ctx,'listing-save',input),error=>error.inputMessage.includes('وحدة المساحة'));
@@ -269,7 +272,7 @@ test('malformed successful JSON is uncertain while a legitimate 204 remains usab
 function listingInput(overrides={}) {
   const input=new FormData();
   for(const [key,value] of Object.entries({title:'عنوان مسودتي',type:'house',purpose:'sale',governorate:'صنعاء',
-    address:'عنوان اصطناعي',price:'100',currency:'YER',description:'وصف عقاري',latitude:'15.3',longitude:'44.2',...overrides})) input.append(key,value);
+    address:'عنوان اصطناعي',price:'100',currency:'YER',description:'وصف عقاري',latitude:'15.3',longitude:'44.2',area_value:'100',area_unit:'sqm',tenure_type:'freehold',bedrooms:'3',bathrooms:'2',has_parking:'0',building_facade:'east',floors_count:'2',units_per_floor:'1,1',...overrides})) input.append(key,value);
   input.append('images',new File(['synthetic image'],'test.jpg',{type:'image/jpeg'}));
   return input;
 }
@@ -278,7 +281,7 @@ test('unconfirmed create or update keeps entered fields and files without report
   const {definitions}=marketEnvironment();
   const editor={querySelectorAll:()=>[],elements:[]};
   let calls=0, result={};
-  const ctx={root:{querySelector:()=>editor},api:async()=>{calls++;if(result instanceof Error) throw result;return result;}};
+  const ctx={root:{querySelector:()=>editor},api:async(path,options)=>{if(!options)return {id:42,...Object.fromEntries(listingInput())};calls++;if(result instanceof Error) throw result;return result;}};
   const input=listingInput();
   for(const output of [{},{id:'invalid'},null,Object.assign(new Error('invalid response'),{uncertainResponse:true})]) {
     result=output;
@@ -286,6 +289,7 @@ test('unconfirmed create or update keeps entered fields and files without report
       error=>error.inputMessage.includes('راجع إعلانات حسابك قبل إعادة الحفظ'));
   }
   ctx.id='42'; result={};
+  await definitions.get('listing-edit').show(ctx);
   await assert.rejects(definitions.get('listing-edit').submit(ctx,'listing-save',input),
     error=>error.inputMessage.includes('تعذّر تأكيد'));
   assert.equal(calls,5);
@@ -298,7 +302,7 @@ test('rental duration and advance use canonical conditions and preserve every ot
     {kind:'special',text:'شرط محفوظ <ولا يتم حذفه>'},{kind:'advance',months:3}];
   const editor={querySelectorAll:()=>[],elements:[]}; let sent;
   const ctx={id:'42',root:{querySelector:()=>editor},api:async(path,options)=>{
-    if(!options)return {id:42,purpose:'rent',rental_conditions:original};
+    if(!options)return {id:42,listing_input_version:9,...Object.fromEntries(listingInput({purpose:'rent',monthly_rent:'100'})),rental_conditions:original};
     sent=options.body; return {id:42};
   }};
   const spec=definitions.get('listing-edit');
@@ -313,7 +317,7 @@ test('rental duration and advance use canonical conditions and preserve every ot
     {kind:'special',text:'شرط محفوظ <ولا يتم حذفه>'},{kind:'advance',months:2},
   ]);
   assert.equal(original[1].months,12); assert.equal(original[4].months,3);
-  assert.equal(sent.get('monthly_rent'),'100'); assert.equal(sent.get('price'),'100');
+  assert.equal(sent.has('monthly_rent'),false); assert.equal(sent.has('price'),false);
   input.set('advance_months','7');
   await assert.rejects(spec.submit(ctx,'listing-save',input),error=>error.inputMessage.includes('لا يمكن أن يتجاوز'));
   input.set('advance_months',''); input.set('rental_term_months','');

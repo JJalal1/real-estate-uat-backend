@@ -4,6 +4,7 @@
   const web = window.AqerWeb;
   const auth = window.AqerAuth;
   const definitions = new Map();
+  const scopes = new WeakMap();
   const views = {};
   const ui = () => window.aqUI;
   const esc = value => ui().esc(value);
@@ -48,9 +49,9 @@
 
   function resolve(route) {
     if (definitions.has(route) && !definitions.get(route).detail) return { spec: definitions.get(route), route, key: route, id: '' };
-    const match = /^platform\/([a-z-]+)\/([1-9]\d{0,11})$/.exec(route);
+    const match = /^platform\/([a-z-]+)\/([a-zA-Z0-9-]+)$/.exec(route);
     const spec = match && definitions.get(match[1]);
-    if (!spec?.detail) return null;
+    if (!spec?.detail || !(spec.keyPattern || /^[1-9]\d{0,11}$/).test(match[2])) return null;
     return { spec, route, key: match[1], id: match[2] };
   }
 
@@ -59,7 +60,7 @@
   }
 
   function loginPrompt() {
-    return surface('سجّل الدخول للمتابعة', '<p>تُعرض بيانات الحساب بعد تسجيل الدخول إلى خادم الاختبار.</p>'
+    return surface('سجّل الدخول للمتابعة', '<p>تُعرض بيانات الحساب بعد تسجيل الدخول.</p>'
       + links(['login', 'تسجيل الدخول', 'primary'], ['register', 'إنشاء حساب']));
   }
 
@@ -95,15 +96,19 @@
   }
 
   function addContext(root, context) {
+    if (!scopes.has(root)) scopes.set(root, auth.scope?.());
+    const scope = scopes.get(root);
+    const active = () => root.isConnected && !root.closest('[hidden]')
+      && (context.spec.authorized === false || scope === auth.scope?.());
     return {
-      ...context, root,
-      api: (path, options = {}) => request(path, { authorized: context.spec.authorized !== false, ...options }),
-      raw: (path,options = {}) => auth.request(path,{authorized:context.spec.authorized !== false,...options}),
+      ...context, root, scope,
+      api: (path, options = {}) => request(path, { authorized: context.spec.authorized !== false, ...options, scope }),
+      raw: (path,options = {}) => auth.request(path,{authorized:context.spec.authorized !== false,...options,scope}),
       status: message => {
         const output = root.querySelector('[data-platform-status]');
-        if (output && root.isConnected) output.textContent = message;
+        if (output && active()) output.textContent = message;
       },
-      active: () => root.isConnected && !root.closest('[hidden]'),
+      active,
     };
   }
 
@@ -112,10 +117,12 @@
     const page = addContext(root, context);
     slot.setAttribute('aria-busy', 'true');
     try {
+      await auth.ready?.();
+      if (!page.active()) return;
       const markup = await context.spec.show(page);
       if (page.active()) {
         slot.innerHTML = markup;
-        context.spec.after?.(page,slot);
+        await context.spec.after?.(page,slot);
       }
     } catch (error) {
       if (!page.active()) return;
@@ -178,5 +185,15 @@
   window.AqerPlatform = { views, register, render, detail, mount, submit, action, parent: route => resolve(route)?.spec.parent,
     isAdmin: route => Boolean(resolve(route)?.spec.admin && auth.signedIn() && resolve(route)?.spec.allowed?.()),
     id, text, esc, surface, links, button, form, field, paragraph, codeInput, digits, plain, label, details,
-    row, rows, list, documentLink, request, valueError };
+    row, rows, list, documentLink, request, valueError, errorMessage };
+  auth.onChange?.(() => {
+    for (const root of document.querySelectorAll('[data-platform-page]')) {
+      const context = resolve(root.dataset.platformPage);
+      if (context && context.spec.authorized !== false) {
+        // Remove old account fields, private media and files immediately. A new
+        // account must obtain a fresh page, not reuse an old form's authority.
+        root.innerHTML = loginPrompt();
+      }
+    }
+  });
 })();
