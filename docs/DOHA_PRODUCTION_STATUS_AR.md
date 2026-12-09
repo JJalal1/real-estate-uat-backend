@@ -1,6 +1,6 @@
 # حالة نقل عقار اليمن إلى الدوحة
 
-آخر تحديث 8 ديسمبر 2026 بتوقيت اليمن. هدف الإطلاق هو أن يستخدم الموقع وأندرويد والآيفون API واحدة وقاعدة بيانات وتخزينًا مشتركين في الدوحة.
+آخر تحديث 9 ديسمبر 2026 بتوقيت اليمن. هدف الإطلاق هو أن يستخدم الموقع وأندرويد والآيفون API واحدة وقاعدة بيانات وتخزينًا مشتركين في الدوحة.
 
 | المرحلة | ما نُفّذ | نتيجة التحقق | الخطوة التالية |
 | --- | --- | --- | --- |
@@ -41,3 +41,9 @@
 | التطبيقان | رُفع APK أندرويد الموقّع 2008 ونسخة محاكي iOS 2008 من الالتزام نفسه `3cf6e82` بعنوان `aqer-api`. ثُبّت أندرويد تحت حزمة القبول `com.aqer.yemen.uat.doha.production` وسجّل Cloud Run طلباته مع رد IAM 403. نجحت إعادة تثبيت وتشغيل أرشيف iOS نفسه على محاكي x86_64 بعد انتهاء مهلة المحاولة الأولى، وتحقق التشغيل من بصمته وإقلاعه. | يبقى اختباره على iPhone فعلي وتفعيل موفّر OTP وPush باستعمال اعتمادات Secret Manager وأجهزة قبول. أثبت وصول العملاء الثلاثة للبيانات الفعلية أثناء التحويل. [أندرويد موقّع ومشفّر](https://github.com/JJalal1/real-estate-uat-backend/actions/runs/47959373780/artifacts/16123721156) · [أرشيف محاكي iOS](https://github.com/JJalal1/real-estate-uat-backend/actions/runs/47959373780/artifacts/16122288552) · [تشغيل المحاكي](https://github.com/JJalal1/real-estate-uat-backend/actions/runs/47962612298) |
 | الإشعارات والرموز | اجتاز OTP الاصطناعي تسجيل الدخول، وظهر إشعار اعتماد الإعلان داخل التطبيق في بيئة القبول. | أثبت وصول OTP من المزوّد الفعلي وتسليم Push عبر FCM وAPNs للأجهزة المخوّلة ضمن قبول الإطلاق. [مراجعة الخادم](https://github.com/JJalal1/real-estate-uat-backend/pull/241) |
 | نافذة التحويل | أجّل المالك نافذة 9 ديسمبر بانتظار اعتماد موعد آخر. تغذّي `aqer-api-00001-7rw` الحركة الحالية كاملة. | عند اعتماد نافذة جديدة واكتمال قبول العملاء، أوقف الكتابة مؤقتًا في المصدر وخذ أحدث لقطة فرانكفورت وزامن فرق الوسائط. افتح كتابة الدوحة بعد المطابقة، وأبقِ Render وSupabase للرجوع. [متابعة طلب التحويل](https://github.com/JJalal1/real-estate-uat-backend/pull/240) |
+
+## المرحلة الأولى · 9 ديسمبر 2026
+
+- ثُبّت مرجع Android 1868 على `16e13f4406780c88290284095e3cb8d5bce42d80` في `release/alazzi-1868-support-handoff`، وبصمة APK الموقّع `0ad54adef5d4ebc8834107660cedb825b2cf23de2136fbc04683aea6645904ca` من إيصال البناء. حُفظ الأرشيف المشفّر وفروق نسخة العمل محليًا. [إيصال GitHub Actions](https://github.com/JJalal1/real-estate-uat-backend/actions/runs/46563634871)
+- فُصلت فروع [خط الأساس](https://github.com/JJalal1/real-estate-uat-backend/tree/work/doha-phase1-baseline-20261209) و[المنصة](https://github.com/JJalal1/real-estate-uat-backend/tree/work/doha-phase1-platform-20261209) و[واجهات التطبيقين](https://github.com/JJalal1/real-estate-uat-backend/tree/work/doha-phase1-ui-20261209) و[الموقع المبني على #244](https://github.com/JJalal1/real-estate-uat-backend/tree/work/doha-phase1-site-20261209). أساس التطبيقين هو شجرة بناء 2008 المتحدرة من 1868، ومنها إصلاحات 1902. [2008](https://github.com/JJalal1/real-estate-uat-backend/actions/runs/47959373780) · [عقد API](https://github.com/JJalal1/real-estate-uat-backend/blob/work/doha-phase1-platform-20261209/docs/DOHA_PHASE1_API_CONTRACT_AR.md)
+- تحققت إعدادات Cloud SQL والحاوية الخاصة. ظلّ مثيل الحمل على `STOPPED` مع نسخة احتياطية ناجحة. قُدّم بناء يختبر 20 عامل Apache في Cloud Run والبدء على PostgreSQL/PostGIS مؤقت. حالة إعدادات الإطلاق والقبول السحابي تُستكمل بعد فحص الصورة والعزل. [بناء المرحلة الأولى](https://console.cloud.google.com/cloud-build/builds;region=me-central1/5c9915a0-4484-47bf-9d22-3e35499c9cf5?project=aqer-yemen)
