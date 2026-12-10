@@ -100,6 +100,9 @@ class SupportWorkspaceScreen extends ConsumerWidget {
                           'المستخدمون',
                           'البحث بالاسم أو الهاتف أو البريد ومشاهدة سياق الدعم.',
                           '/support/users'),
+                    if (user.hasPermission('content.moderate'))
+                      _row(context, Icons.policy_outlined, 'الرقابة على المحتوى',
+                        'المراجعة البشرية وسياسات النصوص حسب الصلاحية.', '/admin/content-moderation'),
                     if (user.hasPermission('support.view_worklog') == true ||
                         user.isPlatformOwner == true)
                       _row(

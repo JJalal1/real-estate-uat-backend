@@ -7,6 +7,7 @@ import 'core/offline/offline_coordinator.dart';
 import 'core/theme/theme_controller.dart';
 import 'core/release/release_gate.dart';
 import 'core/push/push_launch_coordinator.dart';
+import 'core/widgets/content_moderation_notice.dart';
 import 'router/app_router.dart';
 import 'features/map/presentation/aqer_map.dart';
 
@@ -43,12 +44,13 @@ class RealEstateApp extends ConsumerWidget {
       darkTheme: AppTheme.dark,
       themeMode: themeMode,
       routerConfig: router,
+      scaffoldMessengerKey: ref.watch(contentModerationMessengerKeyProvider),
       builder: (context, child) {
-        final content = OfflineCoordinator(child: PushLaunchCoordinator(
+        final content = ContentModerationNoticeHost(child: OfflineCoordinator(child: PushLaunchCoordinator(
           child: ReleaseGate(
             child: child ?? const SizedBox.shrink(),
           ),
-        ));
+        )));
         return acceptanceWrapper?.call(context, content) ?? content;
       },
     );

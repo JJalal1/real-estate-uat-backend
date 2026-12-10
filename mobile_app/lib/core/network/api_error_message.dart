@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'content_moderation_response.dart';
 
 /// Only a temporary transport/server failure may retain account content.
 /// Access denials and unavailable/deleted resources must clear it immediately.
@@ -10,6 +11,8 @@ bool isTransientApiFailure(Object error) => error is DioException && (
   error.response?.statusCode == 429 || (error.response?.statusCode ?? 0) >= 500);
 
 String friendlyApiError(Object error, {DateTime? now}) {
+  final moderation = contentModerationFailureMessage(error);
+  if (moderation != null) return moderation;
   if (error is StateError && error.toString().contains('AUTH_REQUIRED')) {
     return 'يجب تسجيل الدخول أولاً.';
   }

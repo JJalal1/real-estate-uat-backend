@@ -7,6 +7,7 @@ import '../../../core/offline/offline_store.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/data/auth_controller.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
+import '../../../core/network/content_moderation_response.dart';
 import 'message_repository.dart';
 
 class PendingMessage {
@@ -236,7 +237,8 @@ class MessageOutbox extends StateNotifier<List<PendingMessage>> {
                     status: retryable ? 'queued' : 'failed',
                     error: retryable
                         ? null
-                        : 'لم تُرسل. تحقق من صلاحية المحادثة ثم أعد المحاولة.')
+                        : contentModerationFailureMessage(error) ??
+                            'لم تُرسل. تحقق من صلاحية المحادثة ثم أعد المحاولة.')
                 : x)
             .toList());
         if (retryable) return;

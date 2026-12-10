@@ -211,6 +211,13 @@ class _AdminMenu extends StatelessWidget {
         visible: _can('support.handle_reports')
       ),
       (
+        title: 'الرقابة على المحتوى',
+        subtitle: 'القاموس والسياسات والاستثناءات ومراجعة النصوص العامة.',
+        icon: Icons.policy_outlined,
+        route: '/admin/content-moderation',
+        visible: _can('content.moderate')
+      ),
+      (
         title: 'الخدمات والمدفوعات',
         subtitle: 'الخدمات والطلبات والتسويات والاسترجاعات حسب الصلاحية.',
         icon: Icons.payments_outlined,

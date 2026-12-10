@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_error_message.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../account/presentation/actor_scoped_page.dart';
+import '../../account/data/auth_controller.dart';
+import '../../moderation/presentation/content_moderation_screen.dart';
 import '../../regions/presentation/governorate_picker.dart';
 import '../data/general_manager_repository.dart';
 import '../data/manager_administration_repository.dart';
@@ -104,6 +106,11 @@ class _AdministrationBodyState extends ConsumerState<_AdministrationBody> {
                 ),
               ),
               const SizedBox(height: 20),
+              if (ref.watch(authControllerProvider).asData?.value?.hasPermission('content.moderate') == true) ...[
+                _entry(title: 'الرقابة على المحتوى', detail: 'القاموس والسياسات والمراجعة البشرية',
+                  icon: Icons.policy_outlined, onTap: () => _open(const ContentModerationScreen())),
+                const SizedBox(height: 20),
+              ],
               Row(
                 children: [
                   const Expanded(

@@ -6,6 +6,7 @@ import '../platform/uat_network_trace.dart';
 import '../offline/offline_http.dart';
 import '../offline/offline_store.dart';
 import '../offline/offline_connection.dart';
+import 'content_moderation_response.dart';
 
 class ApiEnvironmentConfig {
   const ApiEnvironmentConfig._();
@@ -76,6 +77,11 @@ final dioProvider = Provider<Dio>((ref) {
     ),
   );
   dio.interceptors.add(OfflineHttpInterceptor(ref.watch(offlineStoreProvider), ref.read(offlineConnectionProvider.notifier)));
+  dio.interceptors.add(ContentModerationInterceptor(onMasked: (notice) {
+    ref.read(contentModerationNoticeProvider.notifier).state = notice;
+  }, onReview: (notice) {
+    ref.read(contentModerationReviewNoticeProvider.notifier).state = notice;
+  }));
   dio.interceptors.add(_RequestTimingInterceptor());
   if (UatNetworkTrace.enabled) {
     dio.interceptors.add(PublicNetworkTraceInterceptor(Uri.parse(dio.options.baseUrl)));
