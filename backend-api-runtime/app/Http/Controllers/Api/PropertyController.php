@@ -822,10 +822,10 @@ class PropertyController extends Controller
 
     public function media(Request $request, PropertyImage $image)
     {
-        $isPublic = app(\App\Services\PropertyDiscoveryFilterService::class)->publicQuery()
-            ->whereKey($image->property_id)->exists();
+        $publicProperty = app(\App\Services\PropertyDiscoveryFilterService::class)->publicQuery()
+            ->whereKey($image->property_id)->first(['id','updated_at']);
 
-        if (! $isPublic) {
+        if (! $publicProperty) {
             $user = $this->tokens->authenticate($request, false);
             abort_unless($user, 404);
             $property = $image->property()->firstOrFail();
@@ -834,8 +834,11 @@ class PropertyController extends Controller
             abort_unless($isOwner || $isReviewer, 404);
         }
         abort_if($image->cdn_url, 404);
+        $cacheable = $publicProperty !== null && !$request->headers->has('Authorization')
+            && !$request->headers->has('Cookie') && !$request->user();
+        $revision = $cacheable ? $publicProperty->updated_at?->toISOString() : null;
         return app(\App\Services\ListingImageService::class)->response($image->path,
-            (string)$request->query('variant','detail'),$isPublic);
+            (string)$request->query('variant','detail'),$cacheable,$revision);
     }
 
     private function filterRules(): array

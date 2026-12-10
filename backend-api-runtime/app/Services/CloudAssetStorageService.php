@@ -20,6 +20,33 @@ class CloudAssetStorageService
         return (bool) config('services.supabase_storage.enabled', false);
     }
 
+    public function startListingIntake(string $path, int $size, string $mime, ?string $origin): string
+    {
+        return $this->googleStorage->beginResumable($this->objectPath($path,true),$size,$mime,$origin);
+    }
+
+    public function listingIntakeOffset(string $session, int $size): int
+    {
+        return $this->googleStorage->resumableOffset($session,$size);
+    }
+
+    public function listingIntakeMetadata(string $path): ?array
+    {
+        return $this->googleStorage->stagingMetadata($this->objectPath($path,true));
+    }
+
+    public function listingIntakeBytes(string $path, string $generation, int $size): string
+    {
+        return $this->googleStorage->stagingBytes($this->objectPath($path,true),$generation,$size);
+    }
+
+    public function clearListingIntake(string $path, ?string $session): void
+    {
+        if ($session) $this->googleStorage->abortResumable($session);
+        $object=$this->listingIntakeMetadata($path);
+        if ($object) $this->googleStorage->deleteStaging($this->objectPath($path,true),$object['generation']);
+    }
+
     public function storePublic(UploadedFile $file, string $directory): string
     {
         return $this->store($file, $directory, false);

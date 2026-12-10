@@ -184,6 +184,17 @@ SQL);
 
 Schedule::command('support:escalate-overdue')->hourly();
 Schedule::command('listings:expire-drafts')->hourly()->withoutOverlapping();
+
+Artisan::command('cloud-events:flush {--limit=25}', function (\App\Services\CloudEventOutbox $outbox): void {
+    $this->info('Cloud events reconciled: '.$outbox->flush(max(1,min(250,(int)$this->option('limit')))));
+});
+Artisan::command('cloud-events:retry {id}', function (\App\Services\CloudEventOutbox $outbox): int {
+    $id = (string) $this->argument('id');
+    if (!\Illuminate\Support\Str::isUuid($id) || !$outbox->retry($id)) return 1;
+    $this->info('Cloud event marked for retry.');
+    return 0;
+});
+Schedule::command('cloud-events:flush')->hourly()->when(fn () => config('cloud_events.dispatch'))->withoutOverlapping();
 Artisan::command('uat:ai-check', function (\App\Services\GeminiClient $client): int {
     if (! app()->environment('uat', 'staging')) { $this->error('AI connectivity probe is UAT-only.'); return 1; }
     if (! $client->available()) { $this->warn('Gemini server configuration is unavailable; manual workflows remain available.'); return 1; }
@@ -198,7 +209,7 @@ Artisan::command('uat:ai-check', function (\App\Services\GeminiClient $client): 
 
 
 \Illuminate\Support\Facades\Artisan::command('broker:refresh-availability', function (): void {
-    app(\App\Services\BrokerAvailabilityService::class)->sweep(500);
+    app(\App\Services\BrokerAvailabilityService::class)->requestSweep(500);
     $this->info('Availability reminders refreshed.');
 });
 \Illuminate\Support\Facades\Schedule::command('broker:refresh-availability')->hourly()->withoutOverlapping();

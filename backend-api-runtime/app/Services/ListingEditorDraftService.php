@@ -220,7 +220,7 @@ class ListingEditorDraftService
         });
     }
 
-    public function present(ListingEditorDraft $draft): array
+    public function present(ListingEditorDraft $draft, bool $withUploads = true): array
     {
         $payload = $this->reviewSaiConsent($draft->payload); $fields = $payload['fields'] ?? [];
         $title=trim((string)($fields['title'] ?? ''));
@@ -236,7 +236,9 @@ class ListingEditorDraftService
             $url=url('/api/listing-editor-drafts/'.$draft->client_key.'/images/'.$key);
             $images[]=['key'=>$key,'url'=>$url,'status'=>'complete','variants'=>array_combine(array_keys(config('listing_media.variants')),array_map(fn($v)=>$url.'?variant='.$v,array_keys(config('listing_media.variants'))))];
         }
-        return ['key'=>$draft->client_key,'property_id'=>$draft->property_id,'revision'=>$draft->revision,'payload'=>$payload,'images'=>$images,
+        $uploads = $withUploads && ListingMediaIntake::enabled()
+            ? ['direct_uploads'=>true, 'uploads'=>app(ListingMediaIntake::class)->statuses($draft)] : [];
+        return [...$uploads, 'key'=>$draft->client_key,'property_id'=>$draft->property_id,'revision'=>$draft->revision,'payload'=>$payload,'images'=>$images,
             'title'=>$title,'progress'=>$this->progress($payload),'first_saved_at'=>$this->firstSavedAt($draft)->toISOString(),'updated_at'=>$draft->updated_at?->toIso8601String()];
     }
 

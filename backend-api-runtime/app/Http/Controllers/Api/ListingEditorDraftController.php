@@ -26,10 +26,10 @@ class ListingEditorDraftController extends Controller
             ->where(fn($q)=>$q->whereNull('payload->draft_kind')->orWhere('payload->draft_kind','!=','retired'))
             ->where(function($q):void {$q->whereNull('property_id')->orWhereHas('property',fn($p)=>$p->where('status','draft')->whereNotIn('review_status',['submitted','under_review','rejected_blocked']));})
             ->orderByDesc('updated_at')->orderByDesc('id')->paginate(50);
-        return response()->json(['data'=>$rows->getCollection()->map(fn($d)=>$this->drafts->present($d)),
+        return response()->json(['data'=>$rows->getCollection()->map(fn($d)=>$this->drafts->present($d, false)),
             'meta'=>['current_page'=>$rows->currentPage(),'last_page'=>$rows->lastPage(),'recovery_contract'=>1,'restart_contract'=>1]]);
     }
-    public function show(Request $request,string $key) { return response()->json(['data'=>$this->drafts->present($this->drafts->owned($request->user(),$key))]); }
+    public function show(Request $request,string $key) { return response()->json(['data'=>$this->drafts->present($this->drafts->owned($request->user(),$key))])->header('Cache-Control','private, no-store'); }
 
     public function save(Request $request,string $key)
     {
@@ -131,9 +131,11 @@ class ListingEditorDraftController extends Controller
             }
             $draft->payload=$clean;
             if ($property) $draft->property_id=$property->id;
-            $draft->revision++;$draft->save();return $draft;
+            $draft->revision++;$draft->save();
+            app(\App\Services\ListingMediaIntake::class)->cancelOmitted($draft);
+            return $draft;
         });
-        return response()->json(['data'=>$this->drafts->present($result)]);
+        return response()->json(['data'=>$this->drafts->present($result)])->header('Cache-Control','private, no-store');
     }
 
     public function restart(Request $request)

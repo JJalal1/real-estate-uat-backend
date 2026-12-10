@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import '../data/listing_account_draft_repository.dart';
+import '../data/resumable_listing_upload.dart';
 import '../domain/listing_account_draft.dart';
 import '../domain/listing_photo_check.dart';
 import '../domain/listing_validation_error.dart';
@@ -203,6 +204,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   Future<void> _accountTail = Future<void>.value();
   final _photoStates = <String,String>{}, _photoErrors = <String,String>{};
   final _photoProgress = <String,double>{};
+  Map<String, Map<String, dynamic>> _uploadStates = const {};
   final _photoCancels = <String,CancelToken>{};
   final _retryPhotoKeys = <String>{};
   bool _needsReconcile = false;
@@ -359,6 +361,15 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
 
   void _adoptAccountDraft(ListingAccountDraft draft) {
     _draftRevision = draft.revision;
+    _uploadStates = draft.uploads;
+    for (final entry in draft.uploads.entries) {
+      if (_removedPhotoKeys.contains(entry.key) || draft.images.containsKey(entry.key)) continue;
+      final status = entry.value['status'];
+      if (const ['failed','expired','cancelled'].contains(status)) {
+        _photoStates[entry.key] = 'failed';
+        _photoErrors[entry.key] = 'تعذّر اعتماد الصورة. استبدلها أو أزلها.';
+      }
+    }
     _firstSavedAt = draft.firstSavedAt?.toUtc().toIso8601String() ?? _firstSavedAt;
     if (!draft.isRecovery) _draftSavedExplicitly = true;
     _remotePhotos..clear()..addAll(draft.images);
@@ -495,7 +506,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
             } catch (error) {
               if (_disposed || !_sessionValid || _recoveryFinished) return;
               if (!_removedPhotoKeys.contains(photo.key)) {
-                _photoStates[photo.key]='failed';_photoErrors[photo.key]=friendlyApiError(error);
+                _photoStates[photo.key]='failed';
+                _photoErrors[photo.key]=error is ListingUploadIssue ? error.message : friendlyApiError(error);
               }
               _needsReconcile=true;
               connectionLost=error is TimeoutException || error is DioException && const [DioExceptionType.connectionError,DioExceptionType.connectionTimeout,DioExceptionType.sendTimeout,DioExceptionType.receiveTimeout].contains(error.type);
@@ -1043,7 +1055,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       _draftSavedExplicitly = _draftSavedExplicitly || !isAutomaticListingRecovery(data) || widget.accountDraft?.propertyId != null;
       if (widget.accountDraft == null && data['draft_key'] is String) _draftKey = data['draft_key'] as String;
       if (widget.accountDraft == null && data['server_revision'] is int) _draftRevision = data['server_revision'] as int;
-      _checkpointKey=data['account_checkpoint_key'] as String?;
+      _checkpointKey=data['account_checkpoint_key'] as String? ?? data['checkpoint_key'] as String?;
       _checkpointSignature=data['account_checkpoint_signature'] as String?;
       _needsReconcile=useLocal && _draftRevision>0;
       _typeConfirmed = data['type_confirmed'] == true || ((data['editor_version'] as num? ?? 0) < 8); _purposeConfirmed = data['purpose_confirmed'] == true || ((data['editor_version'] as num? ?? 0) < 8);
@@ -2225,7 +2237,26 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     ? ListingDraftPhoto(url:url) : AppPropertyMedia(imageUrl:url,height:110);
 
   Future<void> _retryPhoto(String key) async {
-    if (_localPath(key)==null) { await _replacePhoto(key);return; }
+    final remote = _uploadStates[key]?['status'];
+    if (const ['received','processing'].contains(remote) && _localPath(key)==null) {
+      try {
+        final latest = await _accountRepository.get(_draftKey);
+        if (!mounted || !_sessionValid) return;
+        if (latest.revision != _draftRevision && latest.payload['checkpoint_key'] != _checkpointKey) {
+          _message('تغيّرت مسودة الحساب. أعد فتحها لمراجعة النسخة الأحدث.');
+          return;
+        }
+        super.setState(() => _adoptAccountDraft(latest));
+        if (!_remotePhotos.containsKey(key)) _message('تحقق من حالة معالجة الصورة أو استبدلها.');
+      } catch (error) {
+        if (mounted && _sessionValid) _message(friendlyApiError(error));
+      }
+      return;
+    }
+    if (_localPath(key)==null || const ['failed','expired','cancelled'].contains(remote)) {
+      await _replacePhoto(key, resume: true);
+      return;
+    }
     _retryPhotoKeys.add(key);
     await _writeLocalRecovery(manual:true);
     if (mounted && _sessionValid) {
@@ -2235,7 +2266,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     }
   }
 
-  Future<void> _replacePhoto(String key) => _pickImages(replacing: key);
+  Future<void> _replacePhoto(String key, {bool resume = false}) => _pickImages(replacing: key, resume: resume);
 
   Widget _actions() {
     if (_reviewingCompleted) {
@@ -3154,7 +3185,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     } catch (_) {}
   }
 
-  Future<void> _pickImages({String? replacing}) async {
+  Future<void> _pickImages({String? replacing, bool resume = false}) async {
     if (_busy || _persistStarting || !_sessionValid) return;
     final type = _type;
     var picked = const <String>[];
@@ -3187,7 +3218,11 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           final index = order.indexOf(replacing);
           if (index < 0) return;
           final path = accepted.single;
-          final key = newListingDraftKey();
+          final prior = _uploadStates[replacing];
+          final sameUpload = resume && prior?['status'] == 'issued' &&
+              prior?['sha256'] == await ResumableListingUpload.fingerprint(File(path));
+          if (!mounted || !_sessionValid || _type != type) return;
+          final key = sameUpload ? replacing : newListingDraftKey();
           _photoCancels[replacing]?.cancel('Image replaced');
           setState(() {
             final old = _localPath(replacing);
@@ -3195,7 +3230,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
               _imagePaths.remove(old);
               _checkedPhotoTypes.remove(old);
             }
-            _removedPhotoKeys.add(replacing);
+            if (!sameUpload) _removedPhotoKeys.add(replacing);
             _localPhotoKeys[path] = key;
             _imagePaths.add(path);
             _photoStates[key] = 'queued';
@@ -3230,6 +3265,14 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       _imagePaths.removeWhere(paths.contains);
       _checkedPhotoTypes.removeWhere((path, _) => paths.contains(path));
     });
+    if (_uploadStates.containsKey(key) && !_accountSyncing && !_accountConflict) {
+      try {
+        final draft = await _accountRepository.removeImage(_draftKey,key,_draftRevision);
+        if (mounted && _sessionValid) super.setState(() => _adoptAccountDraft(draft));
+      } catch (error) {
+        if (mounted && _sessionValid) _message(friendlyApiError(error));
+      }
+    }
     await _saveRecovery();
     try { await _mediaPicker.clearTemporaryFiles(paths); } catch (_) {}
   }

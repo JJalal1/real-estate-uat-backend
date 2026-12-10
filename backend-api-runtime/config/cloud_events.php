@@ -1,0 +1,16 @@
+<?php
+
+return [
+    'dispatch' => env('AQER_CLOUD_EVENTS_DISPATCH', false),
+    'worker_only' => env('AQER_CLOUD_EVENTS_WORKER_ONLY', false),
+    'receive' => env('AQER_CLOUD_EVENTS_RECEIVE', false),
+    'image_uploads' => env('AQER_GCS_DRAFT_UPLOADS', false),
+    'availability' => env('AQER_CLOUD_AVAILABILITY', false),
+    'upload_origins' => env('AQER_GCS_UPLOAD_ORIGINS', ''),
+    'project' => env('AQER_CLOUD_TASKS_PROJECT'),
+    'region' => env('AQER_CLOUD_TASKS_REGION', 'me-central1'),
+    'queue' => env('AQER_CLOUD_TASKS_QUEUE', 'aqer-doha-events'),
+    'worker_origin' => env('AQER_CLOUD_TASKS_WORKER_ORIGIN'),
+    'invoker' => env('AQER_CLOUD_TASKS_INVOKER'),
+    'signing_key' => env('AQER_CLOUD_TASKS_SIGNING_KEY'),
+];

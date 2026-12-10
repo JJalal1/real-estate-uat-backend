@@ -21,7 +21,7 @@ class RunScheduledBackgroundTask implements ShouldQueue
         if (! $queues->enabled($this->feature) || $this->createdAt < now()->subMinutes(10)->timestamp) return;
         match ($this->feature) {
             'broker_reminders' => app(BrokerCustomerFollowupService::class)->sweep(100),
-            'availability' => app(BrokerAvailabilityService::class)->sweep(100),
+            'availability' => app(BrokerAvailabilityService::class)->requestSweep(100),
             'daily_search' => null, // Drain outstanding jobs for the retired saved-search screen.
             'receivables' => app(DeadlineReminderService::class)->receivables(),
             'entitlements' => app(DeadlineReminderService::class)->entitlements(),
