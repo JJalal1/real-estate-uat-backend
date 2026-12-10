@@ -174,7 +174,7 @@ void main() {
       expect(tester.getTopLeft(assistant).dy,
         greaterThan(tester.getBottomLeft(find.byKey(const ValueKey('home-search'))).dy));
       final assistantImage = find.descendant(of: assistant, matching: find.byType(Image));
-      final assistantHeading = find.descendant(of: assistant, matching: find.text('بحث ذكي'));
+      final assistantHeading = find.descendant(of: assistant, matching: find.text('المساعد الذكي'));
       expect(tester.getCenter(assistantImage).dx, lessThan(tester.getCenter(assistantHeading).dx));
       expect(find.byKey(const ValueKey('floating-map-search')).hitTestable(), findsOneWidget);
       expect(find.byKey(const ValueKey('floating-smart-search')).hitTestable(), findsOneWidget);
@@ -301,30 +301,24 @@ void main() {
       await pumpUx(tester, scope, const SizedBox(), router: router, size: const Size(412, 820));
       final card = find.byKey(const ValueKey('home-smart-search'));
       expect(find.byKey(const ValueKey('home-weekly-brokers')), findsNothing);
-      expect(find.text(professional ? 'المساعد الذكي' : 'بحث ذكي'), findsOneWidget);
-      expect(find.text(professional
-        ? 'ابحث عن عقار أو جهّز إعلانك'
-        : 'صف العقار اللي تبحث عنه بالنص أو الصوت'), findsOneWidget);
+      expect(find.text('المساعد الذكي'), findsOneWidget);
+      expect(find.text('ابحث عن عقار أو جهّز إعلانك'), findsOneWidget);
       await tester.tapAt(tester.getTopLeft(card) + const Offset(20, 25));
       await tester.pumpAndSettle();
-      if (professional) {
-        expect(find.byType(BottomSheet), findsOneWidget);
-        expect(find.text('تجهيز إعلان'), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('home-assistant-search')));
-        await tester.pumpAndSettle();
-      }
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.text('تجهيز إعلان'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('home-assistant-search')));
+      await tester.pumpAndSettle();
       expect(find.text('وجهة البحث'), findsOneWidget);
       router.pop();
       await tester.pumpAndSettle();
-      if (professional) {
-        await tester.tap(card);
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('home-assistant-listing')));
-        await tester.pumpAndSettle();
-        expect(find.text('وجهة تجهيز الإعلان 1'), findsOneWidget);
-        router.pop();
-        await tester.pumpAndSettle();
-      }
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home-assistant-listing')));
+      await tester.pumpAndSettle();
+      expect(find.text('وجهة تجهيز الإعلان 1'), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
       final broker = find.byKey(const ValueKey('home-broker-7'));
       await tester.ensureVisible(broker);
       await tester.tapAt(tester.getTopLeft(broker) + const Offset(15, 25));

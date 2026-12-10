@@ -37,6 +37,36 @@ final myListingsPagesProvider = StateNotifierProvider.autoDispose<
   );
 });
 
+final completedListingsPagesProvider = StateNotifierProvider.autoDispose.family<
+    MyListingsPagesController, MyListingsPagesState, String>((ref, completion) {
+  ref.watch(propertyDataRevisionProvider);
+  final session = ref.watch(authControllerProvider.select((state) => (
+    state.asData?.value?.id, Stage6SecureSessionStore.instance.sessionEpoch,
+  )));
+  var alive = true;
+  ref.onDispose(() => alive = false);
+  ref.listen(authControllerProvider, (_, next) {
+    if (session == (next.asData?.value?.id,
+        Stage6SecureSessionStore.instance.sessionEpoch)) {
+      return;
+    }
+    alive = false;
+    ref.invalidateSelf();
+  });
+  final repository = ref.watch(propertyRepositoryProvider);
+  final requestScope = ref.watch(accountRequestScopeProvider);
+  return MyListingsPagesController(
+    load: (page) => repository.completedListingsPage(
+      page: page, completion: completion, requestScope: requestScope),
+    signedIn: session.$1 != null,
+    isCurrent: () => alive && session == (
+      ref.read(authControllerProvider).asData?.value?.id,
+      Stage6SecureSessionStore.instance.sessionEpoch,
+    ),
+    onSessionChange: ref.invalidateSelf,
+  );
+});
+
 class MyListingsPagesState {
   const MyListingsPagesState({this.page, this.loading = false,
     this.loadingMore = false, this.error, this.pageError});

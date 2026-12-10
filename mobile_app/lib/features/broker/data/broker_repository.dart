@@ -1,3 +1,4 @@
+import '../domain/broker_achievement_details.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
@@ -99,6 +100,39 @@ class BrokerRepository {
     return (profile: profile, hasPublicAdvertiserProfile: brokerMap(body['meta'])['has_public_advertiser_profile'] == true);
   }
   Future<Map<String, dynamic>> workspace() async => brokerMap((await _get('/broker/workspace'))['data']);
+  Future<BrokerRatingSnapshot> achievementRatings() async {
+    final body = await _get('/broker/achievements/ratings');
+    final data = brokerMap(body['data']);
+    if (data['average'] is! num || data['count'] is! int || data['latest'] is! List) {
+      throw const FormatException('Invalid achievement ratings response.');
+    }
+    return BrokerRatingSnapshot.fromJson(data);
+  }
+
+  Future<BrokerInquiriesPage> achievementInquiries({String? month, int page = 1}) async {
+    if (page < 1 || (month != null && !RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(month))) {
+      throw ArgumentError('Invalid inquiry period or page.');
+    }
+    final body = await _get('/broker/achievements/inquiries', query: {
+      'page': page, if (month != null) 'month': month,
+    });
+    final meta = brokerMap(body['meta']);
+    final serverMonth = meta['month'];
+    if (body['data'] is! List || serverMonth is! String ||
+        !RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(serverMonth) ||
+        (month != null && serverMonth != month) || meta['timezone'] != 'Asia/Aden' ||
+        meta['period_basis'] != 'first_customer_inquiry' || meta['current_page'] != page ||
+        meta['last_page'] is! int || (meta['last_page'] as int) < 1) {
+      throw const FormatException('Invalid achievement inquiries response.');
+    }
+    final items = brokerRows(body['data']).map(BrokerInquiry.fromJson).toList(growable: false);
+    if (items.any((item) => item.threadId <= 0 || item.propertyId <= 0 || item.messageId <= 0)) {
+      throw const FormatException('Invalid achievement inquiry reference.');
+    }
+    return BrokerInquiriesPage(items: items, month: serverMonth,
+      currentPage: page, lastPage: meta['last_page'] as int);
+  }
+
   Future<BrokerPage<BrokerCustomer>> customers({String? stage, int? propertyId, int page = 1, String? filter,
       bool includeOtherThreads = false}) async =>
     _page(await _get('/broker/customers', query: {'page': page, if (stage != null) 'stage': stage, if (propertyId != null) 'property_id': propertyId,

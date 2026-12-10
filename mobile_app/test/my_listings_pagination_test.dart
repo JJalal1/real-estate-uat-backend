@@ -145,7 +145,7 @@ void main() {
     final container = await _container(wire);
     final result = await container.read(propertyRepositoryProvider).myListingsPage(page: 2);
     expect(wire.requests.single.path, '/properties/mine/list');
-    expect(wire.requests.single.queryParameters, {'page': 2, 'per_page': 50, 'view': 'workspace'});
+    expect(wire.requests.single.queryParameters, {'page': 2, 'per_page': 50, 'view': 'workspace', 'collection': 'active'});
     expect(result.items.single.id, 51);
     expect(result.currentPage, 2);
     expect(result.lastPage, 3);

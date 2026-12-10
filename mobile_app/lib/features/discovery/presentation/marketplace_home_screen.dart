@@ -25,7 +25,7 @@ import '../../regions/presentation/governorate_picker.dart';
 import '../data/marketplace_repository.dart';
 import '../domain/smart_search_filters.dart';
 import '../data/discovery_location.dart';
-import 'home_ai_search_entry.dart';
+import 'home_promotional_carousel.dart';
 import 'smart_search_assistant.dart';
 import '../data/marketplace_search_session.dart';
 
@@ -234,7 +234,7 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          HomeAiSearchEntry(wide: true, professional: professional),
+          HomePromotionalCarousel(professional: professional, onOpenMap: _openMap),
         ])))),
         SliverToBoxAdapter(child: EbrokerTitleHeader(title: 'ماذا تبحث عنه؟', compact: true, onSeeAll: _openMap)),
               SliverToBoxAdapter(child: SizedBox(height: 48 + (MediaQuery.textScalerOf(context).scale(13) - 13) * 2,

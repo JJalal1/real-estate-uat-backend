@@ -64,13 +64,20 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
   Widget build(BuildContext context) {
     final listings = ref.watch(myListingsPagesProvider);
     final controller = ref.read(myListingsPagesProvider.notifier);
-    final items = listings.items.where((item) => item.reviewStatus != 'draft')
+    final items = listings.items.where((item) => item.reviewStatus != 'draft' && !item.isCompleted)
         .toList(growable: false);
 
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: const AppAppBar(title: 'عقاراتي'),
+        appBar: AppAppBar(title: 'عقاراتي', actions: [
+          IconButton(
+            key: const ValueKey('my-completed-properties'),
+            tooltip: 'العقارات المكتملة',
+            onPressed: () => context.push('/completed-properties'),
+            icon: const Icon(Icons.task_alt_rounded),
+          ),
+        ]),
         floatingActionButton: items.isNotEmpty ? EbrokerButton(
           onPressed: () => _create(context, ref),
           icon: const EbrokerIcon(Icons.add_home_work_outlined),
@@ -160,7 +167,7 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
                     onSubmit: item.canSubmit
                         ? () => _submit(context, ref, item)
                         : null,
-                    onDelete: item.canEdit
+                    onDelete: item.canDelete
                         ? () => _delete(context, ref, item)
                         : null,
                     onAttest: item.saiAttestationRequired
@@ -549,7 +556,20 @@ class _ListingCard extends StatelessWidget {
   final VoidCallback? onEdit, onSubmit, onDelete, onAttest;
   final VoidCallback? onUpdate, onShare;
 
-  List<EbrokerCardAction> _actions({required bool inlineEdit}) {
+  List<EbrokerCardAction> _actions() {
+    if (_inReview(property)) return const [];
+    if (_needsCorrection(property) || _rejected(property)) {
+      // Laravel capabilities and review state remain authoritative. A confirmed
+      // duplicate/final rejection is not converted into a correction flow.
+      if (!_needsCorrection(property) &&
+          !const {'legacy_rejected', 'rejected'}.contains(property.reviewStatus)) {
+        return const [];
+      }
+      return [
+        if (onEdit != null) EbrokerCardAction('تعديل', onEdit, icon: Icons.edit_outlined),
+        if (onDelete != null) EbrokerCardAction('حذف', onDelete, icon: Icons.delete_outline),
+      ];
+    }
     final published = property.status == 'published';
     final availability = property.availabilityStatus;
     return [
@@ -566,7 +586,7 @@ class _ListingCard extends StatelessWidget {
         EbrokerCardAction('تحديث حالة الإعلان', onUpdate, icon: Icons.update_rounded),
       if (published && availability == 'available')
         EbrokerCardAction('مشاركة', onShare, icon: Icons.share_outlined),
-      if (onEdit != null && !inlineEdit)
+      if (onEdit != null)
         EbrokerCardAction('تعديل', onEdit, icon: Icons.edit_outlined),
       if (onDelete != null)
         EbrokerCardAction('حذف', onDelete, icon: Icons.delete_outline),
@@ -576,11 +596,11 @@ class _ListingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final correction = _needsCorrection(property);
-    final state = showStatus || correction ? _listingState(property) : null;
+    final state = showStatus || correction || _rejected(property) || _inReview(property)
+        ? _listingState(property) : null;
     final reviewIssue = correction || _rejected(property);
-    final inlineEdit = reviewIssue && onEdit != null;
     final reason = reviewIssue ? property.lastReviewReason?.trim() : null;
-    final actions = _actions(inlineEdit: inlineEdit);
+    final actions = _actions();
     void openDecision() => context.push('/support/listing-decision/${property.id}');
     return ListingPropertyCard(
       property: property.toSummary(),
@@ -592,8 +612,6 @@ class _ListingCard extends StatelessWidget {
       footer: reviewIssue
           ? _ListingReviewRow(
               reason: reason,
-              correction: correction,
-              onEdit: inlineEdit ? onEdit : null,
               onReviewDecision: openDecision,
             )
           : null,
@@ -604,14 +622,10 @@ class _ListingCard extends StatelessWidget {
 class _ListingReviewRow extends StatelessWidget {
   const _ListingReviewRow({
     required this.reason,
-    required this.correction,
-    required this.onEdit,
     required this.onReviewDecision,
   });
 
   final String? reason;
-  final bool correction;
-  final VoidCallback? onEdit;
   final VoidCallback onReviewDecision;
 
   @override
@@ -619,7 +633,7 @@ class _ListingReviewRow extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final reviewText = reason?.isNotEmpty == true
-        ? '${correction ? 'ملاحظة المراجعة' : 'سبب الرفض'}: $reason'
+        ? 'سبب الرفض: $reason'
         : null;
     return Padding(
       padding: const EdgeInsets.only(top: 6),
@@ -665,24 +679,6 @@ class _ListingReviewRow extends StatelessWidget {
                     ),
                   )),
           ),
-          if (onEdit != null) ...[
-            const SizedBox(width: 6),
-            Flexible(
-              child: OutlinedButton.icon(
-                onPressed: onEdit,
-                icon: const Icon(Icons.edit_outlined, size: 15),
-                label: const Text('تعديل الإعلان'),
-                style: OutlinedButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  minimumSize: const Size(0, 34),
-                  textStyle:
-                      theme.textTheme.labelMedium?.copyWith(fontSize: 11),
-                  side: BorderSide(color: scheme.primary),
-                ),
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -728,7 +724,7 @@ bool _published(PropertyDetails item) =>
     item.availabilityStatus == 'available';
 
 (String, AppStatusTone)? _listingState(PropertyDetails property) {
-  if (_needsCorrection(property)) return ('أُعيد للتصحيح', AppStatusTone.warning);
+  if (_needsCorrection(property)) return ('مرفوض', AppStatusTone.error);
   if (_rejected(property)) return ('مرفوض', AppStatusTone.error);
   if (_inReview(property)) return ('قيد المراجعة', AppStatusTone.info);
   return listingStatus(property.status, property.availabilityStatus, published: _published(property));
