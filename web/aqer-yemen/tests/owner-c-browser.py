@@ -192,6 +192,7 @@ def exercise(browser, fixture, api, width, checked):
     page.evaluate("""async () => {
         const root = document.querySelector('#other-view [data-platform-body]');
         const model = {capabilities:{dictionary:true,exceptions:true,policies:true,scopes:true,statistics:true,history:true},
+            operations:['create-exception'],
             categories:[{key:'sample',label:'فئة اصطناعية',action:'review'}],
             words:[{id:1,term:'مدخل تجريبي',category:'sample'}],
             scopes:[{kind:'comment',enabled:true}],
@@ -200,7 +201,7 @@ def exercise(browser, fixture, api, width, checked):
             if (operation !== 'create-exception') throw Error('Unexpected operation');
             model.exceptions=[{id:3,term:input.get('term')}];
         }});
-        root.insertAdjacentHTML('beforeend',AqerContentModeration.feedback({action:'mask',maskedText:'PUBLIC ***'}));
+        root.insertAdjacentHTML('beforeend',AqerContentModeration.feedback({action:'mask',privateContext:false,maskedText:'PUBLIC ***'}));
         root.insertAdjacentHTML('beforeend',AqerContentModeration.feedback({action:'mask',privateContext:true,maskedText:'PRIVATE-FIXTURE'}));
         root.insertAdjacentHTML('beforeend',AqerContentModeration.feedback({action:'block'}));
         root.insertAdjacentHTML('beforeend',AqerContentModeration.feedback({action:'review'}));
