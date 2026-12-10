@@ -89,6 +89,15 @@ class OwnerFixture(integration["Fixture"]):
             data = {"account_deleted": True}
             if self.confirm_erasure:
                 data.update(access_revoked=True, personal_identity_erased=True, public_listings_archived=True)
+        elif path == "/api/admin/content-moderation/workspace":
+            data = {"revision": 1, "hard_enabled": False,
+                    "capabilities": {"can_read": True, "can_manage": False, "can_review": True},
+                    "surfaces": [{"key": "comment", "label": "التعليقات", "enabled": False, "public": True}],
+                    "categories": [{"key": "insults", "label": "فئة اصطناعية"}],
+                    "policies": [{"surface": "comment", "category": "insults", "action": "hide"}],
+                    "actions": ["hide"], "counts": {"rules": 1}}
+        elif path == "/api/admin/content-moderation/statistics":
+            data = {"total": 1, "review": {"pending": 0}, "private": {"total": 0}}
         else:
             return super().reply(request, payload)
         assert request["headers"].get("authorization") == integration["SECRET_HEADER"](self.actor)
@@ -188,30 +197,11 @@ def exercise(browser, fixture, api, width, checked):
     if not page.evaluate("AqerAuth.signedIn()"):
         integration["sign_in"](page)
     go("admin-content-moderation")
-    expect(main).to_contain_text("بانتظار ربط الخادم")
-    page.evaluate("""async () => {
-        const root = document.querySelector('#other-view [data-platform-body]');
-        const model = {capabilities:{dictionary:true,exceptions:true,policies:true,scopes:true,statistics:true,history:true},
-            operations:['create-exception'],
-            categories:[{key:'sample',label:'فئة اصطناعية',action:'review'}],
-            words:[{id:1,term:'مدخل تجريبي',category:'sample'}],
-            scopes:[{kind:'comment',enabled:true}],
-            history:[{reference:'CASE-1',kind:'conversation',action:'review',privateText:'PRIVATE-FIXTURE'}]};
-        await AqerContentModeration.mountManagement(root,{read:async()=>model,perform:async (operation,input)=>{
-            if (operation !== 'create-exception') throw Error('Unexpected operation');
-            model.exceptions=[{id:3,term:input.get('term')}];
-        }});
-        root.insertAdjacentHTML('beforeend',AqerContentModeration.feedback({action:'mask',privateContext:false,maskedText:'PUBLIC ***'}));
-        root.insertAdjacentHTML('beforeend',AqerContentModeration.feedback({action:'mask',privateContext:true,maskedText:'PRIVATE-FIXTURE'}));
-        root.insertAdjacentHTML('beforeend',AqerContentModeration.feedback({action:'block'}));
-        root.insertAdjacentHTML('beforeend',AqerContentModeration.feedback({action:'review'}));
-    }""")
-    exception = page.locator('[data-moderation-operation="create-exception"]')
-    exception.locator('[name=term]').fill("اسم منطقة مستثنى")
-    exception.get_by_role("button").click()
-    expect(main).to_contain_text("اسم منطقة مستثنى")
-    expect(main).not_to_contain_text("PRIVATE-FIXTURE")
-    checked("moderation-components-use-fixtures-without-private-evidence-or-api")
+    expect(main).to_contain_text("مفتاح تشغيل الرقابة في الخادم معطّل")
+    expect(main).to_contain_text("فئة اصطناعية")
+    expect(main.get_by_role("button", name="احفظ إعداد الموضع")).to_have_count(0)
+    expect(main.get_by_role("link", name="افتح البلاغات وقراراتها")).to_be_visible()
+    checked("moderation-disabled-readonly-with-existing-report-entry")
 
     go("account-privacy")
     main.get_by_role("button", name="حذف الحساب نهائيًا").click()

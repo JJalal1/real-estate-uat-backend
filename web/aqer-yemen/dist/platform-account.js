@@ -28,7 +28,10 @@
       const name = plain(input,'name'), phone = p.digits(plain(input,'phone')), email = plain(input,'email');
       if (name.length < 2) throw p.valueError('أدخل الاسم الكامل.');
       if (phone && !/^\+?\d{7,18}$/.test(phone)) throw p.valueError('أدخل رقم الجوال مع رمز البلد.');
-      await ctx.api('/auth/profile',{method:'PATCH',body:{name,...(phone ? {phone} : {}),...(email ? {email} : {})}});
+      const saved=await ctx.api('/auth/profile',{method:'PATCH',body:{name,...(phone ? {phone} : {}),...(email ? {email} : {})}});
+      if (Number(saved?.user?.id) !== window.AqerAuth.accountId() || typeof saved.user.name !== 'string') {
+        throw p.valueError('تعذّر تأكيد حفظ بيانات الحساب. راجعها قبل إعادة المحاولة.');
+      }
       return { reload:true, message:'حُفظت بيانات الحساب.' };
     },
   });

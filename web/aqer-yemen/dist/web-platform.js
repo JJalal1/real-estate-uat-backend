@@ -5,14 +5,14 @@
   const auth = window.AqerAuth;
   const definitions = new Map();
   const scopes = new WeakMap();
+  const reviewReceipts = new WeakMap();
+  let routedNotice = null;
   const views = {};
   const ui = () => window.aqUI;
   const esc = value => ui().esc(value);
   const id = value => /^[1-9]\d{0,11}$/.test(String(value ?? '')) ? String(value) : '';
-  const request = async (path, options) => {
-    const response = await auth.request(path, options);
-    return response && Object.hasOwn(response, 'data') ? response.data : response;
-  };
+  const unwrap = response => response && Object.hasOwn(response, 'data') ? response.data : response;
+  const request = async (path, options) => unwrap(await auth.request(path, options));
   const list = (data, keys = []) => {
     if (Array.isArray(data)) return data;
     for (const key of keys) if (Array.isArray(data?.[key])) return data[key];
@@ -64,13 +64,14 @@
       + links(['login', 'تسجيل الدخول', 'primary'], ['register', 'إنشاء حساب']));
   }
 
+  const pageBody = () => `<p data-platform-status role="status" aria-live="polite"></p>
+      <div data-platform-review hidden></div>
+      <div data-platform-body aria-busy="true">${web.notice('جارٍ تحميل الصفحة…')}</div>`;
+
   function getPage(context) {
     if (needsLogin(context)) return web.page(loginPrompt());
     if (context.spec.allowed && !context.spec.allowed()) return web.page(surface('صلاحيات الإدارة', web.notice('حسابك لا يملك صلاحية الوصول إلى هذه الصفحة.')));
-    const content = `<div class="platform-page" data-platform-page="${esc(context.route)}">
-      <p data-platform-status role="status" aria-live="polite"></p>
-      <div data-platform-body aria-busy="true">${web.notice('جارٍ تحميل الصفحة…')}</div>
-    </div>`;
+    const content = `<div class="platform-page" data-platform-page="${esc(context.route)}">${pageBody()}</div>`;
     return context.spec.admin ? window.AqerAdmin.chrome(context,content) : web.page(content);
   }
 
@@ -86,6 +87,8 @@
 
   function errorMessage(error) {
     if (error.inputMessage) return error.inputMessage;
+    const moderation = window.AqerApi?.moderationMessage?.(error);
+    if (moderation) return moderation;
     const restriction = window.AqerApi?.restrictionMessage?.(error);
     if (restriction) return restriction;
     if (error.status === 419) return 'أعد التحقق من جلسة المتصفح ثم راجع المدخلات قبل إعادة الإجراء.';
@@ -131,12 +134,18 @@
   function addContext(root, context) {
     if (!scopes.has(root)) scopes.set(root, auth.scope?.());
     const scope = scopes.get(root);
-    const active = () => root.isConnected && !root.closest('[hidden]')
-      && (context.spec.authorized === false || scope === auth.scope?.());
+    const active = () => root.isConnected && !root.closest('[hidden]') && scope === auth.scope?.();
+    let notice='';
+    const raw = async (path,options = {}) => {
+      const response = await auth.request(path,{authorized:context.spec.authorized !== false,...options,scope});
+      if (options.method && options.method !== 'GET' && active()) notice=window.AqerApi.maskedNotice?.(response) || notice;
+      return response;
+    };
     return {
       ...context, root, scope,
-      api: (path, options = {}) => request(path, { authorized: context.spec.authorized !== false, ...options, scope }),
-      raw: (path,options = {}) => auth.request(path,{authorized:context.spec.authorized !== false,...options,scope}),
+      api: async (path, options) => unwrap(await raw(path,options)),
+      raw,
+      moderationNotice: () => notice,
       status: message => {
         const output = root.querySelector('[data-platform-status]');
         if (output && active()) output.textContent = message;
@@ -171,7 +180,45 @@
     const context = root && resolve(root.dataset.platformPage);
     if (context && !root.closest('[hidden]') && !root.dataset.mounted) {
       root.dataset.mounted = 'true';
+      const notice=routedNotice;
+      routedNotice=null;
+      if (notice?.route === context.route && notice.scope === auth.scope()) addContext(root,context).status(notice.text);
       void load(root, context);
+    }
+  }
+
+  function showReview(root, key) {
+    const slot=root.querySelector('[data-platform-review]');
+    if (!slot) return;
+    if (key) reviewReceipts.set(root,key);
+    else reviewReceipts.delete(root);
+    slot.hidden=!key;
+    slot.innerHTML=key ? '<div class="web-actions">'+button('moderation-status','تحقّق من حالة المراجعة')+'</div>' : '';
+  }
+
+  async function reviewStatus(page) {
+    const key=reviewReceipts.get(page.root);
+    if (!key) return;
+    const result=await page.api('/content-moderation/submissions/'+key,{authorized:true});
+    const messages={
+      pending:'النص قيد المراجعة. احتفظ بمدخلاتك.',
+      approved:'اعتُمد النص. أعد إرسال المدخلات من هذا النموذج.',
+      rejected:'لم يُعتمد النص. عدّله ثم أعد الإرسال.',
+      applied:'اكتمل إرسال النص الذي اعتُمد.',
+    };
+    if (id(result?.id) !== key || result.surface === 'private_message' || !Object.hasOwn(messages,result.status)) {
+      throw valueError('تعذّر تأكيد حالة المراجعة.');
+    }
+    return {message:messages[result.status]};
+  }
+
+  function markModeratedFields(form,error) {
+    if (form.tagName !== 'FORM' || !window.AqerApi.moderationMessage?.(error)) return;
+    for (const name of error.invalidFields ?? []) {
+      const input=form.elements.namedItem(name);
+      if (!(input instanceof HTMLElement) || input.hasAttribute('aria-invalid')) continue;
+      input.setAttribute('aria-invalid','true');
+      input.addEventListener('input',()=>input.removeAttribute('aria-invalid'),{once:true});
     }
   }
 
@@ -186,17 +233,28 @@
     page.status('');
     try {
       const handler = context.spec[fields ? 'submit' : 'action'];
-      const result = operation === 'reload' ? { reload: true } : await handler?.(page, operation, fields);
+      const result = operation === 'reload' ? { reload: true }
+        : operation === 'moderation-status' ? await reviewStatus(page) : await handler?.(page, operation, fields);
       if (!page.active() || !result) return;
+      if (fields) showReview(root,'');
+      const notice=page.moderationNotice();
       if (result.route) {
+        if (notice) routedNotice={route:result.route,scope:page.scope,text:notice};
         ui().openWebRoute(result.route);
         return;
       }
       if (result.reload) await load(root, context);
-      if (result.message) page.status(result.message);
+      if (result.message || notice) page.status([result.message,notice].filter(Boolean).join(' '));
     } catch (error) {
       if (error.status === 401 && page.active()) root.querySelector('[data-platform-body]').innerHTML = loginPrompt();
+      if (error.status === 403 && context.spec.clearOnForbidden && page.active()) {
+        root.querySelector('[data-platform-body]').replaceChildren();
+      }
       page.status(errorMessage(error));
+      if (page.active()) {
+        if (error.reviewId) showReview(root,id(error.reviewId));
+        markModeratedFields(trigger,error);
+      }
       if (page.active() && error.code === 'WEB_SESSION_CSRF_INVALID') {
         const output = root.querySelector('[data-platform-status]');
         output?.insertAdjacentHTML('beforeend',' <button type="button" class="secondary" data-web-action="auth-revalidate">أعد التحقق من الجلسة</button>');
@@ -224,13 +282,18 @@
     id, text, esc, surface, links, button, form, field, paragraph, codeInput, digits, plain, label, details,
     row, rows, list, documentLink, request, valueError, errorMessage, confirmRemoval };
   auth.onChange?.(() => {
+    routedNotice=null;
     for (const root of document.querySelectorAll('[data-platform-page]')) {
       const context = resolve(root.dataset.platformPage);
-      if (context && context.spec.authorized !== false) {
-        // Remove old account fields, private media and files immediately. A new
-        // account must obtain a fresh page, not reuse an old form's authority.
-        root.innerHTML = loginPrompt();
-      }
+      if (!context) continue;
+      reviewReceipts.delete(root);
+      // Public pages can also hold an account's unpublished form fields.
+      if (context.spec.authorized === false) {
+        root.innerHTML = pageBody();
+        scopes.delete(root);
+        delete root.dataset.mounted;
+      } else root.innerHTML = loginPrompt();
     }
+    mount();
   });
 })();

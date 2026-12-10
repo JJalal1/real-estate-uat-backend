@@ -53,9 +53,13 @@
       if (op !== 'send-message') return;
       const body = plain(input,'body');
       if (!body) throw p.valueError('اكتب الرسالة أولًا.');
-      await ctx.api('/messages/threads/' + ctx.id + '/messages',{
-        method:'POST',body:{body,client_message_id:stableId(ctx,body)},
+      const key=stableId(ctx,body);
+      const saved=await ctx.api('/messages/threads/' + ctx.id + '/messages',{
+        method:'POST',body:{body,client_message_id:key},
       });
+      if (!id(saved?.id) || saved.client_message_id !== key) {
+        throw p.valueError('تعذّر تأكيد إرسال الرسالة. راجع المحادثة قبل إعادة المحاولة.');
+      }
       requestIds.delete(ctx.root);
       return {reload:true,message:'أُرسلت الرسالة.'};
     },

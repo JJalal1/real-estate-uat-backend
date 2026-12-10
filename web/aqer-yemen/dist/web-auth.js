@@ -219,7 +219,9 @@
         if (response.ok && response.status !== 204) throw Object.assign(new Error('Invalid API response'), { uncertainResponse:true });
         payload = {};
       }
-      if (!response.ok) throw window.AqerApi.failure(response, payload);
+      if (!response.ok || response.status === 202 && payload?.code === 'content_moderation_review_required') {
+        throw window.AqerApi.failure(response, payload);
+      }
       return payload;
     } finally {
       clearTimeout(timeout);
@@ -364,6 +366,8 @@
   function errorMessage(error, phase) {
     const restriction = window.AqerApi.restrictionMessage(error);
     if (restriction) return restriction;
+    const moderation = window.AqerApi.moderationMessage(error);
+    if (moderation) return moderation;
     if (error.code === 'ACCOUNT_SUSPENDED' || error.code === 'ACCOUNT_BANNED') return 'الحساب موقوف لدى خادم عقار اليمن.';
     if (error.status === 429) return window.AqerApi.retryMessage(error);
     if (phase === 'restore') return 'تعذّر التحقق من جلسة هذا المتصفح. أعد المحاولة عند عودة الاتصال.';
@@ -432,9 +436,10 @@
     message = '';
     update();
     try {
-      const response = await authRequest(channel.verify, {
+      const result = await apiRequest('/auth' + channel.verify, {
         [channel.field]: attempt.address, code, ...(attempt.registering ? { name: attempt.name } : {}),
-      });
+      }, {});
+      const response = result?.data;
       if (typeof response?.token !== 'string' || !response.token.trim() || !response.user || typeof response.user !== 'object') {
         throw new Error('Invalid authentication response');
       }
@@ -452,6 +457,7 @@
           changeSession({...verified,revision},'signed-in');
         });
       } else changeSession(bearer,'signed-in');
+      message = window.AqerApi.maskedNotice(result);
       contact = '';
       registrationName = '';
     } catch (error) {
