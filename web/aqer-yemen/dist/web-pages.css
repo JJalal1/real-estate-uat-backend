@@ -124,7 +124,7 @@ body.standalone .web-footer{padding-bottom:28px}
   .desktop-hero-copy p{color:#3a515e;font-size:16px}
   .hero-actions{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:4px}
   .hero-smart{display:flex;align-items:center;gap:5px;padding:8px 5px;color:var(--teal);font-weight:800}
-  .desktop-hero>img{width:100%;height:clamp(230px,26vw,320px);object-fit:cover;border-radius:12px}
+  .desktop-hero-photo img{display:block;width:100%;height:clamp(230px,26vw,320px);object-fit:cover;border-radius:12px}
   .search-layout{display:grid;grid-template-columns:minmax(210px,260px) minmax(0,1fr);gap:13px;padding:0 18px;align-items:start}
   .search-layout .search-sidebar{position:sticky;top:118px;padding:13px;border:1px solid var(--line);border-radius:12px;background:#fff}
   .search-layout .search-form-grid{grid-template-columns:1fr}

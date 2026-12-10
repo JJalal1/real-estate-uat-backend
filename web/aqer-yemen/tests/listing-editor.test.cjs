@@ -24,7 +24,7 @@ function environment() {
     id:value=>/^[1-9]\d{0,11}$/.test(String(value??''))?String(value):'',
     list:(data,keys=[])=>Array.isArray(data)?data:keys.map(key=>data?.[key]).find(Array.isArray)??[],
     valueError:message=>Object.assign(new Error(message),{inputMessage:message})};
-  const document={addEventListener(){}};
+  const document={addEventListener(){},createElement:()=>({dataset:{}})};
   const context=vm.createContext({window,document,console,FormData,File,URLSearchParams,Intl,WeakMap,Map,Set,BigInt,
     localStorage:{getItem:()=>null},crypto:{randomUUID:()=> 'synthetic'}});
   for(const file of ['web-listing-sai.js','web-listing-schema.js','platform-market.js']) vm.runInContext(fs.readFileSync(path.join(dist,file),'utf8'),context,{filename:file});
@@ -44,12 +44,15 @@ const fixed={configured:true,sai_policy_version:2,purpose:'sale',selection_amoun
   requires_platform_terms_acceptance:false,public_display_text:'سعي محفوظ'};
 function control(name) {
   return {name,labels:[{firstChild:{textContent:name}}],disabled:false,section:{open:false},
-    closest(){return this.section;},setAttribute(key,value){this[key]=value;},removeAttribute(key){delete this[key];},
+    closest(selector){return selector==='details' ? this.section : null;},
+    hasAttribute(key){return Object.hasOwn(this,key);},getAttribute(key){return this[key]??null;},
+    setAttribute(key,value){this[key]=value;},removeAttribute(key){delete this[key];},
+    after(node){this.nextElementSibling=node;},
     focus(){this.focused=true;}};
 }
 function editorContext(env,original=house) {
   const controls=[control('title'),control('sai_value'),control('monthly_rent')];
-  const editor={elements:controls,querySelectorAll:()=>[],dataset:{}};
+  const editor={elements:controls,querySelector:()=>null,querySelectorAll:()=>[],dataset:{}};
   const ctx={id:original?.id?String(original.id):'',root:{querySelector:()=>editor},active:()=>true,api:async()=>original??{}};
   env.window.AqerListingEditor.render(ctx,original??{},Boolean(original?.id));
   return {ctx,editor,controls};
@@ -361,6 +364,8 @@ test('owner data optional clears and title/description errors preserve form valu
   values.append('images',new File(['synthetic'],'photo.png',{type:'image/png'}));
   await assert.rejects(env.window.AqerListingEditor.save(ctx,values),error=>error.status===422&&error.inputMessage.includes('العنوان مرفوض'));
   assert.equal(values.get('title'),'عنوان جديد');assert.equal(values.getAll('images').length,1);assert.equal(controls[0].focused,true);
+  assert.equal(controls[0].nextElementSibling.textContent,'العنوان مرفوض.');
+  assert.equal(controls[0].getAttribute('aria-describedby'),controls[0].nextElementSibling.id);
 });
 
 test('address codec matches Flutter labelled hierarchy, legacy three parts and the city/neighborhood branch',()=>{

@@ -7,7 +7,7 @@
   <meta name="description" content="تصفّح عقارات اليمن للبيع والإيجار، استكشف الخريطة والمشاريع العقارية، وقارن العقارات واحفظ المفضلة.">
   <title>عقار اليمن</title>
   <link rel="icon" href="assets/aqer-mark.svg" type="image/svg+xml">
-  <link rel="preload" href="assets/Cairo-Regular.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="assets/Cairo-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="android-rails.css">
   <link rel="stylesheet" href="android-brokers.css">
@@ -90,12 +90,15 @@
         <p>إعلانات البيع والإيجار المنشورة حسب المحافظة ونوع العقار.</p>
         <div class="hero-actions"><a class="primary" href="#server-catalog" data-view="server-catalog">الإعلانات المنشورة</a><a class="secondary" href="#server-catalog?mode=map" data-catalog-map>استكشف الخريطة</a><button type="button" class="hero-smart" data-smart><i data-icon="sparkles" data-size="20"></i>البحث الذكي</button></div>
       </div>
-      <img src="assets/photos/sanaa-house.webp" alt="صورة توضيحية لمنزل في صنعاء" width="640" height="390" fetchpriority="high">
+      <picture class="desktop-hero-photo">
+        <source media="(min-width: 900px)" srcset="assets/photos/sanaa-house.webp">
+        <img src="assets/aqer-mark.svg" alt="صورة توضيحية لمنزل في صنعاء" width="640" height="390" fetchpriority="high">
+      </picture>
     </section>
     <div class="home-tools">
       <button class="home-assistant" id="quick-search">
         <span><strong>بحث ذكي</strong><small>صف العقار اللي تبحث عنه بكلماتك</small></span>
-        <img src="assets/home-smart-assistant.webp" alt="" width="176">
+        <img src="assets/home-smart-assistant.webp" alt="" width="176" loading="lazy" decoding="async">
         <i data-art="material-left" data-size="22"></i>
       </button>
     </div>

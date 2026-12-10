@@ -211,11 +211,14 @@ test('my listings requests workspace projection and can reach the second page', 
 });
 
 test('listing 422 focuses field and preserves selected images and entered values for retry', async () => {
-  const {window,definitions} = marketEnvironment();
+  const {window,document,definitions} = marketEnvironment();
+  document.createElement=()=>({dataset:{}});
   const section = {open:false}; let focused = false;
   const control = {name:'title', labels:[{firstChild:{textContent:'عنوان الإعلان'}}],
-    closest:()=>section, setAttribute(name,value){this[name]=value;}, focus(){focused=true;}};
-  const editor = {querySelectorAll:()=>[],elements:[control]};
+    closest:selector=>selector==='details' ? section : null,
+    hasAttribute(name){return Object.hasOwn(this,name);},getAttribute(name){return this[name]??null;},
+    setAttribute(name,value){this[name]=value;},after(node){this.nextElementSibling=node;},focus(){focused=true;}};
+  const editor = listingEditor([control]);
   const input = new FormData();
   for (const [key,value] of Object.entries({title:'عنوان مسودتي',type:'house',purpose:'sale',governorate:'صنعاء',
     address:'عنوان اصطناعي',price:'100',currency:'YER',description:'وصف عقاري',latitude:'15.3',longitude:'44.2',area_value:'100',area_unit:'sqm',tenure_type:'freehold',bedrooms:'3',bathrooms:'2',has_parking:'0',building_facade:'east',floors_count:'2',units_per_floor:'1,1'})) input.append(key,value);
@@ -232,11 +235,16 @@ test('listing 422 focuses field and preserves selected images and entered values
   assert.equal(input.get('title'),'عنوان مسودتي');
   assert.equal(input.getAll('images').length,1);
   assert.equal(control['aria-invalid'],'true'); assert.equal(focused,true); assert.equal(section.open,true);
+  assert.equal(control.nextElementSibling.textContent,'عنوان الإعلان يحتاج توضيحًا.');
 });
+
+function listingEditor(elements = []) {
+  return {querySelector:()=>null,querySelectorAll:()=>[],elements};
+}
 
 test('editing title preserves original area value and Yemeni unit without a silent sqm conversion', async () => {
   const {definitions} = marketEnvironment();
-  const editor = {querySelectorAll:()=>[],elements:[]};
+  const editor = listingEditor();
   const saved = {id:42,title:'العنوان القديم',type:'land',purpose:'sale',governorate:'صنعاء',address:'عنوان اصطناعي',price:'100',currency:'YER',description:'وصف عقاري',area_value:100,area_unit:'libna_sanaani',area_m2:4444};
   let sent;
   const ctx = {id:'42',root:{querySelector:()=>editor},api:async(path,options)=>{
@@ -279,7 +287,7 @@ function listingInput(overrides={}) {
 
 test('unconfirmed create or update keeps entered fields and files without reporting saved or retrying automatically', async () => {
   const {definitions}=marketEnvironment();
-  const editor={querySelectorAll:()=>[],elements:[]};
+  const editor=listingEditor();
   let calls=0, result={};
   const ctx={root:{querySelector:()=>editor},api:async(path,options)=>{if(!options)return {id:42,...Object.fromEntries(listingInput())};calls++;if(result instanceof Error) throw result;return result;}};
   const input=listingInput();
@@ -300,7 +308,7 @@ test('rental duration and advance use canonical conditions and preserve every ot
   const {definitions}=marketEnvironment();
   const original=[{kind:'guarantor'},{kind:'duration',months:12},{kind:'deposit'},
     {kind:'special',text:'شرط محفوظ <ولا يتم حذفه>'},{kind:'advance',months:3}];
-  const editor={querySelectorAll:()=>[],elements:[]}; let sent;
+  const editor=listingEditor(); let sent;
   const ctx={id:'42',root:{querySelector:()=>editor},api:async(path,options)=>{
     if(!options)return {id:42,listing_input_version:9,...Object.fromEntries(listingInput({purpose:'rent',monthly_rent:'100'})),rental_conditions:original};
     sent=options.body; return {id:42};
@@ -328,7 +336,7 @@ test('rental duration and advance use canonical conditions and preserve every ot
 
 test('new rental serializes selected months and no unselected terms', async () => {
   const {definitions}=marketEnvironment();
-  const editor={querySelectorAll:()=>[],elements:[]}; let sent;
+  const editor=listingEditor(); let sent;
   const ctx={root:{querySelector:()=>editor},api:async(path,options)=>{sent=options.body;return{id:43};}};
   const input=listingInput({purpose:'rent',monthly_rent:'100',rental_term_months:'١٢',advance_months:'٣'});
   await definitions.get('listing-create').submit(ctx,'listing-save',input);

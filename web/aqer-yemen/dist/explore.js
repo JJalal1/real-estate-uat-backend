@@ -64,7 +64,10 @@
       leafletRequest = new Promise((resolve, reject) => {
         const script = document.createElement('script');
         script.src = 'vendor/leaflet/leaflet.js';
-        script.onload = () => window.L ? resolve(window.L) : reject(new Error('Leaflet failed to initialize'));
+        script.onload = () => {
+          if (window.L) resolve(window.L);
+          else { script.remove(); reject(new Error('Leaflet failed to initialize')); }
+        };
         script.onerror = () => { script.remove(); reject(new Error('Leaflet failed to load')); };
         document.head.append(script);
       }).catch(error => { leafletRequest = undefined; throw error; });
@@ -72,18 +75,69 @@
     return leafletRequest;
   }
 
+  function mapFeedback(element, retry, showList) {
+    const feedback = document.createElement('div');
+    feedback.className = 'map-feedback';
+    feedback.innerHTML = '<p role="status" aria-atomic="true"></p>'
+      + '<div class="web-actions" hidden><button type="button" class="secondary">إعادة المحاولة</button>'
+      + (showList ? '<button type="button" class="secondary">عرض القائمة</button>' : '') + '</div>';
+    element.prepend(feedback);
+    if (element.classList.contains('leaflet-container')) window.L.DomEvent.disableClickPropagation(feedback);
+    const status = feedback.querySelector('[role="status"]');
+    const actions = feedback.querySelector('.web-actions');
+    actions.firstElementChild.addEventListener('click', retry);
+    if (showList) actions.lastElementChild.addEventListener('click', showList);
+    return (message, canRetry = false) => {
+      const hadFocus = feedback.contains(document.activeElement);
+      feedback.hidden = !message;
+      actions.hidden = !canRetry;
+      status.textContent = message;
+      if (hadFocus && !canRetry) element.focus({ preventScroll: true });
+    };
+  }
+
+  function mountBackground(map, { maxZoom = 18, showList } = {}) {
+    const element = map.getContainer();
+    let background;
+    const announce = mapFeedback(element, load, showList);
+    function load() {
+      announce('جارٍ تحميل خلفية الخريطة…');
+      background?.remove();
+      let failed = false;
+      const layer = window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        referrerPolicy: 'strict-origin-when-cross-origin',
+      });
+      background = layer;
+      layer.on({
+        loading: () => { failed = false; },
+        tileerror: () => { failed = true; },
+        load: () => {
+          if (background === layer && element.isConnected) {
+            announce(failed ? 'تعذّر تحميل خلفية الخريطة بالكامل.' : '', failed);
+          }
+        },
+      });
+      layer.addTo(map);
+    }
+    load();
+  }
+
   function mountMap(rows, options = {}) {
     const element = document.getElementById('property-map');
     if (!element || !rows.length || activeMap?.element === element || element.dataset.mapLoading) return;
     if (window.L) { drawMap(element, rows, options, window.L); return; }
     element.dataset.mapLoading = 'true';
-    element.textContent = 'جارٍ تحميل الخريطة…';
+    element.replaceChildren();
+    const announce = mapFeedback(element, () => mountMap(rows, options), options.showList);
+    announce('جارٍ تحميل الخريطة…');
     loadLeaflet().then(leaflet => {
       if (!element.isConnected) return;
-      element.textContent = '';
+      element.replaceChildren();
       drawMap(element, rows, options, leaflet);
     }).catch(() => {
-      if (element.isConnected) element.textContent = 'الخريطة غير متاحة حاليًا. يمكنك تصفّح قائمة العقارات.';
+      if (element.isConnected) announce('تعذّر تحميل الخريطة الآن.', true);
     }).finally(() => { delete element.dataset.mapLoading; });
   }
 
@@ -93,11 +147,6 @@
     const link = options.link || listingLink;
 
     const map = leaflet.map(element, { scrollWheelZoom: false, minZoom: 5, maxZoom: 18 });
-    leaflet.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-      referrerPolicy: 'strict-origin-when-cross-origin',
-    }).addTo(map);
 
     const neighborhoods = new Map();
     for (const item of rows) {
@@ -129,6 +178,7 @@
       map.setView(positions[0] ?? [15.75, 47.8], positions.length ? 13 : 6);
     }
     activeMap = { map, key, element };
+    mountBackground(map, { showList: options.showList });
   }
 
   function projectList(city, stage, fields) {
@@ -154,7 +204,7 @@
   }
 
   window.AqerExplore = {
-    mapScreen, mountMap, disposeMap, loadLeaflet, listingLink, projectList, showProject,
+    mapScreen, mountMap, disposeMap, loadLeaflet, mountBackground, listingLink, projectList, showProject,
     hasProject: id => projects.some(item => item.id === id),
   };
 })();
