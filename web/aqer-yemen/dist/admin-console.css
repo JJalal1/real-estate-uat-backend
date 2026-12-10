@@ -28,13 +28,16 @@ body.admin-open #main{width:100%;max-width:none;margin:0;padding:0;min-height:10
 .admin-sidebar-foot a{display:block;color:#d0ebe8;padding:8px}
 .admin-main{min-width:0}
 .admin-header{position:sticky;top:0;z-index:4;display:flex;gap:13px;align-items:center;justify-content:space-between;background:var(--admin-surface);border-bottom:1px solid var(--admin-line);min-height:66px;padding:10px 24px}
-.admin-header h1{font-size:clamp(19px,2vw,26px);line-height:1.25}
+.admin-header h1{font-size:clamp(19px,2vw,26px);line-height:1.25;overflow-wrap:anywhere}
 .admin-header-title,.admin-header-actions{display:flex;align-items:center;gap:12px;min-width:0}
+.admin-header-actions{flex:none}
 .admin-back,.admin-identity{display:flex;align-items:center;gap:6px;color:var(--admin-accent);min-height:40px;border-radius:8px;border:1px solid var(--admin-line);padding:6px 10px;white-space:nowrap}
 .admin-identity span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:145px}
+.admin-identity img{flex:none}
 .admin-search{position:relative}
 .admin-search>summary{display:flex;gap:8px;align-items:center;white-space:nowrap;cursor:pointer;list-style:none;padding:7px 10px;border:1px solid var(--admin-line);border-radius:8px;background:var(--admin-bg)}
 .admin-search>summary::-webkit-details-marker{display:none}
+.admin-search>summary:focus-visible,.admin-identity:focus-visible{outline:2px solid var(--admin-accent);outline-offset:2px}
 .admin-search kbd{font-size:11px;color:var(--admin-subtle);direction:ltr}
 .admin-search-popup{position:absolute;inset-inline-end:0;top:calc(100% + 9px);background:var(--admin-surface);border:1px solid var(--admin-line);border-radius:11px;min-width:235px;max-width:90vw;box-shadow:0 12px 36px #0b303b2b;padding:10px}
 .admin-search-popup input{display:block;width:100%;padding:7px 8px;min-height:39px;border:1px solid var(--admin-line);border-radius:6px;color:inherit;background:var(--admin-surface)}
@@ -109,6 +112,10 @@ body:has(#site-navigation[open]){overflow:hidden}
   .admin-search kbd,.admin-identity span{display:none}
   .admin-search>summary span{display:none}
   .admin-header-title,.admin-header-actions{gap:6px}
+  .admin-header-actions{position:relative}
+  .admin-search{position:static}
+  .admin-search-popup{min-width:min(235px,calc(100vw - 22px));max-width:calc(100vw - 22px)}
+  .admin-search>summary,.admin-identity{justify-content:center;min-width:44px;min-height:44px;padding:6px}
   .admin-main-content{padding:11px 10px calc(82px + env(safe-area-inset-bottom))}
   .admin-card{padding:11px}
   .admin-shell .admin-table th,.admin-shell .admin-table td{min-width:84px}

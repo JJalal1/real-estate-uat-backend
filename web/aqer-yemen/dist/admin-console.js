@@ -116,11 +116,11 @@
         <header class="admin-header"><div class="admin-header-title">
           ${parent ? `<button type="button" class="admin-back" data-admin-back="${esc(parent)}">رجوع</button>` : ''}<h1>${esc(current?.title || 'لوحة الإدارة')}</h1></div>
           <div class="admin-header-actions">
-            <details class="admin-search"><summary>${window.aqIcon('search',18)} <span>انتقل إلى صفحة</span><kbd>Ctrl K</kbd></summary>
+            <details class="admin-search"><summary aria-label="انتقل إلى صفحة" aria-keyshortcuts="Control+K Meta+K">${window.aqIcon('search',18)} <span>انتقل إلى صفحة</span><kbd>Ctrl K</kbd></summary>
               <div class="admin-search-popup"><label>ابحث في أقسام الإدارة<input type="search" data-admin-search autocomplete="off"></label>
               <ul>${shortcuts}</ul><p data-admin-no-results hidden>لا توجد صفحات مطابقة.</p></div>
             </details>
-            <a href="#admin-account" data-view="admin-account" class="admin-identity">${window.aqIcon('account',18)}<span>${esc(account?.name)}</span></a>
+            <a href="#admin-account" data-view="admin-account" class="admin-identity" aria-label="${esc(account?.name ? 'حسابي، ' + account.name : 'حسابي')}"><img src="assets/android/account.svg" alt="" width="18" height="18"><span>${esc(account?.name)}</span></a>
           </div>
         </header>
         <div class="admin-main-content">${body}</div>
@@ -311,6 +311,9 @@
   }
 
   document.addEventListener('input',filterInput);
+  document.addEventListener('toggle',event=>{
+    if (event.target.matches('.admin-search[open]')) event.target.querySelector('input')?.focus();
+  },true);
   document.addEventListener('keydown',event=>{
     const search = document.querySelector('.admin-search');
     if (!search || document.querySelector('#panel')?.open) return;

@@ -169,6 +169,7 @@
   const sai = window.AqerListingSai;
   const editorContexts = new WeakMap();
   const publicationStates = new WeakMap();
+  let listingErrorId = 0;
 
   function editorValues(editor) {
     const values = new FormData();
@@ -242,7 +243,7 @@
     if (editing && draft.can_edit === false) return surface(options.title || 'تعديل الإعلان',web.notice('هذا الإعلان غير متاح للتحرير في حالته الحالية.'));
     return surface(options.title || (editing ? 'تعديل إعلان عقاري' : 'إضافة إعلان عقاري'),
       (window.AqerListingDrafts?.decorate?.(ctx,displayed,editing) || '')
-      + form('listing-save',listingFields(displayed,editing,original),'احفظ بيانات الإعلان',
+      + form('listing-save',listingFields(displayed,editing,original) + '<p id="listing-save-feedback" class="listing-save-feedback"></p>','احفظ بيانات الإعلان',
         'الحفظ يحفظ بيانات الإعلان وصوره. إرسال الإعلان للمراجعة خطوة مستقلة.'));
   }
 
@@ -288,11 +289,23 @@
     };
     if (!editor.dataset.listingReady) {
       editor.dataset.listingReady='1';
-      editor.addEventListener('input',updateAddress);
-      editor.addEventListener('change',event=>{updateAddress(event);sync();});
+      editor.querySelector('button[type="submit"]')?.setAttribute('aria-describedby', 'listing-save-feedback');
+      editor.addEventListener('input',event=>{clearListingError(event.target);updateAddress(event);});
+      editor.addEventListener('change',event=>{clearListingError(event.target);updateAddress(event);sync();});
     }
     sync();
     await window.AqerListingDrafts?.after?.(ctx,editor);
+  }
+
+  function clearListingError(control) {
+    if (!control.hasAttribute('aria-invalid')) return;
+    control.removeAttribute('aria-invalid');
+    const help = control.nextElementSibling;
+    if (!help?.matches('[data-listing-error]')) return;
+    const descriptions = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter(id => id && id !== help.id);
+    if (descriptions.length) control.setAttribute('aria-describedby', descriptions.join(' '));
+    else control.removeAttribute('aria-describedby');
+    help.remove();
   }
 
   function focusListingError(editor, error) {
@@ -301,13 +314,30 @@
       platform_terms_decision:'platform_terms',rental_conditions:'rental_term_months'};
     const invalidFields=(error.invalidFields || []).map(key=>aliases[key] || key);
     const invalid=Array.from(editor.elements).filter(control=>invalidFields.includes(control.name));
+    const messages = new Map();
+    for (const [key, values] of Object.entries(error.validationErrors || {})) {
+      const field = key.split('.')[0];
+      const name = aliases[field] || field;
+      if (!messages.has(name) && values.length) messages.set(name, values[0]);
+    }
     const labels=[];
     for (const control of invalid) {
+      clearListingError(control);
       const section=control.closest('details'); if(section) section.open=true;
       control.setAttribute('aria-invalid','true');
       const title=control.labels?.[0]?.firstChild?.textContent?.trim(); if(title) labels.push(title);
+      if (messages.has(control.name)) {
+        const help = document.createElement('small');
+        help.id = 'listing-error-' + ++listingErrorId;
+        help.className = 'listing-field-error';
+        help.dataset.listingError = '';
+        help.textContent = messages.get(control.name);
+        const existing = control.getAttribute('aria-describedby');
+        control.setAttribute('aria-describedby', existing ? existing + ' ' + help.id : help.id);
+        control.after(help);
+      }
     }
-    invalid.find(control=>!control.disabled)?.focus();
+    invalid.find(control=>!control.disabled && !control.closest('[hidden]'))?.focus();
     const validation=window.AqerApi?.validationText(error);
     if (validation && labels.length) error.inputMessage='راجع بيانات الإعلان في الحقول التالية. '+labels.join('، ')+'. '+validation;
     return error;
@@ -351,10 +381,17 @@
 
   async function saveListing(ctx,input) {
     const editor=ctx.root.querySelector('[data-web-form="platform:listing-save"]');
-    editor?.querySelectorAll('[aria-invalid="true"]').forEach(control=>control.removeAttribute('aria-invalid'));
+    const feedback = editor?.querySelector('#listing-save-feedback');
+    editor?.querySelectorAll('[aria-invalid="true"]').forEach(clearListingError);
     const snapshot=listingEditorSnapshots.get(ctx.root);
     if(!snapshot && ctx.id) throw p.valueError('أعد فتح الإعلان لتحميل بياناته قبل الحفظ.');
-    let data, unlock=()=>{};
+    let unlock=()=>{};
+    const savingMessage = 'جارٍ حفظ بيانات الإعلان والصور…';
+    if (feedback) {
+      feedback.dataset.state = 'saving';
+      feedback.textContent = savingMessage;
+    }
+    ctx.status?.(savingMessage);
     try {
       let upload=serializeListing(ctx,input);
       const prepared=await window.AqerListingDrafts?.beforeSave?.(ctx,editor,upload);
@@ -362,16 +399,26 @@
       if(prepared instanceof FormData) upload=prepared;
       if(ctx.active && !ctx.active()) return null;
       unlock=lockEditor(editor);
-      data=await ctx.api('/properties'+(snapshot?.propertyId ? '/'+snapshot.propertyId : ''),{method:'POST',body:upload});
+      const data=await ctx.api('/properties'+(snapshot?.propertyId ? '/'+snapshot.propertyId : ''),{method:'POST',body:upload});
+      const saved=id(data?.property?.id ?? data?.id);
+      if(!saved || snapshot?.propertyId && saved !== snapshot.propertyId) throw p.valueError(uncertainSave);
+      await window.AqerListingDrafts?.saved?.(ctx,{property_id:saved,data});
+      return {route:'platform/listing-status/'+saved};
     } catch(error) {
       unlock();
-      if(error.uncertainResponse) throw p.valueError(uncertainSave);
-      throw focusListingError(editor,error);
-    } finally { unlock(); }
-    const saved=id(data?.property?.id ?? data?.id);
-    if(!saved || snapshot?.propertyId && saved !== snapshot.propertyId) throw p.valueError(uncertainSave);
-    await window.AqerListingDrafts?.saved?.(ctx,{property_id:saved,data});
-    return {route:'platform/listing-status/'+saved};
+      const failure=error.uncertainResponse ? p.valueError(uncertainSave) : error;
+      if (ctx.active?.() !== false) {
+        focusListingError(editor,failure);
+        if (feedback) {
+          feedback.dataset.state = 'error';
+          feedback.textContent = p.errorMessage(failure);
+        }
+      }
+      throw failure;
+    } finally {
+      unlock();
+      if (feedback?.dataset.state === 'saving') feedback.textContent = '';
+    }
   }
 
   window.AqerListingEditor=Object.freeze({render:renderEditor,after:afterEditor,serialize:serializeListing,save:saveListing,
@@ -413,6 +460,7 @@
   function afterPublication(ctx) {
     const editor=ctx.root.querySelector('[data-web-form="platform:listing-submit"]'), state=publicationStates.get(ctx.root);
     if(!editor || !state?.basis) return;
+    editor.addEventListener('input',event=>clearListingError(event.target));
     const mode=editor.elements.namedItem('sai_amount_type'), value=editor.elements.namedItem('sai_value');
     const sync=() => {
       const retained=sai.reusable(state.property,state.management,state.policy,mode.value,value.value);
@@ -456,8 +504,7 @@
       const valid = initial?.every(Number.isFinite);
       const map = L.map(panel,{scrollWheelZoom:false}).setView(valid ? initial : [15.355,44.20],valid ? 15 : 11);
       listingMap = map;
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,
-        attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+      window.AqerExplore.mountBackground(map,{maxZoom:19});
       let marker, outline, drawing = false, corners = [];
       if (valid) marker = L.circleMarker(initial,{radius:7,color:'#087c7c'}).addTo(map);
       try {

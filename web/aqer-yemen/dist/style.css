@@ -1,8 +1,8 @@
-@font-face{font-family:Cairo;src:url(assets/Cairo-Regular.woff) format('woff');font-weight:400;font-display:swap}
-@font-face{font-family:Cairo;src:url(assets/Cairo-Medium.woff) format('woff');font-weight:500;font-display:swap}
-@font-face{font-family:Cairo;src:url(assets/Cairo-SemiBold.woff) format('woff');font-weight:600;font-display:swap}
-@font-face{font-family:Cairo;src:url(assets/Cairo-Bold.woff) format('woff');font-weight:700;font-display:swap}
-@font-face{font-family:Cairo;src:url(assets/Cairo-ExtraBold.woff) format('woff');font-weight:800;font-display:swap}
+@font-face{font-family:Cairo;src:url(assets/Cairo-Regular.woff2) format('woff2'),url(assets/Cairo-Regular.woff) format('woff');font-weight:400;font-display:swap}
+@font-face{font-family:Cairo;src:url(assets/Cairo-Medium.woff2) format('woff2'),url(assets/Cairo-Medium.woff) format('woff');font-weight:500;font-display:swap}
+@font-face{font-family:Cairo;src:url(assets/Cairo-SemiBold.woff2) format('woff2'),url(assets/Cairo-SemiBold.woff) format('woff');font-weight:600;font-display:swap}
+@font-face{font-family:Cairo;src:url(assets/Cairo-Bold.woff2) format('woff2'),url(assets/Cairo-Bold.woff) format('woff');font-weight:700;font-display:swap}
+@font-face{font-family:Cairo;src:url(assets/Cairo-ExtraBold.woff2) format('woff2'),url(assets/Cairo-ExtraBold.woff) format('woff');font-weight:800;font-display:swap}
 
 :root{
   --teal:#087c7c;--dark:#065858;--ink:#192f48;--muted:#64748b;--line:#e3eaf1;
