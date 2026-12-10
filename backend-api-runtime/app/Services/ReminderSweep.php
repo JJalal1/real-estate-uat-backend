@@ -13,7 +13,7 @@ class ReminderSweep
 
     public function run(): void
     {
-        $this->availability->sweep();
+        $this->availability->requestSweep();
         $this->deadlines->receivables();
         $this->followups->sweep();
         $this->deals->remindSupportOfPendingPrices();

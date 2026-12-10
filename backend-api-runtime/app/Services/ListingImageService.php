@@ -23,20 +23,80 @@ class ListingImageService
     {
         $bytes = file_get_contents($file->getRealPath());
         if (! is_string($bytes)) throw new RuntimeException('Image unavailable.');
-        $info = $this->inspect($bytes);
-        $extension = [IMAGETYPE_JPEG=>'jpg', IMAGETYPE_PNG=>'png', IMAGETYPE_WEBP=>'webp'][$info[2]];
-        $path = trim($directory, '/').'/'.($key ?? (string) Str::uuid()).'-'.hash('sha256', $bytes).'.'.$extension;
-        // Encode/validate before touching storage. The original is not recompressed or publicly served.
-        $variants = $this->encode($bytes, $info, $cardFirst ? ['card'] : null);
+        $prepared=$this->prepareUpload($bytes,$directory,$key,$cardFirst ? ['card'] : null);
         try {
-            $this->storage->writePrivate($path, $bytes, $info['mime']);
-            foreach ($variants as $variant=>$encoded) $this->storage->writePrivate($this->variantPath($path, $variant), $encoded, 'image/jpeg');
+            $this->writeUpload($prepared);
         } catch (\Throwable $error) {
-            // Deterministic paths allow an interrupted retry to reuse the same objects safely.
-            $this->removeIfUnused($path);
+            $this->removeIfUnused($prepared['path']);
             throw $error;
         }
-        return $path;
+        return $prepared['path'];
+    }
+
+    public function prepareUpload(string $bytes, string $directory, ?string $key = null, ?array $only = null, ?string $mime = null): array
+    {
+        $info=$this->inspect($bytes);
+        if ($mime !== null && $mime !== $info['mime']) {
+            throw ValidationException::withMessages(['image'=>['نوع الصورة لا يطابق الملف المختار.']]);
+        }
+        $fingerprint=hash('sha256',$bytes);
+        return app(ListingImageEncodingGate::class)->run(function () use ($bytes,$directory,$key,$only,$info,$fingerprint) {
+            $image=$this->oriented($bytes,$info);
+            try {
+                $variants=$this->variants($image,$only,true);
+                [$image,$large]=$this->scaleOriginal($image);
+                $formats=[IMAGETYPE_JPEG=>['jpg','image/jpeg'],IMAGETYPE_PNG=>['png','image/png'],IMAGETYPE_WEBP=>['webp','image/webp']];
+                $format=$info[2];
+                // Tiny originals yield little savings and may already be well compressed.
+                if ($large || ($format === IMAGETYPE_JPEG && strlen($bytes)>=32768)) {
+                    $candidate=$this->encodeBytes($image,$format,88);
+                    // The 3072px bound still applies to an already compressed large JPEG.
+                    // Try WebP at quality 88 before selecting a larger JPEG.
+                    if ($large && $format === IMAGETYPE_JPEG && strlen($candidate)>=strlen($bytes)) {
+                        $webp=$this->encodeBytes($image,IMAGETYPE_WEBP,88);
+                        if (strlen($webp)<strlen($candidate)) {
+                            $candidate=$webp;
+                            $format=IMAGETYPE_WEBP;
+                        }
+                    }
+                    if ($large || strlen($candidate)<strlen($bytes)) $bytes=$candidate;
+                }
+                if (strlen($bytes)>config('listing_media.max_bytes') && $format === IMAGETYPE_PNG) {
+                    $bytes=$this->encodeBytes($image,IMAGETYPE_WEBP,88);
+                    $format=IMAGETYPE_WEBP;
+                }
+                if (strlen($bytes)>config('listing_media.max_bytes')) {
+                    throw ValidationException::withMessages(['image'=>['تعذر تجهيز هذه الصورة ضمن حد الحجم. اختر صورة أصغر.']]);
+                }
+                [$extension,$canonicalMime]=$formats[$format];
+                $path=trim($directory,'/').'/'.($key ?? (string) Str::uuid()).'-'.$fingerprint.'.'.$extension;
+                return ['path'=>$path,'bytes'=>$bytes,'mime'=>$canonicalMime,'variants'=>$variants];
+            } finally {
+                imagedestroy($image);
+            }
+        });
+    }
+
+    public function writeUpload(array $prepared): void
+    {
+        $this->storage->writePrivate($prepared['path'],$prepared['bytes'],$prepared['mime']);
+        foreach ($prepared['variants'] as $variant=>$encoded) {
+            $this->storage->writePrivate($this->variantPath($prepared['path'],$variant),$encoded,'image/jpeg');
+        }
+    }
+
+    private function scaleOriginal(\GdImage $image): array
+    {
+        $width=imagesx($image); $height=imagesy($image);
+        $ratio=3072/max($width,$height);
+        if ($ratio >= 1) return [$image,false];
+        $w=max(1,(int)round($width*$ratio)); $h=max(1,(int)round($height*$ratio));
+        $scaled=imagecreatetruecolor($w,$h);
+        imagealphablending($scaled,false);
+        imagesavealpha($scaled,true);
+        imagecopyresampled($scaled,$image,0,0,0,0,$w,$h,$width,$height);
+        imagedestroy($image);
+        return [$scaled,true];
     }
 
     public function prepareVariants(string $path): void
@@ -71,16 +131,17 @@ class ListingImageService
         return 'listing-display/'.app(ListingWatermarkService::class)->version().'/'.hash('sha256', $path).'/'.$variant.'.jpg';
     }
 
-    public function response(string $path, string $variant, bool $published = false)
+    public function response(string $path, string $variant, bool $published = false, ?string $representation = null)
     {
         $target = $this->variantPath($path, $variant);
         $headers = [
             'Content-Type'=>'image/jpeg', 'X-Content-Type-Options'=>'nosniff',
-            'Cache-Control'=>$published ? 'public, max-age=86400' : 'private, no-store',
+            'Cache-Control'=>$published ? 'public, max-age=0, s-maxage=0, must-revalidate' : 'private, no-store',
+            'Vary'=>'Authorization, Cookie',
             'X-Aqer-Image-Variant'=>$variant,
         ];
         if ($published) {
-            $headers['ETag'] = '"'.hash('sha256', $target.json_encode(config('listing_media.variants.'.$variant))).'"';
+            $headers['ETag'] = '"'.hash('sha256', $target.$representation.json_encode(config('listing_media.variants.'.$variant))).'"';
             if (request()->header('If-None-Match') === $headers['ETag']) {
                 return response('', 304, $headers);
             }
@@ -135,36 +196,61 @@ class ListingImageService
     {
         // 24MP decode/rotation allocates much more than its compressed bytes.
         // Reject contention before decoding instead of exhausting the runtime.
-        return app(ListingImageEncodingGate::class)->run(fn () => $this->encodeAccepted($bytes,$info,$only,$watermark));
+        return app(ListingImageEncodingGate::class)->run(function () use ($bytes,$info,$only,$watermark) {
+            $image=$this->oriented($bytes,$info);
+            try { return $this->variants($image,$only,$watermark); }
+            finally { imagedestroy($image); }
+        });
     }
 
-    private function encodeAccepted(string $bytes, array $info, ?array $only, bool $watermark): array
+    private function oriented(string $bytes, array $info): \GdImage
     {
-        $image = @imagecreatefromstring($bytes);
+        $image=@imagecreatefromstring($bytes);
         if (!$image) throw ValidationException::withMessages(['image'=>['تعذر قراءة الصورة. اختر صورة أخرى.']]);
-        try {
-            $orientation = $info[2] === IMAGETYPE_JPEG ? $this->orientation($bytes) : 1;
-            if (in_array($orientation,[2,4,5,7],true)) imageflip($image, $orientation === 4 ? IMG_FLIP_VERTICAL : IMG_FLIP_HORIZONTAL);
-            $angle = [3=>180,5=>90,6=>270,7=>270,8=>90][$orientation] ?? 0;
-            if ($angle) { $rotated = imagerotate($image, $angle, 0); imagedestroy($image); $image = $rotated; }
-            $width = imagesx($image); $height = imagesy($image); $result = [];
-            foreach (config('listing_media.variants') as $variant=>[$edge,$quality]) {
-                if ($only !== null && ! in_array($variant, $only, true)) continue;
-                $scale = min(1, $edge / max($width,$height));
-                $w = max(1,(int)round($width*$scale)); $h = max(1,(int)round($height*$scale));
-                $output = imagecreatetruecolor($w,$h);
-                try {
-                    // Opaque sRGB display JPEGs; transparent sources are composited onto white.
-                    imagefill($output,0,0,imagecolorallocate($output,255,255,255));
-                    imagecopyresampled($output,$image,0,0,0,0,$w,$h,$width,$height);
-                    if ($watermark) app(ListingWatermarkService::class)->apply($output);
-                    ob_start();
-                    try { if (!imagejpeg($output,null,$quality)) throw new RuntimeException('Image encoding failed.'); $result[$variant]=ob_get_contents(); }
-                    finally { ob_end_clean(); }
-                } finally { imagedestroy($output); }
+        $orientation=$info[2] === IMAGETYPE_JPEG ? $this->orientation($bytes) : 1;
+        if (in_array($orientation,[2,4,5,7],true)) imageflip($image,$orientation === 4 ? IMG_FLIP_VERTICAL : IMG_FLIP_HORIZONTAL);
+        $angle=[3=>180,5=>90,6=>-90,7=>-90,8=>90][$orientation] ?? 0;
+        if (!$angle) return $image;
+        $rotated=imagerotate($image,$angle,0);
+        imagedestroy($image);
+        if (!$rotated) throw new RuntimeException('Image rotation failed.');
+        return $rotated;
+    }
+
+    private function variants(\GdImage $image, ?array $only, bool $watermark): array
+    {
+        $width=imagesx($image); $height=imagesy($image); $result=[];
+        foreach (config('listing_media.variants') as $variant=>[$edge,$quality]) {
+            if ($only !== null && !in_array($variant,$only,true)) continue;
+            $scale=min(1,$edge/max($width,$height));
+            $w=max(1,(int)round($width*$scale)); $h=max(1,(int)round($height*$scale));
+            $output=imagecreatetruecolor($w,$h);
+            try {
+                imagefill($output,0,0,imagecolorallocate($output,255,255,255));
+                imagecopyresampled($output,$image,0,0,0,0,$w,$h,$width,$height);
+                if ($watermark) app(ListingWatermarkService::class)->apply($output);
+                $result[$variant]=$this->encodeBytes($output,IMAGETYPE_JPEG,$quality);
+            } finally {
+                imagedestroy($output);
             }
-            return $result;
-        } finally { imagedestroy($image); }
+        }
+        return $result;
+    }
+
+    private function encodeBytes(\GdImage $image, int $format, int $quality): string
+    {
+        ob_start();
+        try {
+            $written=match ($format) {
+                IMAGETYPE_JPEG=>imagejpeg($image,null,$quality),
+                IMAGETYPE_WEBP=>imagewebp($image,null,$quality),
+                IMAGETYPE_PNG=>imagepng($image,null,6),
+            };
+            if (!$written) throw new RuntimeException('Image encoding failed.');
+            return ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
     }
 
     private function orientation(string $bytes): int

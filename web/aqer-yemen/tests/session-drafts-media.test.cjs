@@ -340,3 +340,97 @@ test('a visible private card releases its Blob URL immediately when the account 
   assert.equal(node.src,'');assert.deepEqual(revoked,['blob:synthetic-private']);
   await tick();
 });
+
+test('Storage resume uses durable offsets after a lost chunk reply and hidden Range',async()=>{
+  const {window}=env();
+  const size=1024*1024+23, file=new File([new Uint8Array(size)],'listing.jpg',{type:'image/jpeg'});
+  const controller=new AbortController(), ranges=[], progress=[];
+  const url='https://storage.googleapis.com/upload/storage/v1/b/aqer-synthetic/o?upload_id=synthetic';
+  let persisted=0, fallbacks=0;
+  await window.AqerListingDrafts.sendResumable(url,file,controller.signal,value=>progress.push(value),
+    async()=>{ fallbacks++; return persisted; },
+    async(requestUrl,range,blob,type,signal)=>{
+      assert.equal(requestUrl,url); assert.equal(type,'image/jpeg'); assert.equal(signal,controller.signal);
+      ranges.push(range);
+      if (range.startsWith('bytes */')) return {status:308,range:null};
+      if (!persisted) {
+        assert.equal(blob.size,1024*1024);
+        persisted=blob.size;
+        throw Object.assign(Error('synthetic connection interruption'),{code:'draft_upload_transport'});
+      }
+      assert.equal(blob.size,23);
+      return {status:201};
+    });
+  assert.deepEqual(ranges,[`bytes */${size}`,`bytes 0-1048575/${size}`,`bytes */${size}`,`bytes 1048576-${size-1}/${size}`]);
+  assert.equal(fallbacks,2);
+  assert.equal(progress.at(-1),size);
+});
+
+test('one cancelled photo cannot send bytes while a different upload may proceed',async()=>{
+  const {window}=env();
+  const {sendResumable}=window.AqerListingDrafts;
+  const file=new File(['synthetic'],'listing.jpg',{type:'image/jpeg'}), key='synthetic';
+  const url='https://storage.googleapis.com/upload/storage/v1/b/aqer-synthetic/o?upload_id='+key;
+  const cancel=new AbortController();cancel.abort();
+  let calls=0;
+  const put=async(_,range)=>{
+    calls++;
+    return range.startsWith('bytes */')?{status:308,range:null}:{status:200};
+  };
+  await assert.rejects(sendResumable(url,file,cancel.signal,()=>{},async()=>0,put),{code:'draft_upload_cancelled'});
+  await assert.rejects(sendResumable('https://private.example.test/?upload_id=secret',file,new AbortController().signal,()=>{},async()=>0,put));
+  assert.equal(calls,0);
+  await sendResumable(url,file,new AbortController().signal,()=>{},async()=>0,put);
+  assert.equal(calls,2);
+});
+
+test('direct draft confirms two images individually and retries only the failed image',async()=>{
+  const {window,context}=env();
+  const seeded={key,revision:1,payload:{...payload,image_order:[photo,secondPhoto]},images:[],uploads:[],direct_uploads:true};
+  let row=copy(seeded), failFirst=true;
+  const transfers=[], completed=[];
+  context.XMLHttpRequest=class {
+    upload={};
+    open(method,url){ this.key=new URL(url).searchParams.get('upload_id'); }
+    setRequestHeader(name,value){ if(name==='Content-Range') this.range=value; }
+    getResponseHeader(){ return null; }
+    send(){
+      if (this.range.startsWith('bytes */')) this.status=308;
+      else {
+        transfers.push(this.key);
+        this.status=failFirst && this.key===photo ? 422 : 200;
+      }
+      queueMicrotask(()=>{this.onload();this.onloadend();});
+    }
+  };
+  const api=async(path,options={})=>{
+    if (options.method==='PUT') {
+      assert.equal(options.body.expected_revision,row.revision);
+      row.payload=copy(options.body.payload);row.revision++;
+    } else if (options.method==='POST') {
+      const image=path.split('/')[4];
+      if(path.endsWith('/offset')) return {offset:0};
+      if(path.endsWith('/complete')){
+        completed.push(image);
+        row.images.push({key:image,url:'/fixture/'+image});
+        row.revision++;
+        return {status:'processing'};
+      }
+      assert.match(options.body.sha256,/^[a-f0-9]{64}$/);
+      return {status:'issued',upload_url:'https://storage.googleapis.com/upload/storage/v1/b/fixture/o?upload_id='+image};
+    }
+    return copy(row);
+  };
+  const model=new window.AqerListingDrafts.DraftSession({api,key,row:seeded,scope:1,currentScope:()=>1});
+  const files=imageFiles();files.set(secondPhoto,new File(['fixture two'],'two.jpg',{type:'image/jpeg'}));
+  const both={...payload,image_order:[photo,secondPhoto]};
+  await assert.rejects(model.save(both,files),{code:'draft_upload_incomplete'});
+  assert.deepEqual(completed,[secondPhoto]);
+  assert.equal(model.row.images.length,1);
+  assert.equal(model.row.payload.fields.title,payload.fields.title);
+  failFirst=false;
+  await model.save(both,files,null,photo);
+  assert.deepEqual(transfers,[photo,secondPhoto,photo]);
+  assert.deepEqual(completed,[secondPhoto,photo]);
+  assert.equal(model.row.images.length,2);
+});

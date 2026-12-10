@@ -84,6 +84,16 @@ class BrokerAvailabilityService
         }
     }
 
+    public function requestSweep(int $limit = 100): void
+    {
+        if (!config('cloud_events.dispatch') || !config('cloud_events.availability') || !config('background.reminders_via_scheduler')) {
+            $this->sweep($limit);
+            return;
+        }
+        $slot = now()->utc()->format('Y-m-d-H');
+        DB::transaction(fn () => app(CloudEventOutbox::class)->record('availability.sweep', $slot, []));
+    }
+
     public function sweep(int $limit = 100): void
     {
         $this->restorePreviousConfirmationPauses($limit);

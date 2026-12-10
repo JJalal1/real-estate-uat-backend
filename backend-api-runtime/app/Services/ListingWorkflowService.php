@@ -91,6 +91,7 @@ class ListingWorkflowService
             if ($locked->status === 'archived' || ! in_array($locked->review_status, ['draft', 'returned_for_correction'], true)) {
                 throw new ConflictHttpException('This listing is not in a submittable state.');
             }
+            app(ListingMediaIntake::class)->assertReadyForSubmission($actor, $locked);
             if ($locked->images()->count() < 1) {
                 throw new ConflictHttpException('At least one listing image is required before submission.');
             }

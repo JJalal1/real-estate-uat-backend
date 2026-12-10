@@ -1,0 +1,122 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\CloudTaskEvent;
+use Carbon\CarbonInterface;
+use Closure;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+class CloudEventOutbox
+{
+    private const LIMIT = 8;
+    private const IN_FLIGHT_SECONDS = 210;
+
+    public function __construct(private readonly CloudTaskTransport $transport) {}
+
+    /** Called in the transaction that saves the domain change. Payloads contain IDs only. */
+    public function record(string $kind, string $key, array $payload, ?CarbonInterface $due = null): void
+    {
+        $eventId=(string) Str::uuid();
+        $due ??= now();
+        $inserted=DB::table('cloud_task_events')->insertOrIgnore([
+            'id'=>$eventId,'event_key'=>hash('sha256',$kind.':'.$key),'kind'=>$kind,
+            'payload'=>json_encode($payload, JSON_THROW_ON_ERROR),'due_at'=>$due,
+            'dispatch_after'=>now(),'created_at'=>now(),'updated_at'=>now(),
+        ]);
+        if ($inserted) DB::afterCommit(fn ()=>$this->dispatch($eventId));
+    }
+
+    public function dispatch(string $id): bool
+    {
+        if (!config('cloud_events.dispatch')) return false;
+        try {
+            $event=DB::transaction(function () use ($id) {
+                $row=CloudTaskEvent::query()->lockForUpdate()->find($id);
+                if (!$row || in_array($row->state,['done','failed'],true) || $row->dispatch_after->isFuture()
+                    || $row->due_at->gt(now()->addDays(29)) || $row->lease_until?->isFuture()) return null;
+                // Reconcile a lost enqueue reply with the same provider name. A confirmed
+                // but stale delivery gets a new name, while stale requests are fenced.
+                if ($row->sent_at !== null) {
+                    $row->delivery++;
+                    $row->sent_at=null;
+                }
+                $row->dispatch_after=now()->addMinute();
+                $row->save();
+                return $row;
+            });
+            if (!$event) return false;
+            $this->transport->send($event);
+            CloudTaskEvent::query()->whereKey($id)->where('delivery',$event->delivery)->update([
+                'sent_at'=>now(),'dispatch_after'=>now()->max($event->due_at)->addMinutes(45),
+            ]);
+            return true;
+        } catch (\Throwable) {
+            // The durable row remains retryable even if the dispatcher itself dies.
+            // Provider exceptions may contain URLs or credentials.
+            if (isset($event)) {
+                try {
+                    CloudTaskEvent::query()->whereKey($id)->where('delivery',$event->delivery)
+                        ->whereNotIn('state',['done','failed'])->update(['last_failure'=>'dispatch_failed']);
+                } catch (\Throwable) {
+                    // A subsequent flush uses the original persisted row.
+                }
+            }
+            return false;
+        }
+    }
+
+    public function flush(int $limit): int
+    {
+        if (!config('cloud_events.dispatch')) return 0;
+        $ids=CloudTaskEvent::query()->whereIn('state',['pending','running'])
+            ->where('dispatch_after','<=',now())->where('due_at','<=',now()->addDays(29))
+            ->where(fn($query)=>$query->whereNull('lease_until')->orWhere('lease_until','<=',now()))
+            ->orderBy('dispatch_after')->limit($limit)->pluck('id');
+        return $ids->filter(fn($id)=>$this->dispatch($id))->count();
+    }
+
+    /** Returns true for terminal/obsolete deliveries, false when Cloud Tasks should retry. */
+    public function run(string $id, int $delivery, Closure $handler): bool
+    {
+        $claim=DB::transaction(function () use ($id,$delivery) {
+            $row=CloudTaskEvent::query()->lockForUpdate()->find($id);
+            if (!$row || $row->delivery !== $delivery || in_array($row->state,['done','failed'],true)) return true;
+            if ($row->due_at->isFuture() || $row->lease_until?->isFuture()) return false;
+            if ($row->attempts >= self::LIMIT) {
+                $row->update(['state'=>'failed','last_failure'=>'attempts_exhausted','finished_at'=>now(),'lease_until'=>null,'run_token'=>null]);
+                return true;
+            }
+            $row->update(['state'=>'running','attempts'=>$row->attempts+1,
+                'lease_until'=>now()->addSeconds(self::IN_FLIGHT_SECONDS),'run_token'=>(string) Str::uuid()]);
+            return $row;
+        });
+        if (is_bool($claim)) return $claim;
+        try {
+            $handler($claim);
+            $complete=true;
+        } catch (\Throwable) {
+            $complete=false;
+        }
+        $finished=$complete || $claim->attempts >= self::LIMIT;
+        CloudTaskEvent::query()->whereKey($id)->where('run_token',$claim->run_token)->update([
+            'state'=>$complete ? 'done' : ($finished ? 'failed' : 'pending'),
+            'lease_until'=>null,'run_token'=>null,'finished_at'=>$finished ? now() : null,
+            'last_failure'=>$complete ? null : ($finished ? 'attempts_exhausted' : 'retryable_failure'),
+        ]);
+        return $finished;
+    }
+
+    public function retry(string $id): bool
+    {
+        return DB::transaction(function () use ($id): bool {
+            $row=CloudTaskEvent::query()->whereKey($id)->lockForUpdate()->first();
+            if (!$row || $row->state !== 'failed') return false;
+            $row->update(['state'=>'pending','attempts'=>0,'finished_at'=>null,'sent_at'=>null,
+                'dispatch_after'=>now(),'delivery'=>$row->delivery+1,'last_failure'=>null]);
+            DB::afterCommit(fn ()=>$this->dispatch($id));
+            return true;
+        });
+    }
+}

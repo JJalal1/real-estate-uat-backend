@@ -7,7 +7,9 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BookingController;
 use App\Http\Controllers\Api\BrokerAccountVerificationController;
 use App\Http\Controllers\Api\BrokerExperienceController;
+use App\Http\Controllers\Api\CloudEventController;
 use App\Http\Controllers\Api\CommunityController;
+use App\Http\Controllers\Api\ListingMediaIntakeController;
 use App\Http\Controllers\Api\DevelopmentController;
 use App\Http\Controllers\Api\FreeServicesHubController;
 use App\Http\Controllers\Api\ListingReviewController;
@@ -23,6 +25,8 @@ use App\Http\Controllers\Api\SupportController;
 use App\Http\Controllers\Api\ServicePaymentController;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+
+Route::post('/internal/cloud-events', [CloudEventController::class, 'receive']);
 
 Route::get('/health', function () {
     try {
@@ -117,6 +121,10 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::get('/listing-editor-drafts/{key}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'show']);
     Route::put('/listing-editor-drafts/{key}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'save'])->middleware('throttle:120,1');
     Route::delete('/listing-editor-drafts/{key}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'destroy']);
+    Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}', [ListingMediaIntakeController::class, 'issue'])->middleware('throttle:60,1');
+    Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}/offset', [ListingMediaIntakeController::class, 'offset'])->middleware('throttle:60,1');
+    Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}/complete', [ListingMediaIntakeController::class, 'complete'])->middleware('throttle:60,1');
+    Route::delete('/listing-editor-drafts/{key}/uploads/{imageKey}', [ListingMediaIntakeController::class, 'cancel']);
     Route::post('/listing-editor-drafts/{key}/images/{imageKey}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'upload'])->middleware('throttle:30,1');
     Route::get('/listing-editor-drafts/{key}/images/{imageKey}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'image']);
     Route::delete('/listing-editor-drafts/{key}/images/{imageKey}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'removeImage']);
