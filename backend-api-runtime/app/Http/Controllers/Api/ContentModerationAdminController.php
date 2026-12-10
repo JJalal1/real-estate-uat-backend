@@ -239,7 +239,9 @@ class ContentModerationAdminController extends Controller
         $values = $request->validate([
             'expected_revision' => ['required', 'integer', 'min:1'], 'kind' => [$presence, Rule::in(['literal', 'exception', 'regex'])],
             'category' => [$presence, Rule::in(array_keys(CatalogDefaults::CATEGORIES))], 'pattern' => [$presence, 'string', 'min:1', 'max:256'],
-            'language' => [$presence, Rule::in(CatalogDefaults::LANGUAGES)], 'surfaces' => [$presence, 'array', 'max:6'],
+            'language' => [$presence, Rule::in(CatalogDefaults::LANGUAGES)],
+            // An explicit empty array is the contract for all surfaces.
+            'surfaces' => [$partial ? 'sometimes' : 'present', 'array', 'max:6'],
             'surfaces.*' => ['required', 'distinct', Rule::in(array_keys(CatalogDefaults::LABELS))],
             'enabled' => [$presence, 'boolean'], 'evasion' => [$presence, 'boolean'],
         ]);

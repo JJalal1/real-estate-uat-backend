@@ -79,7 +79,11 @@
       if (op !== 'rating') return;
       const value = Number(plain(input,'rating'));
       if (![1,2,3,4,5].includes(value)) throw p.valueError('اختر تقييمًا من نجمة إلى خمس نجوم.');
-      await ctx.api('/advertisers/' + ctx.id + '/rating',{method:'PUT',authorized:true,body:{rating:value,comment:plain(input,'comment')}});
+      const saved=await ctx.api('/advertisers/' + ctx.id + '/rating',
+        {method:'PUT',authorized:true,body:{rating:value,comment:plain(input,'comment')}});
+      if (!id(saved?.my_rating?.id) || saved.my_rating.rating !== value) {
+        throw p.valueError('تعذّر تأكيد حفظ التقييم. راجع حالة تقييمك قبل إعادة الإرسال.');
+      }
       return {reload:true,message:'حُفظ تقييمك.'};
     },
   });
@@ -111,7 +115,8 @@
       if (op !== 'comment') return;
       const body = plain(input,'body');
       if (body.length < 2) throw p.valueError('اكتب تعليقًا من حرفين على الأقل.');
-      await ctx.api('/properties/' + ctx.id + '/comments',{method:'POST',body:{body},authorized:true});
+      const saved=await ctx.api('/properties/' + ctx.id + '/comments',{method:'POST',body:{body},authorized:true});
+      if (!id(saved?.id) || typeof saved.body !== 'string') throw p.valueError('تعذّر تأكيد حفظ التعليق. راجع التعليقات قبل إعادة الإرسال.');
       return {reload:true,message:'تم إرسال التعليق.'};
     },
     async action(ctx,op) {
@@ -376,18 +381,31 @@
     help.remove();
   }
 
-  function focusListingError(editor, error) {
+  function focusListingError(editor, error, rentalConditions=[]) {
     if (!editor) return error;
     const aliases = {fixed_sai_amount:'sai_value',broker_sai_rate_percent:'sai_value',sai_choice_basis:'sai_value',
       platform_terms_decision:'platform_terms',rental_conditions:'rental_term_months'};
-    const invalidFields=(error.invalidFields || []).map(key=>aliases[key] || key);
-    const invalid=Array.from(editor.elements).filter(control=>invalidFields.includes(control.name));
+    const nameFor=key=>{
+      const special=/^rental_conditions\.([0-7])\.text$/.exec(key);
+      if (special) {
+        const index=Number(special[1]);
+        if (rentalConditions[index]?.kind !== 'special') return '';
+        const position=rentalConditions.slice(0,index).filter(row=>row.kind === 'special').length;
+        return Array.from(editor.elements).filter(input=>/^rental_special_[0-3]$/.test(input.name) && input.value.trim())[position]?.name ?? '';
+      }
+      const name=key.split('.')[0];
+      return aliases[name] || name;
+    };
+    const validationKeys=Object.keys(error.validationErrors ?? {});
+    const mapped=(error.invalidFields ?? []).filter(key=>key !== 'rental_conditions'
+      || !validationKeys.some(field=>/^rental_conditions\.\d+\.text$/.test(field)));
     const messages = new Map();
     for (const [key, values] of Object.entries(error.validationErrors || {})) {
-      const field = key.split('.')[0];
-      const name = aliases[field] || field;
-      if (!messages.has(name) && values.length) messages.set(name, values[0]);
+      const name=nameFor(key);
+      if (name && !messages.has(name) && values.length) messages.set(name, values[0]);
     }
+    const invalidFields=new Set([...mapped.map(nameFor),...messages.keys()]);
+    const invalid=Array.from(editor.elements).filter(control=>invalidFields.has(control.name));
     const labels=[];
     for (const control of invalid) {
       clearListingError(control);
@@ -407,7 +425,10 @@
     }
     invalid.find(control=>!control.disabled && !control.closest('[hidden]'))?.focus();
     const validation=window.AqerApi?.validationText(error);
-    if (validation && labels.length) error.inputMessage='راجع بيانات الإعلان في الحقول التالية. '+labels.join('، ')+'. '+validation;
+    if (validation && labels.length) {
+      const summary=window.AqerApi?.moderationMessage?.(error) || 'راجع بيانات الإعلان في الحقول التالية.';
+      error.inputMessage=summary+' '+labels.join('، ')+'. '+validation;
+    }
     return error;
   }
 
@@ -456,6 +477,7 @@
     const snapshot=listingEditorSnapshots.get(ctx.root);
     if(!snapshot && ctx.id) throw p.valueError('أعد فتح الإعلان لتحميل بياناته قبل الحفظ.');
     let unlock=()=>{};
+    let rentalConditions=[];
     const savingMessage = 'جارٍ حفظ بيانات الإعلان والصور…';
     if (feedback) {
       feedback.dataset.state = 'saving';
@@ -468,6 +490,7 @@
       if(prepared === false) return null;
       if(prepared instanceof FormData) upload=prepared;
       if(ctx.active && !ctx.active()) return null;
+      if (upload.has('rental_conditions')) rentalConditions=JSON.parse(upload.get('rental_conditions'));
       unlock=lockEditor(editor);
       const data=await ctx.api('/properties'+(snapshot?.propertyId ? '/'+snapshot.propertyId : ''),{method:'POST',body:upload});
       const saved=id(data?.property?.id ?? data?.id);
@@ -478,7 +501,7 @@
       unlock();
       const failure=error.uncertainResponse ? p.valueError(uncertainSave) : error;
       if (ctx.active?.() !== false) {
-        focusListingError(editor,failure);
+        focusListingError(editor,failure,rentalConditions);
         if (feedback) {
           feedback.dataset.state = 'error';
           feedback.textContent = p.errorMessage(failure);

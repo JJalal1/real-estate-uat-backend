@@ -32,10 +32,31 @@
     return '';
   }
 
+  const moderationErrors = {
+    content_moderation_review_required: [202, 'أُحيل النص إلى المراجعة. احتفظ بالمدخلات وأعد الإرسال بعد الموافقة.'],
+    content_moderation_blocked: [422, 'تعذّر إرسال النص بسبب سياسة المحتوى. عدّل الحقول المحددة وحاول مجددًا.'],
+    content_moderation_review_requires_identity: [422, 'عدّل الاسم لإكمال التسجيل. يمكنك طلب مراجعته من الحساب بعد الدخول.'],
+    content_moderation_private_review_required: [422, 'تعذّر إرسال الرسالة. عدّل النص أو استخدم البلاغ في المحادثة عند الحاجة.'],
+    content_moderation_unavailable: [503, 'الرقابة على المحتوى غير متاحة الآن. احتفظ بمدخلاتك وحاول مجددًا لاحقًا.'],
+    moderation_revision_conflict: [409, 'تغيّرت بيانات الرقابة. راجع النسخة الحالية قبل إعادة الحفظ.'],
+    moderation_event_revision_conflict: [409, 'تغيّرت حالة المراجعة. راجع القرار الحالي.'],
+    moderation_catalog_changed: [409, 'تغيّرت سياسة الرقابة. يلزم إعادة إرسال النص للفحص وفق السياسة الحالية.'],
+  };
+  const moderationMessage = error => Object.hasOwn(moderationErrors, error.code)
+    && moderationErrors[error.code][0] === error.status ? moderationErrors[error.code][1] : '';
+  const maskedNotice = payload => payload?.moderation?.action === 'hide'
+    ? 'أُخفيت بعض العبارات في النص الذي حفظه الخادم.' : '';
+
   function failure(response, payload = {}) {
     const error = Object.assign(new Error('API request failed'), { status: response.status });
     error.code = ['ACCOUNT_SUSPENDED','ACCOUNT_BANNED','ACCOUNT_MODERATED','ACCOUNT_PAYMENT_ONLY','WEB_SESSION_DISABLED',
       'WEB_SESSION_CSRF_INVALID','WEB_SESSION_HTTPS_REQUIRED','WEB_SESSION_ORIGIN_REJECTED','draft_revision_conflict','ai_unavailable'].includes(payload?.code) ? payload.code : '';
+    if (Object.hasOwn(moderationErrors,payload?.code) && moderationErrors[payload.code][0] === response.status) {
+      error.code=payload.code;
+      const eventId=payload.moderation?.event_id;
+      if (response.status === 202 && payload.moderation?.surface !== 'private_message'
+        && Number.isSafeInteger(eventId) && eventId > 0) error.reviewId=eventId;
+    }
     const requestId = response.headers.get('X-Request-ID');
     if (/^[a-zA-Z0-9._:-]{1,128}$/.test(requestId ?? '')) error.requestId = requestId;
     if (error.code === 'ACCOUNT_MODERATED' && response.status === 403) {
@@ -43,7 +64,8 @@
       const expires = Date.parse(payload.expires_at);
       if (Number.isFinite(expires)) error.moderationEnds = expires;
     }
-    if (response.status === 422 && payload?.errors && typeof payload.errors === 'object') {
+    if ((response.status === 422 || error.code === 'content_moderation_review_required')
+      && payload?.errors && typeof payload.errors === 'object') {
       const entries = Object.entries(payload.errors).filter(([key]) => /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$/.test(key))
         .slice(0, 60).map(([key, values]) => [key, (Array.isArray(values) ? values : [values])
           .filter(value => typeof value === 'string').slice(0, 5).map(value => value.trim().slice(0, 500)).filter(Boolean)]);
@@ -71,5 +93,6 @@
       + (error.moderationReason ? ' السبب '+error.moderationReason : '');
   };
 
-  window.AqerApi = Object.freeze({ baseUrl, webSession, mediaUrl, failure, validationText, retryMessage, restrictionMessage });
+  window.AqerApi = Object.freeze({ baseUrl, webSession, mediaUrl, failure, validationText, retryMessage, restrictionMessage,
+    moderationMessage, maskedNotice });
 })();

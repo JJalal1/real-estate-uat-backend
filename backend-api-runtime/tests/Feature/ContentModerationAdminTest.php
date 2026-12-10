@@ -365,6 +365,17 @@ class ContentModerationAdminTest extends TestCase
             $context + ['subject_type' => 'comment', 'status' => 'pending']);
     }
 
+    public function test_rule_creation_accepts_explicit_empty_surfaces_for_all_content_types(): void
+    {
+        [, $headers] = $this->actor('all-content-rule-admin', ['content.moderate', 'settings.manage']);
+        $payload = $this->rulePayload();
+        unset($payload['surfaces']);
+        $this->withHeaders($headers)->postJson('/api/admin/content-moderation/rules', $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors('surfaces');
+        $this->postJson('/api/admin/content-moderation/rules', $payload + ['surfaces' => []])
+            ->assertCreated()->assertJsonPath('data.revision', 2)->assertJsonPath('data.rule.surfaces', []);
+    }
+
     private function rulePayload(): array
     {
         return ['expected_revision' => 1, 'kind' => 'literal', 'category' => 'insults', 'pattern' => 'synthetic-dictionary-marker',
