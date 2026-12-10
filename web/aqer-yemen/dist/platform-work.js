@@ -15,7 +15,7 @@
     scope:'النطاق', action:'الإجراء', kind:'النوع', stage:'المرحلة', role:'الدور', priority:'الأولوية',
     account_status:'حالة الحساب', payment_status:'حالة السداد', moderation_status:'حالة المراجعة',
     actor_name:'المسؤول', assignee_name:'المكلّف', customer_name:'العميل', buyer_name:'المشتري',
-    advertiser_name:'المعلن', note:'الملاحظة', purpose:'الغرض', version:'الإصدار',
+    advertiser_name:'المعلن', property_title:'الإعلان', confirmed_at:'وقت التأكيد', note:'الملاحظة', purpose:'الغرض', version:'الإصدار',
     monthly_rent:'الإيجار الشهري', price:'السعر', start_date:'تاريخ البداية', end_date:'تاريخ النهاية',
   };
   const displayValue = value => ['string','number','boolean'].includes(typeof value) ? String(value) : '';
@@ -34,6 +34,86 @@
         detailType && record ? 'platform/' + detailType + '/' + record : '');
     }));
   };
+  const brokerMonth = /^\d{4}-(?:0[1-9]|1[0-2])$/;
+  const metric = new Intl.NumberFormat('ar-YE',{maximumFractionDigits:2});
+  const localDate = new Intl.DateTimeFormat('ar-YE',{dateStyle:'medium',timeZone:'Asia/Aden'});
+  function displayedDate(value) {
+    const time=Date.parse(value);
+    return Number.isFinite(time) ? localDate.format(time) : '';
+  }
+  const monthKey = value => brokerMonth.test(value ?? '') ? value : '';
+  function brokerCards(achievements) {
+    const first=id(achievements?.first_confirmed_deal_id), month=monthKey(achievements?.inquiries_month);
+    const count = key => Number.isInteger(achievements?.[key]) && achievements[key]>=0 ? metric.format(achievements[key]) : 'عرض التفاصيل';
+    const cards=[
+      ['أول صفقة مؤكدة',displayedDate(achievements?.first_confirmed_at)||'عرض التفاصيل',first?'platform/broker-deal/'+first:'broker-first-deal'],
+      ['تقييمات العملاء',count('customer_ratings_count'),'broker-ratings'],
+      ['استفسارات على إعلاناتك',[month,count('listing_inquiries_this_month')].filter(Boolean).join(' · '),
+        month?'platform/broker-inquiries/'+month:'broker-inquiries-current'],
+      ['العقارات المكتملة',count('completed_properties_count'),'completed-properties'],
+    ];
+    return surface('إنجازاتك',`<div class="broker-achievements">
+      <div class="broker-achievement-rail" aria-label="بطاقات إنجازاتك">${cards.map(([label,value,route],index)=>
+        `<a class="broker-achievement-card" href="#${esc(route)}" ${route.startsWith('platform/')?'data-web-detail':'data-view'}="${esc(route)}" data-achievement="${index}"><strong>${esc(label)}</strong><span>${esc(value)}</span></a>`).join('')}</div>
+      <div class="home-rotation-controls" aria-label="التنقل بين إنجازاتك">${cards.map(([label],index)=>
+        `<button type="button" class="rotation-dot" data-achievement-nav="${index}" aria-label="${esc(label)}" aria-pressed="${index===0}"></button>`).join('')}</div></div>`);
+  }
+  function connectBrokerCards(root) {
+    const slides=root.querySelector('.broker-achievement-rail');
+    if (!slides) return;
+    const cards=[...slides.children], controls=[...root.querySelectorAll('[data-achievement-nav]')];
+    slides.addEventListener('scroll',()=>{
+      const start=slides.getBoundingClientRect().right;
+      const nearest=cards.reduce((a,b)=>Math.abs(b.getBoundingClientRect().right-start)<Math.abs(a.getBoundingClientRect().right-start)?b:a);
+      controls.forEach((control,index)=>control.setAttribute('aria-pressed',String(nearest===cards[index])));
+    },{passive:true});
+    controls.forEach((control,index)=>control.addEventListener('click',()=>cards[index].scrollIntoView({inline:'start',block:'nearest'})));
+  }
+
+  register('broker-first-deal',{
+    title:'أول صفقة مؤكدة',parent:'broker-live',
+    async show(ctx) {
+      const {achievements}=await ctx.api('/broker/workspace');
+      const first=id(achievements?.first_confirmed_deal_id);
+      return surface('أول صفقة مؤكدة',first?links(['platform/broker-deal/'+first,'تفاصيل أول صفقة'])
+        : web.notice(achievements?.first_confirmed_deal ? 'للصفقة التاريخية سجل مؤكد من دون وقت تأكيد يحدد ترتيبها.' : 'لا توجد صفقات مؤكدة لهذا الحساب.'));
+    },
+  });
+  register('broker-ratings',{
+    title:'تقييمات العملاء',parent:'broker-live',
+    async show(ctx) {
+      const data=await ctx.api('/broker/achievements/ratings');
+      if (!Number.isFinite(data?.average) || !Number.isInteger(data?.count) || !Array.isArray(data?.latest)) throw p.valueError('تعذّر تأكيد ملخص التقييمات.');
+      return surface('تقييمات العملاء',details([['متوسط التقييم',metric.format(data.average)+' / ٥'],['عدد التقييمات',metric.format(data.count)]])
+        + rows(data.latest.map(item=>row(text(item.rater_name,'عميل'),[metric.format(item.rating)+' / ٥',text(item.comment),displayedDate(item.created_at)].filter(Boolean).join(' · ')))));
+    },
+  });
+  const inquiryPages=new WeakMap();
+  const inquiries={
+    title:'استفسارات على إعلاناتك',parent:'broker-live',
+    async show(ctx) {
+      const page=inquiryPages.get(ctx.root)?.page ?? 1;
+      const filter=ctx.id?'&month='+encodeURIComponent(ctx.id):'';
+      const result=await ctx.raw('/broker/achievements/inquiries?page='+page+filter);
+      const {month,last_page:last,current_page:current,total}=result?.meta ?? {};
+      if (!monthKey(month) || ctx.id && ctx.id!==month || current!==page || !Number.isInteger(last)
+        || last<1 || !Number.isInteger(total) || !Array.isArray(result?.data)) throw p.valueError('تعذّر تأكيد فترة الاستفسارات.');
+      inquiryPages.set(ctx.root,{page,last});
+      return surface('استفسارات على إعلاناتك',`<p class="web-meta">شهر <bdi>${esc(month)}</bdi> بتوقيت اليمن · ${metric.format(total)} استفسار</p>`
+        + rows(result.data.filter(item=>id(item.thread_id)).map(item=>`<div class="web-row"><span><strong>${esc(text(item.property_title,'إعلان'))}</strong>
+        <small>${esc([text(item.customer_name),displayedDate(item.created_at)].filter(Boolean).join(' · '))}</small><small>${esc(text(item.body))}</small></span>
+        ${p.documentLink('platform/message/'+id(item.thread_id),'فتح المحادثة','secondary')}</div>`))
+        + (last>1?'<div class="web-actions">'+(page>1?button('inquiries-prev','السابق'):'')+(page<last?button('inquiries-next','التالي'):'')+'</div>':''));
+    },
+    action(ctx,op) {
+      const state=inquiryPages.get(ctx.root);
+      if (!state || !['inquiries-prev','inquiries-next'].includes(op)) return;
+      state.page=Math.max(1,Math.min(state.last,state.page+(op==='inquiries-next'?1:-1)));
+      return {reload:true};
+    },
+  };
+  register('broker-inquiries-current',inquiries);
+  register('broker-inquiries',{...inquiries,detail:true,keyPattern:brokerMonth});
 
   const workGroups = [
     ['لوحة الدلال',['broker-live','عمل الدلال'],['broker-clients','العملاء'],['broker-stock','توفر العقارات'],
@@ -85,9 +165,11 @@
         const data = await ctx.api(path);
         const summary = facts(data?.summary ?? data?.statistics ?? data?.stats ?? data?.counts ?? data?.metrics ?? data);
         const entries = recordList(data,slots,detailType);
-        return surface(title,summary + (list(data,slots).length || !summary ? entries : '') + links(['work-center','مساحات العمل'])
+        return (key==='broker-live'?brokerCards(data?.achievements):'')
+          + surface(title,summary + (list(data,slots).length || !summary ? entries : '') + links(['work-center','مساحات العمل'])
           + '<div class="web-actions">' + button('reload','حدّث البيانات') + '</div>');
       },
+      after(_ctx,slot) { if (key==='broker-live') connectBrokerCards(slot); },
     });
   }
 
@@ -106,7 +188,11 @@
     async show(ctx) {
       const result = await ctx.api(endpoint.replace('{id}',ctx.id));
       const record = result?.[unwrap] ?? result;
-      return surface(text(record?.title,title),facts(record) || web.notice('لم يُرجع الخادم حقولًا قابلة للعرض.'))
+      const settled = key === 'receivable' && record?.status === 'paid' && (record.remaining_amount === 0 || /^0(?:\.0{1,2})?$/.test(record.remaining_amount));
+      const currencies={YER:'ريال',YER_NEW:'ريال يمني جديد',SAR:'ريال سعودي',USD:'دولار أمريكي'};
+      return surface(text(record?.title, key==='broker-deal'?record?.property_title:null,title),
+        (settled ? '<p class="web-status"><strong>'+esc(metric.format(0)+' '+(currencies[record.currency]||text(record.currency)))+'</strong> · تم سداد مستحق المنصة</p>' : '')
+        +(facts(record) || web.notice('لم يُرجع الخادم حقولًا قابلة للعرض.')))
         + (key === 'staff-task' ? surface('متابعة المهمة', '<div class="web-actions">' + button('claim-task','استلم المهمة','primary')
           + button('release-task','أعد المهمة إلى قائمة الفريق') + '</div>') : '')
         + (key === 'broker-client' ? surface('ملاحظة المتابعة',form('update-note',

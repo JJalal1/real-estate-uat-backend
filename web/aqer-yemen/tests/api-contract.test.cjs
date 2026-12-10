@@ -69,6 +69,10 @@ test('validation preserves individual nested field messages and retry headers', 
   assert.match(window.AqerApi.retryMessage(limited), /٥٠/);
   const dated = window.AqerApi.failure(json({},429, { 'Retry-After': new Date(Date.now()+60000).toUTCString() }));
   assert.ok(dated.retryAfterSeconds >= 59 && dated.retryAfterSeconds <= 60);
+  const trace = window.AqerApi.failure(json({},403,{'X-Request-ID':'ab-cors-403'}),{code:'ACCOUNT_MODERATED',reason:'سبب اصطناعي'});
+  assert.equal(trace.requestId,'ab-cors-403');
+  assert.match(window.AqerApi.restrictionMessage(trace),/سبب اصطناعي/);
+  assert.equal(window.AqerApi.failure(json({},403,{'X-Request-ID':'<unsafe>'})).requestId,undefined);
 });
 
 test('authenticated JSON and private files use configured API and no-store, 403 retains session, 401 clears it', async () => {
@@ -202,11 +206,11 @@ test('my listings requests workspace projection and can reach the second page', 
     api:async path=>{paths.push(path);return [];}};
   const spec = definitions.get('account-listings');
   const first = await spec.show(ctx);
-  assert.equal(paths[0],'/properties/mine/list?view=workspace&per_page=25&page=1');
+  assert.equal(paths[0],'/properties/mine/list?view=workspace&per_page=25&page=1&collection=active');
   assert.match(first,/listings-next/); assert.doesNotMatch(first,/listings-prev/);
   assert.equal(spec.action(ctx,'listings-next').reload,true);
   const second = await spec.show(ctx);
-  assert.equal(paths[1],'/properties/mine/list?view=workspace&per_page=25&page=2');
+  assert.equal(paths[1],'/properties/mine/list?view=workspace&per_page=25&page=2&collection=active');
   assert.match(second,/listings-prev/); assert.doesNotMatch(second,/listings-next/);
 });
 

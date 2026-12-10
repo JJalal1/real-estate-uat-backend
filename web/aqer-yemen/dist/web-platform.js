@@ -86,6 +86,9 @@
 
   function errorMessage(error) {
     if (error.inputMessage) return error.inputMessage;
+    const restriction = window.AqerApi?.restrictionMessage?.(error);
+    if (restriction) return restriction;
+    if (error.status === 419) return 'أعد التحقق من جلسة المتصفح ثم راجع المدخلات قبل إعادة الإجراء.';
     if (error.status === 401) return 'سجّل الدخول من جديد للمتابعة.';
     if (error.status === 403) return 'هذه البيانات أو الإجراءات غير متاحة لصلاحية حسابك.';
     if (error.status === 404 || error.status === 410) return 'هذه الخدمة أو السجل غير متاح في خادم الاختبار.';
@@ -93,6 +96,36 @@
     if (error.status === 422 || error.status === 400) return window.AqerApi.validationText(error) || 'لم تُقبل البيانات. راجع القيم وشروط الخدمة الظاهرة في الصفحة.';
     if (error.status === 429) return window.AqerApi.retryMessage(error);
     return 'تعذّر الاتصال بخادم الاختبار. تحقق من الاتصال وحاول مرة أخرى.';
+  }
+
+  function confirmRemoval(ctx, {title, description, label, perform, complete}) {
+    let waiting = false;
+    const dismiss = () => { if (!waiting) ui().dismissPanel(); };
+    ui().open(title,`<div class="form-stack" data-confirm-removal>
+      <p>${esc(description)}</p><p class="web-status" role="status" aria-live="polite"></p>
+      <div class="web-actions"><button type="button" class="primary destructive" data-confirm-yes>${esc(label)}</button>
+      <button type="button" class="secondary" data-confirm-no>إلغاء</button></div></div>`,{onBack:dismiss});
+    const content = document.querySelector('[data-confirm-removal]');
+    const cancel = content.querySelector('[data-confirm-no]');
+    const confirm = content.querySelector('[data-confirm-yes]');
+    const status = content.querySelector('[role=status]');
+    cancel.focus();
+    cancel.addEventListener('click',dismiss);
+    confirm.addEventListener('click',async ()=>{
+      if (waiting || !ctx.active()) return;
+      confirm.disabled = cancel.disabled = waiting = true;
+      status.textContent = 'جارٍ تنفيذ الطلب…';
+      try {
+        await perform();
+        const current=ctx.active();
+        if (current) ui().dismissPanel(false);
+        complete(current);
+      } catch (error) {
+        if (ctx.active()) status.textContent = errorMessage(error);
+      } finally {
+        confirm.disabled = cancel.disabled = waiting = false;
+      }
+    });
   }
 
   function addContext(root, context) {
@@ -164,6 +197,10 @@
     } catch (error) {
       if (error.status === 401 && page.active()) root.querySelector('[data-platform-body]').innerHTML = loginPrompt();
       page.status(errorMessage(error));
+      if (page.active() && error.code === 'WEB_SESSION_CSRF_INVALID') {
+        const output = root.querySelector('[data-platform-status]');
+        output?.insertAdjacentHTML('beforeend',' <button type="button" class="secondary" data-web-action="auth-revalidate">أعد التحقق من الجلسة</button>');
+      }
     } finally {
       controls.forEach(control => { control.disabled = false; });
       delete root.dataset.busy;
@@ -185,7 +222,7 @@
   window.AqerPlatform = { views, register, render, detail, mount, submit, action, parent: route => resolve(route)?.spec.parent,
     isAdmin: route => Boolean(resolve(route)?.spec.admin && auth.signedIn() && resolve(route)?.spec.allowed?.()),
     id, text, esc, surface, links, button, form, field, paragraph, codeInput, digits, plain, label, details,
-    row, rows, list, documentLink, request, valueError, errorMessage };
+    row, rows, list, documentLink, request, valueError, errorMessage, confirmRemoval };
   auth.onChange?.(() => {
     for (const root of document.querySelectorAll('[data-platform-page]')) {
       const context = resolve(root.dataset.platformPage);

@@ -88,6 +88,7 @@
       const content = list(blocked,['users']).map(user => `<div class="web-row"><span>${esc(text(user.name,'حساب محظور'))}</span>
         ${id(user.id) ? button('unblock/' + id(user.id),'إلغاء الحظر') : ''}</div>`);
       return surface('الحسابات المحظورة',rows(content))
+        + surface('حذف الحساب','<div class="web-actions">'+button('erase-account','حذف الحساب نهائيًا','primary destructive')+'</div>')
         + surface('طلب مراجعة حذف الحساب', ticket?.case_id
           ? details([['رقم الطلب',ticket.reference],['الحالة',ticket.status]]) + links(['platform/help-case/' + id(ticket.case_id),'تابع الطلب'])
           : form('deletion-review','<label>ملاحظة للدعم<textarea name="note" rows="3" maxlength="1000"></textarea></label>'
@@ -95,6 +96,23 @@
             'أرسل طلب المراجعة','إرسال الطلب يفتح مراجعة لدى الدعم.'));
     },
     async action(ctx, op) {
+      if (op === 'erase-account') {
+        p.confirmRemoval(ctx,{
+          title:'حذف الحساب نهائيًا',label:'تأكيد حذف الحساب',
+          description:'سيلغى دخولك وتزال بيانات هويتك ووثائق التحقق وتؤرشف إعلاناتك. تبقى فقط السجلات المالية والعقود وسجل التدقيق والرسائل المشتركة اللازمة لسلامة حقوق الأطراف، تحت هوية محذوفة.',
+          async perform() {
+            const receipt=await ctx.api('/account',{method:'DELETE',body:{confirm_phrase:'حذف حسابي نهائيًا'}});
+            if (!['account_deleted','access_revoked','personal_identity_erased','public_listings_archived'].every(key=>receipt?.[key] === true)) {
+              throw p.valueError('تعذّر تأكيد حذف الحساب. تحقق من الاتصال ثم أعد المحاولة.');
+            }
+          },
+          complete(current) {
+            if (window.AqerAuth.endErasedAccount(ctx.scope) && current) window.aqUI.open('تم حذف حسابك نهائيًا',
+              '<div class="web-actions">'+web.anchor('home','العودة للرئيسية','primary')+'</div>');
+          },
+        });
+        return;
+      }
       const match = /^unblock\/([1-9]\d{0,11})$/.exec(op);
       if (!match) return;
       await ctx.api('/users/' + match[1] + '/messaging-block',{method:'DELETE'});
