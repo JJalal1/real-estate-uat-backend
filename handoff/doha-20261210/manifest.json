@@ -1,0 +1,1071 @@
+{
+  "created_utc": "2026-12-10T00:27:24.305037+00:00",
+  "backend_source": "2e6ef20abc002080b18b3f6915159272d861ec27",
+  "latest_runtime_commit": "5939118cbef0456e7de54893c5246d427b149663",
+  "owner_1868": "16e13f4406780c88290284095e3cb8d5bce42d80",
+  "ui_2008_base": "3cf6e825ed68ac330ef3327a303d769072dd1756",
+  "pro_ui_head": "64808ba768369a10688e55749ef7d98d235220ae",
+  "pro_site_head": "41e363302e30535de275f0a821ddf0a6bc8dbabb",
+  "api_contract_changed": false,
+  "performance_retest": "deferred to final integration by owner",
+  "public_files": [
+    {
+      "path": "legacy-workflow-archive/workflows/account-erasure-launch.yml",
+      "bytes": 3501,
+      "sha256": "11b627fe24c0f760b2d115375b7608fccfdc7ad0f15026db4648486d68e9d69f"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/adaptive-image-quality.yml",
+      "bytes": 5159,
+      "sha256": "3eb98c924cba54225ede3e088dbe14bcb25488a6ae1e8165aa4d4263e8ae92fd"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/alazzi-background.yml",
+      "bytes": 4542,
+      "sha256": "c8514c6f72779dbd1d755c516d1ae6d1432cb410b5a4ae468e78dd4f17eba286"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/alazzi-broker-preview.yml",
+      "bytes": 10644,
+      "sha256": "b5a88137d75fcdc285743ba4ed1f030e204ef8088e5aa009ac4ce67daa30e286"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/apk-cleanup-android.yml",
+      "bytes": 8985,
+      "sha256": "d2f518b84094ed4a12a61f1bc01da7dd3329464d497f7b509351783f739c91a1"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/apk-cleanup.yml",
+      "bytes": 18555,
+      "sha256": "2e22028a82b1410a0e3a41a276a7009b604360ffdd08c837bb1806e525b40a02"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/apple-ios.yml",
+      "bytes": 11815,
+      "sha256": "47ba165ec14f14176561ec8af2616f1fb06bae18552a865d03be5ca6a8d594c8",
+      "credential_material_redacted": true
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/backup-restore-drill.yml",
+      "bytes": 1234,
+      "sha256": "8be30fda398c3cb91d01035eece0f2a72bf6eac1a2d6915bb9a441a154cb14e9"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/branch2-creation.yml",
+      "bytes": 2905,
+      "sha256": "3ac1843abb7ed5cbbbb2ba9cac40c48e62f5db616b36a2cb854c8f7ba7a492bb"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/broker-experience-ci.yml",
+      "bytes": 34616,
+      "sha256": "3b7a1eeb39298f5b2b650bbd59dcfd1ef4de35aafac5f4992bb83c5caf61e9b8"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/build-current-discovery-uat-apk.yml",
+      "bytes": 8016,
+      "sha256": "fb83c560c21b3eff7ba0d4acf6bbc1178c1b509f9a7b409990bfb6e88c83ce1e"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/build-uat-apk.yml",
+      "bytes": 10649,
+      "sha256": "35e25306267617c068214facd0d86b1e9df811d0cd1c45eb4182a0ab4a4fe290"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/connectivity-fix-1815.yml",
+      "bytes": 16282,
+      "sha256": "f5e89c9566b6b590522c29b5f9e098c3f423743f8458be765b7ecd6b217653ee"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/current-wave-rollout-evidence.yml",
+      "bytes": 1547,
+      "sha256": "a772c18b713a331c6aa23a409fe01c1f90d19ea38427e25aa45e0e12b8fe2570"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/dependency-security.yml",
+      "bytes": 2486,
+      "sha256": "b3d13b1a317a70ded3fab7f3d043be53068cce78d7df1a27ab02a7a24d0929e0"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/discovery-performance-wave3.yml",
+      "bytes": 2874,
+      "sha256": "b8cbc3de238a09edae45a4aa700fda5d76df6dd058f40eb7de36d605f8776e66"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/disposable-capacity.yml",
+      "bytes": 3015,
+      "sha256": "7dd740bc751dbd6e2aaf5fde858bdc81b55c80e68400492b73d14649af4485e1"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/doha-migration-acceptance.yml",
+      "bytes": 8180,
+      "sha256": "43456518c424c57361e7180ed93e6107e0641cdf868842788e9a9f27f26f3fab"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/doha-staging.yml",
+      "bytes": 5395,
+      "sha256": "c7b078091765a5818da2d37dddf0962749597b44fec3a0e2083cc06607626263"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/durable-uat-upgrade.yml",
+      "bytes": 8432,
+      "sha256": "5127685fda4657b57d4c42e985ad8b8035503c89b1edf46aeb8ea634c658c73a"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/financial-v1-backend-check.yml",
+      "bytes": 3190,
+      "sha256": "a19e54aa9ccfb04824bebc943a2a7a3bbf88f33c07e866c4f0b7b4e1caf0b6df"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/financial-v1-flutter-check.yml",
+      "bytes": 1105,
+      "sha256": "1de3f3469db702070e964d5ca9def8ddadcc99832eda44871628f3e471e7f821"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/launch-readiness-wave4.yml",
+      "bytes": 5025,
+      "sha256": "e70d8577c5d89ed6d222c0174c9c034637e13964d16705e2fab93bb8f107a39e"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/listing-design-wave.yml",
+      "bytes": 3684,
+      "sha256": "3157620515c6a0fdb73e2526228f4216ce325df6d468ef34ae70918755d0facf"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/listing-duplicate-review-mobile.yml",
+      "bytes": 1713,
+      "sha256": "6d33bbf59d158b5a75fa7cd01ebd1d1fde79c9d8f10c0bae8ad536f9ae847da6"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/listing-image-approval-regression.yml",
+      "bytes": 2299,
+      "sha256": "00d4e6b06dcca69bbfc5c1f86999bc8989a04fd22846d856616291fcc4d0cda4"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/map-dynamic-filters-1430.yml",
+      "bytes": 1781,
+      "sha256": "46aa6d0d6496db89d330891896d07c2a1c8a9d1930f159cf508335199463893b"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/map-search-ux-1820-recheck.yml",
+      "bytes": 6386,
+      "sha256": "dd47489ac99466a64fc5dfc71de4e290ad5fff4410c59ca4965316c2cf9d354f"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/map-search-ux-1820.yml",
+      "bytes": 14467,
+      "sha256": "f2ab63f0d7dba13a3a75e49daee540b212939ed617094c867ecb669b413008bd"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/map-search-ux-1821-android-recheck.yml",
+      "bytes": 9264,
+      "sha256": "ac66b6bff4d80a83c82c08aafdfca667db96d7842a4d7f26cbc6fa95e2f3dbe7"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/nearby-l1-cache.yml",
+      "bytes": 1686,
+      "sha256": "0cb483689ca5c884c5b5f205b50469e4115bd7547dbbad6be5605b76d07f2e3e"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/nearby-performance-hotfix.yml",
+      "bytes": 1600,
+      "sha256": "fb2087f84b215f634def0d7ba6e3b7611b82f62220ae98a7198ecbbe9227cce5"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/offline-native-probe.yml",
+      "bytes": 6284,
+      "sha256": "a39b0d28a1c4387bb5ce823dab0a669f5cff61745a3a190b312218f848d0e3c0"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/offline-unified.yml",
+      "bytes": 4300,
+      "sha256": "31bdfc747566635315628ce146490eecd4517a68169a1b14c910c2c8349a3c32"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/owner-screen-audit.yml",
+      "bytes": 2147,
+      "sha256": "23a32daf5a63ce8b3172f018efdef7a46db9d131a35a7fa56d3c78507d564133"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/owner-ux-wave.yml",
+      "bytes": 2603,
+      "sha256": "260cc586bca18fc246aca5eecbfcdf953717d33c94780a14e1d1837857159209"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/performance-latency-ci.yml",
+      "bytes": 5861,
+      "sha256": "bf686388a4933fa60ed77c682fd9bb568cc5bc2929f5a89eb2d3e60b5734683f"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase04-maps-search.yml",
+      "bytes": 8145,
+      "sha256": "ee4b8174f5de7b92dfbd9df61ec279189c452042b2c67bf9df7c343ecf431d3c"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase1-close.yml",
+      "bytes": 4718,
+      "sha256": "191dcc2b4f41283707007c40428f900ba95b899455a0f2de96f433ed017f8843"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase1-flutter-ci.yml",
+      "bytes": 5705,
+      "sha256": "a3b0e5dc35cfab83e75150dec8df494f50c8927d613f1cea70647da6840aab8e"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase1-journey-followup.yml",
+      "bytes": 7337,
+      "sha256": "c0fb5674ace5e294f0e2eb212518b285a5e91ac48b8a438d36d84143b611e978"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase1-native-account.yml",
+      "bytes": 12485,
+      "sha256": "98a573632f252bbc7fe34d1128200b1248171613a64d754d87835f991fc570a0"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase1-unified-smoke.yml",
+      "bytes": 1773,
+      "sha256": "d5513de564c099c50f572ad16f2c772fb78fefb6228dbd5756ada73cdb057f95"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase2-listing-ci.yml",
+      "bytes": 5805,
+      "sha256": "5728faacec3940ddbb10f79e3a91983ea2553829a015703fffd9f3ceb691bede"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-card-media.yml",
+      "bytes": 1460,
+      "sha256": "ba3c78e03bef871001d89527e33820f4fae9e31b2355e68e7a6e8f65945a527d"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-case9-metadata.yml",
+      "bytes": 1018,
+      "sha256": "92a81454e241938f0986ccec136721fedc5c2b915c6695199b844a5500b60212"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-contact-shape.yml",
+      "bytes": 1022,
+      "sha256": "b22e24dbf5dc6abcd6eba95e9762c101e702e54c408f8730b796977968568a46"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-dark-sections.yml",
+      "bytes": 1389,
+      "sha256": "41d8c43e6ad62dffbbfb0d416d69ccd88d74f36433a98bbcb1c1e4be99c193e7"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-document-access.yml",
+      "bytes": 1287,
+      "sha256": "480af234f26af6275cff49e3b335e4c967f7b22aef0a4ff55988f1f63b1ef064"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-extra-actor-readiness.yml",
+      "bytes": 2915,
+      "sha256": "d3d9a9a009fe0d8caf1d547485bdde704ff226e792a5217c0cc2c3f0dbeb50c9"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-favorite-recovery.yml",
+      "bytes": 2025,
+      "sha256": "994cc6a4082d9c1baccc2ed5dcf45081a3ce45d63c56a9e0338f4560c1fa97b8"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-final-gates.yml",
+      "bytes": 11164,
+      "sha256": "c5b20fa0193003608626b05eaa45f1bbcb1a7fc14047d2434ef5485289f5b83f"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-focused-fixes.yml",
+      "bytes": 2390,
+      "sha256": "8fc8ed919f77714a6f5434751d5b39adc10ca31b11627444e05df09929efd1c5"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-item6-purpose.yml",
+      "bytes": 6566,
+      "sha256": "0d8dd0481718f7494fd89512f55fa1f9e0424a1af5c1e7ab4e373c6ee37f0247"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-live-remaining.yml",
+      "bytes": 2393,
+      "sha256": "a749f930dd747696190149b07849656a1296395530a7a48688ca37df8d5c9047"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-local-media-journey.yml",
+      "bytes": 14930,
+      "sha256": "8a02f5a894521fd41ad6a902eb418e250c66dcf8a36fdf5ca196fa0570d366ce"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-native-callbacks.yml",
+      "bytes": 13244,
+      "sha256": "70b4fa577aa7414bda69239f0b96d1c666676761645d94091709601f3f8de863"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-native-prefetch.yml",
+      "bytes": 14769,
+      "sha256": "44074d176882016a0c4c22c56a08a8452e2a61371db2a8bbdd7806a5fa20dc7c"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-native-private-pages.yml",
+      "bytes": 15925,
+      "sha256": "d8c0108a316c8fa1895ea75a244169f6e67d13e8fb8f8be037f8bf5d6e65a1b6"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-native.yml",
+      "bytes": 14623,
+      "sha256": "5b2ed404ed062e7139f47a4783c0034f669cc41c57c110888391a5b0b2ac8313"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-new-large-media.yml",
+      "bytes": 1182,
+      "sha256": "206bbee3606b2ff385f8c70b0c7d2f926431e0c6fc20a74ee843d863ba6ecd60"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-offline-device.yml",
+      "bytes": 9446,
+      "sha256": "cc5aef9bae414cf2475899c3c20c337c9763cecdb6295140e18b6f13bbb150c9"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-offline-journeys.yml",
+      "bytes": 8278,
+      "sha256": "9d813248c3d670b13bcb422e3cfa83cbf0b7e485f5f4d9295569ed5ca0478da0"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-offline-visual.yml",
+      "bytes": 13861,
+      "sha256": "ad2731f251ca07b9d6c275389a1eea4d82807cc80f972413900c88d2e476bf81"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-original-http.yml",
+      "bytes": 5759,
+      "sha256": "92a7378435561f97cb7a7720c6e87f0616430e4c84812ec066d45b0570c919eb"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-pinned-actor-readiness.yml",
+      "bytes": 1035,
+      "sha256": "efa198880aa4b86ce23bedbc30fb0851ea146d1c133ab74c8e41a02430419ccc"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-prefetch-positive.yml",
+      "bytes": 15296,
+      "sha256": "feb355244b6fa935b88f9d8458194e9abf1f59218fbb9d543935db4d41329ef0"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-prefetch.yml",
+      "bytes": 2436,
+      "sha256": "76ac4e16dcd66b138e2f71c16790457729b9351b5481146f86c476473307e08b"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-preflight.yml",
+      "bytes": 1346,
+      "sha256": "415c82d710a6b5c4f79968e80cbe740be13622ab39f61791c7533cb5b6364ab3"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-preserve-paused.yml",
+      "bytes": 1006,
+      "sha256": "9f0217befdd6fe6fa9b2f8381a62181c5ecd5fa25192f872cdf921749f9c0681"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-private-finish.yml",
+      "bytes": 13122,
+      "sha256": "baa3a721e94cc7bf499898cc1b326f6abf253dc37f835f1ae3de62bdf7bf247f"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-query-summary.yml",
+      "bytes": 1583,
+      "sha256": "fb890aca52b1929a0e76075fb39988d919072ef5fbbac1438339424fb14f576b"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-remaining-regression.yml",
+      "bytes": 8207,
+      "sha256": "2605ff89be6234df9a5980961472a0cb3b319931e0c31a9df5b1306c8f97df33"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-search-facts.yml",
+      "bytes": 4367,
+      "sha256": "71dbb68c7f5257de6d22635a8ee2c119f3f2834648f1eeec50c6b294b9aa9006"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-signed-uat.yml",
+      "bytes": 8026,
+      "sha256": "63c3bd49bbd4b6bfd248f0c226696973e22b3b805475f92d983907349e23a194"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase23-unit107-review.yml",
+      "bytes": 1095,
+      "sha256": "941aa3c80269245be12927c7a11c8295bf3ea0cd24cd410947a5ab56cb34bcbb"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase3-buyer-discovery-ci.yml",
+      "bytes": 6090,
+      "sha256": "4069ef18b018236de398b7f09dae15ba3dd3b5eccf12c45f1a48c54b6868c15c"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase32-handoff-validation.yml",
+      "bytes": 5278,
+      "sha256": "625d3a9969af97f9c5272cc54a4b63a21d5a2cd5092cc249373f779151b1bbec"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase4-messaging-viewing-ci.yml",
+      "bytes": 6151,
+      "sha256": "1cec4450fc717c2271023d5d8cd8e6be5de754de770f8fcdffb2c232662f654d"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/phase5-agreement-rental-contract-ci.yml",
+      "bytes": 6213,
+      "sha256": "1f7e1b2659a373880c47585cc4afc584cfbefca2bcd66fe0f056692127c8c79a"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/product-ux-evolution-ci.yml",
+      "bytes": 7053,
+      "sha256": "e4cbe678e9f35fc11ad6e9d535dda9a46a93e549e1874f9c8489c67df5f4b496"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/property-identity-v2-ci.yml",
+      "bytes": 3923,
+      "sha256": "99c75776c53428d8f0c06b1b368a9ae552dd62ac836fe58af1e035c28981cf91"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/push-launch-prep.yml",
+      "bytes": 5218,
+      "sha256": "9801d4f85b9c36c66a812d5473f658b0e14480c9a0ede8f092447ad896a87e6d"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/release-integrity-postgres.yml",
+      "bytes": 2346,
+      "sha256": "9d4fec21e691335d86f74309c43e5d5177e1f6e526908dbd6792452639972b95"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/resource-template-validation.yml",
+      "bytes": 2727,
+      "sha256": "7d768c8f7c1f74b177f05659ffe10185913ff52b2b28f496a7f7d2c15895a06a"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/sai-policy-ci.yml",
+      "bytes": 5824,
+      "sha256": "dad94c9f2368b40fc5c6dd601036ba72b3cb7d944c8931a905fd66dcff0db38f"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/search-followup-context.yml",
+      "bytes": 4225,
+      "sha256": "0bfa3ef1b9cadde2d7653af041679672a9977516735861a09738b025a534527a"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/search-query-rollout-evidence.yml",
+      "bytes": 1557,
+      "sha256": "2051f10b59288efbaa2a9c2b17576d3233bb247fba7c9c7b8734d827a2e38f13"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/search-query-wave.yml",
+      "bytes": 4000,
+      "sha256": "cf98530d0f9c0da8854930b38ee81dd9c364c5243b51f8959e887f3a3be2633c"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/uat-acceptance-1830.yml",
+      "bytes": 14153,
+      "sha256": "72af3ff6ad02f15d0ea90c84e5434729c349e638906db7bcfeb52b3a52178827"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/uat-alazzi-1846.yml",
+      "bytes": 125364,
+      "sha256": "adfe5d9417ddd09b3de70212ef4b9983a0aa883c3ca82ac3d4159bed70aea491"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/uat-google-maps-1826.yml",
+      "bytes": 8685,
+      "sha256": "4b24e9357ffb63a945f5af161cb5b9dd242bc7427157be23688332f6cb6d54fd"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/uat-https-media.yml",
+      "bytes": 3534,
+      "sha256": "4a02ee23a5b722aaa9013f8e77421dac4e385be14e4c450e3ca20b871e38c89f"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/uat-listing-photo-check.yml",
+      "bytes": 7290,
+      "sha256": "c96023cbcb7d91206ff28d83f2aafa829ce7201f966a00105f9f1078208fc4f3"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/uat-map-search-toolbar-1829.yml",
+      "bytes": 9263,
+      "sha256": "bf165ad99591b9804b2b76091f6b7164aedcf826ff90330018ac89ee1f9841e3"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/uat-native-packaging-observation.yml",
+      "bytes": 9137,
+      "sha256": "e050880b33de1cc3af7ab2cfb7e0978fd57fa749c5d3e42f3a47b67dfdd938f0"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/uat-performance-journeys.yml",
+      "bytes": 4846,
+      "sha256": "5ce7178053eb52b7581ba5a0858bc5d9057925490949f619dd4ceb180c1b6d0b"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/uat-private-video-storage-preflight.yml",
+      "bytes": 1788,
+      "sha256": "c8120019973b97fead5373d151ef7b630936e4f462c92357d0b807ea689ba148"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/uat-push-worker-readiness.yml",
+      "bytes": 3002,
+      "sha256": "eed006409baae7e39aa6cbcfc63aff56a179b98fae791541f07c8cffa5134ed4"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/uat-signed-tus-contract.yml",
+      "bytes": 1348,
+      "sha256": "db15788699784c0f2d107d934253f0d6525cee72c8d983a27a5122eb6581f0f3"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/ui-transplant-v3-ci.yml",
+      "bytes": 10273,
+      "sha256": "262bec051f0f716cdff375a2793bc58650f54682ce2c4e27e9f6e1e30f552eb0"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/user-work-media.yml",
+      "bytes": 2258,
+      "sha256": "f332113630c237c69ff9ac467481900c2a8f8206b72dc265a60d7936d3f1cfa5"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/viewport-loading-acceptance.yml",
+      "bytes": 1943,
+      "sha256": "29ac379530f6dc088047f8d810824c69c4c257031aa0a3f504daf726c054e7c6"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/wave01-acceptance.yml",
+      "bytes": 4358,
+      "sha256": "9fc0ea0b842e5c79bfb014f799f6c27b95ffb39f2ca86b3896861093627ab491"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/wave1-experience.yml",
+      "bytes": 3383,
+      "sha256": "efa11add1689a6d444c6ef7e59ea1d2e5938763f4270d5db4e70accca52107f4"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/wave2-focused.yml",
+      "bytes": 2474,
+      "sha256": "feb065250d4eabebf5e4d8839ca14f965956a10f3fde4613ce32868ca4e1cd65"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/wave2-home-search.yml",
+      "bytes": 4957,
+      "sha256": "03976e45d00e2c6c7fb5a812c77094a4ecf56002b952f4bc455859cca8834184"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/wave3-search-only-1393.yml",
+      "bytes": 2997,
+      "sha256": "6f1caa72bbfa4e3b469f70a59fb9efe8430d65928aa2d688420972ef74a48a71"
+    },
+    {
+      "path": "legacy-workflow-archive/workflows/wave6-incremental.yml",
+      "bytes": 3861,
+      "sha256": "025f1f14328ed56a20e91075d9597e34ac5d15ad670d2b36182f49ec8ba0512d"
+    },
+    {
+      "path": "preserved-source/.github/workflows/doha-staging.yml",
+      "bytes": 6473,
+      "sha256": "e580017396ded91aade7910ee705a87b9e533e7b085d45ec57b8c9acad800caa"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/Dockerfile.uat",
+      "bytes": 1717,
+      "sha256": "e34e4eca604e2fb81553d91aa90da88d547a87d3a133ef6fbbe57aaee5c97d73"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/app/Http/Controllers/Api/ListingReviewController.php",
+      "bytes": 20866,
+      "sha256": "e29e9eca19fdf433cf8a1fb23721e4cd91ce2f5919bfa741b64bee451a900a46"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/app/Http/Controllers/Api/PropertyController.php",
+      "bytes": 84311,
+      "sha256": "fcd08df1c00fe4fa914fe9186c07c4fdde9b7bd8b262a16091b9fca6c2c055db"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/app/Observers/PropertyExperienceObserver.php",
+      "bytes": 2018,
+      "sha256": "f13e37b8609c46601bb65978e4c872a5ca20c1731a2600aab0208f3d298d7926"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/app/Services/BrokerRankingService.php",
+      "bytes": 10707,
+      "sha256": "3354cb6f0e18b19684f8d93f051602073b356387338db3b3f1a7eda5bb38e5cf"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/app/Services/PropertyDiscoveryFilterService.php",
+      "bytes": 19010,
+      "sha256": "81cccddd4d52b192879e7842f29240f4d35b1e1d3eeee1b8451495d038824b02"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/config/app.php",
+      "bytes": 4352,
+      "sha256": "5018e4f81b58085fd24fb6d9c91fb12e85ab8ebf26414034dd414d819061539a"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/config/background.php",
+      "bytes": 1651,
+      "sha256": "cbc2878285989a4478337a542196da3d86f1d728ce7d407256a740b70a228887"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/docker/uat-apache.conf",
+      "bytes": 1029,
+      "sha256": "1a47acee58b5d0ad085e59c96705624e47f855f6384e0bc8eac100fa27c99c9e"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/routes/api.php",
+      "bytes": 29432,
+      "sha256": "afac7392fedfc3a5e09f5e9925c6756bd4992def50fba7f8cbe06cbcd31c5fe4"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/tests/Feature/ActiveWaveDiscoveryTest.php",
+      "bytes": 20654,
+      "sha256": "f852cd43100da24d1adef2fdb15fb22be3fd7d735908db641a8df6e653297a04"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/tests/Feature/DiscoverySearchQualityTest.php",
+      "bytes": 11355,
+      "sha256": "451548b4af5e8927272c3b2a6369ae35ef64cd58c1238702dde0c830a7424064"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/tests/Feature/Phase3BuyerDiscoveryFavoritesApiTest.php",
+      "bytes": 13933,
+      "sha256": "b99bf6b984718bc629e223d0486e44f3a59d206f0f66f9aa7ca1a62ada7ea610"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/tests/Feature/Stage9ListingReviewApiTest.php",
+      "bytes": 23354,
+      "sha256": "23382285c847e931413a3b6efd6f98e582c156076e916e4de27a4602a4a72d27"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/tests/Feature/Wave1ViewportDiscoveryTest.php",
+      "bytes": 3547,
+      "sha256": "5d4b55b55882d2fae46889c79b8d13316d693096f31db4c81193b683420e2926"
+    },
+    {
+      "path": "preserved-source/backend-api-runtime/tests/Feature/Wave3MarketplacePurposeTest.php",
+      "bytes": 4540,
+      "sha256": "14b98258f0cdec212ec132d1acfb0970dc76669780d82c34502f38224f68eec9"
+    },
+    {
+      "path": "preserved-source/mobile_app/lib/core/network/adaptive_image_policy.dart",
+      "bytes": 3479,
+      "sha256": "2abe4606373ca60585c3dc7daf8eec2aa9f867f246ce98c330d5de0049059da7"
+    },
+    {
+      "path": "preserved-source/mobile_app/lib/core/widgets/app_components.dart",
+      "bytes": 29560,
+      "sha256": "fb134addb6f48d3f95622bdb8d66ab2268161d6b67c55ddd9246e3ec6d04e017"
+    },
+    {
+      "path": "preserved-source/mobile_app/lib/core/widgets/ebroker_widgets.dart",
+      "bytes": 29044,
+      "sha256": "dd9163507588fd8e8da870d005d0730987074b67179348e5527e3c513e79c003"
+    },
+    {
+      "path": "preserved-source/mobile_app/lib/features/properties/presentation/adaptive_property_photo.dart",
+      "bytes": 3770,
+      "sha256": "6b8c2fe311763ae7f69bfaa34fd40d45700c24e59e15cffbc2c6ec9ccf3dcde1"
+    },
+    {
+      "path": "preserved-source/mobile_app/lib/features/properties/presentation/property_details_screen.dart",
+      "bytes": 44756,
+      "sha256": "de03d7ea07be46f14c3dcb3373cba4ee91013be8e65894d5ab4483a22207c1d8"
+    },
+    {
+      "path": "preserved-source/mobile_app/lib/features/reviews/data/listing_review_repository.dart",
+      "bytes": 12235,
+      "sha256": "64e9e62b8062829acfe4d239ae253c2cebaa84e5eefcdf2af83186081e5b7bb9"
+    },
+    {
+      "path": "preserved-source/mobile_app/lib/features/reviews/presentation/listing_review_workspace_screen.dart",
+      "bytes": 53232,
+      "sha256": "1ac33446c7032999a501991ffb4c15b79c0c3e5d2eb9c097abc37be6af20f623"
+    },
+    {
+      "path": "preserved-source/mobile_app/lib/features/reviews/presentation/owner_listing_documents_screen.dart",
+      "bytes": 2749,
+      "sha256": "e067c116cf43414324f980cebfe723484c9159dc8a332c12acfc297953c39806"
+    },
+    {
+      "path": "preserved-source/mobile_app/test/adaptive_image_quality_test.dart",
+      "bytes": 7238,
+      "sha256": "fe724b9e03edac2275354c21cc76c26b2f6b8eb41de861121a3f311ad898248f"
+    },
+    {
+      "path": "diagnostics/benchmark-normalization.py",
+      "bytes": 6184,
+      "sha256": "887633e11a45ceaa34b1b427a20cb1a55a8ae00ee542440f33337fd2e2a942cc"
+    },
+    {
+      "path": "diagnostics/analyze-comparison.py",
+      "bytes": 6012,
+      "sha256": "301144ffba2e7d94e6b4429b1365abf4d1b0f292b42c472c4ffdd66a79715076"
+    },
+    {
+      "path": "diagnostics/profile-reads.py",
+      "bytes": 9027,
+      "sha256": "40f16cc49a192de23af2bee6098e531ead4f546f196a4909c34873ef59bbb7c5"
+    },
+    {
+      "path": "diagnostics/check-response-parity.py",
+      "bytes": 3059,
+      "sha256": "23fe0919313a6d037cb7b111972c38db694348de3b5ab19ce23829b1bdbc24f2"
+    },
+    {
+      "path": "diagnostics/connection-sampling.sql",
+      "bytes": 1669,
+      "sha256": "b6cfcbfda5a8fa743f65b073d5424701b934bac34416be02d6ac2faf83dfb30c"
+    },
+    {
+      "path": "diagnostics/profile-statements.sql",
+      "bytes": 2219,
+      "sha256": "77cce8503a38eacead6929329d872acfd3011dfa907fd3875b0649f0171b5931"
+    },
+    {
+      "path": "diagnostics/apache-profile-probe.sh",
+      "bytes": 1271,
+      "sha256": "b60d3a4a1aa66ad15fa2eed2d6cec21ff7d76b4f35a9a962b610cdb72d28b7d2"
+    },
+    {
+      "path": "diagnostics/compression-probe.sh",
+      "bytes": 2704,
+      "sha256": "57db00e8454874d30186f41e05c872625d19331af54e317c58156bac1ae744fe"
+    },
+    {
+      "path": "diagnostics/record-source-parity.py",
+      "bytes": 1872,
+      "sha256": "11a59df4bb176887cc3b96214365048791a15b8e4121e8464ecdf3b6fbc69b6a"
+    }
+  ],
+  "preserved_worktree": [
+    {
+      "path": ".github/workflows.zip",
+      "checkpoint_sha256": "b1e9a1bdfcb018d4d854eff5988b10f617d391060b860d477e9663627bc984f0",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "expanded reviewed workflow text",
+      "expanded_paths": [
+        "legacy-workflow-archive/workflows/account-erasure-launch.yml",
+        "legacy-workflow-archive/workflows/adaptive-image-quality.yml",
+        "legacy-workflow-archive/workflows/alazzi-background.yml",
+        "legacy-workflow-archive/workflows/alazzi-broker-preview.yml",
+        "legacy-workflow-archive/workflows/apk-cleanup-android.yml",
+        "legacy-workflow-archive/workflows/apk-cleanup.yml",
+        "legacy-workflow-archive/workflows/apple-ios.yml",
+        "legacy-workflow-archive/workflows/backup-restore-drill.yml",
+        "legacy-workflow-archive/workflows/branch2-creation.yml",
+        "legacy-workflow-archive/workflows/broker-experience-ci.yml",
+        "legacy-workflow-archive/workflows/build-current-discovery-uat-apk.yml",
+        "legacy-workflow-archive/workflows/build-uat-apk.yml",
+        "legacy-workflow-archive/workflows/connectivity-fix-1815.yml",
+        "legacy-workflow-archive/workflows/current-wave-rollout-evidence.yml",
+        "legacy-workflow-archive/workflows/dependency-security.yml",
+        "legacy-workflow-archive/workflows/discovery-performance-wave3.yml",
+        "legacy-workflow-archive/workflows/disposable-capacity.yml",
+        "legacy-workflow-archive/workflows/doha-migration-acceptance.yml",
+        "legacy-workflow-archive/workflows/doha-staging.yml",
+        "legacy-workflow-archive/workflows/durable-uat-upgrade.yml",
+        "legacy-workflow-archive/workflows/financial-v1-backend-check.yml",
+        "legacy-workflow-archive/workflows/financial-v1-flutter-check.yml",
+        "legacy-workflow-archive/workflows/launch-readiness-wave4.yml",
+        "legacy-workflow-archive/workflows/listing-design-wave.yml",
+        "legacy-workflow-archive/workflows/listing-duplicate-review-mobile.yml",
+        "legacy-workflow-archive/workflows/listing-image-approval-regression.yml",
+        "legacy-workflow-archive/workflows/map-dynamic-filters-1430.yml",
+        "legacy-workflow-archive/workflows/map-search-ux-1820-recheck.yml",
+        "legacy-workflow-archive/workflows/map-search-ux-1820.yml",
+        "legacy-workflow-archive/workflows/map-search-ux-1821-android-recheck.yml",
+        "legacy-workflow-archive/workflows/nearby-l1-cache.yml",
+        "legacy-workflow-archive/workflows/nearby-performance-hotfix.yml",
+        "legacy-workflow-archive/workflows/offline-native-probe.yml",
+        "legacy-workflow-archive/workflows/offline-unified.yml",
+        "legacy-workflow-archive/workflows/owner-screen-audit.yml",
+        "legacy-workflow-archive/workflows/owner-ux-wave.yml",
+        "legacy-workflow-archive/workflows/performance-latency-ci.yml",
+        "legacy-workflow-archive/workflows/phase04-maps-search.yml",
+        "legacy-workflow-archive/workflows/phase1-close.yml",
+        "legacy-workflow-archive/workflows/phase1-flutter-ci.yml",
+        "legacy-workflow-archive/workflows/phase1-journey-followup.yml",
+        "legacy-workflow-archive/workflows/phase1-native-account.yml",
+        "legacy-workflow-archive/workflows/phase1-unified-smoke.yml",
+        "legacy-workflow-archive/workflows/phase2-listing-ci.yml",
+        "legacy-workflow-archive/workflows/phase23-card-media.yml",
+        "legacy-workflow-archive/workflows/phase23-case9-metadata.yml",
+        "legacy-workflow-archive/workflows/phase23-contact-shape.yml",
+        "legacy-workflow-archive/workflows/phase23-dark-sections.yml",
+        "legacy-workflow-archive/workflows/phase23-document-access.yml",
+        "legacy-workflow-archive/workflows/phase23-extra-actor-readiness.yml",
+        "legacy-workflow-archive/workflows/phase23-favorite-recovery.yml",
+        "legacy-workflow-archive/workflows/phase23-final-gates.yml",
+        "legacy-workflow-archive/workflows/phase23-focused-fixes.yml",
+        "legacy-workflow-archive/workflows/phase23-item6-purpose.yml",
+        "legacy-workflow-archive/workflows/phase23-live-remaining.yml",
+        "legacy-workflow-archive/workflows/phase23-local-media-journey.yml",
+        "legacy-workflow-archive/workflows/phase23-native-callbacks.yml",
+        "legacy-workflow-archive/workflows/phase23-native-prefetch.yml",
+        "legacy-workflow-archive/workflows/phase23-native-private-pages.yml",
+        "legacy-workflow-archive/workflows/phase23-native.yml",
+        "legacy-workflow-archive/workflows/phase23-new-large-media.yml",
+        "legacy-workflow-archive/workflows/phase23-offline-device.yml",
+        "legacy-workflow-archive/workflows/phase23-offline-journeys.yml",
+        "legacy-workflow-archive/workflows/phase23-offline-visual.yml",
+        "legacy-workflow-archive/workflows/phase23-original-http.yml",
+        "legacy-workflow-archive/workflows/phase23-pinned-actor-readiness.yml",
+        "legacy-workflow-archive/workflows/phase23-prefetch-positive.yml",
+        "legacy-workflow-archive/workflows/phase23-prefetch.yml",
+        "legacy-workflow-archive/workflows/phase23-preflight.yml",
+        "legacy-workflow-archive/workflows/phase23-preserve-paused.yml",
+        "legacy-workflow-archive/workflows/phase23-private-finish.yml",
+        "legacy-workflow-archive/workflows/phase23-query-summary.yml",
+        "legacy-workflow-archive/workflows/phase23-remaining-regression.yml",
+        "legacy-workflow-archive/workflows/phase23-search-facts.yml",
+        "legacy-workflow-archive/workflows/phase23-signed-uat.yml",
+        "legacy-workflow-archive/workflows/phase23-unit107-review.yml",
+        "legacy-workflow-archive/workflows/phase3-buyer-discovery-ci.yml",
+        "legacy-workflow-archive/workflows/phase32-handoff-validation.yml",
+        "legacy-workflow-archive/workflows/phase4-messaging-viewing-ci.yml",
+        "legacy-workflow-archive/workflows/phase5-agreement-rental-contract-ci.yml",
+        "legacy-workflow-archive/workflows/product-ux-evolution-ci.yml",
+        "legacy-workflow-archive/workflows/property-identity-v2-ci.yml",
+        "legacy-workflow-archive/workflows/push-launch-prep.yml",
+        "legacy-workflow-archive/workflows/release-integrity-postgres.yml",
+        "legacy-workflow-archive/workflows/resource-template-validation.yml",
+        "legacy-workflow-archive/workflows/sai-policy-ci.yml",
+        "legacy-workflow-archive/workflows/search-followup-context.yml",
+        "legacy-workflow-archive/workflows/search-query-rollout-evidence.yml",
+        "legacy-workflow-archive/workflows/search-query-wave.yml",
+        "legacy-workflow-archive/workflows/uat-acceptance-1830.yml",
+        "legacy-workflow-archive/workflows/uat-alazzi-1846.yml",
+        "legacy-workflow-archive/workflows/uat-google-maps-1826.yml",
+        "legacy-workflow-archive/workflows/uat-https-media.yml",
+        "legacy-workflow-archive/workflows/uat-listing-photo-check.yml",
+        "legacy-workflow-archive/workflows/uat-map-search-toolbar-1829.yml",
+        "legacy-workflow-archive/workflows/uat-native-packaging-observation.yml",
+        "legacy-workflow-archive/workflows/uat-performance-journeys.yml",
+        "legacy-workflow-archive/workflows/uat-private-video-storage-preflight.yml",
+        "legacy-workflow-archive/workflows/uat-push-worker-readiness.yml",
+        "legacy-workflow-archive/workflows/uat-signed-tus-contract.yml",
+        "legacy-workflow-archive/workflows/ui-transplant-v3-ci.yml",
+        "legacy-workflow-archive/workflows/user-work-media.yml",
+        "legacy-workflow-archive/workflows/viewport-loading-acceptance.yml",
+        "legacy-workflow-archive/workflows/wave01-acceptance.yml",
+        "legacy-workflow-archive/workflows/wave1-experience.yml",
+        "legacy-workflow-archive/workflows/wave2-focused.yml",
+        "legacy-workflow-archive/workflows/wave2-home-search.yml",
+        "legacy-workflow-archive/workflows/wave3-search-only-1393.yml",
+        "legacy-workflow-archive/workflows/wave6-incremental.yml"
+      ]
+    },
+    {
+      "path": ".github/workflows/doha-staging.yml",
+      "checkpoint_sha256": "e580017396ded91aade7910ee705a87b9e533e7b085d45ec57b8c9acad800caa",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": false
+    },
+    {
+      "path": "backend-api-runtime/Dockerfile.uat",
+      "checkpoint_sha256": "e34e4eca604e2fb81553d91aa90da88d547a87d3a133ef6fbbe57aaee5c97d73",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": false
+    },
+    {
+      "path": "backend-api-runtime/app/Http/Controllers/Api/ListingReviewController.php",
+      "checkpoint_sha256": "e29e9eca19fdf433cf8a1fb23721e4cd91ce2f5919bfa741b64bee451a900a46",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": true
+    },
+    {
+      "path": "backend-api-runtime/app/Http/Controllers/Api/PropertyController.php",
+      "checkpoint_sha256": "fcd08df1c00fe4fa914fe9186c07c4fdde9b7bd8b262a16091b9fca6c2c055db",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": false
+    },
+    {
+      "path": "backend-api-runtime/app/Observers/PropertyExperienceObserver.php",
+      "checkpoint_sha256": "f13e37b8609c46601bb65978e4c872a5ca20c1731a2600aab0208f3d298d7926",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": false
+    },
+    {
+      "path": "backend-api-runtime/app/Services/BrokerRankingService.php",
+      "checkpoint_sha256": "3354cb6f0e18b19684f8d93f051602073b356387338db3b3f1a7eda5bb38e5cf",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": true
+    },
+    {
+      "path": "backend-api-runtime/app/Services/PropertyDiscoveryFilterService.php",
+      "checkpoint_sha256": "81cccddd4d52b192879e7842f29240f4d35b1e1d3eeee1b8451495d038824b02",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": true
+    },
+    {
+      "path": "backend-api-runtime/config/app.php",
+      "checkpoint_sha256": "5018e4f81b58085fd24fb6d9c91fb12e85ab8ebf26414034dd414d819061539a",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": true
+    },
+    {
+      "path": "backend-api-runtime/config/background.php",
+      "checkpoint_sha256": "cbc2878285989a4478337a542196da3d86f1d728ce7d407256a740b70a228887",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": false
+    },
+    {
+      "path": "backend-api-runtime/docker/uat-apache.conf",
+      "checkpoint_sha256": "1a47acee58b5d0ad085e59c96705624e47f855f6384e0bc8eac100fa27c99c9e",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": false
+    },
+    {
+      "path": "backend-api-runtime/routes/api.php",
+      "checkpoint_sha256": "afac7392fedfc3a5e09f5e9925c6756bd4992def50fba7f8cbe06cbcd31c5fe4",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": true
+    },
+    {
+      "path": "backend-api-runtime/tests/Feature/ActiveWaveDiscoveryTest.php",
+      "checkpoint_sha256": "f852cd43100da24d1adef2fdb15fb22be3fd7d735908db641a8df6e653297a04",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": true
+    },
+    {
+      "path": "backend-api-runtime/tests/Feature/DiscoverySearchQualityTest.php",
+      "checkpoint_sha256": "451548b4af5e8927272c3b2a6369ae35ef64cd58c1238702dde0c830a7424064",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": true
+    },
+    {
+      "path": "backend-api-runtime/tests/Feature/Phase3BuyerDiscoveryFavoritesApiTest.php",
+      "checkpoint_sha256": "b99bf6b984718bc629e223d0486e44f3a59d206f0f66f9aa7ca1a62ada7ea610",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": true
+    },
+    {
+      "path": "backend-api-runtime/tests/Feature/Stage9ListingReviewApiTest.php",
+      "checkpoint_sha256": "23382285c847e931413a3b6efd6f98e582c156076e916e4de27a4602a4a72d27",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": true
+    },
+    {
+      "path": "backend-api-runtime/tests/Feature/Wave1ViewportDiscoveryTest.php",
+      "checkpoint_sha256": "5d4b55b55882d2fae46889c79b8d13316d693096f31db4c81193b683420e2926",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": true
+    },
+    {
+      "path": "backend-api-runtime/tests/Feature/Wave3MarketplacePurposeTest.php",
+      "checkpoint_sha256": "14b98258f0cdec212ec132d1acfb0970dc76669780d82c34502f38224f68eec9",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": true
+    },
+    {
+      "path": "docs/GOOGLE_CLOUD_DOHA_VERIFICATION_20261206_AR.md",
+      "checkpoint_sha256": "bfc6896ae3996430d10688ef64ceff817cba0bb2d3b3462c1741e9aa2749105a",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "private archive only; owner declined public report publication"
+    },
+    {
+      "path": "mobile_app/lib/core/network/adaptive_image_policy.dart",
+      "checkpoint_sha256": "cf82a2e6d3f5345b3e82f362d52733bd76e0a1ecad6fc654bfd2882b2b3921fc",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": false
+    },
+    {
+      "path": "mobile_app/lib/core/widgets/app_components.dart",
+      "checkpoint_sha256": "b4538eb572d317d69a407a211cadea35dd4738da366b81a501f2c4fe3e28dc63",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": false
+    },
+    {
+      "path": "mobile_app/lib/core/widgets/ebroker_widgets.dart",
+      "checkpoint_sha256": "37b25bb8efe0015ad60ded1af0f005b2d01cb9881ae0ad069a459d41b8d071a8",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": false
+    },
+    {
+      "path": "mobile_app/lib/features/properties/presentation/adaptive_property_photo.dart",
+      "checkpoint_sha256": "4f6b18a64dc88283f751a084963960c7585d7e034f79ed163aef999541107f70",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": false
+    },
+    {
+      "path": "mobile_app/lib/features/properties/presentation/property_details_screen.dart",
+      "checkpoint_sha256": "996659dc507a04ed8cb8a832e2381d9956431d65b50426dd94f8363c1515f8fb",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": false
+    },
+    {
+      "path": "mobile_app/lib/features/reviews/data/listing_review_repository.dart",
+      "checkpoint_sha256": "8f204ef88c205afb7405400ed4056b86cb6357752b8df2df44e6147cac95fb74",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": false
+    },
+    {
+      "path": "mobile_app/lib/features/reviews/presentation/listing_review_workspace_screen.dart",
+      "checkpoint_sha256": "954299f7bb9bb76297bdecff69310d1726c960738ecb60228952f3db7b63ecc9",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": false
+    },
+    {
+      "path": "mobile_app/lib/features/reviews/presentation/owner_listing_documents_screen.dart",
+      "checkpoint_sha256": "e067c116cf43414324f980cebfe723484c9159dc8a332c12acfc297953c39806",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": true
+    },
+    {
+      "path": "mobile_app/test/adaptive_image_quality_test.dart",
+      "checkpoint_sha256": "bfb42d45aa97204f20a76724fe303017dae95c640147bfeabd1fcf874987c30d",
+      "deleted": false,
+      "original_unchanged_since_checkpoint": true,
+      "delivery": "archived source; review only, not an overlay on current software",
+      "same_as_current_backend_source": false
+    }
+  ],
+  "private_evidence_retained": true,
+  "delivered_line_endings": "LF; original checkpoint byte hashes retained separately"
+}
