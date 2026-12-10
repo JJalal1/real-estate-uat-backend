@@ -145,9 +145,15 @@ class BrokerExperienceApiTest extends TestCase
             $this->assertSame($listing->availability_status, $fresh->availability_status);
             $this->assertNotContains($listing->id, $publicIds);
         }
-        $mine = $this->withHeaders($headers)->getJson('/api/properties/mine/list')->assertOk();
-        $this->assertContains($protected[1]->id, array_column($mine->json('data'), 'id'));
-        $this->assertContains($protected[2]->id, array_column($mine->json('data'), 'id'));
+        $mine = $this->withHeaders($headers)->getJson('/api/properties/mine/list?collection=active')->assertOk();
+        $this->assertNotContains($protected[1]->id, array_column($mine->json('data'), 'id'));
+        $this->assertNotContains($protected[2]->id, array_column($mine->json('data'), 'id'));
+        $completed = $this->getJson('/api/properties/mine/list?collection=completed')->assertOk();
+        $this->assertContains($protected[1]->id, array_column($completed->json('data'), 'id'));
+        $this->assertContains($protected[2]->id, array_column($completed->json('data'), 'id'));
+        $legacy = $this->getJson('/api/properties/mine/list')->assertOk();
+        $this->assertContains($protected[1]->id, array_column($legacy->json('data'), 'id'));
+        $this->assertContains($protected[2]->id, array_column($legacy->json('data'), 'id'));
         $this->assertDatabaseMissing('user_notifications', ['user_id' => $broker->id, 'type' => 'broker_availability_due']);
 
         foreach ([$blocked, $protected[6]] as $held) {

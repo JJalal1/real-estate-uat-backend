@@ -25,7 +25,7 @@ class _Auth extends AuthController {
   Future<void> logout() async { logouts++; state = const AsyncData(null); }
 }
 class _Safety implements AccountSafetyRepository {
-  final pending = Completer<void>();
+  var pending = Completer<void>();
   int erasures = 0;
   @override
   Future<BlockedAccountPage> blocked({int page = 1}) async => const BlockedAccountPage([], false);
@@ -54,6 +54,7 @@ Future<(_Auth, ProviderContainer)> _open(WidgetTester tester, _Safety repository
   final router = GoRouter(initialLocation: '/safety', routes: [
     GoRoute(path: '/', builder: (_, __) => const Scaffold(body: Text('Synthetic guest home'))),
     GoRoute(path: '/safety', builder: (_, __) => const AccountSafetyScreen()),
+    GoRoute(path: '/account-deleted', builder: (_, __) => const AccountDeletedScreen()),
   ]);
   addTearDown(() { router.dispose(); c.dispose(); });
   await tester.pumpWidget(UncontrolledProviderScope(container: c, child: MaterialApp.router(
@@ -71,9 +72,7 @@ Future<(_Auth, ProviderContainer)> _open(WidgetTester tester, _Safety repository
   await tester.tap(button); await tester.pumpAndSettle();
   return (auth, c);
 }
-Future<void> _confirm(WidgetTester tester, [String phrase = 'حذف حسابي نهائيًا']) async {
-  final field = find.byKey(const ValueKey('account-erasure-confirmation'));
-  await tester.ensureVisible(field); await tester.enterText(field, phrase);
+Future<void> _confirm(WidgetTester tester) async {
   final button = find.byKey(const ValueKey('erase-account-forever'));
   await tester.ensureVisible(button); await tester.pumpAndSettle();
   expect(button.hitTestable(), findsOneWidget); await tester.tap(button);
@@ -89,22 +88,46 @@ void main() {
     expect(tester.takeException(), isNull);
     repository.pending.complete(); await tester.pumpAndSettle();
     expect(auth.logouts, 1); expect(tester.takeException(), isNull);
+    expect(find.text('تم حذف حسابك نهائيًا'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('account-deleted-home')));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic guest home'), findsOneWidget);
   });
 
-  phase23WidgetTest('incorrect phrase and cancellation never erase an account', (tester) async {
+  phase23WidgetTest('direct confirmation has no phrase field and cancellation never erases', (tester) async {
     final repository = _Safety(); final (auth, _) = await _open(tester, repository);
-    await _confirm(tester, 'wrong phrase'); await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('للتأكيد اكتب: حذف حسابي نهائيًا'), findsNothing);
+    final button = tester.widget<FilledButton>(find.byKey(const ValueKey('erase-account-forever')));
+    expect(button.style?.backgroundColor?.resolve({}),
+      Theme.of(tester.element(find.byType(AlertDialog))).colorScheme.error);
+    expect(find.text('تأكيد حذف الحساب'), findsOneWidget);
+    await tester.tap(find.text('إلغاء')); await tester.pumpAndSettle();
     expect(repository.erasures, 0); expect(auth.logouts, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  phase23WidgetTest('failed erasure retains the session and allows an explicit retry', (tester) async {
+    final repository = _Safety(); final (auth, _) = await _open(tester, repository);
+    await _confirm(tester);
+    repository.pending.completeError(DioException(requestOptions: RequestOptions(path: '/account'),
+      type: DioExceptionType.connectionError));
+    await tester.pumpAndSettle();
+    expect(auth.logouts, 0);
+    expect(find.text('تم حذف حسابك نهائيًا'), findsNothing);
+    expect(find.byType(SnackBar), findsOneWidget);
+    repository.pending = Completer<void>();
     final open = find.byKey(const ValueKey('delete-account-forever'));
     await tester.ensureVisible(open); await tester.tap(open); await tester.pumpAndSettle();
-    await tester.tap(find.text('إلغاء')); await tester.pumpAndSettle();
-    expect(repository.erasures, 0); expect(tester.takeException(), isNull);
+    await _confirm(tester);
+    expect(repository.erasures, 2);
+    repository.pending.complete(); await tester.pumpAndSettle();
+    expect(auth.logouts, 1); expect(find.text('تم حذف حسابك نهائيًا'), findsOneWidget);
   });
 
   for (final sameId in [false, true]) {
     phase23WidgetTest('old confirmation cannot erase after ${sameId ? 'same-ID renewal' : 'account switch'} before a frame', (tester) async {
       final repository = _Safety(); final (auth, _) = await _open(tester, repository);
-      await tester.enterText(find.byKey(const ValueKey('account-erasure-confirmation')), 'حذف حسابي نهائيًا');
       Stage6SecureSessionStore.instance.beginSessionChange(); auth.change(sameId ? 66 : 7);
       await tester.tap(find.byKey(const ValueKey('erase-account-forever')));
       await tester.pumpAndSettle();
@@ -131,13 +154,34 @@ void main() {
 
   phase23WidgetTest('erasure confirmation stays reachable at320 and2.4 text scale', (tester) async {
     final repository = _Safety(); await _open(tester, repository, scale: 2.4);
-    final field = find.byKey(const ValueKey('account-erasure-confirmation'));
-    await tester.ensureVisible(field); await tester.pumpAndSettle();
-    expect(field.hitTestable(), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    final confirm = find.byKey(const ValueKey('erase-account-forever'));
+    await tester.ensureVisible(confirm); await tester.pumpAndSettle();
+    expect(confirm.hitTestable(), findsOneWidget);
     final cancel = find.text('إلغاء'); await tester.ensureVisible(cancel); await tester.pumpAndSettle();
     expect(cancel.hitTestable(), findsOneWidget);
     await tester.tap(cancel); await tester.pumpAndSettle();
     expect(repository.erasures, 0); expect(tester.takeException(), isNull);
+  });
+
+  phase23WidgetTest('deletion success cannot be claimed from a direct URL or a later signed-in account', (tester) async {
+    final auth = _Auth();
+    final container = ProviderContainer(overrides: [authControllerProvider.overrideWith(() => auth)]);
+    await container.read(authControllerProvider.future);
+    final router = GoRouter(initialLocation: '/account-deleted', routes: [
+      GoRoute(path: '/', builder: (_, __) => const Scaffold(body: Text('Synthetic home'))),
+      GoRoute(path: '/account-deleted', builder: (_, __) => const AccountDeletedScreen()),
+    ]);
+    addTearDown(() { router.dispose(); container.dispose(); });
+    await tester.pumpWidget(UncontrolledProviderScope(container: container,
+      child: MaterialApp.router(routerConfig: router, theme: AppTheme.light)));
+    await tester.pumpAndSettle();
+    expect(find.text('تم حذف حسابك نهائيًا'), findsNothing);
+    container.read(accountErasureReceiptProvider.notifier).state = 66;
+    auth.change(7);
+    await tester.pumpAndSettle();
+    expect(find.text('تم حذف حسابك نهائيًا'), findsNothing);
+    expect(container.read(accountErasureReceiptProvider), isNull);
   });
 
   test('erasure cannot acquire a replacement-session credential after storage waits', () async {

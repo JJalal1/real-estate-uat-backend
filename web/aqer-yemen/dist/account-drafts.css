@@ -9,3 +9,9 @@
 [data-draft-latest] { white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-draft-resolution][hidden] { display: none; }
 .platform-form [aria-invalid="true"] { outline: 2px solid #af2339; outline-offset: 2px; }
+[data-draft-feedback]:empty,.listing-save-feedback:empty{display:none}
+[data-draft-feedback],.listing-save-feedback{padding:8px 11px;border-radius:9px;background:var(--mint);color:var(--dark);overflow-wrap:anywhere}
+[data-draft-feedback][data-state="error"],.listing-save-feedback[data-state="error"],.listing-field-error{color:#842635}
+[data-draft-feedback][data-state="error"],.listing-save-feedback[data-state="error"]{background:#fff1f3}
+.listing-field-error{display:block;margin-block-start:4px;font-weight:600;overflow-wrap:anywhere}
+.account-draft-tools [aria-disabled="true"]{cursor:wait;opacity:.7}

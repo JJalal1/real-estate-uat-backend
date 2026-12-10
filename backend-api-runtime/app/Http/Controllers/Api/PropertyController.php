@@ -573,11 +573,24 @@ class PropertyController extends Controller
         /** @var User $user */
         $user = $request->user();
         $perPage = max(1, min((int) $request->input('per_page', 20), 50));
-
+        $filters = $request->validate([
+            'collection' => ['sometimes', Rule::in(['active', 'completed', 'all'])],
+            'completion' => ['sometimes', Rule::in(['all', 'sold', 'rented'])],
+        ]);
+        // Older 1868 clients do not have a completed-listings destination.
+        // Preserve their complete owned list; the new UI opts into active.
+        $collection = $filters['collection'] ?? 'all';
+        $completion = $filters['completion'] ?? 'all';
+        if ($completion !== 'all' && $collection !== 'completed') {
+            throw ValidationException::withMessages(['completion' => ['تصفية حالة الإكمال متاحة لقائمة العقارات المكتملة.']]);
+        }
         $workspaceView = $request->input('view') === 'workspace';
         $page = Property::query()
             ->with($workspaceView ? ['images', 'documents'] : ['images'])
             ->where('user_id', $user->id)
+            ->when($collection === 'active', fn (Builder $query) => $query->notCompleted())
+            ->when($collection === 'completed', fn (Builder $query) => $query->completed())
+            ->when($completion !== 'all', fn (Builder $query) => $query->where('availability_status', $completion))
             ->latest('id')
             ->paginate($perPage);
 
@@ -604,8 +617,10 @@ class PropertyController extends Controller
                 'last_page' => $page->lastPage(),
                 'per_page' => $page->perPage(),
                 'total' => $page->total(),
+                'collection' => $collection,
+                'completion' => $completion,
             ],
-        ]);
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function listingAccess(Request $request): JsonResponse
@@ -658,12 +673,12 @@ class PropertyController extends Controller
     {
         /** @var User $user */$user=$request->user();$this->assertOwner($property,$user);
         abort_unless($user->canManageExistingListings() && $user->support_publication_hold_case_id === null, 403);
-        if(in_array($property->review_status,['submitted','under_review','rejected_blocked','rejected_duplicate'],true)) abort(409,'This listing cannot be edited in its current review state.');
+        abort_unless($property->ownerCanEdit(),409,'This listing cannot be edited in its current review state.');
         $replaceImages=$request->boolean('replace_images');
         $storedPublic=[];$storedPrivate=[];$oldImages=collect();
         try{$property=DB::transaction(function()use($request,$property,$replaceImages,$user,&$storedPublic,&$storedPrivate,&$oldImages){
             User::query()->lockForUpdate()->findOrFail($user->id);$property=Property::query()->lockForUpdate()->findOrFail($property->id);
-            abort_if($property->status === 'archived' || in_array($property->review_status,['submitted','under_review','rejected_blocked','rejected_duplicate'],true),409);
+            abort_unless($property->ownerCanEdit(),409);
             // A text/facts edit must not reinterpret historical rent data. Only
             // explicit financial input (or a changed purpose) runs that contract.
             $financialEdit = $request->hasAny(['price','monthly_rent','rental_term_months','advance_months','rental_conditions','price_display_mode'])
@@ -712,9 +727,19 @@ class PropertyController extends Controller
     public function destroy(Request $request, Property $property): JsonResponse
     {
         /** @var User $user */$user=$request->user();$this->assertOwner($property,$user);
-        if(in_array($property->review_status,['submitted','under_review','rejected_blocked'],true)) abort(409,'This listing cannot be deleted in its current review state.');
-        $images=$property->images()->get();$docs=$property->documents()->get();
-        DB::transaction(function()use($property,$user,$request):void{$this->identity->releaseRepresentationForListing($property);$property->delete();$this->audit->record($user,'listing.deleted',$property,['property_asset_id'=>$property->property_asset_id],$request,$user->id);});
+        abort_unless($property->ownerCanDelete(),409,'This listing cannot be deleted in its current review state.');
+        [$images, $docs] = DB::transaction(function () use ($property, $user, $request): array {
+            User::query()->lockForUpdate()->findOrFail($user->id);
+            $locked = Property::query()->lockForUpdate()->findOrFail($property->id);
+            $this->assertOwner($locked, $user);
+            abort_unless($locked->ownerCanDelete(),409,'This listing cannot be deleted in its current review state.');
+            $images = $locked->images()->get();
+            $docs = $locked->documents()->get();
+            $this->identity->releaseRepresentationForListing($locked);
+            $locked->delete();
+            $this->audit->record($user,'listing.deleted',$locked,['property_asset_id'=>$locked->property_asset_id],$request,$user->id);
+            return [$images, $docs];
+        });
         $this->deleteImageFiles($images);$this->deleteProofFiles($docs);return response()->json(['message'=>'Listing deleted.']);
     }
 
@@ -736,15 +761,55 @@ class PropertyController extends Controller
 
     public function uploadProofDocuments(Request $request, Property $property): JsonResponse
     {
-        /** @var User $user */$user=$request->user();$this->assertOwner($property,$user);if(in_array($property->review_status,['submitted','under_review','rejected_blocked','rejected_duplicate'],true))abort(409,'Proof documents cannot be changed in the current review state.');
-        $request->validate(['proof_documents'=>['required','array','min:1','max:5'],'proof_documents.*'=>['file','image','mimes:jpg,jpeg,png,webp','max:10240']]);if($property->documents()->count()+count($request->file('proof_documents',[]))>5)throw ValidationException::withMessages(['proof_documents'=>['A listing may contain at most 5 proof documents.']]);
-        $paths=[];try{DB::transaction(function()use($request,$property,$user,&$paths){$this->storeProofDocuments($request,$property,$user,$paths);$this->audit->record($user,'listing.proof_documents_added',$property,['count'=>count($paths)],$request,$user->id);});}catch(Throwable $e){$this->deletePrivatePaths($paths);throw $e;}
-        return response()->json(['message'=>'Proof documents uploaded.','data'=>$this->detailData($property->fresh(['images','documents','propertyAsset']),$request)]);
+        /** @var User $user */
+        $user = $request->user();
+        $this->assertOwner($property, $user);
+        abort_unless($property->ownerCanEdit(), 409, 'Proof documents cannot be changed in the current review state.');
+        $request->validate([
+            'proof_documents' => ['required', 'array', 'min:1', 'max:5'],
+            'proof_documents.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+        ]);
+        $paths = [];
+        try {
+            $property = DB::transaction(function () use ($request, $property, $user, &$paths): Property {
+                User::query()->lockForUpdate()->findOrFail($user->id);
+                $locked = Property::query()->lockForUpdate()->findOrFail($property->id);
+                $this->assertOwner($locked, $user);
+                abort_unless($locked->ownerCanEdit(), 409, 'Proof documents cannot be changed in the current review state.');
+                if ($locked->documents()->count() + count($request->file('proof_documents', [])) > 5) {
+                    throw ValidationException::withMessages(['proof_documents' => ['A listing may contain at most 5 proof documents.']]);
+                }
+                $this->storeProofDocuments($request, $locked, $user, $paths);
+                $this->audit->record($user, 'listing.proof_documents_added', $locked, ['count' => count($paths)], $request, $user->id);
+                return $locked->fresh(['images', 'documents', 'propertyAsset']);
+            });
+        } catch (Throwable $e) {
+            $this->deletePrivatePaths($paths);
+            throw $e;
+        }
+        return response()->json(['message' => 'Proof documents uploaded.', 'data' => $this->detailData($property, $request)]);
     }
 
     public function deleteProofDocument(Request $request, Property $property, ListingDocument $document): JsonResponse
     {
-        /** @var User $user */$user=$request->user();$this->assertOwner($property,$user);abort_unless((int)$document->property_id===(int)$property->id,404);if(in_array($property->review_status,['submitted','under_review','rejected_blocked','rejected_duplicate'],true))abort(409,'Proof documents cannot be changed in the current review state.');$path=$document->path;$document->delete();$this->storage->deletePrivate($path);$this->audit->record($user,'listing.proof_document_deleted',$property,[],$request,$user->id);return response()->json(['message'=>'Proof document deleted.']);
+        /** @var User $user */
+        $user = $request->user();
+        $this->assertOwner($property, $user);
+        abort_unless((int) $document->property_id === (int) $property->id, 404);
+        abort_unless($property->ownerCanEdit(), 409, 'Proof documents cannot be changed in the current review state.');
+        $path = DB::transaction(function () use ($request, $property, $document, $user): string {
+            User::query()->lockForUpdate()->findOrFail($user->id);
+            $locked = Property::query()->lockForUpdate()->findOrFail($property->id);
+            $this->assertOwner($locked, $user);
+            abort_unless($locked->ownerCanEdit(), 409, 'Proof documents cannot be changed in the current review state.');
+            $current = $locked->documents()->whereKey($document->id)->lockForUpdate()->firstOrFail();
+            $path = $current->path;
+            $current->delete();
+            $this->audit->record($user, 'listing.proof_document_deleted', $locked, [], $request, $user->id);
+            return $path;
+        });
+        $this->storage->deletePrivate($path);
+        return response()->json(['message' => 'Proof document deleted.']);
     }
 
     public function media(Request $request, PropertyImage $image)
@@ -1344,8 +1409,9 @@ class PropertyController extends Controller
             'property_asset_id' => $property->property_asset_id,
             'last_review_reason' => $property->last_review_reason,
             'proof_document_count' => $property->documents->count(),
-            'can_submit' => in_array($property->review_status, ['draft', 'returned_for_correction'], true),
-            'can_edit' => ! in_array($property->review_status, ['submitted', 'under_review', 'rejected_blocked', 'rejected_duplicate'], true),
+            'can_submit' => $property->ownerCanEdit() && in_array($property->review_status, ['draft', 'returned_for_correction'], true),
+            'can_edit' => $property->ownerCanEdit(),
+            'can_delete' => $property->ownerCanDelete(),
             'is_owner' => true,
             'status' => $property->status,
             'created_at' => $property->created_at?->toIso8601String(),
@@ -1424,8 +1490,9 @@ class PropertyController extends Controller
             $data['property_asset_id'] = $property->property_asset_id;
             $data['last_review_reason'] = $property->last_review_reason;
             $data['proof_document_count'] = $property->documents()->count();
-            $data['can_submit'] = in_array($property->review_status, ['draft','returned_for_correction'], true);
-            $data['can_edit'] = ! in_array($property->review_status, ['submitted','under_review','rejected_blocked','rejected_duplicate'], true);
+            $data['can_submit'] = $property->ownerCanEdit() && in_array($property->review_status, ['draft','returned_for_correction'], true);
+            $data['can_edit'] = $property->ownerCanEdit();
+            $data['can_delete'] = $property->ownerCanDelete();
             $data['ownership_document_type'] = $property->ownership_document_type;
             $data['document_owner_name'] = $property->document_owner_name;
             $data['owner_relationship_type'] = $property->owner_relationship_type;

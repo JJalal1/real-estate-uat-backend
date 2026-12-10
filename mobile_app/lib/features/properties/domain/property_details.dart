@@ -272,6 +272,7 @@ class PropertyDetails {
     this.proofDocumentCount = 0,
     this.canSubmit = false,
     this.canEdit = true,
+    this.canDelete = false,
     this.contactPhone,
     this.contactWhatsapp,
     this.isOwner = false,
@@ -339,6 +340,8 @@ class PropertyDetails {
   final int proofDocumentCount;
   final bool canSubmit;
   final bool canEdit;
+  final bool canDelete;
+  bool get isCompleted => availabilityStatus == 'sold' || availabilityStatus == 'rented';
   final String? contactPhone;
   final String? contactWhatsapp;
   final bool isOwner;
@@ -453,6 +456,7 @@ class PropertyDetails {
       canEdit: json['can_edit'] == null ||
           json['can_edit'] == true ||
           json['can_edit'] == 1,
+      canDelete: json['can_delete'] == true || json['can_delete'] == 1,
       contactPhone: _nullableString(json['contact_phone']),
       contactWhatsapp: _nullableString(json['contact_whatsapp']),
       isOwner: json['is_owner'] == true || json['is_owner'] == 1,

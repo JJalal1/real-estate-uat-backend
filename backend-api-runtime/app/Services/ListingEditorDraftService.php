@@ -43,7 +43,7 @@ class ListingEditorDraftService
         abort_unless($actor->isActive() && $actor->canCreateListings(),403);
         if ($property) {
             abort_unless((int)$property->user_id === (int)$actor->id,404);
-            abort_if($property->status === 'archived' || in_array($property->review_status,['submitted','under_review','rejected_blocked'],true),409);
+            abort_unless($property->ownerCanEdit(),409);
         }
     }
 

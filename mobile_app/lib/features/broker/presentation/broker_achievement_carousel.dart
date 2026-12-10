@@ -2,13 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_components.dart';
 
 enum BrokerAchievementKind {
   firstDeal('أول صفقة مؤكدة', Icons.verified_outlined),
   replies('عملاء رددت عليهم', Icons.chat_bubble_outline),
   ratings('تقييمات العملاء', Icons.star_outline),
-  inquiries('استفسارات على إعلاناتك', Icons.forum_outlined);
+  inquiries('استفسارات على إعلاناتك', Icons.forum_outlined),
+  completed('العقارات المكتملة', Icons.inventory_2_outlined);
 
   const BrokerAchievementKind(this.label, this.icon);
   final String label;
@@ -30,7 +32,8 @@ class BrokerAchievementCarousel extends StatefulWidget {
   final List<BrokerAchievement> achievements;
 
   @override
-  State<BrokerAchievementCarousel> createState() => _BrokerAchievementCarouselState();
+  State<BrokerAchievementCarousel> createState() =>
+      _BrokerAchievementCarouselState();
 }
 
 class _BrokerAchievementCarouselState extends State<BrokerAchievementCarousel>
@@ -101,7 +104,8 @@ class _BrokerAchievementCarouselState extends State<BrokerAchievementCarousel>
         if (mounted) setState(_newAchievements.clear);
       });
     }
-    final previousIndex = previous.isEmpty ? -1 : _currentPage % previous.length;
+    final previousIndex =
+        previous.isEmpty ? -1 : _currentPage % previous.length;
     final oldKind = previousIndex < 0 ? null : previous[previousIndex].kind;
     final newIndex = current.indexWhere((item) => item.kind == oldKind);
     if (previous.length != current.length || previousIndex != newIndex) {
@@ -124,8 +128,15 @@ class _BrokerAchievementCarouselState extends State<BrokerAchievementCarousel>
 
   void _scheduleAdvance() {
     _advanceTimer?.cancel();
-    if (!_allowMotion || _stackCards || !_visible || !_foreground || _scrolling ||
-        _focused || _hovered || _pointers.isNotEmpty || widget.achievements.length < 2) {
+    if (!_allowMotion ||
+        _stackCards ||
+        !_visible ||
+        !_foreground ||
+        _scrolling ||
+        _focused ||
+        _hovered ||
+        _pointers.isNotEmpty ||
+        widget.achievements.length < 2) {
       return;
     }
     _advanceTimer = Timer(_interval, () {
@@ -154,7 +165,9 @@ class _BrokerAchievementCarouselState extends State<BrokerAchievementCarousel>
       final page = _currentPage;
       if (count > 1 && page >= count) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _pages.hasClients && _currentPage == page &&
+          if (mounted &&
+              _pages.hasClients &&
+              _currentPage == page &&
               widget.achievements.length == count) {
             _pages.jumpToPage(page % count);
           }
@@ -185,16 +198,18 @@ class _BrokerAchievementCarouselState extends State<BrokerAchievementCarousel>
     if (achievements.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final scale = MediaQuery.textScalerOf(context);
-    final extraHeight = (scale.scale(16) - 16).clamp(0.0, double.infinity).toDouble();
-    final hasRatingGoal = achievements.any((item) => item.kind == BrokerAchievementKind.ratings);
+    final extraHeight =
+        (scale.scale(16) - 16).clamp(0.0, double.infinity).toDouble();
+    final hasRatingGoal =
+        achievements.any((item) => item.kind == BrokerAchievementKind.ratings);
     final height = (hasRatingGoal ? 110.0 : 86.0) + 6 * extraHeight;
     final activeIndex = _currentPage % achievements.length;
 
     Widget card(BrokerAchievement achievement) => _AchievementCard(
-      achievement: achievement,
-      isNew: _newAchievements.contains(achievement.kind),
-      animate: _allowMotion,
-    );
+          achievement: achievement,
+          isNew: _newAchievements.contains(achievement.kind),
+          animate: _allowMotion,
+        );
 
     return Padding(
       padding: const EdgeInsets.only(top: 12, bottom: 4),
@@ -202,7 +217,8 @@ class _BrokerAchievementCarouselState extends State<BrokerAchievementCarousel>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(children: [
-            Expanded(child: Text('إنجازاتك', style: theme.textTheme.titleMedium)),
+            Expanded(
+                child: Text('إنجازاتك', style: theme.textTheme.titleMedium)),
             if (achievements.length > 1 && !_stackCards) ...[
               Semantics(
                 container: true,
@@ -243,49 +259,71 @@ class _BrokerAchievementCarouselState extends State<BrokerAchievementCarousel>
                 ],
               ],
             )
-          else SizedBox(
-            key: const ValueKey('broker-achievement-carousel'),
-            height: height,
-            child: achievements.length == 1
-                ? card(achievements.single)
-                : Focus(
-                    canRequestFocus: false,
-                    onFocusChange: (focused) {
-                      _focused = focused;
-                      _scheduleAdvance();
-                    },
-                    child: MouseRegion(
-                      onEnter: (_) { _hovered = true; _scheduleAdvance(); },
-                      onExit: (_) { _hovered = false; _scheduleAdvance(); },
-                      child: Listener(
-                        onPointerDown: (event) {
-                          _pointers.add(event.pointer);
+          else
+            LayoutBuilder(builder: (context, constraints) {
+              final width = achievements.length == 1
+                  ? constraints.maxWidth
+                  : constraints.maxWidth * _pages.viewportFraction - 8;
+              final requiredHeight =
+                  achievements.fold(height, (measured, item) {
+                final candidate =
+                    _AchievementCard.heightFor(context, width, item);
+                return candidate > measured ? candidate : measured;
+              });
+              return SizedBox(
+                key: const ValueKey('broker-achievement-carousel'),
+                height: requiredHeight,
+                child: achievements.length == 1
+                    ? card(achievements.single)
+                    : Focus(
+                        canRequestFocus: false,
+                        onFocusChange: (focused) {
+                          _focused = focused;
                           _scheduleAdvance();
                         },
-                        onPointerUp: _releasePointer,
-                        onPointerCancel: _releasePointer,
-                        child: NotificationListener<ScrollNotification>(
-                          onNotification: _handleScroll,
-                          child: PageView.builder(
-                            controller: _pages,
-                            padEnds: false,
-                            allowImplicitScrolling: true,
-                            // Two preview copies let the rail wrap without a backward scroll.
-                            itemCount: achievements.length + 2,
-                            onPageChanged: (page) => setState(() => _currentPage = page),
-                            itemBuilder: (context, page) => ExcludeSemantics(
-                              excluding: page >= achievements.length,
-                              child: Padding(
-                                padding: const EdgeInsetsDirectional.only(end: 8),
-                                child: card(achievements[page % achievements.length]),
+                        child: MouseRegion(
+                          onEnter: (_) {
+                            _hovered = true;
+                            _scheduleAdvance();
+                          },
+                          onExit: (_) {
+                            _hovered = false;
+                            _scheduleAdvance();
+                          },
+                          child: Listener(
+                            onPointerDown: (event) {
+                              _pointers.add(event.pointer);
+                              _scheduleAdvance();
+                            },
+                            onPointerUp: _releasePointer,
+                            onPointerCancel: _releasePointer,
+                            child: NotificationListener<ScrollNotification>(
+                              onNotification: _handleScroll,
+                              child: PageView.builder(
+                                controller: _pages,
+                                padEnds: false,
+                                allowImplicitScrolling: true,
+                                // Two preview copies let the rail wrap without a backward scroll.
+                                itemCount: achievements.length + 2,
+                                onPageChanged: (page) =>
+                                    setState(() => _currentPage = page),
+                                itemBuilder: (context, page) =>
+                                    ExcludeSemantics(
+                                  excluding: page >= achievements.length,
+                                  child: Padding(
+                                    padding: const EdgeInsetsDirectional.only(
+                                        end: 8),
+                                    child: card(achievements[
+                                        page % achievements.length]),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
-          ),
+              );
+            }),
         ],
       ),
     );
@@ -293,11 +331,68 @@ class _BrokerAchievementCarouselState extends State<BrokerAchievementCarousel>
 }
 
 class _AchievementCard extends StatelessWidget {
-  const _AchievementCard({required this.achievement, required this.isNew, required this.animate});
+  const _AchievementCard(
+      {required this.achievement, required this.isNew, required this.animate});
 
   final BrokerAchievement achievement;
   final bool isNew;
   final bool animate;
+
+  // Preserve the accepted minimum height, but allow wrapped Arabic or a narrow
+  // viewport to grow the rail rather than clipping its four always-present cards.
+  static double heightFor(
+      BuildContext context, double width, BrokerAchievement item) {
+    final theme = Theme.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final rating = item.kind == BrokerAchievementKind.ratings;
+    final showCount = !rating && item.kind != BrokerAchievementKind.firstDeal;
+    final inlineCount = showCount && scaler.scale(14) > 21;
+    // Tappable AppSurface uses Ink, which includes its decoration border in
+    // the content padding. Measure that inset as well as the card's padding.
+    final borderInset = item.onTap == null ? 0.0 : 2 * AppBorderWidths.standard;
+    (double, double) measure(String value, TextStyle? style, double maxWidth) {
+      final painter = TextPainter(
+        text: TextSpan(text: value, style: style),
+        textDirection: TextDirection.rtl,
+        textScaler: scaler,
+        locale: Localizations.maybeLocaleOf(context),
+      )..layout(maxWidth: maxWidth);
+      final result = (painter.width, painter.height);
+      painter.dispose();
+      return result;
+    }
+
+    final countWidth = showCount && !inlineCount
+        ? measure('${item.count}', theme.textTheme.titleLarge, double.infinity)
+                .$1
+                .clamp(0.0, 62.0) +
+            7
+        : 0.0;
+    final textWidth = (width - borderInset - 24 - 39 - 9 - countWidth)
+        .clamp(1.0, double.infinity)
+        .toDouble();
+    var textHeight = measure(
+            inlineCount ? '${item.count} ${item.kind.label}' : item.kind.label,
+            theme.textTheme.titleSmall,
+            textWidth)
+        .$2;
+    if (item.detail case final detail?) {
+      textHeight += measure(detail, theme.textTheme.bodySmall, textWidth).$2;
+    }
+    if (rating) {
+      final progress = item.count >= _RatingGoal._target
+          ? 'الهدف مكتمل · ${item.count} تقييم'
+          : '${item.count} من ${_RatingGoal._target} تقييمات';
+      textHeight +=
+          measure(progress, theme.textTheme.bodySmall, textWidth).$2 + 8;
+      if (item.onTap != null) {
+        textHeight += 4 +
+            measure('عرض ملخص التقييم', theme.textTheme.labelMedium, textWidth)
+                .$2;
+      }
+    }
+    return borderInset + 20 + (textHeight > 39 ? textHeight : 39);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -306,14 +401,24 @@ class _AchievementCard extends StatelessWidget {
     final kind = achievement.kind;
     final isRating = kind == BrokerAchievementKind.ratings;
     final showCount = !isRating && kind != BrokerAchievementKind.firstDeal;
-    final inlineCount = showCount && MediaQuery.textScalerOf(context).scale(14) > 21;
+    final inlineCount =
+        showCount && MediaQuery.textScalerOf(context).scale(14) > 21;
     final (tint, ink) = switch (kind) {
-      BrokerAchievementKind.firstDeal || BrokerAchievementKind.ratings =>
-        (scheme.tertiaryContainer, scheme.onTertiaryContainer),
-      BrokerAchievementKind.replies => (scheme.primaryContainer, scheme.onPrimaryContainer),
-      BrokerAchievementKind.inquiries => (scheme.secondaryContainer, scheme.onSecondaryContainer),
+      BrokerAchievementKind.firstDeal || BrokerAchievementKind.ratings => (
+          scheme.tertiaryContainer,
+          scheme.onTertiaryContainer
+        ),
+      BrokerAchievementKind.replies || BrokerAchievementKind.completed => (
+          scheme.primaryContainer,
+          scheme.onPrimaryContainer
+        ),
+      BrokerAchievementKind.inquiries => (
+          scheme.secondaryContainer,
+          scheme.onSecondaryContainer
+        ),
     };
     return AppSurface(
+      key: ValueKey('achievement-card-${kind.name}'),
       padding: EdgeInsets.zero,
       onTap: achievement.onTap,
       child: AnimatedContainer(
@@ -326,11 +431,13 @@ class _AchievementCard extends StatelessWidget {
         child: Row(children: [
           Container(
             padding: const EdgeInsets.all(9),
-            decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(
+                color: tint, borderRadius: BorderRadius.circular(12)),
             child: Icon(kind.icon, color: ink, size: 21),
           ),
           const SizedBox(width: 9),
-          Expanded(child: Column(
+          Expanded(
+              child: Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -340,9 +447,13 @@ class _AchievementCard extends StatelessWidget {
                 style: theme.textTheme.titleSmall,
               ),
               if (achievement.detail case final detail?)
-                Text(detail, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+                Text(detail,
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: scheme.onSurfaceVariant)),
               if (isRating)
-                _RatingGoal(count: achievement.count, hasAction: achievement.onTap != null),
+                _RatingGoal(
+                    count: achievement.count,
+                    hasAction: achievement.onTap != null),
             ],
           )),
           if (showCount && !inlineCount)
@@ -352,7 +463,8 @@ class _AchievementCard extends StatelessWidget {
                 constraints: const BoxConstraints(maxWidth: 62),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text('${achievement.count}', style: theme.textTheme.titleLarge?.copyWith(color: ink)),
+                  child: Text('${achievement.count}',
+                      style: theme.textTheme.titleLarge?.copyWith(color: ink)),
                 ),
               ),
             ),
@@ -379,7 +491,8 @@ class _RatingGoal extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ExcludeSemantics(child: Text(progressText, style: theme.textTheme.bodySmall)),
+        ExcludeSemantics(
+            child: Text(progressText, style: theme.textTheme.bodySmall)),
         const SizedBox(height: 4),
         ClipRRect(
           borderRadius: BorderRadius.circular(4),
@@ -395,7 +508,9 @@ class _RatingGoal extends StatelessWidget {
         ),
         if (hasAction) ...[
           const SizedBox(height: 4),
-          Text('عرض ملخص التقييم', style: theme.textTheme.labelMedium?.copyWith(color: scheme.primary)),
+          Text('عرض ملخص التقييم',
+              style:
+                  theme.textTheme.labelMedium?.copyWith(color: scheme.primary)),
         ],
       ],
     );

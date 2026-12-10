@@ -3,6 +3,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\SupportModerationAction;
+use App\Models\PropertyPlatformReceivable;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\BrokerAvailabilityService;
@@ -107,6 +108,16 @@ class NotificationController extends Controller
         if ($platformHistory) {
             $query->where('type', '<>', 'message_received')->where('created_at', '>=', $now->copy()->subDays(7));
         }
+        // Resolve every historical copy against the authoritative receivable.
+        // A submitted proof or partial payment does not confirm settlement, and
+        // the notice/ledger rows remain intact for audit and reconciliation.
+        $settled = PropertyPlatformReceivable::query()->owedBy((int) $user->id)
+            ->where('status', 'paid')->whereColumn('amount_paid', '>=', 'amount_total')
+            ->whereColumn('property_platform_receivables.id', 'user_notifications.entity_id');
+        $query->where(fn (Builder $visible) => $visible
+            ->where('type', '<>', 'platform_receivable_reminder')
+            ->orWhereNull('entity_type')->orWhere('entity_type', '<>', 'property_platform_receivable')
+            ->orWhereNotExists($settled->selectRaw('1')->toBase()));
         return $query;
     }
 

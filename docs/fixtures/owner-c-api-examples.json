@@ -1,0 +1,222 @@
+{
+  "notice": "Synthetic contract samples only; IDs and values below are illustrative, never production data.",
+  "base_commit": "c7900581d571ff7d72b99b481eae2afc3822b989",
+  "changes": [
+    {
+      "id": "owner-C1",
+      "request": {
+        "method": "GET",
+        "path": "/api/notifications?platform_history=1"
+      },
+      "behavior": "Matching fully confirmed paid platform reminders omitted from both data and unread_count; financial and notice records retained.",
+      "preserved_types": [
+        "support_case_reply",
+        "platform_receivable_paid"
+      ],
+      "payment_detail": {
+        "data": {
+          "receivable": {
+            "id": 101,
+            "status": "paid",
+            "remaining_amount": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "owner-C2",
+      "request": {
+        "method": "GET",
+        "path": "/api/broker/workspace"
+      },
+      "additive_response_fields": {
+        "data": {
+          "achievements": {
+            "first_confirmed_deal": true,
+            "first_confirmed_deal_id": 61,
+            "first_confirmed_at": "2026-12-01T07:00:00+00:00",
+            "completed_properties_count": 2,
+            "inquiries_month": "2026-12",
+            "listing_inquiries_this_month": 1,
+            "customer_ratings_count": 2
+          }
+        }
+      },
+      "destinations": [
+        {
+          "method": "GET",
+          "path": "/api/broker/deals/61",
+          "note": "Existing participant-only deal DTO unchanged"
+        },
+        {
+          "method": "GET",
+          "path": "/api/broker/achievements/ratings",
+          "response": {
+            "data": {
+              "average": 4,
+              "count": 2,
+              "latest": [
+                {
+                  "id": 7,
+                  "rating": 3,
+                  "comment": "تقييم اختباري",
+                  "rater_name": "عميل اختباري",
+                  "created_at": "2026-12-09T09:00:00+00:00"
+                },
+                {
+                  "id": 6,
+                  "rating": 5,
+                  "comment": null,
+                  "rater_name": "عميل آخر",
+                  "created_at": "2026-12-08T09:00:00+00:00"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/broker/achievements/inquiries?month=2026-12&page=1",
+          "response": {
+            "data": [
+              {
+                "thread_id": 41,
+                "property_id": 91,
+                "property_title": "عنوان عقار اختباري",
+                "customer_id": 12,
+                "customer_name": "عميل اختباري",
+                "message_id": 85,
+                "body": "هل العقار متاح؟",
+                "created_at": "2026-12-01T22:00:00+00:00"
+              }
+            ],
+            "meta": {
+              "month": "2026-12",
+              "timezone": "Asia/Aden",
+              "period_basis": "first_customer_inquiry",
+              "current_page": 1,
+              "last_page": 1,
+              "total": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "owner-C3",
+      "api_change": null,
+      "client_rotation_seconds": 5,
+      "cards": [
+        {
+          "title": "المساعد الذكي",
+          "body": "ابحث عن عقار أو جهّز إعلانك",
+          "action": "existing_assistant"
+        },
+        {
+          "title": "استكشف الخريطة",
+          "body": "شاهد العقارات القريبة منك",
+          "action": "existing_map"
+        },
+        {
+          "title": "نصيحة عقارية",
+          "body": "حدّد احتياجك قبل البحث",
+          "action": null
+        }
+      ]
+    },
+    {
+      "id": "owner-C4",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/account",
+        "body": {
+          "confirm_phrase": "حذف حسابي نهائيًا"
+        }
+      },
+      "response": {
+        "message": "تم حذف الحساب وإلغاء الوصول ومسح بيانات الهوية الشخصية.",
+        "data": {
+          "account_deleted": true,
+          "access_revoked": true,
+          "personal_identity_erased": true,
+          "public_listings_archived": true,
+          "retained_for_integrity": [
+            "financial_records",
+            "contracts",
+            "audit_history",
+            "shared_messages"
+          ]
+        }
+      },
+      "errors": {
+        "401": "No valid authenticated own account",
+        "422": "Missing or wrong confirmation literal",
+        "409": "Protected owner/staff account requires transfer",
+        "429": "Existing account-erasure throttle"
+      }
+    },
+    {
+      "id": "owner-C5",
+      "request": {
+        "method": "GET",
+        "path": "/api/properties/mine/list?collection=completed&completion=sold&view=workspace&page=1"
+      },
+      "additive_response_fields": {
+        "data": [
+          {
+            "id": 91,
+            "availability_status": "sold",
+            "can_edit": false,
+            "can_delete": false,
+            "can_submit": false
+          }
+        ],
+        "meta": {
+          "collection": "completed",
+          "completion": "sold",
+          "current_page": 1,
+          "last_page": 1,
+          "per_page": 20,
+          "total": 1
+        }
+      },
+      "note": "All existing workspace property/image fields retained; compact sample intentionally lists only relevant fields."
+    },
+    {
+      "id": "owner-C6",
+      "capabilities": {
+        "returned_for_correction": {
+          "can_edit": true,
+          "can_delete": true,
+          "can_submit": true
+        },
+        "legacy_rejected": {
+          "can_edit": true,
+          "can_delete": true,
+          "can_submit": false
+        },
+        "submitted": {
+          "can_edit": false,
+          "can_delete": false,
+          "can_submit": false
+        },
+        "under_review": {
+          "can_edit": false,
+          "can_delete": false,
+          "can_submit": false
+        },
+        "rejected_duplicate": {
+          "can_edit": false,
+          "can_delete": false,
+          "can_submit": false
+        },
+        "rejected_blocked": {
+          "can_edit": false,
+          "can_delete": false,
+          "can_submit": false
+        }
+      },
+      "guard": "Archived or sold/rented always disable edit/delete/submit. Existing account/ownership authorization still applies. Protected mutations return409; foreignownershipreturns403or404perexistingendpoint."
+    }
+  ]
+}

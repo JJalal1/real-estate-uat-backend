@@ -101,6 +101,35 @@ class Property extends Model
         return $query->publiclyAvailable();
     }
 
+    /** The same recorded closure state is used for old and newly closed ads. */
+    public function scopeCompleted(Builder $query): Builder
+    {
+        return $query->whereIn($query->qualifyColumn('availability_status'), ['sold', 'rented']);
+    }
+
+    public function scopeNotCompleted(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $active) => $active
+            ->whereNull($query->qualifyColumn('availability_status'))
+            ->orWhereNotIn($query->qualifyColumn('availability_status'), ['sold', 'rented']));
+    }
+
+    public function isCompleted(): bool
+    {
+        return in_array($this->availability_status, ['sold', 'rented'], true);
+    }
+
+    public function ownerCanEdit(): bool
+    {
+        return $this->status !== 'archived' && !$this->isCompleted()
+            && !in_array($this->review_status, ['submitted', 'under_review', 'rejected_blocked', 'rejected_duplicate'], true);
+    }
+
+    public function ownerCanDelete(): bool
+    {
+        return $this->ownerCanEdit();
+    }
+
     public function isPubliclyAvailable(): bool
     {
         if ($this->status !== 'published' || ($this->availability_status ?? 'available') !== 'available') return false;

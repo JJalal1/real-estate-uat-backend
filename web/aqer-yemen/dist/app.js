@@ -903,6 +903,11 @@
   document.addEventListener('error', event => {
     const image = event.target;
     if (!image.matches?.('[data-live-image]')) return;
+    const thumbnail = image.parentElement?.querySelector('[data-live-thumbnail]');
+    if (thumbnail && image.currentSrc !== image.src) {
+      thumbnail.remove();
+      return;
+    }
     image.removeAttribute('data-live-image');
     image.setAttribute('data-missing-image', '');
     image.src = 'assets/aqer-mark.svg';

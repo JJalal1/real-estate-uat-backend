@@ -64,6 +64,9 @@ class ListingEditorDraftController extends Controller
             'payload.location_reduced_accuracy'=>['nullable','boolean'],'payload.location_method'=>['nullable','in:gps,manual,unknown'],
             'payload.location_context'=>['nullable','array'],
         ]);
+        if (!isset($v['payload']) || $v['payload'] === []) {
+            throw ValidationException::withMessages(['payload' => ['أدخل بيانات مسودة مدعومة.']]);
+        }
         abort_if(strlen(json_encode($v['payload']))>100000,422);
         $result=DB::transaction(function()use($request,$key,$v){
             $actor=User::query()->lockForUpdate()->findOrFail($request->user()->id);

@@ -7,6 +7,10 @@
 .map-layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(230px,1fr);gap:12px;align-items:start}
 .explore-map{isolation:isolate;height:min(55dvh,500px);min-height:310px;border:1px solid var(--line);border-radius:14px;background:var(--mint);z-index:0}
 .explore-map:not(.leaflet-container){display:grid;place-items:center;padding:20px;text-align:center}
+.map-feedback{max-width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface,#fff);color:var(--dark);font:14px/1.5 Cairo,sans-serif}
+.leaflet-container .map-feedback{position:absolute;z-index:650;inset-inline:8px;inset-block-end:24px}
+.map-feedback p{margin:0}
+.map-feedback .web-actions{margin:6px 0 0}
 .leaflet-container{direction:ltr;font-family:Cairo,Tahoma,sans-serif}
 .aq-map-marker{display:grid;place-items:center;background:var(--teal);border:2px solid #fff;border-radius:50%;color:#fff;font:700 16px/1 Cairo,Tahoma,sans-serif;box-shadow:0 2px 8px #192f4854}
 .aq-map-marker:focus-visible{outline-offset:2px;outline-color:var(--ink)}

@@ -98,7 +98,7 @@ body{color:var(--ink)}
   .desktop-hero-copy p{color:#e3f0f1}
   .desktop-hero .hero-smart{color:#d2f7f0}
   .desktop-hero .secondary{background:#eaf7f4}
-  .desktop-hero>img{height:clamp(250px,30vw,365px);object-position:50% 48%;border-radius:14px}
+  .desktop-hero-photo img{height:clamp(250px,30vw,365px);object-position:50% 48%;border-radius:14px}
   .home-section-head h2{font-size:23px}
   .catalog-layout{grid-template-columns:minmax(220px,255px) minmax(0,1fr);align-items:start}
   .catalog-filter{position:sticky;top:119px;max-height:calc(100dvh - 135px);overflow:auto}

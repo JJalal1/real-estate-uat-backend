@@ -8,6 +8,15 @@ import '../../../core/widgets/app_components.dart';
 import '../data/account_safety_repository.dart';
 import '../data/auth_controller.dart';
 
+// A success page requires this in-memory receipt from a verified deletion;
+// it cannot be reconstructed from a URL or retained across a new login.
+final accountErasureReceiptProvider = StateProvider<int?>((ref) {
+  ref.listen(authControllerProvider, (_, next) {
+    if (next.asData?.value != null) ref.invalidateSelf();
+  });
+  return null;
+});
+
 class AccountSafetyScreen extends ConsumerWidget {
   const AccountSafetyScreen({super.key});
   @override
@@ -98,13 +107,21 @@ class _AccountSafetyBodyState extends ConsumerState<_AccountSafetyBody> {
     setState(() => _busy = true);
     try {
       await ref.read(accountSafetyRepositoryProvider).eraseAccount();
-      if (!_valid) return;
-      await ref.read(authControllerProvider.notifier).logout();
-      if (!mounted) return;
-      context.go('/');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم حذف الحساب ومسح بيانات الهوية الشخصية.')),
-      );
+      if (!mounted || !_valid) return;
+      // Capture the app-level objects before logout withdraws this actor's
+      // private page. A failed server logout cannot undo a verified erasure.
+      final container = ProviderScope.containerOf(context, listen: false);
+      final router = GoRouter.of(context);
+      try {
+        await ref.read(authControllerProvider.notifier).logout();
+      } catch (_) {
+        if (container.read(authControllerProvider).asData?.value != null) rethrow;
+      }
+      // Never replace a newer account's route with an old erasure receipt.
+      if (container.read(authControllerProvider).asData?.value == null) {
+        container.read(accountErasureReceiptProvider.notifier).state = widget.actorId;
+        router.go('/account-deleted');
+      }
     } catch (error) {
       if (mounted && _valid) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -163,30 +180,74 @@ class _AccountSafetyBodyState extends ConsumerState<_AccountSafetyBody> {
     ])));
 }
 
-class _ErasureConfirmationDialog extends StatefulWidget {
+class _ErasureConfirmationDialog extends StatelessWidget {
   const _ErasureConfirmationDialog();
+
   @override
-  State<_ErasureConfirmationDialog> createState() => _ErasureConfirmationDialogState();
+  Widget build(BuildContext context) => Directionality(
+    textDirection: TextDirection.rtl,
+    child: AlertDialog(
+      scrollable: true,
+      title: const Text('حذف الحساب نهائيًا'),
+      content: const Text(
+        'سيلغى دخولك وتزال بيانات هويتك ووثائق التحقق وتؤرشف إعلاناتك. '
+        'تبقى فقط السجلات المالية والعقود وسجل التدقيق والرسائل المشتركة '
+        'اللازمة لسلامة حقوق الأطراف، تحت هوية محذوفة.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+        FilledButton(
+          key: const ValueKey('erase-account-forever'),
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.error,
+            foregroundColor: Theme.of(context).colorScheme.onError,
+          ),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('تأكيد حذف الحساب'),
+        ),
+      ],
+    ),
+  );
 }
-class _ErasureConfirmationDialogState extends State<_ErasureConfirmationDialog> {
-  final _controller = TextEditingController();
+
+class AccountDeletedScreen extends ConsumerWidget {
+  const AccountDeletedScreen({super.key});
+
   @override
-  void dispose() { _controller.dispose(); super.dispose(); }
-  @override
-  Widget build(BuildContext context) => Directionality(textDirection: TextDirection.rtl,
-    child: AlertDialog(scrollable: true, title: const Text('حذف الحساب نهائيًا'),
-      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('سيُلغى دخولك وتُزال بيانات هويتك ووثائق التحقق وتُؤرشف إعلاناتك. '
-            'تبقى فقط السجلات المالية والعقود وسجل التدقيق والرسائل المشتركة اللازمة لسلامة حقوق الأطراف، تحت هوية محذوفة.'),
-          const SizedBox(height: 16), const Text('للتأكيد اكتب: حذف حسابي نهائيًا'),
-          const SizedBox(height: 8), TextField(key: const ValueKey('account-erasure-confirmation'),
-            controller: _controller, autofocus: true,
-            decoration: const InputDecoration(hintText: 'حذف حسابي نهائيًا')),
-        ]),
-      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-        FilledButton(key: const ValueKey('erase-account-forever'),
-          onPressed: () => Navigator.pop(context, _controller.text.trim() == 'حذف حسابي نهائيًا'),
-          child: const Text('حذف الحساب'))],
-    ));
+  Widget build(BuildContext context, WidgetRef ref) {
+    final receipt = ref.watch(accountErasureReceiptProvider);
+    final guest = ref.watch(authControllerProvider).asData?.value == null;
+    void home() {
+      ref.read(accountErasureReceiptProvider.notifier).state = null;
+      context.go('/');
+    }
+    if (receipt == null || !guest) {
+      return Scaffold(body: Center(child: TextButton(onPressed: home,
+        child: const Text('العودة للرئيسية'))));
+    }
+    return Directionality(
+    textDirection: TextDirection.rtl,
+    child: Scaffold(
+      appBar: AppBar(title: const Text('عقار اليمن'), automaticallyImplyLeading: false),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: AppSurface(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.check_circle_outline, color: Theme.of(context).colorScheme.primary, size: 36),
+              const SizedBox(height: 16),
+              Text('تم حذف حسابك نهائيًا', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const ValueKey('account-deleted-home'),
+                onPressed: home,
+                child: const Text('العودة للرئيسية'),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    ),
+  );
+  }
 }

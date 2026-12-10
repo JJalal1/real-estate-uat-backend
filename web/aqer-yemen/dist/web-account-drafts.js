@@ -232,10 +232,13 @@
     payload.proof_needs_reselection = Boolean(form.querySelector('[name="proof_documents"]')?.files.length) || Boolean(payload.proof_needs_reselection);
     return payload;
   }
-  function feedback(state, message) {
+  function feedback(state, message, kind) {
     if (!state.ctx.active()) return;
     const slot = state.ctx.root.querySelector('[data-draft-feedback]');
-    if (slot) slot.textContent = message;
+    if (slot) {
+      slot.dataset.state = kind;
+      if (slot.textContent !== message) slot.textContent = message;
+    }
     const conflictSlot = state.ctx.root.querySelector('[data-draft-resolution]');
     if (conflictSlot) conflictSlot.hidden = !state.session.problem && !state.forkRequired;
   }
@@ -256,21 +259,26 @@
   async function checkpoint(state, form) {
     if (state.busy) throw p.valueError('الحفظ جارٍ. انتظر اكتماله ثم تابع.');
     state.busy = true;
+    const saveButton = state.ctx.root.querySelector('[data-draft-op="save"]');
+    saveButton?.setAttribute('aria-disabled', 'true');
     const version = state.changes;
-    feedback(state, 'جارٍ حفظ المسودة والصور في حسابك…');
+    feedback(state, 'جارٍ حفظ المسودة والصور في حسابك…', 'saving');
     try {
       const payload = readState(state, form);
       const row = await state.session.save(payload, state.files, state.property.id);
       state.forkRequired = false;
       state.dirty = state.changes !== version;
-      feedback(state, `حُفظت مسودة الحساب — المراجعة ${row.revision}. ${state.dirty ? 'لديك تعديلات أحدث في النموذج تحتاج حفظًا.' : 'يمكن استعادتها من التطبيق أو الموقع.'}`);
+      feedback(state, `حُفظت مسودة الحساب — المراجعة ${row.revision}. ${state.dirty ? 'لديك تعديلات أحدث في النموذج تحتاج حفظًا.' : 'يمكن استعادتها من التطبيق أو الموقع.'}`, state.dirty ? 'dirty' : 'saved');
       photos(state);
       return row;
     } catch (error) {
       if (error.code === 'draft_replacement_capacity') state.forkRequired = true;
-      feedback(state, error.inputMessage || p.errorMessage?.(error) || 'تعذّر الحفظ. بقيت البيانات والصور هنا؛ تحقق من الاتصال وأعد المحاولة.');
+      feedback(state, error.inputMessage || p.errorMessage?.(error) || 'تعذّر الحفظ. بقيت البيانات والصور هنا؛ تحقق من الاتصال وأعد المحاولة.', 'error');
       throw error;
-    } finally { state.busy = false; }
+    } finally {
+      state.busy = false;
+      saveButton?.removeAttribute('aria-disabled');
+    }
   }
   function decorate(ctx, property, editing) {
     let state = states.get(ctx.root);
@@ -279,9 +287,9 @@
     if (!state && (!editing || property.status === 'draft')) state = makeState(ctx, null, property);
     if (!state) return p.links(['account-drafts','مسودات الحساب']);
     return `<section class="web-surface account-draft-tools"><h3>مسودة الحساب المشتركة</h3>
-      <p class="web-meta">يمكن حفظ الإدخال غير المكتمل واستعادته على أجهزتك. مدة المسودة سبعة أيام من أول حفظ. المستندات الخاصة تحتاج إعادة اختيار عند استعادة النموذج.</p>
-      <div class="web-actions"><button type="button" class="secondary" data-draft-op="save">احفظ التقدم في حسابي</button>${p.documentLink('account-drafts','افتح مسودات الحساب')}</div>
-      <p data-draft-feedback role="status" aria-live="polite"></p>
+      <p class="web-meta">احفظ الإدخال غير المكتمل في حسابك لتكمله لاحقًا دون إرسال الإعلان للمراجعة. مدة المسودة سبعة أيام من أول حفظ. المستندات الخاصة تحتاج إعادة اختيار عند الاستعادة.</p>
+      <div class="web-actions"><button type="button" class="secondary" data-draft-op="save" aria-describedby="account-draft-feedback">احفظ التقدم في حسابي</button>${p.documentLink('account-drafts','افتح مسودات الحساب')}</div>
+      <p id="account-draft-feedback" data-draft-feedback role="status" aria-atomic="true"></p>
       <div data-draft-resolution hidden><button type="button" class="secondary" data-draft-op="inspect">راجع أحدث نسخة</button>
       <button type="button" class="secondary" data-draft-op="restore">استخدم النسخة التي راجعتها</button>
       <button type="button" class="secondary" data-draft-op="restart">ابدأ مسودة مستقلة بهذه الحقول</button><p data-draft-latest></p></div>
@@ -291,7 +299,13 @@
     const state = states.get(ctx.root);
     if (!state || state.boundForm === form) return;
     state.boundForm = form;
-    const changed = () => { state.dirty = true; state.changes += 1; };
+    const changed = () => {
+      if (!state.dirty && !state.busy && !state.session.problem && !state.forkRequired) {
+        feedback(state, 'لديك تعديلات لم تُحفظ في مسودة الحساب بعد.', 'dirty');
+      }
+      state.dirty = true;
+      state.changes += 1;
+    };
     form.addEventListener('input', changed); form.addEventListener('change', changed);
     ctx.root.querySelector('.account-draft-tools')?.addEventListener('click', async event => {
       const action = event.target.closest('[data-draft-op]'), remove = event.target.closest('[data-draft-remove]');
@@ -331,9 +345,15 @@
           await checkpoint(state, form);
           reopenFork(state);
         }
-      } catch (error) { feedback(state, error.inputMessage || 'تعذّر الوصول إلى المسودة. تحقق من الاتصال وحاول مجددًا.'); }
+      } catch (error) {
+        feedback(state, error.inputMessage || p.errorMessage?.(error) || 'تعذّر الوصول إلى المسودة. تحقق من الاتصال وحاول مجددًا.', 'error');
+      }
     });
-    if (state.session.row?.payload.proof_needs_reselection) feedback(state, 'استُعيدت مسودة الحساب. أعد اختيار المستندات الخاصة قبل إرسال الإعلان للمراجعة.');
+    if (state.session.row?.payload.proof_needs_reselection) {
+      feedback(state, 'استُعيدت مسودة الحساب. أعد اختيار المستندات الخاصة قبل إرسال الإعلان للمراجعة.', 'dirty');
+    } else if (state.session.row?.revision > 0) {
+      feedback(state, `استُعيدت مسودة الحساب — المراجعة ${state.session.row.revision}.`, 'saved');
+    }
     photos(state);
   }
   function reopenFork(state) {

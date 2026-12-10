@@ -288,25 +288,28 @@ class BrokerDashboardScreen extends ConsumerWidget {
           final completedDeals = brokerInt(activity['completed_deals']);
           final firstDealValue = achievementData['first_confirmed_deal'];
           final firstDeal = firstDealValue is bool ? firstDealValue : completedDeals > 0;
-          final replies = brokerInt(achievementData['customers_replied_to_this_week']);
+          final firstDealId = brokerInt(achievementData['first_confirmed_deal_id']);
           final ratings = brokerInt(achievementData['customer_ratings_count'] ?? profile?.ratingCount);
           final inquiries = brokerInt(achievementData['listing_inquiries_this_month']);
           final availability = brokerInt(attention['availability_count']);
           final unseenDeals = brokerInt(attention['unseen_deal_count']);
           final receivables = brokerInt(attention['outstanding_receivables_count']);
+          final completedProperties = brokerInt(achievementData['completed_properties_count']);
+          final inquiryMonth = achievementData['inquiries_month']?.toString();
           final achievements = <BrokerAchievement>[
-            if (firstDeal)
-              BrokerAchievement(BrokerAchievementKind.firstDeal, 1,
-                detail: completedDeals > 1 ? 'الصفقات المؤكدة: $completedDeals' : null),
-            if (replies > 0)
-              BrokerAchievement(BrokerAchievementKind.replies, replies, detail: 'هذا الأسبوع'),
-            if (ratings > 0)
-              BrokerAchievement(BrokerAchievementKind.ratings, ratings,
-                onTap: profile != null && profile.id > 0
-                    ? () => context.push('/advertisers/${profile.id}')
-                    : null),
-            if (inquiries > 0)
-              BrokerAchievement(BrokerAchievementKind.inquiries, inquiries, detail: 'هذا الشهر'),
+            BrokerAchievement(BrokerAchievementKind.firstDeal, firstDeal ? 1 : 0,
+              detail: firstDeal ? (firstDealId > 0 ? 'عرض أول صفقة بحسب تاريخ تأكيدها'
+                : 'توجد صفقة مؤكدة سابقة') : 'لم تُؤكّد صفقة بعد',
+              onTap: () => context.push('/broker/achievements/first-deal')),
+            BrokerAchievement(BrokerAchievementKind.ratings, ratings,
+              onTap: () => context.push('/broker/achievements/ratings')),
+            BrokerAchievement(BrokerAchievementKind.inquiries, inquiries,
+              detail: 'هذا الشهر',
+              onTap: () => context.push(Uri(path: '/broker/achievements/inquiries',
+                queryParameters: inquiryMonth == null ? null : {'month': inquiryMonth}).toString())),
+            BrokerAchievement(BrokerAchievementKind.completed, completedProperties,
+              detail: 'العقارات المباعة والمؤجرة',
+              onTap: () => context.push('/completed-properties')),
           ];
           final tools = <({String label, IconData icon, int badge, VoidCallback? action})>[
             (label: 'عقاراتي', icon: Icons.home_work_outlined, badge: 0,
