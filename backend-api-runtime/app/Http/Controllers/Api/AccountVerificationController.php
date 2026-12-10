@@ -8,6 +8,7 @@ use App\Models\AccountVerificationProfile;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\CloudAssetStorageService;
+use App\Services\ContentModeration\ContentModerationWriteService;
 use App\Services\SupportTaskService;
 use App\Services\UserNotificationService;
 use Illuminate\Http\JsonResponse;
@@ -119,6 +120,10 @@ class AccountVerificationController extends Controller
                 'documents' => ['أكمل المستندات المطلوبة قبل إرسال طلب التحقق: '.implode(', ', $missingKinds->all())],
             ]);
         }
+
+        // Only the fields reused by the public advertiser identity are scanned.
+        // Identity evidence and the remaining verification details stay private.
+        $details = $this->moderatePublicDetails($request, $user, $details);
 
         $allowedKinds = $this->allowedDocumentKinds($type);
         $stored = [];
@@ -263,9 +268,19 @@ class AccountVerificationController extends Controller
         $profile = $user->accountVerificationProfile()->with('documents')->firstOrFail();
         $this->assertReadyForReview($profile);
         $v = $request->validate(['note' => ['nullable', 'string', 'max:2000']]);
+        $originalDetails = $profile->details ?? [];
+        $details = $this->moderatePublicDetails($request, $user, $originalDetails);
 
-        DB::transaction(function () use ($actor, $user, $profile, $request, $v): void {
+        DB::transaction(function () use ($actor, $user, $profile, $request, $v, $originalDetails, $details): void {
+            $current = AccountVerificationProfile::query()->with('documents')->lockForUpdate()->findOrFail($profile->id);
+            $this->assertReadyForReview($current);
+            if ($current->type !== $profile->type || ($current->details ?? []) !== $originalDetails) {
+                throw new ConflictHttpException('تغير طلب التحقق. أعد فتحه ومراجعة البيانات الحالية.');
+            }
+            // The content owner remains the owner of any moderation receipt;
+            // the authenticated verifier still makes the verification decision.
             $profile->forceFill([
+                'details' => $details,
                 'status' => AccountVerificationProfile::STATUS_APPROVED,
                 'reviewed_at' => now(),
                 'reviewed_by_user_id' => $actor->id,
@@ -471,6 +486,18 @@ class AccountVerificationController extends Controller
             ],
             default => [],
         };
+    }
+
+    private function moderatePublicDetails(Request $request, User $owner, array $details): array
+    {
+        $moderation = app(ContentModerationWriteService::class);
+        $name = $moderation->guard($request, 'public_name',
+            array_intersect_key($details, ['office_name' => true]), $owner, actor: $owner);
+        $location = $moderation->guard($request, 'public_text',
+            array_intersect_key($details, ['governorate' => true]), $owner, actor: $owner,
+            fieldMap: ['text' => 'governorate']);
+
+        return array_replace($details, $name, $location);
     }
 
     private function assertReadyForReview(AccountVerificationProfile $profile): void

@@ -66,6 +66,15 @@ class FinancialPropertyController extends PropertyController
 
     public function submit(Request $request, Property $property): JsonResponse
     {
+        // Moderation holds must precede the existing display-mode normalization.
+        // Preserve the financial contract, and do not mutate another owner's row.
+        $actor=$request->user();
+        abort_unless($actor && (int)$property->user_id===(int)$actor->id
+            && $actor->canManageExistingListings() && $actor->support_publication_hold_case_id===null,403);
+        $alreadySubmitted=$request->boolean('publish_now') && ($property->status==='published'
+            || in_array($property->review_status,['submitted','under_review'],true));
+        if (!$alreadySubmitted) app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard(
+            $request,'listing',$property->only(\App\Services\ContentModeration\ContentModerationService::SURFACES['listing']),$property,$actor);
         $this->assertFinancialListingComplete($property);
         return $this->enrich(parent::submit($request,$property));
     }

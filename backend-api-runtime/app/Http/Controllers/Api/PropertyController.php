@@ -642,6 +642,7 @@ class PropertyController extends Controller
         $validated=$this->normalizeListingFields($validated,null,false);
         $validated = app(CategoryListingFeatures::class)->normalizeWrite($validated);
         $this->assertV2ListingCompleteness($validated);
+        $validated=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'listing',$validated,newType:'property');
         $cell=$this->regions->assertListingAllowed($user,(float)$validated['latitude'],(float)$validated['longitude']);
         $asset=$this->identity->resolveOrCreateAsset($user,$validated);
         $this->assets->assertPurposeNotBlocked($asset,(string)$validated['purpose']);
@@ -657,6 +658,7 @@ class PropertyController extends Controller
                 $property=new Property(array_merge($this->listingPayload($validated,false),['user_id'=>$user->id,'property_asset_id'=>$asset->id,'geo_cell_id'=>$cell?->id,'owner_key'=>null,'status'=>'draft','review_status'=>'draft']));
                 $this->applyFinancialListingFields($request, $property);
                 $property->save();
+                app(\App\Services\ContentModeration\ContentModerationWriteService::class)->bind($request,$property,'listing');
                 $this->syncLocation($property);$this->storeImages($request,$property,0,$storedPublic);app(\App\Services\ListingEditorDraftService::class)->attach($request,$property);$this->storeProofDocuments($request,$property,$user,$storedPrivate);
                 $this->audit->record($user,'listing.created',$property,['purpose'=>$property->purpose,'status'=>'draft','property_asset_id'=>$asset->id],$request,$user->id);
                 return $property->fresh(['images','documents','propertyAsset']);
@@ -674,6 +676,12 @@ class PropertyController extends Controller
         /** @var User $user */$user=$request->user();$this->assertOwner($property,$user);
         abort_unless($user->canManageExistingListings() && $user->support_publication_hold_case_id === null, 403);
         abort_unless($property->ownerCanEdit(),409,'This listing cannot be edited in its current review state.');
+        // Validate only the explicitly public text before opening the transaction.
+        // This keeps pending-review receipts durable and files/financial input untouched.
+        $textRules=array_intersect_key($this->listingRules(true),array_flip(\App\Services\ContentModeration\ContentModerationService::SURFACES['listing']));
+        $text=$request->validate($textRules);
+        $moderated=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'listing',array_merge($property->only(array_keys($textRules)),$text),$property);
+        $request->merge(array_intersect_key($moderated,$text));
         $replaceImages=$request->boolean('replace_images');
         $storedPublic=[];$storedPrivate=[];$oldImages=collect();
         try{$property=DB::transaction(function()use($request,$property,$replaceImages,$user,&$storedPublic,&$storedPrivate,&$oldImages){
@@ -880,10 +888,13 @@ class PropertyController extends Controller
             return;
         }
         $purpose=(string)$property->purpose;
-        // update() calls this only for explicit financial input. A stored
-        // duration/advance alone never supplies an unknown monthly basis.
+        // Special-condition text and price-display edits must not reinterpret
+        // incomplete legacy rental amounts. Recalculate the legacy total only
+        // for explicit amount input or an actual purpose change; never cast a
+        // missing legacy duration/advance to zero merely because text changed.
         $hasRentFinance=$request->hasAny(['monthly_rent','rental_term_months','advance_months'])
-            || $property->monthly_rent!==null;
+            || ($property->monthly_rent!==null && ($request->has('price')
+                || ($request->has('purpose') && (string)$property->getOriginal('purpose') !== $purpose)));
         if($purpose==='rent' && $hasRentFinance){
             $monthly=(float)$request->input('monthly_rent',$property->monthly_rent);
             $term=(int)$request->input('rental_term_months',$property->rental_term_months);

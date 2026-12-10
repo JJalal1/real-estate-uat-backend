@@ -73,7 +73,9 @@ class DevelopmentController extends Controller
     {
         /** @var User $actor */ $actor=$request->user();
         $v=$this->developerRules($request);
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_text',$v,fieldMap:['title'=>'name'],newType:'developer');
         $developer=Developer::query()->create($v+['created_by_user_id'=>$actor->id,'created_by_name_snapshot'=>$actor->name]);
+        app(\App\Services\ContentModeration\ContentModerationWriteService::class)->bind($request,$developer,'public_text');
         $this->audit->record($actor,'developments.developer_created',$developer,['slug'=>$developer->slug],$request);
         return response()->json(['message'=>'Developer created.','data'=>$this->developerData($developer)],201);
     }
@@ -82,6 +84,7 @@ class DevelopmentController extends Controller
     {
         /** @var User $actor */ $actor=$request->user();
         $v=$this->developerRules($request,$developer);
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_text',array_merge($developer->only(['name','description']),$v),$developer,fieldMap:['title'=>'name']);
         $developer->fill($v)->save();
         $this->audit->record($actor,'developments.developer_updated',$developer,['status'=>$developer->status],$request);
         return response()->json(['message'=>'Developer updated.','data'=>$this->developerData($developer->fresh())]);
@@ -108,8 +111,10 @@ class DevelopmentController extends Controller
     {
         /** @var User $actor */ $actor=$request->user();
         $v=$this->projectRules($request);
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_text',$v,fieldMap:['title'=>'name','text'=>'address'],newType:'development');
         $v=$this->normalizeLocation($v);
         $project=Development::query()->create($v+['created_by_user_id'=>$actor->id,'created_by_name_snapshot'=>$actor->name,'status'=>'draft']);
+        app(\App\Services\ContentModeration\ContentModerationWriteService::class)->bind($request,$project,'public_text');
         $this->audit->record($actor,'developments.project_created',$project,['developer_id'=>$project->developer_id,'slug'=>$project->slug],$request);
         $project->load(['developer','governorate','geoCell']);
         return response()->json(['message'=>'Development created as draft.','data'=>$this->projectData($project,false)],201);
@@ -120,6 +125,7 @@ class DevelopmentController extends Controller
         /** @var User $actor */ $actor=$request->user();
         abort_if($development->status==='archived',409,'Archived developments cannot be edited.');
         $v=$this->projectRules($request,$development);
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_text',$v,$development,fieldMap:['title'=>'name','text'=>'address']);
         $v=$this->normalizeLocation($v,$development);
         $development->fill($v)->save();
         $this->audit->record($actor,'developments.project_updated',$development,['status'=>$development->status],$request);
@@ -134,7 +140,37 @@ class DevelopmentController extends Controller
         $development->load('developer');
         if($development->developer?->status!=='active') throw ValidationException::withMessages(['developer_id'=>['The developer must be active before publication.']]);
         if(!$development->units()->where('status','<>','hidden')->exists()) throw ValidationException::withMessages(['units'=>['At least one visible unit is required before publication.']]);
-        $development->forceFill(['status'=>'published','published_at'=>now(),'published_by_user_id'=>$actor->id,'published_by_name_snapshot'=>$actor->name])->save();
+        if (!config('content_moderation.enabled',false)) {
+            $development->forceFill(['status'=>'published','published_at'=>now(),'published_by_user_id'=>$actor->id,'published_by_name_snapshot'=>$actor->name])->save();
+        } else {
+            // Old drafts can predate moderation. Scan every public textual component
+            // about to be exposed, then apply masks atomically after all gates pass.
+            $moderation=app(\App\Services\ContentModeration\ContentModerationWriteService::class);
+            $targets=app(\App\Services\ContentModeration\ContentModerationTargetService::class);
+            $candidates=[[$development,$development->only(['name','description','address']),['title'=>'name','text'=>'address']],
+                [$development->developer,$development->developer->only(['name','description']),['title'=>'name']]];
+            foreach($development->units()->where('status','<>','hidden')->orderBy('id')->get() as $unit) {
+                $candidates[]=[$unit,$unit->only(['title','description']),[]];
+            }
+            $writes=[];
+            foreach($candidates as [$model,$fields,$map]) {
+                $owner=User::query()->find($model->created_by_user_id ?? $development->created_by_user_id) ?? $actor;
+                $writes[]=[$model,$targets->fingerprint($model),$moderation->guard($request,'public_text',$fields,$model,$owner,$map)];
+            }
+            $development=DB::transaction(function()use($development,$actor,$targets,$writes){
+                $project=Development::query()->lockForUpdate()->findOrFail($development->id);
+                abort_if($project->status==='archived',409,'Archived developments cannot be published.');
+                foreach($writes as [$model,$fingerprint,$fields]) {
+                    $locked=$model::query()->lockForUpdate()->findOrFail($model->getKey());
+                    abort_unless(hash_equals($fingerprint,$targets->fingerprint($locked)),409,'تغير محتوى المشروع. أعد المراجعة قبل النشر.');
+                    if($locked instanceof Developer) abort_unless($locked->status==='active',409);
+                    $locked->fill($fields)->save();
+                    if($locked instanceof Development) $project=$locked;
+                }
+                $project->forceFill(['status'=>'published','published_at'=>now(),'published_by_user_id'=>$actor->id,'published_by_name_snapshot'=>$actor->name])->save();
+                return $project;
+            });
+        }
         $this->audit->record($actor,'developments.project_published',$development,['developer_id'=>$development->developer_id],$request);
         return response()->json(['message'=>'Development published.','data'=>$this->projectData($development->fresh()->load('developer'),false)]);
     }
@@ -153,7 +189,9 @@ class DevelopmentController extends Controller
         /** @var User $actor */ $actor=$request->user();
         abort_if($development->status==='archived',409,'Archived developments cannot receive units.');
         $v=$this->unitRules($request,$development);
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_text',$v,newType:'development_unit');
         $unit=$development->units()->create($v);
+        app(\App\Services\ContentModeration\ContentModerationWriteService::class)->bind($request,$unit,'public_text');
         $this->audit->record($actor,'developments.unit_created',$unit,['development_id'=>$development->id,'code'=>$unit->code],$request);
         return response()->json(['message'=>'Unit created.','data'=>$this->unitData($unit)],201);
     }
@@ -162,6 +200,7 @@ class DevelopmentController extends Controller
     {
         /** @var User $actor */ $actor=$request->user();
         $v=$this->unitRules($request,$unit->development,$unit);
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_text',$v,$unit);
         $unit->fill($v)->save();
         $this->audit->record($actor,'developments.unit_updated',$unit,['development_id'=>$unit->development_id,'status'=>$unit->status],$request);
         return response()->json(['message'=>'Unit updated.','data'=>$this->unitData($unit->fresh())]);

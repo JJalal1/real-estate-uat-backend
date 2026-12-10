@@ -129,6 +129,8 @@ class BrokerExperienceController extends Controller
             ];
         }
         $values = $request->validate($rules);
+        $values = app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_name',$values,$actor);
+        $values = app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_text',$values,$actor);
         $changes = [];
         if (array_key_exists('bio', $values)) $changes['public_professional_bio'] = $values['bio'];
         if (isset($values['governorate'])) $changes['marketplace_governorate'] = $values['governorate'];

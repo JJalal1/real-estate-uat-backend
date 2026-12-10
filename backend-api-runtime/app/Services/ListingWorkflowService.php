@@ -73,7 +73,11 @@ class ListingWorkflowService
     {
         $request->validate(['publish_now' => ['sometimes', 'boolean'], 'upgrade_to_broker' => ['sometimes', 'boolean']]);
         $marketplaceSubmit = $request->boolean('publish_now');
-        $accepted = DB::transaction(function () use ($actor, $listing, $request, $marketplaceSubmit) {
+        abort_unless((int)$actor->id === (int)$listing->user_id && $actor->canManageExistingListings() && $actor->support_publication_hold_case_id === null,403);
+        $sourceText=$listing->only(\App\Services\ContentModeration\ContentModerationService::SURFACES['listing']);
+        $alreadySubmitted=$marketplaceSubmit && ($listing->status==='published' || in_array($listing->review_status,['submitted','under_review'],true));
+        $moderatedText=$alreadySubmitted ? $sourceText : app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'listing',$sourceText,$listing,$actor);
+        $accepted = DB::transaction(function () use ($actor, $listing, $request, $marketplaceSubmit, $sourceText, $moderatedText, $alreadySubmitted) {
             $actor = User::query()->lockForUpdate()->findOrFail($actor->id);
             $locked = Property::query()->whereKey($listing->id)->lockForUpdate()->firstOrFail();
             abort_unless((int) $actor->id === (int) $locked->user_id && $actor->canManageExistingListings()
@@ -83,6 +87,7 @@ class ListingWorkflowService
             if ($marketplaceSubmit && ($locked->status === 'published' || in_array($locked->review_status, ['submitted', 'under_review'], true))) {
                 return $locked;
             }
+            if ($alreadySubmitted) throw new ConflictHttpException('تغيرت حالة الإعلان. أعد فتحه قبل الإرسال.');
             if ($locked->status === 'archived' || ! in_array($locked->review_status, ['draft', 'returned_for_correction'], true)) {
                 throw new ConflictHttpException('This listing is not in a submittable state.');
             }
@@ -91,6 +96,8 @@ class ListingWorkflowService
             }
 
             $from = $locked->review_status;
+            if ($locked->only(array_keys($sourceText)) !== $sourceText) throw new ConflictHttpException('تغير نص الإعلان أثناء الفحص. أعد المحاولة.');
+            $locked->fill($moderatedText);
             if ($marketplaceSubmit) {
                 app(PropertySaiService::class)->assertReadyForSubmission($locked, $actor);
             }
@@ -395,7 +402,11 @@ class ListingWorkflowService
         Request $request,
         ?string $duplicateReviewReason = null,
     ): Property {
-        return DB::transaction(function () use ($actor, $listing, $reason, $request, $duplicateReviewReason) {
+        $this->assertReviewable($listing, $actor);
+        $owner=$listing->user()->firstOrFail();
+        $sourceText=$listing->only(\App\Services\ContentModeration\ContentModerationService::SURFACES['listing']);
+        $moderatedText=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'listing',$sourceText,$listing,$owner);
+        return DB::transaction(function () use ($actor, $listing, $reason, $request, $duplicateReviewReason, $sourceText, $moderatedText) {
             $locked = Property::query()->whereKey($listing->id)->lockForUpdate()->firstOrFail();
             $this->assertReviewable($locked, $actor);
 
@@ -460,6 +471,8 @@ class ListingWorkflowService
             }
 
             $this->identity->ensureRepresentation($locked);
+            if ($locked->only(array_keys($sourceText)) !== $sourceText) throw new ConflictHttpException('تغير نص الإعلان أثناء الفحص. أعد المحاولة.');
+            $locked->fill($moderatedText);
             $from = $locked->review_status;
             $locked->forceFill([
                 'status' => 'published',

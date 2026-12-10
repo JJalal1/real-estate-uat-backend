@@ -20,6 +20,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->app->singleton(\App\Services\ContentModeration\ModerationCatalog::class);
+        $this->app->singleton(\App\Services\ContentModeration\ContentModerationService::class);
         $this->app->bind(SupportTaskService::class, FinancialAwareSupportTaskService::class);
         $this->app->bind(PropertyFinancialService::class, CompletePropertyFinancialService::class);
         $this->app->bind(PropertyController::class, FinancialPropertyController::class);
