@@ -1,0 +1,346 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "timezone": "Asia/Aden",
+  "source": {
+    "integration_base": "c7900581d571ff7d72b99b481eae2afc3822b989",
+    "owner_six_review_pr": 251,
+    "owner_six_code_commit": "d26752b36aa96e221a1817c403ac095b2a7d9f9b",
+    "owner_six_code_tree": "d1279bef6aac7471fa031507b599ac9b77068a6f",
+    "owner_backend_commit": "e936e48840cf6c27a8299a530eea5c0b52a254e0",
+    "work_import_commit": "d49ba8c8611b3319602ce158b1bf5726aa874c07",
+    "work_source_commit": "1df1d7044523e527ee0326aef87db65e6439c2a0",
+    "owner_runtime_trees": {
+      "mobile_app": "6cc6557ba04f602ef4fc09985e984af45bd629ff",
+      "backend-api-runtime": "c20c0b835cdf235ff866db62936adeaafc78ac00",
+      "web/aqer-yemen": "3b9ed1cba6ce217ea700015fb5ad705602e5659e"
+    },
+    "tested_source_note": "The final PHP run combined the owner-six runtime with the separate disabled moderation candidate, now published at composed_candidate_code_commit based directly on owner_six_code_commit. The owner-six PR alone does not contain the candidate. File SHA256 values bind the candidate runtime and tests to the measured source.",
+    "composed_candidate_code_commit": "4836c09600be98414db288f6a01a2989a09496b6",
+    "composed_candidate_code_tree": "adda2d81343b892bbcaa0b44400836fc08493fc6"
+  },
+  "runtime_versions": {
+    "php": "8.4.27",
+    "phpunit": "12.5.33",
+    "laravel": "13.30.0",
+    "composer": "2.11.4",
+    "postgresql": "17.12",
+    "postgis": "3.5.2",
+    "flutter": "3.38.10",
+    "flutter_revision": "c6f67dede3d4aa1aa7a69dd56a3494a5cde6cc80",
+    "dart": "3.10.9",
+    "node": "24.22.3",
+    "chromium": "151.0.7922.34"
+  },
+  "dependency_resolution": {
+    "composer_lock_sha256": "f5088567a05155c33bde3ee0bf9bcdbf17577c25dc97f669cf8d5a54073b8298",
+    "composer_exact_locked_packages": 109,
+    "composer_platform_requirements": "passed",
+    "flutter_local_lock_sha256": "54dd734b2cf88011d65cfcade9acb789b420b58b8794615d85de1bd5ce43ecec",
+    "flutter_local_resolution_differences": 29,
+    "flutter_local_lock_evidence": "runtime/flutter-local-resolved-pubspec.lock",
+    "tracked_pubspec_lock_and_native_files_changed": false,
+    "ci_build_equivalence_claimed": false
+  },
+  "results": {
+    "php_sqlite_full": {
+      "tests": 833,
+      "passed": 831,
+      "skipped": 2,
+      "failures": 0,
+      "errors": 0,
+      "assertions": 14336,
+      "duration_seconds": 108.608864,
+      "scope": "Combined owner-six source plus separate disabled moderation candidate."
+    },
+    "embedded_owner_c": {
+      "tests": 18,
+      "passed": 18,
+      "assertions": 283,
+      "included_in": "php_sqlite_full"
+    },
+    "embedded_moderation_engine": {
+      "tests": 56,
+      "passed": 56,
+      "assertions": 84,
+      "included_in": "php_sqlite_full"
+    },
+    "embedded_moderation_service": {
+      "tests": 7,
+      "passed": 7,
+      "assertions": 27,
+      "included_in": "php_sqlite_full"
+    },
+    "postgres_composite": {
+      "tests": 318,
+      "passed": 318,
+      "assertions": 6272,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "duration_seconds": 71.578465,
+      "overlap": "Subset of SQLite Feature cases re-executed using PostgreSQL."
+    },
+    "postgres_security": {
+      "tests": 16,
+      "passed": 16,
+      "assertions": 390,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "duration_seconds": 1.319274
+    },
+    "flutter": {
+      "test_files": 42,
+      "passed": 476,
+      "failed": 0,
+      "exit_code": 0,
+      "wrapper_duration_seconds": 91.44
+    },
+    "flutter_analysis": {
+      "items": 25,
+      "issues": 0,
+      "duration_seconds": 10.4
+    },
+    "website_node": {
+      "tests": 100,
+      "passed": 100,
+      "failed": 0,
+      "skipped": 0
+    },
+    "website_browser": {
+      "tests": 100,
+      "passed": 100,
+      "failed": 0,
+      "groups": {
+        "acceptance": 46,
+        "live_bindings": 33,
+        "listing_address": 8,
+        "website_ux": 13
+      },
+      "synthetic_intercepted_api": true,
+      "real_devices": false,
+      "live_api": false
+    },
+    "puretext_comparison": {
+      "version": "2.2.0",
+      "commit": "b6228b52f54e6245cdcb33c888927fefa8cd6cc5",
+      "selected_cases": 13,
+      "local_matches": 13,
+      "puretext_matches": 11,
+      "population_accuracy_claimed": false,
+      "result_path": "docs/fixtures/content-moderation-puretext-results.json",
+      "result_sha256": "2e95fd5828adfde6f43a20abc28500b12c6392c8f403c36eaed71d18989b582e"
+    }
+  },
+  "counting": "Do not sum these groups into a unique-test total. Owner18 and moderation63 are embedded in PHP833; PostgreSQL318 reruns selected Feature cases; browser100 and Node100 are distinct execution groups, not a real-device acceptance count.",
+  "sqlite_skips_resolved_on_postgres": [
+    {
+      "class": "Tests.Feature.DohaPerformanceContractTest",
+      "name": "test_postgres_normalization_keeps_the_legacy_expression_results",
+      "sqlite": "skipped_postgresql_specific",
+      "postgres_composite": "passed"
+    },
+    {
+      "class": "Tests.Feature.Stage8RegionsBrokerApiTest",
+      "name": "test_postgis_rejects_interior_overlap_but_allows_touching_borders",
+      "sqlite": "skipped_postgresql_specific",
+      "postgres_composite": "passed"
+    }
+  ],
+  "candidate_file_sha256": {
+    "backend-api-runtime/app/Services/ContentModeration/BoundedRegex.php": "3a47b169b6b87a12fe20cec0c4cb6214fea1143c74a7861ab4570bec64103533",
+    "backend-api-runtime/app/Services/ContentModeration/ContentModerationEngine.php": "978641f644455ecc95c130c5baa6ffb94ad0924d92aa1ce916faa5d682cb2313",
+    "backend-api-runtime/app/Services/ContentModeration/ContentModerationService.php": "b244393c2023e3714fa522d2f884974f25136540e03af921d7d2de13d30854be",
+    "backend-api-runtime/app/Services/ContentModeration/DictionaryMatcher.php": "1cd1efafd8603a626a7eb41a3a6c02db6b45133cbf6db07ca12b14ca9cccaf26",
+    "backend-api-runtime/app/Services/ContentModeration/ModerationDecision.php": "d08581f76eaa725f4cb3a9bf733487a0b836ad296faf231f1295788e7818dbda",
+    "backend-api-runtime/app/Services/ContentModeration/TextNormalizer.php": "b08d93f9471311707b4ee3614c4711c47270e3222616eee73db8356812b8a628",
+    "backend-api-runtime/config/content_moderation.php": "2c600e147c02535df05eb95108e6023f92bdd47f58aab72eca69207c7d9d459e",
+    "backend-api-runtime/tests/Unit/ContentModerationEngineTest.php": "87078238d10b81e5cd0481ca011ca60ae586b5c727194e1825560ce0eecb4b74",
+    "backend-api-runtime/tests/Unit/ContentModerationServiceTest.php": "721d70507595905527964430846f6ce3355e64ad94c7a04d0131eddbf538104c"
+  },
+  "scope_checks": {
+    "protected_paths": [
+      ".github",
+      "infra",
+      "infrastructure",
+      "deploy",
+      "scripts",
+      "backend-api-runtime/composer.json",
+      "backend-api-runtime/composer.lock",
+      "backend-api-runtime/database/migrations",
+      "backend-api-runtime/bootstrap",
+      "backend-api-runtime/config/cors.php",
+      "backend-api-runtime/config/web_session.php",
+      "mobile_app/android",
+      "mobile_app/ios",
+      "mobile_app/linux",
+      "mobile_app/macos",
+      "mobile_app/windows",
+      "mobile_app/assets",
+      "mobile_app/pubspec.yaml",
+      "mobile_app/pubspec.lock",
+      "mobile_app/lib/core/theme"
+    ],
+    "protected_diff": [],
+    "work_tree_identical_to_approved_source": true,
+    "web_session_enabled_by_default": false,
+    "content_moderation_enabled_by_default": false,
+    "moderation_production_dictionary_empty": true,
+    "no_new_migration": true,
+    "no_local_build_or_signing": true,
+    "no_device_or_emulator_run": true,
+    "no_cloud_database_start_or_data_migration": true,
+    "ci_status": "Outside this local report; PR CI may build an acceptance artifact and is reported separately."
+  },
+  "previous_failures_corrected": [
+    "Flutter dynamic fixture Map types corrected without relaxing expected behavior.",
+    "Test import and old UI text assertions updated to the approved owner wording.",
+    "Carousel geometry assertions and a compact achievement-layout overflow corrected; final composed run passed.",
+    "Moderation UTF-8 word boundary, normalization size, dictionary memory bounds, malformed rule types and recursive/subroutine regex handling corrected.",
+    "Month values whose Asia/Aden UTC range falls outside years 1..9999 now return structured 422, verified also on PostgreSQL."
+  ],
+  "pending_acceptance": [
+    "Android and iPhone physical-device journeys and their actual OS/provider behavior.",
+    "Codex C04 signing, identifiers, build configuration and CI/native acceptance.",
+    "Work implementation of the six owner changes using the new API contract; current imported website is its approved pre-package-C source.",
+    "Work/Codex origin and secure session decision; C02 remains disabled.",
+    "Full moderation policy/specification, approved dictionary, integration hooks, persistence, administrative review UI, permissions and statistics. The disabled local engine is a separately reviewable candidate only."
+  ],
+  "evidence_bundle": {
+    "name": "implementation-c-20261210",
+    "note": "Artifact paths below are relative to the local evidence bundle, not repository files or public URLs. Hashes identify the actual final outputs. No assumption that raw artifacts are published by this document.",
+    "files": [
+      {
+        "artifact_path": "evidence/laravel-full-final.xml",
+        "sha256": "52716982528b9d7d179c7017a726736870449be5efda17e1c5ef2f76cc8ce26f",
+        "bytes": 336230
+      },
+      {
+        "artifact_path": "evidence/laravel-full-final.log",
+        "sha256": "27499b1a5004f464ae38430185862a2d7226df7ad42998bc405da93c1919f176",
+        "bytes": 18181
+      },
+      {
+        "artifact_path": "evidence/laravel-full-final-summary.json",
+        "sha256": "568e0bf2af48dbd5d8e5dbeef0f06188d905c239316237c8dc27df501a58ef71",
+        "bytes": 4111
+      },
+      {
+        "artifact_path": "evidence/postgres-composite.xml",
+        "sha256": "eb2effd933ce59b7738cbe7ca57dbd18b280e87fb12b73008f11cbcdd305b7b3",
+        "bytes": 124654
+      },
+      {
+        "artifact_path": "evidence/postgres-composite.log",
+        "sha256": "d27f3641538d890c0047e2e1d4ed0f967861e8aa6ea4b59fb1d720f12761f0dc",
+        "bytes": 10310
+      },
+      {
+        "artifact_path": "evidence/postgres-composite-suite.json",
+        "sha256": "f82bd308f60f21bdcd83d70e52dc2912df1597a3bae83de6f731ae4b00dc5bad",
+        "bytes": 1614
+      },
+      {
+        "artifact_path": "evidence/postgres-security.xml",
+        "sha256": "132fe5d593e876e8376346101694888f1faa2f01dc8784a5ddf5adc5e633437d",
+        "bytes": 8490
+      },
+      {
+        "artifact_path": "evidence/postgres-security.log",
+        "sha256": "8e26160c74e17b1fe3e5aabc25fc21a9c8c4eabaf1df315dd7e3fb14d09f0302",
+        "bytes": 323
+      },
+      {
+        "artifact_path": "evidence/postgres-security-migration.log",
+        "sha256": "d71cd2ba726e2fcb607a696fdc15f773739f654fdef9141a91856b182b2c2870",
+        "bytes": 6323
+      },
+      {
+        "artifact_path": "evidence/postgres-final-summary.json",
+        "sha256": "b198c9315e00c40bca76abbcd20388b00b7037d4043c3956f50fea6b7c3be6cc",
+        "bytes": 379
+      },
+      {
+        "artifact_path": "evidence/flutter-owner-c-composed-final.log",
+        "sha256": "69b8e800762ad6ea47cdb2f0c0c328a6fa76c25995aa54bc9fb0c233b0bb2815",
+        "bytes": 90052
+      },
+      {
+        "artifact_path": "evidence/flutter-owner-c-composed-final-result.json",
+        "sha256": "bf08495589e9e7ce435308bdf9737d5ee67553c250b613c76bb53d87132a5fc3",
+        "bytes": 117
+      },
+      {
+        "artifact_path": "evidence/flutter-owner-c-composed-manifest.json",
+        "sha256": "0c0c5ff2a090e42d5434f8d8df602bf6c1cc7e787333f40259632b247de90718",
+        "bytes": 4003
+      },
+      {
+        "artifact_path": "evidence/flutter-owner-c-analysis-composed-final.log",
+        "sha256": "3ad1ca864803c53556e46e1ee8c8c8879839b620ead9a67215063bd154ca1517",
+        "bytes": 97
+      },
+      {
+        "artifact_path": "evidence/website-node.log",
+        "sha256": "5146f3044b8e3a44e367bb822e3b02f8ad4f0e389563de6cb67506f0c7198b7d",
+        "bytes": 10777
+      },
+      {
+        "artifact_path": "evidence/browser-summary.json",
+        "sha256": "5c8f339578c403716822892fab10ca433ff23f6610f5ee7243ccdfec6e8341d9",
+        "bytes": 1379
+      },
+      {
+        "artifact_path": "evidence/scope-proof.json",
+        "sha256": "73d5cbf7dda3e03f71b8de5ccc768057c78311edd9f62aa6651e2411f8052d9d",
+        "bytes": 1099
+      },
+      {
+        "artifact_path": "runtime/php-toolchain.json",
+        "sha256": "0bc1a348f8ec3d6d27367e6d8c17e48f932f25761e42d8ee9767120122af0853",
+        "bytes": 1119
+      },
+      {
+        "artifact_path": "runtime/flutter-dependency-resolution.json",
+        "sha256": "0f85eaccbfbf9f298c7e48d1470b4f577cb9ac2368a7082e6eb55b7a3ca04e19",
+        "bytes": 510
+      },
+      {
+        "artifact_path": "runtime/flutter-local-resolved-pubspec.lock",
+        "sha256": "54dd734b2cf88011d65cfcade9acb789b420b58b8794615d85de1bd5ce43ecec",
+        "bytes": 30731
+      },
+      {
+        "artifact_path": "runtime/chromium-toolchain.json",
+        "sha256": "dbb6696d56c6d3d24dfdacb99e42830679d6c9b375d86bc6b07ddb0da8fabee1",
+        "bytes": 259
+      },
+      {
+        "artifact_path": "runtime/moderation-memory-bounded.json",
+        "sha256": "f6529c9da630b2c5cd59ae5617902a981e21b517c6441cdd29fcac6ea0186325",
+        "bytes": 144
+      },
+      {
+        "artifact_path": "evidence/browser-acceptance/browser-results.json",
+        "sha256": "c1d1d0a3896122011e32ebf99bc8e91fe4a141f9e437838435bb54198a694668",
+        "bytes": 5424
+      },
+      {
+        "artifact_path": "evidence/browser-live-bindings/route-results.json",
+        "sha256": "f4b0d7a57558040e3901bcea355052c690caa4701f44fdf25e25af4f1b5c4805",
+        "bytes": 3934
+      },
+      {
+        "artifact_path": "evidence/browser-listing-address/results.json",
+        "sha256": "9a2174b060db59e067903a3948e44633476726c2bb593166e079d02bb6f51a54",
+        "bytes": 1072
+      },
+      {
+        "artifact_path": "evidence/browser-website-ux/ux-results.json",
+        "sha256": "7b413a43e1d51cd42bfc023c9a9d919dbd65a91672c6719ac104deda39fe4407",
+        "bytes": 865
+      }
+    ]
+  }
+}

@@ -1,0 +1,557 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "timezone": "Asia/Aden",
+  "source": {
+    "integration_base": "c7900581d571ff7d72b99b481eae2afc3822b989",
+    "owner_six_review_pr": 251,
+    "owner_six_code_commit": "d26752b36aa96e221a1817c403ac095b2a7d9f9b",
+    "owner_six_code_tree": "d1279bef6aac7471fa031507b599ac9b77068a6f",
+    "owner_backend_commit": "e936e48840cf6c27a8299a530eea5c0b52a254e0",
+    "work_import_commit": "d49ba8c8611b3319602ce158b1bf5726aa874c07",
+    "work_source_commit": "1df1d7044523e527ee0326aef87db65e6439c2a0",
+    "owner_runtime_trees": {
+      "mobile_app": "6cc6557ba04f602ef4fc09985e984af45bd629ff",
+      "backend-api-runtime": "c20c0b835cdf235ff866db62936adeaafc78ac00",
+      "web/aqer-yemen": "3b9ed1cba6ce217ea700015fb5ad705602e5659e"
+    },
+    "tested_source_note": "The final PHP run combined the owner-six runtime with the separate disabled moderation candidate, now published at composed_candidate_code_commit based directly on owner_six_code_commit. The owner-six PR alone does not contain the candidate. File SHA256 values bind the candidate runtime and tests to the measured source.",
+    "composed_candidate_code_commit": "4836c09600be98414db288f6a01a2989a09496b6",
+    "composed_candidate_code_tree": "adda2d81343b892bbcaa0b44400836fc08493fc6"
+  },
+  "runtime_versions": {
+    "php": "8.4.27",
+    "phpunit": "12.5.33",
+    "laravel": "13.30.0",
+    "composer": "2.11.4",
+    "postgresql": "17.12",
+    "postgis": "3.5.2",
+    "flutter": "3.38.10",
+    "flutter_revision": "c6f67dede3d4aa1aa7a69dd56a3494a5cde6cc80",
+    "dart": "3.10.9",
+    "node": "24.22.3",
+    "chromium": "151.0.7922.34"
+  },
+  "usage": {
+    "paths": "Repository-relative cwd and files. Replace angle-bracket placeholders with local paths before execution. argv arrays are passed directly to a process runner, not concatenated into a shell string. Glob expansion is explicit where noted.",
+    "evidence_dir": "Use an absolute local EVIDENCE_DIR when resolving placeholders; no host-specific path is required by this manifest.",
+    "network": "Tests use synthetic data and local services. No cloud database, deployment, provider action or production fixture is required.",
+    "candidate": "For the combined 833-test result use the composed_candidate_code_commit, based on owner_six_code_commit. A checkout of the owner-six PR alone has a smaller suite."
+  },
+  "prerequisites": {
+    "backend": [
+      "PHP 8.4 with pdo_sqlite, pdo_pgsql, mbstring, intl, curl, fileinfo, gd, zip and required Composer extensions.",
+      "Install the existing composer.lock without dependency updates; composer check-platform-reqs passed in this run.",
+      "Generate an ephemeral APP_KEY locally; do not print it or load production credentials.",
+      "Use an isolated local test checkout with no cached production configuration."
+    ],
+    "flutter": [
+      "Flutter 3.38.10 / Dart 3.10.9 and a prepared local package configuration.",
+      "This execution used an external local resolution with 29 differences from the tracked lock; hash and evidence reference are recorded in the results file.",
+      "The repository pubspec, lock and generated native files were restored byte-exact. Do not overwrite protected build files to reproduce tests. Prepare dependencies in a disposable checkout and use --no-pub.",
+      "CI=true, BOT=true and FLUTTER_SUPPRESS_ANALYTICS=true suppress interactive/telemetry detection in this local setup."
+    ],
+    "postgres": [
+      "Use a fresh disposable local PostgreSQL 17/PostGIS 3.5 cluster only, bound to loopback; the actual run used 127.0.0.1:55432 and database real_estate_audit.",
+      "Provision the test roles anon and authenticated and PostGIS locally, including the defaults expected by existing migrations.",
+      "Reject non-loopback hosts and non-test database names before any migration command. Clear DB_URL and DATABASE_URL.",
+      "The security group starts with migrate:fresh on this disposable database; never apply that command to an existing database."
+    ],
+    "browser": [
+      "Python 3, the dependencies already used by Work browser scripts, Node 24 and local Chromium.",
+      "Browser scripts use synthetic route interception; their results do not establish live API or real-device acceptance."
+    ]
+  },
+  "environment": {
+    "backend_common": {
+      "APP_ENV": "testing",
+      "DB_URL": "",
+      "DATABASE_URL": "",
+      "APP_KEY": "<fresh-ephemeral-local-key-not-printed>",
+      "BROADCAST_CONNECTION": "null",
+      "CACHE_STORE": "array",
+      "MAIL_MAILER": "array",
+      "QUEUE_CONNECTION": "sync",
+      "SESSION_DRIVER": "array",
+      "PULSE_ENABLED": "false",
+      "TELESCOPE_ENABLED": "false",
+      "NIGHTWATCH_ENABLED": "false",
+      "AQER_WEB_SESSION_ENABLED": "false",
+      "AQER_CONTENT_MODERATION_ENABLED": "false"
+    },
+    "sqlite": {
+      "DB_CONNECTION": "sqlite",
+      "DB_DATABASE": ":memory:"
+    },
+    "postgres": {
+      "DB_CONNECTION": "pgsql",
+      "DB_HOST": "127.0.0.1",
+      "DB_PORT": "55432",
+      "DB_DATABASE": "real_estate_audit",
+      "DB_USERNAME": "<disposable-local-test-role>",
+      "DB_PASSWORD": "<disposable-local-test-password-or-empty>"
+    },
+    "flutter": {
+      "CI": "true",
+      "BOT": "true",
+      "FLUTTER_SUPPRESS_ANALYTICS": "true"
+    }
+  },
+  "suites": {
+    "php_sqlite_full": {
+      "cwd": "backend-api-runtime",
+      "environment": [
+        "backend_common",
+        "sqlite"
+      ],
+      "argv": [
+        "php",
+        "vendor/bin/phpunit",
+        "--colors=never",
+        "--log-junit",
+        "<EVIDENCE_DIR>/laravel-full-final.xml"
+      ],
+      "includes": [
+        "Unit",
+        "Feature"
+      ],
+      "expected": {
+        "tests": 833,
+        "passed": 831,
+        "skipped": 2,
+        "assertions": 14336,
+        "failures": 0,
+        "errors": 0
+      }
+    },
+    "php_owner_c_subset": {
+      "cwd": "backend-api-runtime",
+      "environment": [
+        "backend_common",
+        "sqlite"
+      ],
+      "argv": [
+        "php",
+        "vendor/bin/phpunit",
+        "--colors=never",
+        "tests/Feature/OwnerPackageCApiTest.php"
+      ],
+      "embedded_in": "php_sqlite_full",
+      "expected": {
+        "tests": 18,
+        "assertions": 283
+      }
+    },
+    "php_moderation_subset": {
+      "cwd": "backend-api-runtime",
+      "environment": [
+        "backend_common",
+        "sqlite"
+      ],
+      "argv": [
+        "php",
+        "vendor/bin/phpunit",
+        "--colors=never",
+        "tests/Unit/ContentModerationEngineTest.php",
+        "tests/Unit/ContentModerationServiceTest.php"
+      ],
+      "embedded_in": "php_sqlite_full",
+      "expected": {
+        "tests": 63,
+        "assertions": 111
+      }
+    },
+    "php_postgres_composite": {
+      "cwd": "backend-api-runtime",
+      "environment": [
+        "backend_common",
+        "postgres"
+      ],
+      "argv": [
+        "php",
+        "vendor/bin/phpunit",
+        "--colors=never",
+        "--log-junit",
+        "<EVIDENCE_DIR>/postgres-composite.xml",
+        "tests/Feature/ActiveWaveDiscoveryTest.php",
+        "tests/Feature/Branch2CompletionTest.php",
+        "tests/Feature/Branch2RecoveryTest.php",
+        "tests/Feature/CategoryPropertyFiltersTest.php",
+        "tests/Feature/DiscoverySearchQualityTest.php",
+        "tests/Feature/DohaListingContractsTest.php",
+        "tests/Feature/DohaPerformanceContractTest.php",
+        "tests/Feature/Phase3BuyerDiscoveryFavoritesApiTest.php",
+        "tests/Feature/PropertyIdentityV2Test.php",
+        "tests/Feature/PropertySaiPolicyAcceptanceTest.php",
+        "tests/Feature/SavedSearchPersistenceIntegrityTest.php",
+        "tests/Feature/Stage8RegionsBrokerApiTest.php",
+        "tests/Feature/Stage9ListingReviewApiTest.php",
+        "tests/Feature/UatPerformanceRegressionTest.php",
+        "tests/Feature/UserWorkMediaTest.php",
+        "tests/Feature/Wave01SharedFiltersTest.php",
+        "tests/Feature/Wave1ViewportDiscoveryTest.php",
+        "tests/Feature/Wave3AiAssistantTest.php",
+        "tests/Feature/Wave3MarketplaceApiTest.php",
+        "tests/Feature/Wave3MarketplacePurposeTest.php",
+        "tests/Feature/Wave6EditorDiscoveryTest.php",
+        "tests/Feature/WebCorsTest.php",
+        "tests/Feature/WebSessionContractTest.php",
+        "tests/Feature/WebSessionCorsTest.php",
+        "tests/Feature/OwnerPackageCApiTest.php",
+        "tests/Feature/BrokerExperienceApiTest.php",
+        "tests/Feature/AccountErasureAuthRaceTest.php",
+        "tests/Feature/AccountErasureLaunchTest.php",
+        "tests/Feature/PlatformNotificationHistoryTest.php",
+        "tests/Feature/NotificationPreferenceTest.php",
+        "tests/Feature/PropertySaiAgreementSettlementTest.php",
+        "tests/Feature/SupportReportEvidenceTest.php",
+        "tests/Feature/UnifiedSupportReportsApiTest.php"
+      ],
+      "files": [
+        "tests/Feature/ActiveWaveDiscoveryTest.php",
+        "tests/Feature/Branch2CompletionTest.php",
+        "tests/Feature/Branch2RecoveryTest.php",
+        "tests/Feature/CategoryPropertyFiltersTest.php",
+        "tests/Feature/DiscoverySearchQualityTest.php",
+        "tests/Feature/DohaListingContractsTest.php",
+        "tests/Feature/DohaPerformanceContractTest.php",
+        "tests/Feature/Phase3BuyerDiscoveryFavoritesApiTest.php",
+        "tests/Feature/PropertyIdentityV2Test.php",
+        "tests/Feature/PropertySaiPolicyAcceptanceTest.php",
+        "tests/Feature/SavedSearchPersistenceIntegrityTest.php",
+        "tests/Feature/Stage8RegionsBrokerApiTest.php",
+        "tests/Feature/Stage9ListingReviewApiTest.php",
+        "tests/Feature/UatPerformanceRegressionTest.php",
+        "tests/Feature/UserWorkMediaTest.php",
+        "tests/Feature/Wave01SharedFiltersTest.php",
+        "tests/Feature/Wave1ViewportDiscoveryTest.php",
+        "tests/Feature/Wave3AiAssistantTest.php",
+        "tests/Feature/Wave3MarketplaceApiTest.php",
+        "tests/Feature/Wave3MarketplacePurposeTest.php",
+        "tests/Feature/Wave6EditorDiscoveryTest.php",
+        "tests/Feature/WebCorsTest.php",
+        "tests/Feature/WebSessionContractTest.php",
+        "tests/Feature/WebSessionCorsTest.php",
+        "tests/Feature/OwnerPackageCApiTest.php",
+        "tests/Feature/BrokerExperienceApiTest.php",
+        "tests/Feature/AccountErasureAuthRaceTest.php",
+        "tests/Feature/AccountErasureLaunchTest.php",
+        "tests/Feature/PlatformNotificationHistoryTest.php",
+        "tests/Feature/NotificationPreferenceTest.php",
+        "tests/Feature/PropertySaiAgreementSettlementTest.php",
+        "tests/Feature/SupportReportEvidenceTest.php",
+        "tests/Feature/UnifiedSupportReportsApiTest.php"
+      ],
+      "expected": {
+        "tests": 318,
+        "passed": 318,
+        "assertions": 6272,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      "overlap": "Re-executes selected Feature cases from the full SQLite suite on PostgreSQL; not additional unique cases."
+    },
+    "php_postgres_security": {
+      "cwd": "backend-api-runtime",
+      "environment": [
+        "backend_common",
+        "postgres"
+      ],
+      "precondition": "Only after validating a fresh disposable local cluster.",
+      "prepare_argv": [
+        "php",
+        "artisan",
+        "migrate:fresh",
+        "--force",
+        "--no-interaction"
+      ],
+      "argv": [
+        "php",
+        "vendor/bin/phpunit",
+        "--colors=never",
+        "--log-junit",
+        "<EVIDENCE_DIR>/postgres-security.xml",
+        "tests/Postgres"
+      ],
+      "expected": {
+        "tests": 16,
+        "passed": 16,
+        "assertions": 390,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      }
+    },
+    "flutter_composed": {
+      "cwd": "mobile_app",
+      "environment": [
+        "flutter"
+      ],
+      "argv": [
+        "flutter",
+        "test",
+        "--no-pub",
+        "--reporter",
+        "expanded",
+        "test/actor_overlay_session_test.dart",
+        "test/adaptive_image_quality_test.dart",
+        "test/api_retry_after_test.dart",
+        "test/category_listing_facts_test.dart",
+        "test/listing_direct_resume_test.dart",
+        "test/listing_photo_check_test.dart",
+        "test/listing_photo_editor_test.dart",
+        "test/listing_validation_errors_test.dart",
+        "test/map_search_layout_1820_test.dart",
+        "test/my_listings_pagination_test.dart",
+        "test/offline_photo_and_draft_test.dart",
+        "test/owner_active_screen_states_test.dart",
+        "test/owner_auth_boundary_test.dart",
+        "test/phase23_draft_network_recovery_test.dart",
+        "test/private_journey_actor_scope_test.dart",
+        "test/private_listing_card_photo_test.dart",
+        "test/private_listing_documents_test.dart",
+        "test/search_scope_lifecycle_1820_test.dart",
+        "test/uat_change_phase1_error_messages_test.dart",
+        "test/user_work_media_test.dart",
+        "test/viewport_media_test.dart",
+        "test/wave2_home_search_test.dart",
+        "test/wave6_product_contract_test.dart",
+        "test/wave6_product_ui_test.dart",
+        "test/smart_search_category_contract_test.dart",
+        "test/wave01_shared_filters_test.dart",
+        "test/wave3_ai_session_test.dart",
+        "test/search_query_wave_test.dart",
+        "test/owner_ux_gallery_filters_test.dart",
+        "test/wave3_ai_design_ui_test.dart",
+        "test/map_dynamic_filters_1430_test.dart",
+        "test/section_property_filters_test.dart",
+        "test/legacy_listing_editor_acceptance_test.dart",
+        "test/owner_c_home_cards_test.dart",
+        "test/owner_c_contracts_test.dart",
+        "test/owner_c_achievements_test.dart",
+        "test/account_erasure_session_test.dart",
+        "test/broker_experience_ui_test.dart",
+        "test/my_listings_layout_20261126_test.dart",
+        "test/platform_dues_payment_test.dart",
+        "test/assisted_search_entry_1820_test.dart",
+        "test/wave3_search_only_1393_test.dart"
+      ],
+      "files": [
+        "test/actor_overlay_session_test.dart",
+        "test/adaptive_image_quality_test.dart",
+        "test/api_retry_after_test.dart",
+        "test/category_listing_facts_test.dart",
+        "test/listing_direct_resume_test.dart",
+        "test/listing_photo_check_test.dart",
+        "test/listing_photo_editor_test.dart",
+        "test/listing_validation_errors_test.dart",
+        "test/map_search_layout_1820_test.dart",
+        "test/my_listings_pagination_test.dart",
+        "test/offline_photo_and_draft_test.dart",
+        "test/owner_active_screen_states_test.dart",
+        "test/owner_auth_boundary_test.dart",
+        "test/phase23_draft_network_recovery_test.dart",
+        "test/private_journey_actor_scope_test.dart",
+        "test/private_listing_card_photo_test.dart",
+        "test/private_listing_documents_test.dart",
+        "test/search_scope_lifecycle_1820_test.dart",
+        "test/uat_change_phase1_error_messages_test.dart",
+        "test/user_work_media_test.dart",
+        "test/viewport_media_test.dart",
+        "test/wave2_home_search_test.dart",
+        "test/wave6_product_contract_test.dart",
+        "test/wave6_product_ui_test.dart",
+        "test/smart_search_category_contract_test.dart",
+        "test/wave01_shared_filters_test.dart",
+        "test/wave3_ai_session_test.dart",
+        "test/search_query_wave_test.dart",
+        "test/owner_ux_gallery_filters_test.dart",
+        "test/wave3_ai_design_ui_test.dart",
+        "test/map_dynamic_filters_1430_test.dart",
+        "test/section_property_filters_test.dart",
+        "test/legacy_listing_editor_acceptance_test.dart",
+        "test/owner_c_home_cards_test.dart",
+        "test/owner_c_contracts_test.dart",
+        "test/owner_c_achievements_test.dart",
+        "test/account_erasure_session_test.dart",
+        "test/broker_experience_ui_test.dart",
+        "test/my_listings_layout_20261126_test.dart",
+        "test/platform_dues_payment_test.dart",
+        "test/assisted_search_entry_1820_test.dart",
+        "test/wave3_search_only_1393_test.dart"
+      ],
+      "expected": {
+        "test_files": 42,
+        "passed": 476,
+        "failed": 0,
+        "exit_code": 0
+      }
+    },
+    "flutter_analysis": {
+      "cwd": "mobile_app",
+      "environment": [
+        "flutter"
+      ],
+      "argv": [
+        "flutter",
+        "analyze",
+        "--no-pub",
+        "lib/features/account/presentation/account_safety_screen.dart",
+        "lib/features/broker/data/broker_repository.dart",
+        "lib/features/broker/domain/broker_achievement_details.dart",
+        "lib/features/broker/presentation/broker_achievement_carousel.dart",
+        "lib/features/broker/presentation/broker_achievement_details_screen.dart",
+        "lib/features/broker/presentation/broker_workspaces.dart",
+        "lib/features/discovery/presentation/home_ai_search_entry.dart",
+        "lib/features/discovery/presentation/home_promotional_carousel.dart",
+        "lib/features/discovery/presentation/marketplace_home_screen.dart",
+        "lib/features/properties/data/my_listings_pages.dart",
+        "lib/features/properties/data/property_repository.dart",
+        "lib/features/properties/domain/property_details.dart",
+        "lib/features/properties/presentation/completed_properties_screen.dart",
+        "lib/features/properties/presentation/my_listings_screen.dart",
+        "lib/router/app_router.dart",
+        "test/account_erasure_session_test.dart",
+        "test/broker_experience_ui_test.dart",
+        "test/my_listings_layout_20261126_test.dart",
+        "test/my_listings_pagination_test.dart",
+        "test/owner_c_achievements_test.dart",
+        "test/owner_c_contracts_test.dart",
+        "test/owner_c_home_cards_test.dart",
+        "test/platform_dues_payment_test.dart",
+        "test/private_listing_card_photo_test.dart",
+        "test/wave3_search_only_1393_test.dart"
+      ],
+      "files": [
+        "lib/features/account/presentation/account_safety_screen.dart",
+        "lib/features/broker/data/broker_repository.dart",
+        "lib/features/broker/domain/broker_achievement_details.dart",
+        "lib/features/broker/presentation/broker_achievement_carousel.dart",
+        "lib/features/broker/presentation/broker_achievement_details_screen.dart",
+        "lib/features/broker/presentation/broker_workspaces.dart",
+        "lib/features/discovery/presentation/home_ai_search_entry.dart",
+        "lib/features/discovery/presentation/home_promotional_carousel.dart",
+        "lib/features/discovery/presentation/marketplace_home_screen.dart",
+        "lib/features/properties/data/my_listings_pages.dart",
+        "lib/features/properties/data/property_repository.dart",
+        "lib/features/properties/domain/property_details.dart",
+        "lib/features/properties/presentation/completed_properties_screen.dart",
+        "lib/features/properties/presentation/my_listings_screen.dart",
+        "lib/router/app_router.dart",
+        "test/account_erasure_session_test.dart",
+        "test/broker_experience_ui_test.dart",
+        "test/my_listings_layout_20261126_test.dart",
+        "test/my_listings_pagination_test.dart",
+        "test/owner_c_achievements_test.dart",
+        "test/owner_c_contracts_test.dart",
+        "test/owner_c_home_cards_test.dart",
+        "test/platform_dues_payment_test.dart",
+        "test/private_listing_card_photo_test.dart",
+        "test/wave3_search_only_1393_test.dart"
+      ],
+      "expected": {
+        "files": 25,
+        "issues": 0
+      }
+    },
+    "website_node": {
+      "cwd": ".",
+      "argv": [
+        "node",
+        "--test",
+        "<expand: web/aqer-yemen/tests/*.test.cjs>"
+      ],
+      "expected": {
+        "tests": 100,
+        "passed": 100,
+        "failed": 0
+      }
+    },
+    "browser_acceptance": {
+      "cwd": ".",
+      "argv": [
+        "python3",
+        "web/aqer-yemen/tests/browser-acceptance.py",
+        "--serve",
+        "--chromium",
+        "<local-chromium>",
+        "--out",
+        "<EVIDENCE_DIR>/browser-acceptance"
+      ],
+      "port": 8765,
+      "expected": {
+        "tests": 46,
+        "passed": 46,
+        "failed": 0,
+        "exit_code": 0
+      }
+    },
+    "browser_live-bindings": {
+      "cwd": ".",
+      "argv": [
+        "python3",
+        "web/aqer-yemen/tests/live-bindings-browser.py",
+        "--chromium",
+        "<local-chromium>",
+        "--out",
+        "<EVIDENCE_DIR>/browser-live-bindings"
+      ],
+      "port": 8774,
+      "expected": {
+        "tests": 33,
+        "passed": 33,
+        "failed": 0,
+        "exit_code": 0
+      }
+    },
+    "browser_listing-address": {
+      "cwd": ".",
+      "argv": [
+        "python3",
+        "web/aqer-yemen/tests/listing-address-browser.py",
+        "--chromium",
+        "<local-chromium>",
+        "--out",
+        "<EVIDENCE_DIR>/browser-listing-address"
+      ],
+      "port": "ephemeral",
+      "expected": {
+        "tests": 8,
+        "passed": 8,
+        "failed": 0,
+        "exit_code": 0
+      }
+    },
+    "browser_website-ux": {
+      "cwd": ".",
+      "argv": [
+        "python3",
+        "web/aqer-yemen/tests/website-ux-browser.py",
+        "--chromium",
+        "<local-chromium>",
+        "--out",
+        "<EVIDENCE_DIR>/browser-website-ux"
+      ],
+      "port": "ephemeral",
+      "expected": {
+        "tests": 13,
+        "passed": 13,
+        "failed": 0,
+        "exit_code": 0
+      }
+    }
+  },
+  "non_suite_measurement": {
+    "cwd": ".",
+    "argv": [
+      "php",
+      "docs/fixtures/content-moderation-puretext-benchmark.php",
+      "--pure-text=<reviewed-PureText-checkout>",
+      "--out=<EVIDENCE_DIR>/puretext-comparison.json"
+    ],
+    "upstream_commit": "b6228b52f54e6245cdcb33c888927fefa8cd6cc5",
+    "upstream_version": "2.2.0",
+    "limitations": "13 intentionally selected synthetic comparison cases and 10 warm scans per dictionary size; not population accuracy, throughput, load or production policy acceptance."
+  }
+}
