@@ -14,7 +14,8 @@ class SmartSearchFilterEditor extends StatefulWidget {
 }
 
 class SmartSearchFilterEditorState extends State<SmartSearchFilterEditor> {
-  static const _numbers = ['min_price', 'max_price', 'min_bedrooms', 'min_bathrooms', 'min_area_m2', 'max_area_m2'];
+  static const _numbers = ['min_price', 'max_price', 'min_bedrooms', 'min_bathrooms', 'min_area_m2', 'max_area_m2',
+    'min_parking_spaces', 'min_street_width', 'min_office_rooms', 'min_floors', 'min_total_units', 'min_shop_openings'];
   late Map<String, dynamic> _values;
   late Map<String, TextEditingController> _text;
   String? _error;
@@ -41,10 +42,19 @@ class SmartSearchFilterEditorState extends State<SmartSearchFilterEditor> {
       if (_numbers.contains(entry.key)) {
         final value = double.tryParse(_digits(text));
         final rooms = const ['min_bedrooms', 'min_bathrooms'].contains(entry.key);
-        if (value == null || !value.isFinite || value < 0 || value > (rooms ? 50 : 1000000000000) || (rooms && value != value.roundToDouble())) {
+        final categoryMaximum = SmartSearchFilters.categoryIntegerMaximums[entry.key];
+        final integer = rooms || categoryMaximum != null;
+        final street = entry.key == 'min_street_width';
+        final minimum = categoryMaximum != null ? 1 : street ? .01 : 0;
+        final maximum = categoryMaximum ?? (street ? 1000 : rooms ? 50 : 1000000000000);
+        if (value == null || !value.isFinite || value < minimum || value > maximum || (integer && value != value.roundToDouble()) ||
+            (street && !RegExp(r'^\d+(?:\.\d{1,2})?$').hasMatch(_digits(text)))) {
+          if (categoryMaximum != null || street) {
+            setState(() => _error = '${SmartSearchFilters.labels[entry.key]}: أدخل قيمة من $minimum إلى $maximum${street ? ' بمنزلتين عشريتين على الأكثر' : ' دون كسور'}.'); return;
+          }
           setState(() => _error = 'أدخل أرقامًا صحيحة للغرف والمساحة والميزانية.'); return;
         }
-        next[entry.key] = rooms ? value.toInt() : value;
+        next[entry.key] = integer ? value.toInt() : value;
       } else { next[entry.key] = text; }
     }
     for (final pair in const [('min_price', 'max_price'), ('min_area_m2', 'max_area_m2')]) {
@@ -67,8 +77,7 @@ class SmartSearchFilterEditorState extends State<SmartSearchFilterEditor> {
     });
   }
   bool _applicable(String key) {
-    const mapped = {'min_bedrooms':'bedrooms','min_bathrooms':'bathrooms','min_area_m2':'area_value','max_area_m2':'area_value'};
-    return DynamicPropertySchema.appliesToFilters(mapped[key] ?? key,_values);
+    return DynamicPropertySchema.filters({..._values, key: _values[key] ?? true}).containsKey(key);
   }
   bool _visible(String key) => _applicable(key) && (widget.focus == null || widget.focus == key ||
     (key == 'type' && widget.focus!.startsWith('type:')) ||
@@ -99,7 +108,7 @@ class SmartSearchFilterEditorState extends State<SmartSearchFilterEditor> {
     );
   }
   Widget _boolean(String key, String label) => !_visible(key) ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(top: 12), child: DropdownButtonFormField<bool>(
-    value: _values[key] as bool?, isExpanded: true, isDense: false, itemHeight: null, decoration: InputDecoration(labelText: label),
+    key: ValueKey('filter-$key'), value: _values[key] as bool?, isExpanded: true, isDense: false, itemHeight: null, decoration: InputDecoration(labelText: label),
     items: const [DropdownMenuItem(value: null, child: Text('لا يشترط')), DropdownMenuItem(value: true, child: Text('نعم')), DropdownMenuItem(value: false, child: Text('لا'))],
     onChanged: (value) => setState(() { if (value == null) { _values.remove(key); } else { _values[key] = value; } })));
 
@@ -174,7 +183,13 @@ class SmartSearchFilterEditorState extends State<SmartSearchFilterEditor> {
             if(_text['floor_number']!.text.isNotEmpty && !DynamicPropertySchema.floorOptions.containsKey(_text['floor_number']!.text)) DropdownMenuItem(value:_text['floor_number']!.text,child:Text(_text['floor_number']!.text))],
           onChanged:(v)=>setState(()=>_text['floor_number']!.text=v??''))),
         if (_visible('unit_occupies_entire_floor')) _boolean('unit_occupies_entire_floor', 'الوحدة تشغل الدور كاملًا'),
-        if (_visible('has_elevator')) _boolean('has_elevator', 'مصعد'),
+        if (_visible('has_section_elevator')) _boolean('has_section_elevator', 'مصعد'),
+        for (final key in SmartSearchFilters.categoryIntegerMaximums.keys) _field(key, SmartSearchFilters.labels[key]!),
+        _field('min_street_width', 'عرض الشارع على الأقل (م)'),
+        for (final key in SmartSearchFilters.categoryBooleanFields.where((key) => key != 'has_section_elevator'))
+          _boolean(key, SmartSearchFilters.labels[key]!),
+        for (final choice in SmartSearchFilters.categoryOptions.entries)
+          _choices(choice.key, SmartSearchFilters.labels[choice.key]!, choice.value),
         if (type == 'land' && _visible('building_facade')) DropdownButtonFormField<String>(value: _values['building_facade'] as String?, isExpanded: true, isDense: false, itemHeight: null, decoration: const InputDecoration(labelText: 'واجهة الأرض'),
           items: [const DropdownMenuItem(value: null, child: Text('كل الواجهات')), for (final entry in SmartSearchFilters.facades.entries) DropdownMenuItem(value: entry.key, child: Text(entry.value))],
           onChanged: (value) => setState(() { if (value == null) { _values.remove('building_facade'); } else { _values['building_facade'] = value; } })),
@@ -201,7 +216,7 @@ class SmartSearchFilterEditorState extends State<SmartSearchFilterEditor> {
         ],
         if (widget.focus == null) ExpansionTile(key: const ValueKey('filter-more'),
           tilePadding: EdgeInsets.zero, title: const Text('المزيد من الخيارات'),
-          initiallyExpanded: const ['min_area_m2','max_area_m2','floor_number','unit_occupies_entire_floor','has_parking','building_facade']
+          initiallyExpanded: const ['min_area_m2','max_area_m2','floor_number','unit_occupies_entire_floor','has_parking','building_facade', ...SmartSearchFilters.categoryFields]
             .any((key) => _values.containsKey(key)), children: advanced) else ...advanced,
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true,
           child: Text(_error!, key: const ValueKey('filter-validation-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)))),

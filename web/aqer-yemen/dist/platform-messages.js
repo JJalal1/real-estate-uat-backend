@@ -1,0 +1,180 @@
+(() => {
+  'use strict';
+
+  const p = window.AqerPlatform, web = window.AqerWeb;
+  const { register, surface, links, rows, row, text, details, button, form, plain, esc, id, list } = p;
+  const auth = window.AqerAuth;
+  const requestIds = new WeakMap();
+  const stableId = (ctx, key) => {
+    let draft = requestIds.get(ctx.root);
+    if (draft?.key !== key) {
+      draft = { key, value: crypto.randomUUID() };
+      requestIds.set(ctx.root,draft);
+    }
+    return draft.value;
+  };
+  function lines(data) {
+    const items = list(data,['messages','items']);
+    if (!items.length) return web.notice('لا توجد رسائل بعد.');
+    return `<ol class="platform-messages">${items.map(message => {
+      const mine = message.mine === true || Number(message.sender_user_id ?? message.actor_user_id) === auth.accountId();
+      const author = text(message.sender_name,message.actor_name,mine ? 'أنت' : '',
+        message.actor_role === 'assistant' ? 'مساعد الدعم' : 'المحادثة');
+      const attachments = list(message.attachments).map(file => esc(text(file.name,file.original_name,'مرفق'))).join(' · ');
+      return `<li data-mine="${mine}"><strong>${esc(author)}</strong><p>${esc(text(message.body,message.message))}</p>
+        ${attachments ? `<p class="web-meta">${attachments}</p>` : ''}<small>${esc(text(message.created_at))}</small></li>`;
+    }).join('')}</ol>`;
+  }
+
+  register('account-inbox', {
+    title:'رسائل الحساب',parent:'messages',
+    async show(ctx) {
+      const data = await ctx.api('/messages/threads?per_page=30&unified=1');
+      return surface('محادثاتك',rows(list(data,['threads','items']).map(item =>
+        row(text(item.title,item.other_user?.name,item.peer?.name,item.other_user_name,'محادثة'),
+          text(item.last_message?.body,item.last_message_preview,item.last_message_at),
+          id(item.id) ? 'platform/message/' + id(item.id) : ''))) + links(['server-catalog','ابحث عن عقار']));
+    },
+  });
+
+  register('message', {
+    detail:true,title:'المحادثة',parent:'account-inbox',
+    async show(ctx) {
+      const raw = await ctx.api('/messages/threads/' + ctx.id + '?unified=1');
+      const info = raw?.thread ?? raw ?? {};
+      const messages = list(raw?.messages,['items','data']);
+      return surface(text(info.title,info.other_user?.name,info.other_user_name,'المحادثة'),lines(messages)
+        + (info.blocked_by_me || info.blocked_by_other ? web.notice('إرسال الرسائل متوقف في هذه المحادثة.')
+          : form('send-message',p.paragraph('الرسالة','body',2000),'أرسل الرسالة'))
+        + links(['platform/message-profile/' + ctx.id,'ملف طرف المحادثة'],['account-inbox','كل الرسائل'])
+        + '<div class="web-actions">' + button('read-message','علّم المحادثة كمقروءة') + button('reload','تحديث') + '</div>');
+    },
+    async submit(ctx,op,input) {
+      if (op !== 'send-message') return;
+      const body = plain(input,'body');
+      if (!body) throw p.valueError('اكتب الرسالة أولًا.');
+      await ctx.api('/messages/threads/' + ctx.id + '/messages',{
+        method:'POST',body:{body,client_message_id:stableId(ctx,body)},
+      });
+      requestIds.delete(ctx.root);
+      return {reload:true,message:'أُرسلت الرسالة.'};
+    },
+    async action(ctx,op) {
+      if (op !== 'read-message') return;
+      await ctx.api('/messages/threads/' + ctx.id + '/read',{method:'POST',body:{}});
+      return {message:'عُلّمت المحادثة كمقروءة.'};
+    },
+  });
+
+  register('message-profile', {
+    detail:true,title:'الملف العام لطرف المحادثة',parent:'account-inbox',
+    async show(ctx) {
+      const item = await ctx.api('/messages/threads/' + ctx.id + '/profile');
+      return surface(text(item?.name,'الملف العام'),details([['نوع الحساب',item?.account_type],
+        ['المحافظة',item?.governorate],['نبذة',item?.bio]])
+        + links(['platform/message/' + ctx.id,'ارجع للمحادثة'],['account-privacy','الحسابات المحظورة'])
+        + (id(item?.id) ? form('block','<label class="platform-toggle"><input type="checkbox" name="confirm" required> أريد حظر رسائل هذا الحساب</label>',
+          'احظر الرسائل') : ''));
+    },
+    async submit(ctx,op,input) {
+      if (op !== 'block' || !input.has('confirm')) return;
+      const profile = await ctx.api('/messages/threads/' + ctx.id + '/profile');
+      const user = id(profile?.id);
+      if (!user) throw p.valueError('تعذّر تحديد الحساب.');
+      await ctx.api('/users/' + user + '/messaging-block',{method:'PUT',body:{}});
+      return {message:'تم حظر الرسائل من هذا الحساب.'};
+    },
+  });
+
+  register('account-alerts', {
+    title:'إشعارات الحساب',parent:'notifications',
+    async show(ctx) {
+      const data = await ctx.api('/notifications?per_page=25');
+      const alertRows = list(data,['notifications','items']).map(notice => `<div class="web-row"><span>
+        <strong>${esc(text(notice.title,'إشعار'))}</strong><small>${esc(text(notice.body,notice.message,notice.created_at))}</small></span>
+        ${!notice.read_at && id(notice.id) ? button('read/' + id(notice.id),'علّم كمقروء') : ''}</div>`);
+      return surface('الإشعارات من الخادم', '<div class="web-actions">' + button('read-all','علّم الكل كمقروء') + '</div>'
+        + rows(alertRows) + links(['notification-preferences','تفضيلات الإشعارات']));
+    },
+    async action(ctx,op) {
+      const alert = /^read\/([1-9]\d{0,11})$/.exec(op)?.[1];
+      if (!alert && op !== 'read-all') return;
+      await ctx.api('/notifications/' + (alert ? alert + '/read' : 'read-all'),{method:'POST',body:{}});
+      return {reload:true,message:'حُدّثت حالة القراءة.'};
+    },
+  });
+
+  const attachmentField = '<label>مرفق اختياري<input type="file" name="attachment" accept="image/jpeg,image/png,image/webp,application/pdf"></label>';
+  function caseForm(ctx, fields, first) {
+    const body = plain(fields,'body'), attachment = fields.get('attachment');
+    const size = attachment?.size || 0;
+    if (!size && body.length < 2) throw p.valueError('اكتب وصف المشكلة أو أرفق ملفًا.');
+    if (size > 10 * 1024 * 1024 || (size && !/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(attachment.type))) {
+      throw p.valueError('المرفق المقبول صورة أو PDF بحجم يصل إلى ١٠ ميغابايت.');
+    }
+    const pair = new FormData();
+    if (body) pair.append('body',body);
+    if (size) pair.append('attachment',attachment);
+    pair.append('client_key',stableId(ctx,JSON.stringify([body,attachment?.name,size,attachment?.lastModified])));
+    if (first) pair.append('channel','assistant');
+    return pair;
+  }
+
+  register('help-cases', {
+    title:'طلباتي لدى الدعم',parent:'support',
+    async show(ctx) {
+      const data = await ctx.api('/support/cases/mine?per_page=25');
+      return surface('طلباتك ومحادثات المساعدة',links(['help-assistant','محادثة جديدة','primary'])
+        + rows(list(data,['cases','items']).map(item => row(text(item.title,item.reference,'طلب دعم'),
+          text(item.last_message_preview,item.status,item.created_at),id(item.id) ? 'platform/help-case/' + id(item.id) : ''))));
+    },
+  });
+
+  register('help-assistant', {
+    title:'مساعد الدعم',parent:'support',
+    async show(ctx) {
+      const faq = await ctx.api('/support/help').catch(() => []);
+      const triggers = rows(list(faq,['questions','items']).map(item => row(text(item.question,item.title),text(item.answer,item.body))));
+      return surface('كيف نساعدك؟',form('new-help',p.paragraph('وصف المشكلة','body',5000).replace(' required','') + attachmentField,
+        'ابدأ مع المساعد','تستطيع طلب التحويل لموظف عندما يعرض المساعد هذا الخيار.') + links(['help-cases','طلباتي']))
+        + (list(faq,['questions','items']).length ? surface('الأسئلة الشائعة',triggers) : '');
+    },
+    async submit(ctx,op,input) {
+      if (op !== 'new-help') return;
+      const data = await ctx.api('/support/interactions',{method:'POST',body:caseForm(ctx,input,true)});
+      const caseId = id(data?.case?.id ?? data?.case_id ?? data?.id);
+      if (!caseId) throw p.valueError('تحقق من الطلبات لدى الدعم قبل إعادة الإرسال.');
+      return {route:'platform/help-case/' + caseId};
+    },
+  });
+
+  register('help-case', {
+    detail:true,title:'محادثة الدعم',parent:'help-cases',
+    async show(ctx) {
+      const raw = await ctx.api('/support/cases/' + ctx.id);
+      const item = raw?.case ?? raw ?? {};
+      const messages = list(raw?.messages ?? item.messages,['items']);
+      const offer = [...messages].reverse().find(m => (m.handoff_offer === true || m.handoff_offer?.status === 'pending'
+        || m.kind === 'handoff_offer' || m.message_kind === 'handoff_offer') && id(m.id));
+      return surface(text(item.title,'محادثة الدعم'),details([['رقم الطلب',item.reference],['الحالة',item.status]])
+        + lines(messages) + (offer ? '<div class="web-actions">' + button('handoff/' + id(offer.id),'التحويل إلى موظف','primary')
+          + button('continue/' + id(offer.id),'المتابعة مع المساعد') + '</div>' : '')
+        + (!['closed','resolved'].includes(item.status) ? form('support-reply',p.paragraph('رسالتك','body',5000).replace(' required','') + attachmentField,'أرسل للدعم') : '')
+        + links(['help-cases','طلباتي']) + '<div class="web-actions">' + button('reload','تحديث المحادثة') + '</div>');
+    },
+    async submit(ctx,op,input) {
+      if (op !== 'support-reply') return;
+      await ctx.api('/support/cases/' + ctx.id + '/messages',{method:'POST',body:caseForm(ctx,input,false)});
+      requestIds.delete(ctx.root);
+      return {reload:true,message:'أُرسلت الرسالة إلى الدعم.'};
+    },
+    async action(ctx,op) {
+      const match = /^(handoff|continue)\/([1-9]\d{0,11})$/.exec(op);
+      if (!match) return;
+      await ctx.api('/support/cases/' + ctx.id + '/handoff',{
+        method:'POST',body:{offer_message_id:Number(match[2]),accepted:match[1] === 'handoff'},
+      });
+      return {reload:true,message:'حُدّث مسار المحادثة.'};
+    },
+  });
+})();

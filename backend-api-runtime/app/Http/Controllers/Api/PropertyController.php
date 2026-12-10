@@ -664,7 +664,11 @@ class PropertyController extends Controller
         try{$property=DB::transaction(function()use($request,$property,$replaceImages,$user,&$storedPublic,&$storedPrivate,&$oldImages){
             User::query()->lockForUpdate()->findOrFail($user->id);$property=Property::query()->lockForUpdate()->findOrFail($property->id);
             abort_if($property->status === 'archived' || in_array($property->review_status,['submitted','under_review','rejected_blocked','rejected_duplicate'],true),409);
-            $this->prepareFinancialListingInput($request, $property);
+            // A text/facts edit must not reinterpret historical rent data. Only
+            // explicit financial input (or a changed purpose) runs that contract.
+            $financialEdit = $request->hasAny(['price','monthly_rent','rental_term_months','advance_months','rental_conditions','price_display_mode'])
+                || ($request->has('purpose') && (string)$request->input('purpose') !== (string)$property->purpose);
+            if ($financialEdit) $this->prepareFinancialListingInput($request, $property);
             $validated = $request->validate($this->listingRules(true));
             if (!$replaceImages && $property->images()->count() + count($request->file('images', [])) > 12) {
                 throw ValidationException::withMessages(['images'=>['A listing may contain at most 12 images.']]);
@@ -677,7 +681,7 @@ class PropertyController extends Controller
             $validated = app(CategoryListingFeatures::class)->normalizeWrite($validated, $property);
             $this->assertV2ListingCompleteness(array_merge($this->listingState($property), $validated));
             $wasPublished=$property->status==='published';$property->fill($this->listingPayload($validated,true));
-            $this->applyFinancialListingFields($request, $property);
+            if ($financialEdit) $this->applyFinancialListingFields($request, $property);
             app(PropertySaiService::class)->detachInvalidDraftTerm($property);
             $cell=$this->regions->assertListingAllowed($user,(float)$property->latitude,(float)$property->longitude);$property->geo_cell_id=$cell?->id;
             $identity=array_merge(['purpose'=>$property->purpose,'type'=>$property->type,'latitude'=>$property->latitude,'longitude'=>$property->longitude,'area_m2'=>$property->area_m2,'bedrooms'=>$property->bedrooms,'bathrooms'=>$property->bathrooms,'address'=>$property->address],$validated);
@@ -811,8 +815,10 @@ class PropertyController extends Controller
             return;
         }
         $purpose=(string)$property->purpose;
+        // update() calls this only for explicit financial input. A stored
+        // duration/advance alone never supplies an unknown monthly basis.
         $hasRentFinance=$request->hasAny(['monthly_rent','rental_term_months','advance_months'])
-            || $property->monthly_rent!==null || $property->rental_term_months!==null || $property->advance_months!==null;
+            || $property->monthly_rent!==null;
         if($purpose==='rent' && $hasRentFinance){
             $monthly=(float)$request->input('monthly_rent',$property->monthly_rent);
             $term=(int)$request->input('rental_term_months',$property->rental_term_months);
@@ -934,10 +940,26 @@ class PropertyController extends Controller
         $type = (string) ($validated['type'] ?? $existing?->type ?? '');
         $version = (int) ($validated['listing_input_version'] ?? $existing?->listing_input_version ?? 1);
         if ($version >= 8) {
-            $checked = app(\App\Services\DynamicPropertySchema::class)->validateApartmentFloor($validated + ['type'=>$type]);
-            if (isset($checked['floor_number'])) $validated['floor_number'] = $checked['floor_number'];
+            $schema = app(\App\Services\DynamicPropertySchema::class);
+            $storedFloor = (string) ($existing?->floor_number ?? '');
+            $normalizedStoredFloor = $schema->normalizeFloor($storedFloor);
+            $unchangedLegacyFloor = $partial && $existing?->exists === true
+                && $existing->type === 'apartment' && $type === 'apartment'
+                && $storedFloor !== '' && isset($validated['floor_number'])
+                && $schema->normalizeFloor((string)$validated['floor_number']) === $normalizedStoredFloor
+                && !in_array($normalizedStoredFloor, array_column($schema->definition()['apartment_floors'], 'value'), true);
+            if ($unchangedLegacyFloor) {
+                // The update route already authorized this exact listing. Keep
+                // its stored identity, even when the current editor sends v9.
+                $validated['floor_number'] = $storedFloor;
+            } else {
+                $checked = $schema->validateApartmentFloor($validated + ['type'=>$type]);
+                if (isset($checked['floor_number'])) $validated['floor_number'] = $checked['floor_number'];
+            }
         }
-        if ($partial && $existing && $version >= 6) {
+        // Every existing editor version needs its saved identity on a partial
+        // edit; a missing type must not clear unit fields or downgrade to v1.
+        if ($partial && $existing) {
             $state = $this->listingState($existing);
             foreach (['listing_input_version','type','building_reference','unit_number','floor_number','land_boundary_geojson'] as $key) {
                 if (! array_key_exists($key, $validated)) $validated[$key] = $state[$key];
@@ -1044,6 +1066,9 @@ class PropertyController extends Controller
     private function assertV2ListingCompleteness(array $listing): void
     {
         if ((int) ($listing['listing_input_version'] ?? 1) >= 8) {
+            // A retained legacy floor is intrinsically the whole floor; the
+            // current apartment-only flag must not require a fictional unit.
+            if (($listing['type'] ?? '') === 'floor') $listing['unit_occupies_entire_floor'] = true;
             $errors=[];
             foreach (array_merge(['address','price'],app(\App\Services\DynamicPropertySchema::class)->required($listing)) as $key) {
                 $value=$listing[$key] ?? null;
@@ -1391,6 +1416,7 @@ class PropertyController extends Controller
         }
 
         if ($isOwner) {
+            $data['listing_input_version'] = (int) ($property->listing_input_version ?? 1);
             $data['contact_phone'] = $property->contact_phone;
             $data['contact_whatsapp'] = $property->contact_whatsapp;
             $data['review_status'] = $property->review_status;

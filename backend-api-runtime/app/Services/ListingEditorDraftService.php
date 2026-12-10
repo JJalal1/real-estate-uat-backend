@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /** Partial account checkpoints; only the normal Property workflow can submit them. */
 class ListingEditorDraftService
@@ -53,8 +54,12 @@ class ListingEditorDraftService
         ],409));
     }
 
-    public function clean(array $payload): array
+    /** The caller must authorize the linked listing before passing it here. */
+    public function clean(array $payload, ?Property $property = null): array
     {
+        if (($payload['type'] ?? null) === 'floor' && ($property?->exists !== true || $property->type !== 'floor')) {
+            throw ValidationException::withMessages(['payload.type'=>['نوع الدور محفوظ للإعلان القديم المرتبط فقط.']]);
+        }
         $allowed = ['sai_policy_version','sai_choice_confirmed','sai_choice_basis','draft_kind','entry_method','checkpoint_key','media_version','editor_version','sai_amount_type','rental_conditions','unit_occupies_entire_floor','sai_touched','sai_terms_accepted',
             'units_per_floor','same_floor_units','step','purpose','currency','type','area_unit','tenure_type','parking','elevator','facade','ownership_document_type','relationship_type',
             'latitude','longitude','land_boundary','replace_images','price_display_mode','server_property_id','proof_needs_reselection',
@@ -92,8 +97,21 @@ class ListingEditorDraftService
         $schema = app(DynamicPropertySchema::class);
         foreach ($fields as $key=>$_) if (! $schema->applies($aliases[$key] ?? $key,$context)) unset($fields[$key]);
         foreach ($payload as $key=>$_) if (! $schema->applies($aliases[$key] ?? $key,$context)) unset($payload[$key]);
-        $checked = $schema->validateApartmentFloor($fields + ['type'=>$payload['type'] ?? null], 'fields.floor_number');
-        if (isset($checked['floor_number'])) $fields['floor_number'] = $checked['floor_number'];
+        $type = $payload['type'] ?? $property?->type;
+        $storedFloor = (string) ($property?->floor_number ?? '');
+        $normalizedStoredFloor = $schema->normalizeFloor($storedFloor);
+        $unchangedLegacyFloor = $property?->exists === true && $property->type === 'apartment' && $type === 'apartment'
+            && $storedFloor !== '' && isset($fields['floor_number'])
+            && $schema->normalizeFloor($fields['floor_number']) === $normalizedStoredFloor
+            && !in_array($normalizedStoredFloor, array_column($schema->definition()['apartment_floors'], 'value'), true);
+        if ($unchangedLegacyFloor) {
+            // Preserve the stored identity exactly; never borrow an exception
+            // from another listing or allow a newly entered out-of-range floor.
+            $fields['floor_number'] = $storedFloor;
+        } else {
+            $checked = $schema->validateApartmentFloor($fields + ['type'=>$type], 'fields.floor_number');
+            if (isset($checked['floor_number'])) $fields['floor_number'] = $checked['floor_number'];
+        }
         if (($payload['type'] ?? '') === 'shop') {
             if (is_numeric($fields['area'] ?? null)) $fields['area'] = (string)((float)$fields['area'] * ($schema->definition()['area_units_to_sqm'][$payload['area_unit'] ?? 'sqm'] ?? 1));
             $payload['area_unit']='sqm';

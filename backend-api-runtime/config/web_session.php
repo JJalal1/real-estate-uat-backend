@@ -1,0 +1,10 @@
+<?php
+
+use App\Services\WebSessionService;
+
+return [
+    // Review candidate only. Enable after Work/Codex agree the first-party
+    // topology and browser acceptance; this does not support third-party cookies.
+    'enabled' => env('AQER_WEB_SESSION_ENABLED', false),
+    'origins' => WebSessionService::parseOrigins((string) env('AQER_WEB_SESSION_ORIGINS', '')),
+];

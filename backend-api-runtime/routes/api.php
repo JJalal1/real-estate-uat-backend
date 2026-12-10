@@ -51,6 +51,8 @@ Route::get('/health', function () {
 Route::get('/release', [ReleaseController::class, 'show']);
 
 Route::prefix('auth')->group(function () {
+    Route::post('/web-session', [\App\Http\Controllers\Api\WebSessionController::class, 'store'])
+        ->middleware('throttle:12,1')->name('auth.web-session');
     Route::post('/whatsapp/start', [AuthController::class, 'startWhatsApp'])->middleware('throttle:6,1');
     Route::post('/whatsapp/verify', [AuthController::class, 'verifyWhatsApp'])->middleware('throttle:12,1');
     Route::post('/email/start', [AuthController::class, 'startEmail'])->middleware('throttle:6,1');

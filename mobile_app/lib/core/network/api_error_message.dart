@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 
 /// Only a temporary transport/server failure may retain account content.
@@ -7,7 +9,7 @@ bool isTransientApiFailure(Object error) => error is DioException && (
     DioExceptionType.receiveTimeout, DioExceptionType.sendTimeout].contains(error.type) ||
   error.response?.statusCode == 429 || (error.response?.statusCode ?? 0) >= 500);
 
-String friendlyApiError(Object error) {
+String friendlyApiError(Object error, {DateTime? now}) {
   if (error is StateError && error.toString().contains('AUTH_REQUIRED')) {
     return 'يجب تسجيل الدخول أولاً.';
   }
@@ -69,6 +71,13 @@ String friendlyApiError(Object error) {
       return 'بعض البيانات غير صالحة. راجع الحقول وحاول مرة أخرى.';
     }
     if (code == 429) {
+      final seconds = _retryAfterSeconds(error.response, now ?? DateTime.now());
+      if (seconds == 0) {
+        return 'تم إرسال طلبات كثيرة خلال وقت قصير. يمكنك إعادة المحاولة الآن.';
+      }
+      if (seconds != null) {
+        return 'تم إرسال طلبات كثيرة خلال وقت قصير. انتظر $seconds ثانية ثم حاول مرة أخرى.';
+      }
       return 'تم إرسال طلبات كثيرة خلال وقت قصير. حاول مرة أخرى بعد قليل.';
     }
     if (code != null && code >= 500) {
@@ -95,6 +104,21 @@ String friendlyApiError(Object error) {
     return 'تعذر التحقق من اتصال الخادم الآمن.';
   }
   return 'حدثت مشكلة في الاتصال. حاول مرة أخرى.';
+}
+
+int? _retryAfterSeconds(Response<dynamic>? response, DateTime now) {
+  final values = response?.headers['retry-after'];
+  if (values == null || values.length != 1) return null;
+  final raw = values.single.trim();
+  if (RegExp(r'^\d+$').hasMatch(raw)) return int.tryParse(raw);
+  try {
+    final milliseconds = HttpDate.parse(raw).difference(now.toUtc()).inMilliseconds;
+    return milliseconds <= 0 ? 0 : (milliseconds / 1000).ceil();
+  } on FormatException {
+    return null;
+  } on HttpException {
+    return null;
+  }
 }
 
 String? _validationMessage(dynamic data) {

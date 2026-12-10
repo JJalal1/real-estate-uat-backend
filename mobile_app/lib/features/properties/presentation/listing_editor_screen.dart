@@ -9,6 +9,7 @@ import 'package:dio/dio.dart';
 import '../data/listing_account_draft_repository.dart';
 import '../domain/listing_account_draft.dart';
 import '../domain/listing_photo_check.dart';
+import '../domain/listing_validation_error.dart';
 import '../domain/property_schema.dart';
 import 'listing_draft_photo.dart';
 import 'adaptive_property_photo.dart';
@@ -156,6 +157,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   bool _saiServerNeedsUpdate = false;
   bool _saiAccepted = false, _saiTouched = false, _hasRecoveredSai = false;
   bool _wholeFloor = false; // Read-only identity for existing legacy whole-floor listings.
+  String? _pendingWholeFloorType; // Recovery input awaiting the linked owner's details.
   List<Map<String, dynamic>> _rentalConditions = [];
   bool _existingSaiLoaded = false;
   int _saiPolicyRequest = 0;
@@ -182,6 +184,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   bool _accountSaved = false, _accountSyncing = false, _accountConflict = false;
   String? _accountError, _descriptionError;
   String? _stepError, _locationError;
+  List<ListingValidationError> _serverValidation = [];
+  Map<String, String> _validationValues = {};
+  final _validationAnchors = <String, GlobalKey>{};
+  int _categoryRevealGeneration = 0;
   bool _selectingLocation = false;
   late final VoiceCaptureController _descriptionCapture;
   String _descriptionVoiceBase = '';
@@ -204,6 +210,132 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   bool _allowExit = false, _exitDialogOpen = false, _disposed = false, _sessionValid = true, _persistStarting = false;
   bool _previewOpen = false;
   static const _previewNavigation = MethodChannel('real_estate/listing_preview_navigation');
+
+  Map<String, String> _currentValidationValues() {
+    final values = <String, dynamic>{
+      for (final entry in _recoveryFields.entries)
+        ListingValidationError.fieldFor(entry.key): entry.value.text,
+      ..._categoryChoices,
+      'type': _type, 'purpose': _purpose, 'tenure_type': _tenureType,
+      'currency': _currency, 'area_unit': _areaUnit,
+      'has_parking': _parkingChoice, 'has_elevator': _elevatorChoice,
+      'building_facade': _facade, 'address': _composedAddress,
+      'location': [_latitude, _longitude],
+      'land_boundary_geojson': _landBoundaryGeoJson,
+      'units_per_floor': _unitsPerFloor,
+      'rental_conditions': _rentalConditions,
+      'images': [for (final key in _photoKeys) [key, _localPath(key)]],
+      'sai': [_saiAmountType, _saiAmount.text, _saiRate.text,
+        _saiAccepted, _confirmedSaiBasis, _price.text, _monthlyRent.text, _currency],
+    };
+    return {for (final entry in values.entries)
+      entry.key: jsonEncode([_type, _purpose, entry.value])};
+  }
+
+  bool _clearChangedValidation() {
+    if (_serverValidation.isEmpty) return false;
+    final values = _currentValidationValues();
+    final before = _serverValidation.length;
+    _serverValidation.removeWhere((error) =>
+      _validationValues[error.field] != values[error.field]);
+    return before != _serverValidation.length;
+  }
+
+  bool _showServerValidation(Object error) {
+    if (!mounted || _disposed || !_sessionValid) return false;
+    final errors = ListingValidationError.fromError(error);
+    if (errors.isEmpty) return false;
+    errors.sort((a, b) => (a.step ?? 4).compareTo(b.step ?? 4));
+    super.setState(() {
+      _serverValidation = errors;
+      _validationValues = _currentValidationValues();
+      _stepError = null;
+    });
+    _revealValidation(errors.first);
+    return true;
+  }
+
+  String get _validationView => '$_step:${_completionOnly ? 'completion' : 'full'}';
+
+  void _revealValidation(ListingValidationError error) {
+    if (!_sessionValid) return;
+    FocusScope.of(context).unfocus();
+    super.setState(() {
+      if (error.step != null) {
+        _completionOnly = false;
+        _step = error.step!;
+      }
+      if (CategoryPropertyFacts.keys.contains(error.field)) _categoryRevealGeneration++;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_sessionValid) return;
+      final target = _validationAnchors['$_validationView:${error.field}']?.currentContext;
+      if (target != null) {
+        unawaited(Scrollable.ensureVisible(target,
+          alignment: .1, duration: AppMotion.fast));
+      } else if (_editorScroll.hasClients) {
+        _editorScroll.jumpTo(0);
+      }
+    });
+  }
+
+  Widget _validationSummary() => Padding(
+    key: const ValueKey('listing-server-validation'),
+    padding: const EdgeInsets.only(bottom: AppSpacing.s16),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Semantics(liveRegion: true, child: Text('راجع الحقول المحددة؛ مدخلاتك وصورك باقية.',
+        style: TextStyle(color: Theme.of(context).colorScheme.error))),
+      for (final field in _serverValidation.map((error) => error.field).toSet())
+        TextButton(
+          key: ValueKey('listing-server-jump-$field'),
+          onPressed: _busy ? null : () => _revealValidation(
+            _serverValidation.firstWhere((error) => error.field == field)),
+          child: Align(alignment: AlignmentDirectional.centerStart,
+            child: Text(_serverValidation.where((error) => error.field == field)
+              .map((error) => '${error.label}: ${error.messages.join(' ')}').join('\n')))),
+    ]),
+  );
+
+  Widget _validationField(String field, Widget child) {
+    final messages = _serverValidation.where((error) => error.field == field)
+      .expand((error) => error.messages.map((message) =>
+        error.index == null ? message : '${error.label}: $message')).toSet();
+    return KeyedSubtree(
+      key: _validationAnchors.putIfAbsent('$_validationView:$field', GlobalKey.new),
+      // Keep the control mounted when its message clears, including its
+      // focus/keyboard and selection while the user corrects the value.
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [child, if (messages.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6),
+          child: Semantics(liveRegion: true, child: Text(messages.join('\n'),
+            key: ValueKey('listing-server-error-$field'),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.error))))]),
+    );
+  }
+
+  Widget _editorTextField({Key? key, TextEditingController? controller,
+    String? label, String? hint, String? helperText,
+    TextInputType? keyboardType, List<TextInputFormatter>? inputFormatters,
+    ValueChanged<String>? onChanged, bool enabled = true, int maxLines = 1}) {
+    final child = AppTextField(key: key, controller: controller, label: label,
+      hint: hint, helperText: helperText, keyboardType: keyboardType,
+      inputFormatters: inputFormatters, onChanged: onChanged,
+      enabled: enabled, maxLines: maxLines);
+    for (final entry in _recoveryFields.entries) {
+      if (identical(entry.value, controller)) {
+        return _validationField(ListingValidationError.fieldFor(entry.key), child);
+      }
+    }
+    return child;
+  }
+
+  Widget _editorSelectField<T>({required String field, Key? key, T? value,
+    required List<DropdownMenuItem<T>> items, required ValueChanged<T?>? onChanged,
+    InputDecoration decoration = const InputDecoration(), bool isExpanded = true}) =>
+      _validationField(field, AppSelectField<T>(key: key, value: value,
+        items: items, onChanged: onChanged, decoration: decoration, isExpanded: isExpanded));
 
   String get _editSignature {
     final data = _serverSnapshot(_recoverySnapshot())..remove('step')..remove('server_property_id')..remove('first_saved_at');
@@ -260,7 +392,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   }
 
   Future<void> _saveAccount(Map<String, dynamic> snapshot, Map<String, String> photos, {bool manual = false}) {
-    if (_localOnly) {
+    if (_localOnly || (_pendingWholeFloorType != null && _ownedIdentitySource == null)) {
       _pendingAccount = null;
       return _accountTail;
     }
@@ -385,6 +517,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       } catch (e) {
         _needsReconcile=true;
         _accountSaved = false; _accountError = friendlyApiError(e);
+        if (mounted && !_disposed && _sessionValid &&
+            _checkpointSignature == jsonEncode(_serverSnapshot(_recoverySnapshot()))) {
+          _showServerValidation(e);
+        }
         final data = e is DioException && e.response?.statusCode == 409 ? e.response?.data : null;
         _accountConflict = data is Map && data['code'] == 'draft_revision_conflict';
       } finally {
@@ -442,10 +578,73 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     if (!_applies('fixed_sai_amount')) _saiAmount.clear();
   }
 
+  // A recovery payload is editable input, not proof of a historical identity.
+  // Only the same owned listing loaded for the current actor can retain it.
+  PropertyDetails? get _ownedIdentitySource {
+    // The actor listener invalidates this editor on account changes. Keep this
+    // snapshot helper free of ref reads: dispose also writes local recovery.
+    if (!_sessionValid || _recoveryUserId == null) return null;
+    final property = _existing;
+    final linkedId = widget.existingProperty?.id ?? widget.accountDraft?.propertyId ?? _recoveredServerId;
+    if (property == null || !property.isOwner || property.id != linkedId ||
+        (_recoveredServerId != null && _recoveredServerId != property.id) ||
+        (widget.accountDraft?.propertyId != null && widget.accountDraft!.propertyId != property.id)) {
+      return null;
+    }
+    return property;
+  }
+
+  String _normalizeFloor(String value) {
+    final text = value.replaceAllMapped(RegExp('[٠-٩]'), (match) => (match[0]!.codeUnitAt(0) - 0x660).toString())
+        .trim().replaceAll('أ', 'ا').replaceAll('إ', 'ا')
+        .replaceFirst(RegExp(r'^(?:الدور|الطابق)\s*'), '');
+    return const {'ارضي':'0','الارضي':'0','الاول':'1','الثاني':'2','الثالث':'3','الرابع':'4',
+      'الخامس':'5','السادس':'6','السابع':'7','الثامن':'8','التاسع':'9','العاشر':'10'}[text] ?? text;
+  }
+
+  String? get _retainedLegacyFloor {
+    final property = _ownedIdentitySource;
+    if (_type != 'apartment' || property == null ||
+        !(property.type == 'apartment' || (property.type == 'floor' && _wholeFloor))) {
+      return null;
+    }
+    final stored = property.floorNumber;
+    if (stored == null || stored.trim().isEmpty) return null;
+    final normalized = _normalizeFloor(stored);
+    if (DynamicPropertySchema.floorOptionsFor('apartment').containsKey(normalized) ||
+        _normalizeFloor(_floorNumber.text) != normalized) {
+      return null;
+    }
+    return stored;
+  }
+
+  String get _floorValue => _retainedLegacyFloor ??
+      (_type == 'apartment' ? _normalizeFloor(_floorNumber.text) : _floorNumber.text.trim());
+  bool get _apartmentFloorValid => _retainedLegacyFloor != null ||
+      DynamicPropertySchema.floorOptionsFor('apartment').containsKey(_normalizeFloor(_floorNumber.text));
+  String get _wireType => _type == 'apartment' && _wholeFloor && _ownedIdentitySource?.type == 'floor'
+      ? 'floor' : _type;
+
+  void _reconcileRecoveredWholeFloor() {
+    final identity = _ownedIdentitySource;
+    if (identity == null && _existing == null && _recoveredServerId != null) {
+      // Keep the original recovery input locally while offline. It cannot
+      // grant a whole-floor identity or be sent until the linked owner loads.
+      _wholeFloor = false;
+      return;
+    }
+    _wholeFloor = (_wholeFloor || _pendingWholeFloorType != null) && _type == 'apartment' &&
+        identity != null && (identity.type == 'floor' ||
+          (identity.type == 'apartment' && identity.unitOccupiesEntireFloor));
+    _pendingWholeFloorType = null;
+  }
+
   Widget _floorSelector() {
-    final value = _floorNumber.text.trim(), options = DynamicPropertySchema.floorOptionsFor(_type);
+    final value = _floorValue, options = {...DynamicPropertySchema.floorOptionsFor(_type)};
+    final legacy = _retainedLegacyFloor;
+    if (legacy != null) options[legacy] = 'الدور ${arabicDigits(legacy)} (محفوظ للإعلان الحالي)';
     final selected = value.isNotEmpty && (options.containsKey(value) || _type != 'apartment') ? value : null;
-    return AppSelectField<String>(key: const ValueKey('listing-floor-select'), value: selected,
+    return _editorSelectField<String>(field: 'floor_number', key: const ValueKey('listing-floor-select'), value: selected,
       isExpanded: true, decoration: InputDecoration(labelText: _type == 'apartment' ? 'الشقة في الدور' : 'الدور',
         errorText: _type == 'apartment' && value.isNotEmpty && !options.containsKey(value) ? 'اختر دورًا من الأرضي إلى السابع.' : null),
       items: [for (final entry in options.entries) DropdownMenuItem(value: entry.key, child: Text(entry.value)),
@@ -509,7 +708,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       if (_unitsPerFloor.length != count || _unitsPerFloor.any((v) => (int.tryParse(v) ?? 0) < 1 || (int.tryParse(v) ?? 0) > 100)) result.add('units_per_floor');
     }
     if (_type == 'shop' && ((_optionalInt(_shopOpenings) ?? 0) < 1 || (_optionalInt(_shopOpenings) ?? 0) > 100)) result.add('shop_openings');
-    if (_type == 'apartment' && !DynamicPropertySchema.floorOptionsFor(_type).containsKey(_floorNumber.text.trim())) result.add('floor_number');
+    if (_type == 'apartment' && !_apartmentFloorValid) result.add('floor_number');
     if (_purpose == 'rent' && _rentalConditionsError() != null) result.add('rental_conditions');
     if (_effectiveImageCount == 0 || _photoKeys.any((key) => !key.startsWith('property-') && !_remotePhotos.containsKey(key))) result.add('photos');
     if (!_isSaiReady) result.add('sai');
@@ -522,11 +721,11 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     final keys = _completionFields;
     final locationMissing = keys.any(const {'latitude','longitude','governorate','address'}.contains);
     Widget text(String key, TextEditingController controller, String label, {bool numeric = false}) =>
-      !keys.contains(key) ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(top: 12), child: AppTextField(
+      !keys.contains(key) ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(top: 12), child: _editorTextField(
         controller: controller, label: label, enabled: !_busy && (!const ['governorate','district','street'].contains(key) || _hasLocation),
         keyboardType: numeric ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text));
     Widget choice(String key, String label, String? value, Map<String,String> options, ValueChanged<String?> change) => !keys.contains(key)
-      ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(top: 12), child: AppSelectField<String>(
+      ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(top: 12), child: _editorSelectField<String>(field: key,
         value: value, isExpanded: true, decoration: InputDecoration(labelText: label),
         items: [for (final e in options.entries) DropdownMenuItem(value: e.key, child: Text(e.value))], onChanged: _busy ? null : change));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -550,22 +749,22 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         if (_applies('unit_number')) text('unit_number',_unitNumber,'رقم الوحدة أو موضعها'),
         if (_applies('area_value')) text('area_value',_area,_areaInputLabel,numeric:true),
         if (_applies('floors_count') && (keys.contains('floors_count') || keys.contains('units_per_floor'))) ..._structureFields(),
-        if (_type == 'shop' && keys.contains('shop_openings')) ...[const SizedBox(height: 12), AppTextField(key: const ValueKey('listing-shop-openings'), controller: _shopOpenings, label: 'عدد الفتحات', keyboardType: TextInputType.number, enabled: !_busy)],
+        if (_type == 'shop' && keys.contains('shop_openings')) ...[const SizedBox(height: 12), _editorTextField(key: const ValueKey('listing-shop-openings'), controller: _shopOpenings, label: 'عدد الفتحات', keyboardType: TextInputType.number, enabled: !_busy)],
         if (_requiresResidential) ...[text('bedrooms',_bedrooms,'غرف النوم',numeric:true),text('bathrooms',_bathrooms,'الحمامات',numeric:true)],
         if (_requiresStructure) choice('has_parking','موقف السيارة',_parkingChoice,const {'yes':'يوجد','no':'لا يوجد'},(v) => setState(() => _parkingChoice = v)),
         if (_supportsFacade) choice('building_facade','واجهة البناء',_facade,propertyFacadeLabels,(v) => setState(() => _facade = v)),
         if (keys.contains('price')) ...[const SizedBox(height: 12), ..._priceFields()],
         if (keys.contains('photos')) ...[const SizedBox(height: 16), _listingPhotos(), const Text('ارفع صورًا حقيقية للعقار.')],
-        if (keys.contains('sai')) ListingSaiSection(purpose:_purpose,policy:_displayedSaiPolicy,rateController:_saiRate,amountController:_saiAmount,
+        if (keys.contains('sai')) _validationField('sai', ListingSaiSection(purpose:_purpose,policy:_displayedSaiPolicy,rateController:_saiRate,amountController:_saiAmount,
           basis:_effectivePrice,amountType:_saiAmountType,accepted:_saiAccepted,error:_saiPolicyError,enabled:!_busy,
           currency: _currency, keepConfiguredShare: _preservesHistoricalSai, choiceConfirmed: _hasConfirmedSaiChoice, onEditHistoricalTerms: _editHistoricalSai,
           onChanged:_confirmSaiChoice,onAcceptanceChanged:(v) => setState(() => _saiAccepted = v),
-          onAmountTypeChanged:_setSaiMode,onRetry:_loadSaiPolicy),
+          onAmountTypeChanged:_setSaiMode,onRetry:_loadSaiPolicy)),
         if (keys.contains('contact_phone')) ...[const SizedBox(height: 12),
-          AppTextField(controller: _phone, label: 'رقم الاتصال', keyboardType: TextInputType.phone, enabled: !_busy, helperText: 'رقم جوال يمني من 9 أرقام'),
-          if (_contactPolicy.error(_whatsapp.text) != null) AppTextField(controller: _whatsapp, label: 'رقم اتصال آخر', keyboardType: TextInputType.phone, enabled: !_busy)],
-        if (keys.contains('rental_conditions')) RentalConditionsEditor(value: _rentalConditions, enabled: !_busy,
-          onChanged: (value) => setState(() => _rentalConditions = value)),
+          _editorTextField(controller: _phone, label: 'رقم الاتصال', keyboardType: TextInputType.phone, enabled: !_busy, helperText: 'رقم جوال يمني من 9 أرقام'),
+          if (_contactPolicy.error(_whatsapp.text) != null) _editorTextField(controller: _whatsapp, label: 'رقم اتصال آخر', keyboardType: TextInputType.phone, enabled: !_busy)],
+        if (keys.contains('rental_conditions')) _validationField('rental_conditions', RentalConditionsEditor(value: _rentalConditions, enabled: !_busy,
+          onChanged: (value) => setState(() => _rentalConditions = value))),
       ],
       const SizedBox(height: 20),
       TextButton(key: const ValueKey('listing-review-completed'), onPressed: _busy ? null : () => _showFullStep(0), child: const Text('مراجعة وتعديل البيانات المكتملة والاختيارية')),
@@ -637,11 +836,12 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     final count = (_optionalInt(_floorsCount) ?? 0).clamp(0, 50).toInt();
     return [
       const SizedBox(height: 12),
-      TextField(key: const ValueKey('listing-floors-count'), controller: _floorsCount,
+      _validationField('floors_count', TextField(key: const ValueKey('listing-floors-count'), controller: _floorsCount,
         decoration: const InputDecoration(labelText: 'عدد الأدوار'), keyboardType: TextInputType.number, enabled: !_busy,
-        onChanged: (_) => setState(() { final next = (_optionalInt(_floorsCount) ?? 0).clamp(0, 50).toInt(); _unitsPerFloor = List.generate(next, (i) => i < _unitsPerFloor.length ? _unitsPerFloor[i] : (_sameFloorUnits && _unitsPerFloor.isNotEmpty ? _unitsPerFloor.first : '')); })),
+        onChanged: (_) => setState(() { final next = (_optionalInt(_floorsCount) ?? 0).clamp(0, 50).toInt(); _unitsPerFloor = List.generate(next, (i) => i < _unitsPerFloor.length ? _unitsPerFloor[i] : (_sameFloorUnits && _unitsPerFloor.isNotEmpty ? _unitsPerFloor.first : '')); }))),
       if (count > 0) CheckboxListTile(contentPadding: EdgeInsets.zero, title: const Text('نفس العدد في كل دور'),
         value: _sameFloorUnits, onChanged: _busy ? null : (value) => setState(() { _sameFloorUnits = value ?? false; if (_sameFloorUnits) _unitsPerFloor = List.filled(count, _unitsPerFloor.isEmpty ? '' : _unitsPerFloor.first); })),
+      _validationField('units_per_floor', const SizedBox.shrink()),
       for (var i = 0; i < (_sameFloorUnits && count > 0 ? 1 : count); i++) Padding(padding: const EdgeInsets.only(bottom: 12),
         child: TextFormField(key: ValueKey('listing-units-${_sameFloorUnits ? 'same' : i}-$_unitsGeneration'),
           initialValue: i < _unitsPerFloor.length ? _unitsPerFloor[i] : '', enabled: !_busy, keyboardType: TextInputType.number,
@@ -668,12 +868,12 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     'entry_method': widget.startWithAssistant ? 'assistant' : 'manual',
     'sai_policy_version': 2, 'sai_choice_confirmed': _hasConfirmedSaiChoice,
     if (_hasConfirmedSaiChoice) 'sai_choice_basis': _confirmedSaiBasis,
-    'media_version':1, 'units_per_floor': _unitsPerFloor, 'same_floor_units': _sameFloorUnits, 'sai_amount_type': _saiAmountType, 'rental_conditions': _rentalConditions, 'unit_occupies_entire_floor': _wholeFloor, 'sai_touched': _saiTouched, 'sai_terms_accepted': _saiAccepted,
+    'media_version':1, 'units_per_floor': _unitsPerFloor, 'same_floor_units': _sameFloorUnits, 'sai_amount_type': _saiAmountType, 'rental_conditions': _rentalConditions, 'unit_occupies_entire_floor': _wholeFloor || _pendingWholeFloorType != null, 'sai_touched': _saiTouched, 'sai_terms_accepted': _saiAccepted,
     'type_confirmed': _typeConfirmed, 'purpose_confirmed': _purposeConfirmed, 'completion_only': _completionOnly, 'completion_reviewing': _reviewingCompleted,
     'draft_key': _draftKey, 'server_revision': _draftRevision, 'image_tokens': _localPhotoKeys, 'image_order': _photoKeys,
     'remote_images':_remotePhotos, 'removed_image_keys':_removedPhotoKeys.toList(), 'photo_states':_photoStates,
     'account_checkpoint_key':_checkpointKey, 'account_checkpoint_signature':_checkpointSignature,
-    'step': _step, 'purpose': _purpose, 'currency': _currency, 'type': _type, 'area_unit': _areaUnit,
+    'step': _step, 'purpose': _purpose, 'currency': _currency, 'type': _pendingWholeFloorType ?? _wireType, 'area_unit': _areaUnit,
     'tenure_type': _tenureType, 'parking': _parkingChoice, 'elevator': _elevatorChoice, 'facade': _facade,
     'location_accuracy_m': _locationAccuracyMetres, 'location_reduced_accuracy': _locationReducedAccuracy,
     'location_method': _locationMethod, 'location_context': _addressContext.toJson(),
@@ -681,7 +881,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     'replace_images': _replaceImages, 'price_display_mode': _priceDisplayMode,
     'server_property_id': _existing?.id ?? _recoveredServerId,
     'fields': {
-      for (final entry in _recoveryFields.entries) entry.key: entry.key == 'description' && (_descriptionCapture.active || _unconfirmedVoiceDescription != null) ? _descriptionVoiceBase : entry.value.text,
+      for (final entry in _recoveryFields.entries) entry.key: entry.key == 'floor_number' ? _floorValue :
+        entry.key == 'description' && (_descriptionCapture.active || _unconfirmedVoiceDescription != null) ? _descriptionVoiceBase : entry.value.text,
       for (final key in CategoryPropertyFacts.choiceKeys) key: _categoryChoices[key] ?? '',
     },
   };
@@ -690,6 +891,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   void setState(VoidCallback fn) { super.setState(() { fn(); _clearHiddenFields(); }); _scheduleRecovery(); }
 
   void _scheduleRecovery() {
+    if (mounted && _clearChangedValidation()) super.setState(() {});
     if (!_recoveryReady || _recoveryFinished || _recoveryUserId == null || _busy || _descriptionCapture.active || !_sessionValid || _disposed) return;
     if (_initialEditSignature!=null && _editSignature==_initialEditSignature && _confirmedEditSignature==null && !_recoverySaved && widget.accountDraft==null) return;
     if (!_autoSaveEligible()) {
@@ -829,6 +1031,13 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     final data = useLocal ? local : widget.accountDraft?.payload;
     if (!mounted) return;
     if (data != null) {
+      final linkedId = widget.existingProperty?.id ?? widget.accountDraft?.propertyId;
+      final payloadId = data['server_property_id'];
+      if ((linkedId != null && payloadId is int && linkedId != payloadId) ||
+          (widget.existingProperty != null && widget.accountDraft?.propertyId != null &&
+           widget.existingProperty!.id != widget.accountDraft!.propertyId)) {
+        throw StateError('المسودة لا تطابق الإعلان المرتبط. أعد فتح نسخته المحفوظة.');
+      }
       _firstSavedAt ??= data['first_saved_at'] as String? ?? data['saved_at'] as String?;
       _offlinePrepared = _offlinePrepared || data['offline_prepared'] == true || _offline;
       _draftSavedExplicitly = _draftSavedExplicitly || !isAutomaticListingRecovery(data) || widget.accountDraft?.propertyId != null;
@@ -858,7 +1067,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       }
       if (_typeLabels.containsKey(data['type'])) _type = data['type'] as String;
       if (data['type'] == 'floor') _type = 'apartment';
-      _wholeFloor = _type == 'apartment' && (widget.existingProperty != null || data['server_property_id'] is int) && (data['type'] == 'floor' || data['unit_occupies_entire_floor'] == true);
+      // The account draft's link is authoritative even when its payload omits
+      // the optional legacy server_property_id. Ownership is checked on resolve.
+      _wholeFloor = _type == 'apartment' && (linkedId != null || data['server_property_id'] is int) && (data['type'] == 'floor' || data['unit_occupies_entire_floor'] == true);
+      _pendingWholeFloorType = _wholeFloor ? (data['type'] == 'floor' ? 'floor' : 'apartment') : null;
       if (propertyAreaUnitLabels.containsKey(data['area_unit'])) _areaUnit = data['area_unit'] as String;
       _tenureType = const ['freehold', 'waqf'].contains(data['tenure_type']) ? data['tenure_type'] as String : null;
       _parkingChoice = const ['yes', 'no'].contains(data['parking']) ? data['parking'] as String : null;
@@ -878,7 +1090,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         else if (_photoStates[key]=='uploading' || _photoStates[key]=='processing') { _photoStates[key]='queued'; }
       }
       final serverId = data['server_property_id'];
-      if (widget.existingProperty == null && serverId is int && serverId > 0) _recoveredServerId = serverId;
+      if (widget.existingProperty == null && serverId is int && serverId > 0) {
+        _recoveredServerId = widget.accountDraft?.propertyId ?? serverId;
+      }
       if (const ['percentage', 'fixed'].contains(data['sai_amount_type'])) {
         _saiAmountType = data['sai_amount_type'] as String;
       } else if (data['sai_touched'] == true && fields is Map && (fields['broker_sai_rate_percent']?.toString().trim().isNotEmpty ?? false)) {
@@ -924,6 +1138,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     }
     if (_recoveredServerId!=null&& !_localOnly) await _resolveRecoveredDraft();
     if (!mounted || !_sessionValid) return;
+    _reconcileRecoveredWholeFloor();
     _clearHiddenFields();
     if (_completionOnly) _completionFields = _missingFields();
     _recoveryReady = true;
@@ -934,16 +1149,19 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
 
   Future<bool> _resolveRecoveredDraft() async {
     if (_recoveredServerId == null || _workingDraft != null) return true;
+    final requestedId = _recoveredServerId!;
+    if (!_entryActorCurrent) return false;
     try {
-      final existing = await ref.read(propertyRepositoryProvider).details(_recoveredServerId!);
-      if (!mounted) return false;
+      final existing = await ref.read(propertyRepositoryProvider).details(requestedId);
+      if (!_entryActorCurrent || requestedId != _recoveredServerId || existing.id != requestedId) return false;
       setState(() {
         _workingDraft = existing;
+        _reconcileRecoveredWholeFloor();
         _loadCategoryFacts(existing.categoryFacts, preserve: _editedCategoryFields);
       });
       await _refreshSai(existing.id);
       return true;
-    } catch (error) { if (mounted) _message(friendlyApiError(error)); return false; }
+    } catch (error) { if (_entryActorCurrent) _message(friendlyApiError(error)); return false; }
   }
 
   PropertyDetails? get _existing => _workingDraft ?? widget.existingProperty;
@@ -1362,7 +1580,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
                     duration: AppMotion.fast,
                     child: KeyedSubtree(
                       key: ValueKey<int>(_step),
-                      child: _buildStep(),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        if (_serverValidation.isNotEmpty) _validationSummary(),
+                        _buildStep(),
+                      ]),
                     ),
                   ),
                 ),
@@ -1395,7 +1616,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           subtitle: 'اختر الغرض والنوع واكتب عنوانًا واضحًا.',
         ),
         const SizedBox(height: AppSpacing.s16),
-        EbrokerSegmentedButton<String>(
+        _validationField('purpose', EbrokerSegmentedButton<String>(
           segments: const [
             ButtonSegment(value: 'sale', label: Text('للبيع')),
             ButtonSegment(value: 'rent', label: Text('للإيجار')),
@@ -1409,9 +1630,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
                     unawaited(_loadSaiPolicy());
                     if (!_requiresSaleTenure) _tenureType = null;
                   }),
-        ),
+        )),
         const SizedBox(height: AppSpacing.s16),
-        GridView(
+        _validationField('type', GridView(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -1458,10 +1679,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
                 ),
               )
               .toList(growable: false),
-        ),
+        )),
         if (_requiresSaleTenure) ...[
           const SizedBox(height: AppSpacing.s16),
-          AppSelectField<String>(
+          _editorSelectField<String>(field: 'tenure_type',
             value: _tenureType,
             decoration: const InputDecoration(labelText: 'نوع الملكية'),
             items: const [
@@ -1473,7 +1694,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           ),
         ],
         const SizedBox(height: AppSpacing.s16),
-        AppTextField(
+        _editorTextField(
           controller: _title,
           label: 'عنوان الإعلان',
           hint: 'مثال: شقة واسعة في حي حدة',
@@ -1490,7 +1711,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     final latitude = _latitude;
     final longitude = _longitude;
     final attribution = _addressContext.attribution.trim();
-    return AppSurface(
+    return _validationField('location', AppSurface(
       key: const ValueKey('listing-location-status'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
@@ -1527,7 +1748,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         if (_locationError != null) Text(_locationError!, style: Theme.of(context).textTheme.bodySmall),
         if (hasLocation && _completionOnly) TextButton(onPressed: () => _showFullStep(1), child: const Text('تصحيح العنوان النصي')),
       ]),
-    );
+    ));
   }
 
   Widget _locationStep() {
@@ -1544,15 +1765,16 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           const LinearProgressIndicator(),
         ],
         const SizedBox(height: AppSpacing.s16),
-        AppTextField(controller: _governorate, label: 'المحافظة', enabled: !_busy && hasLocation),
+        _editorTextField(controller: _governorate, label: 'المحافظة', enabled: !_busy && hasLocation),
         const SizedBox(height: AppSpacing.s12),
-        AppTextField(controller: _city, label: 'المدينة', enabled: !_busy && hasLocation),
+        _editorTextField(controller: _city, label: 'المدينة', enabled: !_busy && hasLocation),
         const SizedBox(height: AppSpacing.s12),
-        AppTextField(controller: _district, label: 'المديرية', enabled: !_busy && hasLocation),
+        _editorTextField(controller: _district, label: 'المديرية', enabled: !_busy && hasLocation),
         const SizedBox(height: AppSpacing.s12),
-        AppTextField(controller: _neighborhood, label: 'الحي', enabled: !_busy && hasLocation),
+        _editorTextField(controller: _neighborhood, label: 'الحي', enabled: !_busy && hasLocation),
         const SizedBox(height: AppSpacing.s12),
-        AppTextField(controller: _street, label: 'الشارع', enabled: !_busy && hasLocation),
+        _editorTextField(controller: _street, label: 'الشارع', enabled: !_busy && hasLocation),
+        _validationField('address', const SizedBox.shrink()),
         if (hasLocation) ...[
           const SizedBox(height: 8),
           TextButton.icon(key: const ValueKey('listing-nearby-landmarks'), onPressed: _busy || _landmarksBusy || _resolvingLocation ? null : _suggestLandmarks,
@@ -1572,7 +1794,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
                 : AppStatusTone.success,
           ),
           const SizedBox(height: AppSpacing.s8),
-          AppButton(
+          _validationField('land_boundary_geojson', AppButton(
             label: _landBoundaryGeoJson == null
                 ? 'رسم حدود الأرض'
                 : 'تعديل حدود الأرض',
@@ -1580,7 +1802,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
             style: AppButtonStyle.tonal,
             onPressed: _busy ? null : _pickLandBoundary,
             expand: true,
-          ),
+          )),
         ],
         const SizedBox(height: 24),
       ],
@@ -1658,7 +1880,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   Widget _categorySpecifications() {
     Widget number(String key, String label, {bool decimal = false}) => Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.s12),
-      child: AppTextField(
+      child: _editorTextField(
         key: ValueKey('listing-category-$key'),
         controller: _categoryNumbers[key],
         label: label,
@@ -1673,7 +1895,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       Map<String, String> options = const {'yes': 'يوجد', 'no': 'لا يوجد'},
     ]) => Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.s12),
-      child: AppSelectField<String>(
+      child: _editorSelectField<String>(field: key,
         key: ValueKey('listing-category-$key'),
         value: _categoryChoices[key] ?? '',
         decoration: InputDecoration(labelText: label),
@@ -1710,13 +1932,16 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       if (_applies('section_elevator')) choice('section_elevator', 'المصعد'),
     ];
     if (fields.isEmpty) return const SizedBox.shrink();
-    return ExpansionTile(
+    return KeyedSubtree(
       key: const ValueKey('listing-category-facts'),
+      child: ExpansionTile(
+      key: ValueKey(_categoryRevealGeneration),
+      initiallyExpanded: _categoryRevealGeneration > 0,
       tilePadding: EdgeInsets.zero,
       expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
       title: const Text('مواصفات البحث (اختياري)'),
       children: fields,
-    );
+    ));
   }
 
   Widget _specificationsStep() {
@@ -1737,20 +1962,20 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           ],
           if (!_wholeFloor) ...[
             const SizedBox(height: 12),
-            AppTextField(controller: _unitNumber,
+            _editorTextField(controller: _unitNumber,
               label: _type == 'shop' ? 'اسم أو رقم المحل أو موضعه' : _isRentalApartment ? 'موضع الشقة داخل الدور (اختياري)' : _type == 'apartment' ? 'رقم الشقة أو موضعها داخل الدور' : 'رقم المكتب أو موضعه',
               hint: _type == 'shop' ? 'مثال: المحل الأمامي بجوار المدخل' : 'مثال: 7 أو شمالية أو أمامية', enabled: !_busy),
           ],
         ],
         const SizedBox(height: AppSpacing.s16),
         if (!_isRentalApartment)
-          _type == 'shop' ? AppTextField(controller: _area, label: 'المساحة بالمتر المربع',
+          _type == 'shop' ? _editorTextField(controller: _area, label: 'المساحة بالمتر المربع',
             keyboardType: const TextInputType.numberWithOptions(decimal: true), enabled: !_busy)
           : LayoutBuilder(builder: (context, constraints) {
-            final area = AppTextField(controller: _area,
+            final area = _editorTextField(controller: _area,
               label: _areaInputLabel,
               keyboardType: const TextInputType.numberWithOptions(decimal: true), enabled: !_busy);
-            final unit = AppSelectField<String>(value: _areaUnit, isExpanded: true,
+            final unit = _editorSelectField<String>(field: 'area_unit', value: _areaUnit, isExpanded: true,
               decoration: const InputDecoration(labelText: 'وحدة المساحة'),
               items: propertyAreaUnitLabels.entries.map((entry) => DropdownMenuItem(value: entry.key,
                 child: Text(entry.value, overflow: TextOverflow.ellipsis))).toList(growable: false),
@@ -1760,13 +1985,13 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
               : Row(children: [Expanded(flex: 2, child: area), const SizedBox(width: 8), Expanded(flex: 3, child: unit)]);
           }),
         if (_applies('floors_count')) ..._structureFields(),
-        if (_type == 'shop') ...[const SizedBox(height: 12), AppTextField(key: const ValueKey('listing-shop-openings'), controller: _shopOpenings, label: 'عدد الفتحات', keyboardType: TextInputType.number, enabled: !_busy)],
+        if (_type == 'shop') ...[const SizedBox(height: 12), _editorTextField(key: const ValueKey('listing-shop-openings'), controller: _shopOpenings, label: 'عدد الفتحات', keyboardType: TextInputType.number, enabled: !_busy)],
         if (_requiresResidential) ...[
           const SizedBox(height: AppSpacing.s12),
           Row(
             children: [
               Expanded(
-                child: AppTextField(
+                child: _editorTextField(
                   controller: _bedrooms,
                   label: 'غرف النوم',
                   hint: 'مثال: 3',
@@ -1776,7 +2001,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
               ),
               const SizedBox(width: AppSpacing.s8),
               Expanded(
-                child: AppTextField(
+                child: _editorTextField(
                   controller: _bathrooms,
                   label: 'الحمامات',
                   hint: 'مثال: 2',
@@ -1789,7 +2014,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         ],
         if (_supportsElevator) ...[
           const SizedBox(height: AppSpacing.s16),
-          AppSelectField<String>(value: _elevatorChoice ?? 'unknown', isExpanded: true,
+          _editorSelectField<String>(field: 'has_elevator', value: _elevatorChoice ?? 'unknown', isExpanded: true,
             decoration: const InputDecoration(labelText: 'المصعد'), items: const [
               DropdownMenuItem(value: 'unknown', child: Text('غير مذكور')),
               DropdownMenuItem(value: 'yes', child: Text('يوجد مصعد')),
@@ -1798,7 +2023,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         ],
         if (_requiresStructure) ...[
           const SizedBox(height: AppSpacing.s16),
-          AppSelectField<String>(
+          _editorSelectField<String>(field: 'has_parking',
             value: _parkingChoice, isExpanded: true,
             decoration: const InputDecoration(labelText: 'موقف سيارة'),
             items: const [
@@ -1810,7 +2035,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
                 : (value) => setState(() => _parkingChoice = value),
           ),
           const SizedBox(height: AppSpacing.s12),
-          AppSelectField<String>(
+          _editorSelectField<String>(field: 'building_facade',
             value: _facade, isExpanded: true,
             decoration: const InputDecoration(labelText: 'واجهة البناء'),
             items: propertyFacadeLabels.entries
@@ -1821,7 +2046,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
                 _busy ? null : (value) => setState(() => _facade = value),
           ),
         ],
-        if (_type == 'land') ...[const SizedBox(height: 12), AppSelectField<String>(value: _facade, isExpanded: true,
+        if (_type == 'land') ...[const SizedBox(height: 12), _editorSelectField<String>(field: 'building_facade', value: _facade, isExpanded: true,
           decoration: const InputDecoration(labelText: 'واجهة الأرض (اختياري)'), items: propertyFacadeLabels.entries.map((entry) => DropdownMenuItem(value: entry.key, child: Text(entry.value))).toList(),
           onChanged: _busy ? null : (value) => setState(() => _facade = value))],
         const SizedBox(height: AppSpacing.s12),
@@ -1831,7 +2056,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         const SizedBox(height: 8),
         const Text('يجب أن تكون الصور حقيقية للعقار المعلن عنه.'),
         const SizedBox(height: 20),
-        AppTextField(controller: _description, label: 'وصف العقار (اختياري)',
+        _editorTextField(controller: _description, label: 'وصف العقار (اختياري)',
           enabled: !_busy && !_descriptionCapture.active, maxLines: 3),
         if (_descriptionCapture.active) InlineVoiceCapture(capture: _descriptionCapture,
           listeningLabel: 'جارٍ إملاء الوصف', onCancel: _cancelDescriptionVoice, onRestart: _restartDescriptionVoice),
@@ -1847,8 +2072,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         if (_descriptionCapture.canRetry) TextButton(onPressed: _busy ? null : () => _dictateDescription(retry: true),
           child: const Text('إعادة محاولة تفريغ الوصف')),
         if (_descriptionError != null) Text(_descriptionError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        if (_purpose == 'rent') RentalConditionsEditor(value: _rentalConditions, enabled: !_busy,
-          onChanged: (value) => setState(() => _rentalConditions = value)),
+        if (_purpose == 'rent') _validationField('rental_conditions', RentalConditionsEditor(value: _rentalConditions, enabled: !_busy,
+          onChanged: (value) => setState(() => _rentalConditions = value))),
       ],
     );
   }
@@ -1874,7 +2099,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     final controller = sale ? _price : _monthlyRent;
     return [
       if (sale) ...[
-        DropdownButtonFormField<String>(
+        _validationField('currency', DropdownButtonFormField<String>(
           key: const ValueKey('listing-sale-currency'),
           value: _currency,
           isExpanded: true,
@@ -1887,10 +2112,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           onChanged: _busy ? null : (value) {
             if (value != null) setState(() => _changeCurrency(value));
           },
-        ),
+        )),
         const SizedBox(height: AppSpacing.s12),
       ],
-      AppTextField(
+      _editorTextField(
         key: const ValueKey('listing-price-input'),
         controller: controller,
         label: sale ? 'المبلغ' : 'الإيجار الشهري ${_currency == 'YER' ? 'بالريال اليمني' : listingCurrencyPhrases[_currency] ?? _currency}',
@@ -1915,7 +2140,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         ),
         const SizedBox(height: AppSpacing.s16),
         ..._priceFields(),
-        ListingSaiSection(purpose: _purpose, policy: _displayedSaiPolicy, rateController: _saiRate,
+        _validationField('sai', ListingSaiSection(purpose: _purpose, policy: _displayedSaiPolicy, rateController: _saiRate,
           amountController: _saiAmount, amountType: _saiAmountType,
           currency: _currency, keepConfiguredShare: _preservesHistoricalSai, choiceConfirmed: _hasConfirmedSaiChoice, onEditHistoricalTerms: _editHistoricalSai,
           onAmountTypeChanged: _setSaiMode,
@@ -1923,9 +2148,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           accepted: _saiAccepted, error: _saiPolicyError, enabled: !_busy,
           onRetry: () => unawaited(_loadSaiPolicy()),
           onChanged: _confirmSaiChoice,
-          onAcceptanceChanged: (value) => setState(() { _saiAccepted = value; _saiTouched = true; })),
+          onAcceptanceChanged: (value) => setState(() { _saiAccepted = value; _saiTouched = true; }))),
         const SizedBox(height: AppSpacing.s12),
-        AppTextField(
+        _editorTextField(
           controller: _phone,
           label: 'رقم الاتصال',
           helperText: 'رقم جوال يمني من 9 أرقام',
@@ -1936,7 +2161,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         ),
         if (_validateContacts && _contactPolicy.error(_phone.text, required: true) != null) Text(_contactPolicy.error(_phone.text, required: true)!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         const SizedBox(height: AppSpacing.s12),
-        AppTextField(
+        _editorTextField(
           controller: _whatsapp,
           label: 'رقم اتصال آخر (اختياري)',
           onChanged: (_) { if (_validateContacts) setState(() {}); },
@@ -1952,7 +2177,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   Widget _listingPhotos() {
     final keys = _photoKeys;
     final height=166+MediaQuery.textScalerOf(context).scale(13)*5;
-    return AppSurface(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return _validationField('images', AppSurface(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('صور الإعلان ($_effectiveImageCount/12)',style:Theme.of(context).textTheme.titleMedium),
       const SizedBox(height:8),
       AppButton(label:_checkingPhotos ? 'جارٍ فحص الصور…' : 'إضافة صور',icon:Icons.add_photo_alternate_outlined,expand:true,style:AppButtonStyle.tonal,onPressed:_busy?null:_pickImages),
@@ -1984,7 +2209,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
             ]));
           })),
       ],
-    ]));
+    ])));
   }
 
   String? _localPath(String key) {
@@ -2119,7 +2344,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         if (_unitNeedsFloor && _floorNumber.text.trim().isEmpty) {
           return 'أدخل رقم الدور.';
         }
-        if (_type == 'apartment' && !DynamicPropertySchema.floorOptionsFor(_type).containsKey(_floorNumber.text.trim())) return 'اختر دورًا من الأرضي إلى السابع.';
+        if (_type == 'apartment' && !_apartmentFloorValid) return 'اختر دورًا من الأرضي إلى السابع.';
       }
       if (_requiresResidential) {
         if ((_optionalInt(_bedrooms) ?? 0) < 1) return 'أدخل عدد غرف النوم.';
@@ -2366,7 +2591,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       title: _title.text.trim(),
       description: _description.text.trim(),
       purpose: _purpose,
-      type: _type,
+      type: _wireType,
       tenureType: _requiresSaleTenure ? _tenureType : null,
       price: _effectivePrice!,
       currency: _currency,
@@ -2394,7 +2619,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       unitNumber: _isUnitType && !_wholeFloor ? _unitNumber.text.trim() : null,
       unitOccupiesEntireFloor: _type == 'apartment' && _wholeFloor,
       floorNumber: _unitNeedsFloor && _floorNumber.text.trim().isNotEmpty
-          ? _floorNumber.text.trim()
+          ? _floorValue
           : null,
       landBoundaryGeoJson: _type == 'land' ? _landBoundaryGeoJson : null,
       latitude: _latitude!,
@@ -2463,7 +2688,11 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       _draftSavedExplicitly = true;
     }
 
-    setState(() => _savingListing = true);
+    setState(() {
+      _savingListing = true;
+      _serverValidation = [];
+      _validationValues = {};
+    });
     _recoveryTimer?.cancel();
     late PropertyDetails draft;
     try {
@@ -2546,6 +2775,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
                 _saiServerNeedsUpdate = true;
               });
             }
+            _showServerValidation(error);
             _message('حُفظ الإعلان كمسودة. ${propertySaiErrorMessage(error)}');
           }
           return;
@@ -2565,7 +2795,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           ref.read(propertyDataRevisionProvider.notifier).state++;
         } catch (error) {
           if (mounted) {
+            if (!_sessionValid) return;
             final message = friendlyApiError(error);
+            _showServerValidation(error);
             setState(() => _stepError = 'حُفظ الإعلان كمسودة، لكن تعذر نشره: $message');
             if (message.contains('السعي')) {
               await _refreshSai(draft.id);
@@ -2589,7 +2821,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       if (mounted) _finish(draft);
     } catch (error) {
       _accountSaved=false;_needsReconcile=true;
-      if (mounted && _sessionValid) setState(() => _stepError = propertySaiErrorMessage(error));
+      if (mounted && _sessionValid && !_showServerValidation(error)) {
+        setState(() => _stepError = propertySaiErrorMessage(error));
+      }
     } finally {
       if (mounted) setState(() => _savingListing = false);
     }
@@ -2888,6 +3122,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   void _applyListingType(String type) {
     if (_type != type) {
       _wholeFloor = false;
+      _pendingWholeFloorType = null;
       if (!ListingPhotoCheck.usesSamePhotoLabels(_type, type)) {
         final photos = _photoKeys;
         if (photos.isNotEmpty) {

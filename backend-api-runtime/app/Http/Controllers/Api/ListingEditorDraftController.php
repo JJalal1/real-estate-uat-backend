@@ -35,7 +35,9 @@ class ListingEditorDraftController extends Controller
     {
         abort_unless(Str::isUuid($key),404);
         $v=$request->validate(['payload'=>['required','array'],'first_saved_at'=>['nullable','date'],'expected_revision'=>['required','integer','min:0'],'property_id'=>['nullable','integer','min:1'],
-            'payload.type'=>['nullable',\Illuminate\Validation\Rule::in(array_keys(app(\App\Services\DynamicPropertySchema::class)->definition()['types']))],
+            // The legacy type is admitted only after authorizing its linked
+            // listing below; clean() rejects it for a new or different listing.
+            'payload.type'=>['nullable',\Illuminate\Validation\Rule::in([...array_keys(app(\App\Services\DynamicPropertySchema::class)->definition()['types']), 'floor'])],
             'payload.currency'=>['sometimes','required','string','regex:/^(?:[A-Z]{3}|YER_NEW)$/D'],
             'payload.purpose'=>['nullable','in:sale,rent'],'payload.step'=>['nullable','integer','between:0,3'],
             'payload.latitude'=>['nullable','numeric','between:-90,90'],'payload.longitude'=>['nullable','numeric','between:-180,180'],
@@ -83,7 +85,7 @@ class ListingEditorDraftController extends Controller
                     $property = Property::query()->findOrFail($draft->property_id);
                     $this->drafts->assertEditable($actor, $property);
                 }
-                $incoming=$this->drafts->clean($v['payload']);
+                $incoming=$this->drafts->clean($v['payload'], $property);
                 if (($draft->payload['draft_kind'] ?? null)==='saved') $incoming['draft_kind']='saved';
                 if (isset($incoming['checkpoint_key']) && ($draft->payload['checkpoint_key'] ?? null)===$incoming['checkpoint_key']) {
                     abort_unless($this->drafts->reviewSaiConsent($draft->payload) == $incoming,409,'مفتاح الحفظ مستخدم لتعديل مختلف.');
@@ -104,7 +106,7 @@ class ListingEditorDraftController extends Controller
             if ($currency !== null && !in_array($currency, PropertySaiService::SALE_CURRENCIES, true) && $currency !== $property?->currency) {
                 throw ValidationException::withMessages(['payload.currency'=>['اختر عملة سعر متاحة.']]);
             }
-            $clean=$this->drafts->clean($v['payload']);
+            $clean=$this->drafts->clean($v['payload'], $property);
             // Explicitly saved and unclassified legacy work cannot be downgraded
             // by an old editor, including a delayed save from another device.
             if ($draft->exists && (($draft->payload['draft_kind'] ?? null)==='saved' ||

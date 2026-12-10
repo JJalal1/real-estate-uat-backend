@@ -29,6 +29,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prepend(FastRenderHealthProbe::class);
         $middleware->appendToGroup('api', \App\Http\Middleware\CanonicalGovernorate::class);
         $middleware->append(RequestObservability::class);
+        $middleware->append(\App\Http\Middleware\WebSessionResponse::class);
         $middleware->append(\App\Http\Middleware\RefreshBrokerAvailability::class);
         $middleware->alias([
             'auth.api' => AuthenticateApiToken::class,

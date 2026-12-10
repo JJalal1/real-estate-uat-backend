@@ -1,18 +1,32 @@
 import 'dart:convert';
+import '../../properties/domain/category_property_facts.dart';
 import '../../properties/domain/property_schema.dart';
 class SmartSearchFilters {
   const SmartSearchFilters([this.values = const {}]);
   final Map<String, dynamic> values;
 
   static const mapFields = {'area_polygon', 'latitude', 'longitude', 'radius_km', 'south', 'west', 'north', 'east'};
+  static const categoryFields = {'min_parking_spaces', 'has_separate_majlis', 'has_majlis_bathroom', 'land_use',
+    'min_street_width', 'has_yard', 'min_office_rooms', 'farm_water_source', 'farm_crop_type', 'has_section_elevator',
+    'min_floors', 'min_total_units', 'min_shop_openings'};
+  static const categoryBooleanFields = {'has_separate_majlis', 'has_majlis_bathroom', 'has_yard', 'has_section_elevator'};
+  static const categoryIntegerMaximums = {'min_parking_spaces': 100, 'min_office_rooms': 100,
+    'min_floors': 50, 'min_total_units': 5000, 'min_shop_openings': 100};
+  static const categoryOptions = {'land_use': landUseOptions, 'farm_water_source': farmWaterSourceOptions,
+    'farm_crop_type': farmCropTypeOptions};
   static const fields = {'governorate_code', 'governorate', 'advertiser_id', 'spotlight', 'type', 'types', 'purpose', 'search', 'currency', 'min_price', 'max_price', 'min_area_m2', 'max_area_m2',
-    'min_bedrooms', 'min_bathrooms', 'floor_number', 'has_parking', 'has_elevator', 'building_facade', 'unit_occupies_entire_floor'};
+    'min_bedrooms', 'min_bathrooms', 'floor_number', 'has_parking', 'has_elevator', 'building_facade', 'unit_occupies_entire_floor', ...categoryFields};
   static const types = {'apartment': 'شقة', 'house': 'منزل', 'villa': 'فيلا', 'building': 'عمارة', 'land': 'أرض', 'farm': 'مزرعة', 'shop': 'محل', 'office': 'مكتب'};
   static const facades = {'north': 'شمالية', 'south': 'جنوبية', 'east': 'شرقية', 'west': 'غربية', 'northeast': 'شمالية شرقية',
     'northwest': 'شمالية غربية', 'southeast': 'جنوبية شرقية', 'southwest': 'جنوبية غربية', 'multiple': 'متعددة'};
   static const labels = {'type': 'نوع العقار', 'purpose': 'الغرض', 'search': 'الموقع', 'budget': 'الميزانية', 'currency': 'العملة',
     'min_bedrooms': 'غرف النوم', 'min_bathrooms': 'دورات المياه', 'min_area_m2': 'أقل مساحة', 'max_area_m2': 'أقصى مساحة',
-    'floor_number': 'الدور', 'has_parking': 'موقف', 'has_elevator': 'مصعد', 'building_facade': 'الواجهة', 'unit_occupies_entire_floor': 'دور كامل'};
+    'floor_number': 'الدور', 'has_parking': 'موقف', 'has_elevator': 'مصعد', 'building_facade': 'الواجهة', 'unit_occupies_entire_floor': 'دور كامل',
+    'min_parking_spaces': 'عدد المواقف على الأقل', 'has_separate_majlis': 'مجلس مستقل', 'has_majlis_bathroom': 'حمام المجلس',
+    'land_use': 'نوع الأرض', 'min_street_width': 'عرض الشارع على الأقل', 'has_yard': 'حوش',
+    'min_office_rooms': 'غرف المكتب على الأقل', 'farm_water_source': 'مصدر المياه', 'farm_crop_type': 'نوع الزراعة',
+    'has_section_elevator': 'مصعد', 'min_floors': 'عدد الأدوار على الأقل', 'min_total_units': 'إجمالي الوحدات على الأقل',
+    'min_shop_openings': 'عدد فتحات المحل على الأقل'};
 
   factory SmartSearchFilters.fromMap(Map<String, dynamic> source) {
     final next = <String, dynamic>{};
@@ -27,7 +41,7 @@ class SmartSearchFilters {
       if (entry.key == 'governorate' && entry.value is String) {
         next[entry.key] = (entry.value as String).replaceAll(RegExp(r'[اأإ]مان[ةه]\s+العاصم[ةه]'), 'صنعاء');
       }
-      if (const ['has_parking', 'has_elevator', 'unit_occupies_entire_floor', 'spotlight'].contains(entry.key)) {
+      if (const {'has_parking', 'has_elevator', 'unit_occupies_entire_floor', 'spotlight', ...categoryBooleanFields}.contains(entry.key)) {
         if (entry.value == 0 || entry.value == 1) { next[entry.key] = entry.value == 1; }
         else if (entry.value is! bool) { next.remove(entry.key); }
       }
@@ -98,7 +112,7 @@ class SmartSearchFilters {
 
   List<String> get suggestions {
     final keys = switch (selectedTypes.length == 1 ? selectedTypes.single : null) {
-      'apartment' => ['min_bedrooms', 'floor_number', 'has_elevator', 'has_parking'],
+      'apartment' => ['min_bedrooms', 'floor_number', 'has_section_elevator', 'has_parking'],
       'house' || 'villa' => ['min_bedrooms', 'min_area_m2', 'has_parking'],
       'land' => ['min_area_m2', 'building_facade', 'max_area_m2', 'search'],
       'farm' => ['min_area_m2', 'max_area_m2', 'search'],
@@ -135,7 +149,19 @@ class SmartSearchFilters {
         'max_area_m2' => 'حتى ${_number(value)} م²',
         'floor_number' => 'الدور $value',
         'has_parking' => value == true || value == 1 ? 'يوجد موقف' : 'بدون موقف',
-        'has_elevator' => value == true || value == 1 ? 'يوجد مصعد' : 'بدون مصعد',
+        'has_elevator' || 'has_section_elevator' => value == true || value == 1 ? 'يوجد مصعد' : 'بدون مصعد',
+        'min_parking_spaces' => '${_number(value)} مواقف فأكثر',
+        'has_separate_majlis' => value == true ? 'مجلس مستقل' : 'بدون مجلس مستقل',
+        'has_majlis_bathroom' => value == true ? 'مجلس بحمام' : 'مجلس بدون حمام',
+        'land_use' => 'أرض ${landUseOptions[value] ?? value}',
+        'min_street_width' => 'شارع بعرض ${_number(value)} م فأكثر',
+        'has_yard' => value == true ? 'يوجد حوش' : 'بدون حوش',
+        'min_office_rooms' => '${_number(value)} غرف مكتب فأكثر',
+        'farm_water_source' => 'مصدر المياه: ${farmWaterSourceOptions[value] ?? value}',
+        'farm_crop_type' => 'الزراعة: ${farmCropTypeOptions[value] ?? value}',
+        'min_floors' => '${_number(value)} أدوار فأكثر',
+        'min_total_units' => '${_number(value)} وحدات فأكثر',
+        'min_shop_openings' => '${_number(value)} فتحات فأكثر',
         'building_facade' => 'واجهة ${facades[value] ?? value}',
         'unit_occupies_entire_floor' => value == true || value == 1 ? 'دور كامل' : 'وحدة ضمن الدور',
         _ => value.toString(),

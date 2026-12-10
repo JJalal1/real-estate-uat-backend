@@ -13,7 +13,14 @@ class SmartSearchService
 {
     public const TYPES = ['apartment', 'house', 'villa', 'building', 'land', 'farm', 'shop', 'office'];
     public const FIELDS = ['type', 'types', 'purpose', 'search', 'currency', 'min_price', 'max_price', 'min_area_m2', 'max_area_m2',
-        'min_bedrooms', 'min_bathrooms', 'floor_number', 'has_parking', 'has_elevator', 'building_facade', 'unit_occupies_entire_floor'];
+        'min_bedrooms', 'min_bathrooms', 'floor_number', 'has_parking', 'building_facade', 'unit_occupies_entire_floor',
+        'min_parking_spaces', 'has_separate_majlis', 'has_majlis_bathroom', 'land_use', 'min_street_width', 'has_yard',
+        'min_office_rooms', 'farm_water_source', 'farm_crop_type', 'has_section_elevator', 'min_floors', 'min_total_units', 'min_shop_openings'];
+
+    // Old clients may still send this retired field. Preserve the existing
+    // schema behavior (discard it), without teaching the model to emit it or
+    // reinterpreting it as the distinct, current section-elevator criterion.
+    private const LEGACY_INPUT_FIELDS = ['has_elevator'];
 
     public const CONTEXT_FIELDS = ['governorate_code', 'governorate', 'advertiser_id', 'spotlight', 'area_polygon', 'latitude', 'longitude', 'radius_km', 'south', 'west', 'north', 'east'];
 
@@ -22,7 +29,7 @@ class SmartSearchService
     public function validate(array $filters): array
     {
         $filters = SanaaRegion::fields($filters);
-        if (array_diff(array_keys($filters), array_merge(self::FIELDS, self::CONTEXT_FIELDS)) !== []) {
+        if (array_diff(array_keys($filters), array_merge(self::FIELDS, self::CONTEXT_FIELDS, self::LEGACY_INPUT_FIELDS)) !== []) {
             throw ValidationException::withMessages(['filters' => ['يوجد فلتر غير مدعوم.']]);
         }
         $rules = ['type' => ['nullable', Rule::in(self::TYPES)], 'purpose' => ['nullable', Rule::in(['sale', 'rent'])],
@@ -33,6 +40,7 @@ class SmartSearchService
         foreach (['min_price', 'max_price', 'min_area_m2', 'max_area_m2'] as $key) $rules[$key] = ['nullable', 'numeric', 'between:0,1000000000000'];
         foreach (['min_bedrooms', 'min_bathrooms'] as $key) $rules[$key] = ['nullable', 'integer', 'between:0,50'];
         foreach (['has_parking', 'has_elevator', 'unit_occupies_entire_floor'] as $key) $rules[$key] = ['nullable', 'boolean'];
+        $rules += CategoryListingFeatures::filterRules();
         foreach (self::CONTEXT_FIELDS as $key) $rules[$key] = app(PropertyDiscoveryFilterService::class)->rules()[$key];
         $value = Validator::make($filters, $rules)->validate();
         app(PropertyDiscoveryFilterService::class)->validateGeometry($value);
@@ -45,7 +53,11 @@ class SmartSearchService
                 throw ValidationException::withMessages(['filters' => ['الحد الأدنى يجب ألا يتجاوز الحد الأعلى.']]);
             }
         }
-        foreach (['has_parking', 'has_elevator', 'unit_occupies_entire_floor'] as $key) if (isset($value[$key])) $value[$key] = (bool) $value[$key];
+        foreach ($rules as $key => $constraints) {
+            if (! in_array($key, self::CONTEXT_FIELDS, true) && in_array('boolean', $constraints, true) && isset($value[$key])) {
+                $value[$key] = (bool) $value[$key];
+            }
+        }
         $value=app(DynamicPropertySchema::class)->filters($value);
         return $value;
     }
@@ -131,6 +143,7 @@ class SmartSearchService
                 .'Example: "شقة للإيجار في ذمار" => {"set":{"types":["apartment"],"purpose":"rent","search":"ذمار"},"remove":[]}. '
                 .'Prices mean MONTHLY rent when the effective purpose is rent; they never mean advance payment or commission. '
                 .'Numbers such as 50 ألف mean 50000. Rooms map to min_bedrooms. A whole floor is type apartment and unit_occupies_entire_floor true. '
+                .'Elevator availability uses has_section_elevator: true for present, false for explicitly absent. Never emit the retired has_elevator field. '
                 .'Never invent unavailable fields, listings, results or locations. If the request is unclear or outside property search, return empty set and remove. '
                 .'A reset is handled by the app button, not by dropping all filters. Schema names are the only supported filters.',
                 ['current_filters' => $current, 'follow_up' => $message, 'property_schema'=>app(DynamicPropertySchema::class)->definition()], $schema,
@@ -218,7 +231,7 @@ class SmartSearchService
             'building_facade' => ['type' => 'string', 'enum' => ['north', 'south', 'east', 'west', 'northeast', 'northwest', 'southeast', 'southwest', 'multiple']]];
         foreach (['min_price', 'max_price', 'min_area_m2', 'max_area_m2'] as $key) $result[$key] = ['type' => 'number', 'minimum' => 0, 'maximum' => 1000000000000];
         foreach (['min_bedrooms', 'min_bathrooms'] as $key) $result[$key] = ['type' => 'integer', 'minimum' => 0, 'maximum' => 50];
-        foreach (['has_parking', 'has_elevator', 'unit_occupies_entire_floor'] as $key) $result[$key] = ['type' => 'boolean'];
-        return $result;
+        foreach (['has_parking', 'unit_occupies_entire_floor'] as $key) $result[$key] = ['type' => 'boolean'];
+        return $result + CategoryListingFeatures::filterModelProperties();
     }
 }

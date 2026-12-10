@@ -20,7 +20,9 @@ class SmartSearchQuerySummary extends StatelessWidget {
   static const _order = [
     'type', 'purpose', 'governorate', 'search', 'map_area', 'budget', 'currency',
     'min_bedrooms', 'min_bathrooms', 'min_area_m2', 'max_area_m2',
-    'floor_number', 'has_parking', 'has_elevator', 'building_facade',
+    'floor_number', 'has_parking', 'has_elevator', 'has_section_elevator', 'building_facade',
+    'min_parking_spaces', 'has_separate_majlis', 'has_majlis_bathroom', 'land_use', 'min_street_width', 'has_yard',
+    'min_office_rooms', 'farm_water_source', 'farm_crop_type', 'min_floors', 'min_total_units', 'min_shop_openings',
     'unit_occupies_entire_floor', 'advertiser_id', 'spotlight',
   ];
 
@@ -70,7 +72,7 @@ class SmartSearchQuerySummary extends StatelessWidget {
     'min_area_m2' || 'max_area_m2' => Icons.square_foot,
     'floor_number' => Icons.layers_outlined,
     'has_parking' => Icons.local_parking_outlined,
-    'has_elevator' => Icons.elevator_outlined,
+    'has_elevator' || 'has_section_elevator' => Icons.elevator_outlined,
     'advertiser_id' => Icons.person_outline,
     'spotlight' => Icons.auto_awesome_outlined,
     _ => Icons.check_circle_outline,
