@@ -11,6 +11,7 @@ import '../../account/data/account_request_scope.dart';
 import '../../account/data/auth_controller.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 import '../../community/data/community_repository.dart';
+import '../../community/presentation/community_dialogs.dart';
 import '../../financial/presentation/receivable_payment_screen.dart';
 import '../../financial/data/financial_repository.dart';
 import '../../messages/domain/message_models.dart';
@@ -183,14 +184,20 @@ class _BrokerDealAmountDialogState extends State<_BrokerDealAmountDialog> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('بنفس السعر المعروض'),
                 value: _DealPriceChoice.advertised,
+                // Flutter 3.27 build compatibility: RadioGroup is newer.
+                // ignore: deprecated_member_use
                 groupValue: _choice,
+                // ignore: deprecated_member_use
                 onChanged: _choose,
               ),
               RadioListTile<_DealPriceChoice>(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('إدخال المبلغ'),
                 value: _DealPriceChoice.manual,
+                // Flutter 3.27 build compatibility: RadioGroup is newer.
+                // ignore: deprecated_member_use
                 groupValue: _choice,
+                // ignore: deprecated_member_use
                 onChanged: _choose,
               ),
               if (enteringAmount) ...[
@@ -480,26 +487,19 @@ class _BrokerDealScreenState extends ConsumerState<BrokerDealScreen> {
     }
   }
   Future<void> _rate(BrokerDeal deal) async {
-    int stars = 0;
-    String note = '';
     final scope = ref.read(accountRequestScopeProvider);
-    final chosen = await showActorDialog<int>(context: context, ref: ref, builder: (c) => StatefulBuilder(builder: (c, change) => AlertDialog(
-      title: const Text('قيّم تجربتك مع المعلن'),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Wrap(children: [for (var i = 1; i <= 5; i++) IconButton(tooltip: '$i نجوم', onPressed: () => change(() => stars = i), icon: Icon(i <= stars ? Icons.star : Icons.star_border, color: Colors.amber, size: 28))]),
-        TextField(onChanged: (value) => note = value, maxLength: 1000, maxLines: 3, decoration: const InputDecoration(labelText: 'تعليق اختياري')),
-      ])), actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('إلغاء')),
-        AppButton(label: 'حفظ التقييم', onPressed: stars == 0 ? null : () => Navigator.pop(c, stars))],
-    )));
-    final comment = note;
+    final repository = ref.read(communityRepositoryProvider);
+    final chosen = await showAdvertiserRatingDialog(context, ref: ref,
+      initialRating: 0, useStars: true, title: 'قيّم تجربتك مع المعلن',
+      submitLabel: 'حفظ التقييم', commentLabel: 'تعليق اختياري',
+      onSubmit: (value) async {
+        scope.verify();
+        await repository.rateAdvertiser(advertiserId: deal.advertiserId,
+          rating: value.rating, propertyId: deal.propertyId, comment: value.comment);
+      });
     if (chosen == null || !mounted || !scope.isCurrent) return;
-    setState(() => _busy = true);
-    try { await ref.read(communityRepositoryProvider).rateAdvertiser(advertiserId: deal.advertiserId, rating: chosen, propertyId: deal.propertyId, comment: comment);
-      if (!mounted || !scope.isCurrent) return;
-      ref.invalidate(brokerProfileProvider(deal.advertiserId)); ref.invalidate(brokerDirectoryProvider);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ تقييمك.')));
-    } catch (e) { if (mounted && scope.isCurrent) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(e)))); }
-    finally { if (mounted && scope.isCurrent) setState(() => _busy = false); }
+    ref.invalidate(brokerProfileProvider(deal.advertiserId)); ref.invalidate(brokerDirectoryProvider);
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ تقييمك.')));
   }
 
   void _openSupport(BrokerDeal deal) {

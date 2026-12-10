@@ -56,6 +56,14 @@
     }).join('');
   }
 
+  function enumRepair(issues) {
+    if (!issues.length) return '';
+    const fields = issues.map(({key,label,choices})=>ui().select(label,key,[['','اختر القيمة المقصودة'],...choices],'')
+      .replace('<select ', '<select required ')).join('');
+    return notice('اختَر القيمة المقصودة لكل شرط قديم غير صالح. ستبقى بقية الشروط كما هي.')
+      + p.form('repair-search-enums',fields,'صحّح الشروط المحفوظة');
+  }
+
   p.register('saved-searches',{
     title:'بحوث الحساب المحفوظة',parent:'account',
     async show(ctx) {
@@ -81,10 +89,12 @@
     async show(ctx) {
       const row=(await readSearches(ctx)).find(row=>String(row.id)===ctx.id);
       if (!row) throw fault('هذا البحث غير متاح في حسابك. حدّث القائمة.');
-      states.set(ctx.root,{row});
+      const issues=live.invalidSavedEnums(row.filters);
+      states.set(ctx.root,{row,issues});
       let criteria,canOpen=true;
       try { criteria=summary(row.filters); } catch(error) {canOpen=false;criteria=notice(error.inputMessage || 'راجع شروط البحث.');}
-      return p.surface(row.name,criteria+p.form('rename-search',p.field('اسم البحث','name',{value:row.name,required:true,max:120}),'احفظ الاسم')
+      return p.surface(row.name,criteria+enumRepair(issues)
+        +(canOpen?p.form('rename-search',p.field('اسم البحث','name',{value:row.name,required:true,max:120}),'احفظ الاسم'):'')
         +(canOpen?'<div class="web-actions">'+p.button('edit-search-filters','عدّل الشروط في البحث','primary')+'</div>':'')
         +p.form('delete-search','<label class="platform-toggle"><input type="checkbox" name="confirm" required> احذف هذا البحث من حسابي</label>','حذف البحث')
         +p.links(['saved-searches','بحوث حسابي']));
@@ -97,13 +107,29 @@
       return {route:'server-catalog',message:'عدّل الفلاتر ثم اضغط احفظ البحث.'};
     },
     async submit(ctx,operation,input) {
+      const state=states.get(ctx.root);
       if (operation==='rename-search') {
         const name=p.plain(input,'name');
         if (!name || name.length>120) throw fault('أدخل اسمًا للبحث لا يزيد عن ١٢٠ حرفًا.');
+        if (!state) throw fault('أعد فتح البحث للتحقق من شروطه.');
+        live.savedFilters(state.row.filters);
         const response=await ctx.api('/saved-searches/'+ctx.id,{method:'PATCH',body:{name}});
-        const row=confirmedSearch(response,ctx.id);
+        const row=confirmedSearch(response,ctx.id,state.row.filters);
         if (row.name!==name) throw fault('تعذّر تأكيد الاسم الجديد. حدّث القائمة للتحقق.');
         return {reload:true,message:'حُفظ اسم البحث.'};
+      }
+      if (operation==='repair-search-enums') {
+        if (!state?.issues.length) throw fault('أعد فتح البحث للتحقق من الشروط التي تحتاج تصحيحًا.');
+        const corrected={...state.row.filters};
+        for (const {key,label,choices} of state.issues) {
+          const choice=p.plain(input,key);
+          if (!choices.some(([value])=>value===choice)) throw fault('اختر قيمة صريحة لحقل «'+label+'».');
+          corrected[key]=choice;
+        }
+        const filters=live.savedFilters(corrected);
+        const response=await ctx.api('/saved-searches/'+ctx.id,{method:'PATCH',body:{filters}});
+        confirmedSearch(response,ctx.id,filters);
+        return {reload:true,message:'حُفظت الشروط المصححة في حسابك.'};
       }
       if (operation==='delete-search' && input.has('confirm')) {
         const response=await ctx.raw('/saved-searches/'+ctx.id,{method:'DELETE'});

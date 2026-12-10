@@ -49,6 +49,16 @@ svg{vertical-align:middle;flex:none}
 .home-assistant small{font-size:12px}
 .home-assistant img{width:min(44%,176px);height:auto}
 .home-assistant i{color:#007c86}
+.home-rotation-slides{display:grid}
+.home-rotation-slides>[data-home-slide]{grid-area:1/1;min-width:0}
+.home-rotation-slides>[aria-hidden=true]{visibility:hidden;pointer-events:none}
+.home-rotation-controls{display:flex;align-items:center;justify-content:center;gap:4px}
+.home-rotation-controls button{min-width:33px;min-height:32px;padding:0 7px;color:inherit;font-size:12px}
+.home-rotation-controls .rotation-dot::before{content:"";display:block;width:7px;height:7px;margin:auto;border:1px solid currentColor;border-radius:50%}
+.home-rotation-controls .rotation-dot[aria-pressed=true]::before{background:currentColor}
+.home-rotation-desktop{color:#eaf7f4}
+.home-rotation-desktop .home-assistant{background:rgba(255,255,255,.09);padding:9px 13px}
+.home-rotation-desktop .home-assistant i{color:inherit}
 .type-rail{display:flex;align-items:center;gap:6px;overflow:auto;scrollbar-width:none;padding:0 18px}
 .type-rail::-webkit-scrollbar{display:none}
 .type-button,.purpose-button{display:flex;align-items:center;justify-content:center;flex:none;gap:8px;min-height:48px;padding:10px 16px;border:1px solid var(--line);border-radius:10px;color:var(--ink);background:white;white-space:nowrap;font-weight:600;font-size:13px}

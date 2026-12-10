@@ -187,6 +187,52 @@ test('rental currencies and legacy financial values stay explicit, not silently 
   assert.equal(Object.hasOwn(fields,'price'),false); assert.equal(Object.hasOwn(fields,'listing_input_version'),false);
 });
 
+test('C01 keeps null, zero and explicit monthly values untouched in partial descriptive edits',()=>{
+  const {S}=environment();
+  for(const listing_input_version of [4,7,9]) for(const monthly_rent of [null,0,120000]) {
+    const owner={...house,id:77,is_owner:true,purpose:'rent',price:360000,monthly_rent,listing_input_version,rental_term_months:12,advance_months:3};
+    assert.equal(S.initial(owner,true).monthly_rent,monthly_rent == null ? '' : Number(monthly_rent).toFixed(2));
+    const fields=S.serialize(input({...S.initial(owner,true),title:'وصف منقح',has_parking:'1'}),owner,true).fields;
+    assert.deepEqual(clone(fields),{title:'وصف منقح',has_parking:'1'});
+  }
+});
+
+test('C01 accepts an explicit correction of a null legacy monthly amount without computing its advance price',()=>{
+  const {S}=environment();
+  const owner={...house,id:77,is_owner:true,purpose:'rent',price:360000,monthly_rent:null,listing_input_version:4,rental_term_months:12,advance_months:3};
+  const values=S.initial(owner,true);
+  assert.throws(()=>S.serialize(input({...values,advance_months:'2'}),owner,true),error=>error.invalidFields[0]==='monthly_rent');
+  assert.throws(()=>S.serialize(input({...values,monthly_rent:'0'}),owner,true),error=>error.invalidFields[0]==='monthly_rent');
+  const {fields}=S.serialize(input({...values,monthly_rent:'١٢٠٠٠٠',advance_months:'2'}),owner,true);
+  assert.equal(fields.monthly_rent,'120000.00');
+  assert.equal(fields.rental_term_months,'12');
+  assert.equal(fields.advance_months,'2');
+  assert.equal(Object.hasOwn(fields,'price'),false);
+  assert.equal(Object.hasOwn(fields,'listing_input_version'),false);
+});
+
+test('C05 full v9 form preserves an owned linked apartment or whole floor without inventing a unit',()=>{
+  const {S}=environment();
+  const common={...house,id:7705,is_owner:true,can_edit:true,review_status:'draft',status:'draft',listing_input_version:7,sai_policy_version:2,
+    type:'apartment',floor_number:'الثامن',unit_number:'2',price:1000000,latitude:15.3694,longitude:44.191,contact_phone:'+967771234567',
+    price_display_mode:'excludes_sai'};
+  for (const type of ['apartment','floor']) {
+    const owner={...common,type,...(type==='floor'?{unit_number:null}:{})};
+    const values={...S.initial(owner,true),title:'عنوان نسخة كاملة'};
+    const {fields}=S.serialize(input(values),owner,true,{full:true});
+    assert.equal(fields.listing_input_version,'9');
+    assert.equal(fields.sai_policy_version,'2');
+    assert.equal(fields.floor_number,'الثامن');
+    assert.equal(fields.type,type);
+    assert.equal(fields.unit_number,type==='floor'?undefined:'2');
+    assert.equal(fields.unit_occupies_entire_floor,type==='floor'?'1':'0');
+    assert.equal(fields.price,'1000000.00');
+    assert.equal(fields.price_display_mode,'excludes_sai');
+  }
+  assert.throws(()=>S.serialize(input({...S.initial(common,true),floor_number:'9'}),common,true),/الأرضي إلى السابع/);
+  assert.throws(()=>S.serialize(input(S.initial(common,true)),{...common,is_owner:false},true,{full:true}),/المسودة المرتبطة/);
+});
+
 test('full rental condition editing preserves other terms, supports clear, and rejects invalid months',()=>{
   const {S}=environment();
   const source={...house,purpose:'rent',monthly_rent:100,rental_conditions:[{kind:'guarantor'},{kind:'duration',months:12},{kind:'deposit'},{kind:'special',text:'خاص محفوظ'},{kind:'advance',months:3}]};

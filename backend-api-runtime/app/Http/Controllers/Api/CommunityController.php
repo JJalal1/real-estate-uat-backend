@@ -34,10 +34,12 @@ class CommunityController extends Controller
         /** @var User $user */ $user=$request->user();
         abort_unless($property->isPubliclyVisible(), 404);
         $validated=$request->validate(['body'=>['required','string','min:2','max:1500']]);
+        $validated=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'comment',$validated,newType:'comment');
         $comment=ListingComment::query()->create([
             'property_id'=>$property->id,'author_user_id'=>$user->id,'author_name_snapshot'=>$user->name,
             'body'=>trim($validated['body']),'status'=>'visible',
         ]);
+        app(\App\Services\ContentModeration\ContentModerationWriteService::class)->bind($request,$comment,'comment');
         $this->audit->record($user,'community.comment_created',$comment,['property_id'=>$property->id],$request,$user->id);
         return response()->json(['message'=>'Comment added.','data'=>$this->commentData($comment,$user)],201);
     }
@@ -48,6 +50,7 @@ class CommunityController extends Controller
         abort_unless((int)$comment->author_user_id===(int)$user->id,403);
         abort_if($comment->status==='deleted',409,'Deleted comments cannot be edited.');
         $validated=$request->validate(['body'=>['required','string','min:2','max:1500']]);
+        $validated=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'comment',$validated,$comment);
         $comment->forceFill(['body'=>trim($validated['body']),'edited_at'=>now()])->save();
         $this->audit->record($user,'community.comment_edited',$comment,[],$request,$user->id);
         return response()->json(['message'=>'Comment updated.','data'=>$this->commentData($comment->fresh(),$user)]);
@@ -81,10 +84,19 @@ class CommunityController extends Controller
     {
         /** @var User $actor */ $actor=$request->user();
         abort_unless($comment->status==='hidden',409);
-        $comment->forceFill([
-            'status'=>'visible','moderated_by_user_id'=>$actor->id,'moderated_by_name_snapshot'=>$actor->name,
-            'moderation_reason'=>null,'moderated_at'=>now(),
-        ])->save();
+        $text=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard(
+            $request,'comment',['body'=>$comment->body],$comment,User::query()->find($comment->author_user_id));
+        $sourceBody=$comment->body;
+        $comment=\Illuminate\Support\Facades\DB::transaction(function()use($comment,$actor,$text,$sourceBody){
+            $locked=ListingComment::query()->lockForUpdate()->findOrFail($comment->id);
+            abort_unless($locked->status==='hidden' && $locked->body===$sourceBody,409,'تغير التعليق. أعد فتحه قبل استعادته.');
+            $locked->forceFill([
+                'body'=>$text['body'],
+                'status'=>'visible','moderated_by_user_id'=>$actor->id,'moderated_by_name_snapshot'=>$actor->name,
+                'moderation_reason'=>null,'moderated_at'=>now(),
+            ])->save();
+            return $locked;
+        });
         $this->audit->record($actor,'community.comment_unhidden',$comment,[],$request,$comment->author_user_id);
         return response()->json(['message'=>'Comment restored.','data'=>$this->commentData($comment->fresh(),$actor,true)]);
     }
@@ -113,6 +125,7 @@ class CommunityController extends Controller
         if (!$completed) throw ValidationException::withMessages(['advertiser'=>['التقييم متاح فقط بعد صفقة أكدها الطرفان.']]);
 
         $existing=AdvertiserRating::query()->where('advertiser_user_id',$advertiser->id)->where('rater_user_id',$rater->id)->first();
+        $validated=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'rating',$validated,$existing,newType:'rating');
         if($existing){
             $existing->forceFill([
                 'broker_deal_outcome_id'=>$completed->id,'rating'=>(int)$validated['rating'],'comment'=>isset($validated['comment'])?trim((string)$validated['comment']):null,
@@ -127,6 +140,7 @@ class CommunityController extends Controller
                 'comment'=>isset($validated['comment'])?trim((string)$validated['comment']):null,'status'=>'visible',
             ]);$created=true;
         }
+        app(\App\Services\ContentModeration\ContentModerationWriteService::class)->bind($request,$rating,'rating');
         $this->audit->record($rater,$created?'community.rating_created':'community.rating_updated',$rating,['advertiser_user_id'=>$advertiser->id,'rating'=>$rating->rating],$request,$advertiser->id);
         return response()->json(['message'=>$created?'Rating added.':'Rating updated.','data'=>$this->ratingSummaryData($advertiser,$rater)],$created?201:200);
     }
@@ -156,7 +170,16 @@ class CommunityController extends Controller
     {
         /** @var User $actor */ $actor=$request->user();
         abort_unless($rating->status==='hidden',409);
-        $rating->forceFill(['status'=>'visible','moderated_by_user_id'=>$actor->id,'moderated_by_name_snapshot'=>$actor->name,'moderation_reason'=>null,'moderated_at'=>now()])->save();
+        $text=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard(
+            $request,'rating',['comment'=>$rating->comment],$rating,User::query()->find($rating->rater_user_id));
+        $sourceComment=$rating->comment;
+        $rating=\Illuminate\Support\Facades\DB::transaction(function()use($rating,$actor,$text,$sourceComment){
+            $locked=AdvertiserRating::query()->lockForUpdate()->findOrFail($rating->id);
+            abort_unless($locked->status==='hidden' && $locked->comment===$sourceComment,409,'تغير التقييم. أعد فتحه قبل استعادته.');
+            $locked->forceFill(['comment'=>$text['comment'],'status'=>'visible','moderated_by_user_id'=>$actor->id,
+                'moderated_by_name_snapshot'=>$actor->name,'moderation_reason'=>null,'moderated_at'=>now()])->save();
+            return $locked;
+        });
         $this->audit->record($actor,'community.rating_unhidden',$rating,[],$request,$rating->rater_user_id);
         return response()->json(['message'=>'Rating restored.']);
     }

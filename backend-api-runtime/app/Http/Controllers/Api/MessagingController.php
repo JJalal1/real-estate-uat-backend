@@ -187,7 +187,8 @@ class MessagingController extends Controller
         if($clientId!==null && str_starts_with($clientId,'sys-')){
             throw ValidationException::withMessages(['client_message_id'=>['هذا المعرّف محجوز لأحداث النظام.']]);
         }
-        [$message,$created,$context]=DB::transaction(function()use($thread,$user,$body,$clientId,$validated): array {
+        $inputHash=app(\App\Services\ContentModeration\ContentModerationService::class)->fingerprint(['body'=>$body]);
+        [$message,$created,$context]=DB::transaction(function()use($request,$thread,$user,$body,$clientId,$validated,$inputHash): array {
             $explicit = array_key_exists('property_id', $validated);
             $contexts = $this->direct->contexts($thread, $user, $explicit);
             $propertyId = $explicit ? $validated['property_id'] : $thread->property_id;
@@ -199,7 +200,7 @@ class MessagingController extends Controller
                     ->where('sender_user_id',$user->id)->where('client_message_id',$clientId)->get();
                 if ($duplicates->isNotEmpty()) {
                     $existing = $context ? $duplicates->firstWhere('thread_id', $context->id) : null;
-                    if (!$existing || $existing->body !== $body) throw new ConflictHttpException('Message key is already bound to another message.');
+                    if (!$existing || ($existing->body !== $body && (!$existing->moderation_input_hash || !hash_equals($existing->moderation_input_hash,$inputHash)))) throw new ConflictHttpException('Message key is already bound to another message.');
                     return [$existing, false, $context];
                 }
             }
@@ -209,10 +210,11 @@ class MessagingController extends Controller
             if ($explicit && $propertyId !== null) {
                 abort_unless(Property::publiclyVisible()->whereKey($propertyId)->whereIn('user_id', [$user->id, $otherId])->exists(), 409);
             }
+            $body=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'private_message',['body'=>$body])['body'];
             $context ??= $this->direct->open($user, User::findOrFail($otherId), null);
             $message=PrivateMessage::query()->create([
                 'thread_id'=>$context->id,'sender_user_id'=>$user->id,'sender_name_snapshot'=>$user->name,'client_message_id'=>$clientId,
-                'body'=>$body,'created_at'=>now(),
+                'body'=>$body,'moderation_input_hash'=>$inputHash,'created_at'=>now(),
             ]);
             $context->forceFill(['last_message_at'=>now()])->save();
             return [$message,true,$context];

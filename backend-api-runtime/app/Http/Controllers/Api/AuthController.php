@@ -50,6 +50,7 @@ class AuthController extends Controller
             'password'=>['required','string','min:8','max:128','confirmed'],
             'legacy_owner_key'=>['nullable','string','min:32','max:96'],
         ]);
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_name',$v,newType:'user');
         $email = Str::lower(trim((string)$v['email']));
         $phone = $this->normalizePhone((string)$v['phone']);
 
@@ -91,6 +92,7 @@ class AuthController extends Controller
             'name'=>['nullable','string','max:120'],
             'phone'=>['required','string','max:32','regex:/^\+?[0-9]{7,20}$/'],
         ]);
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_name',$v,newType:'user');
         $intent=(string)$v['intent'];
         if ($intent === 'continue' && !empty($v['name'])) $this->validateUnifiedFullName(trim($v['name']));
         $phone=$this->normalizePhone((string)$v['phone']);
@@ -216,6 +218,7 @@ class AuthController extends Controller
         }
 
         if (!empty($v['name'])) $this->validateUnifiedFullName(trim($v['name']));
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_name',$v,newType:'user');
         $this->verification->verify($user,VerificationChallenge::PURPOSE_PHONE,$phone,(string)$v['code']);
         return DB::transaction(function () use ($user,$phone,$v,$request): JsonResponse {
             $user=$this->lockAvailableUser($user,phone:$phone);
@@ -308,6 +311,7 @@ class AuthController extends Controller
             'email'=>['sometimes','email','max:190',Rule::unique('users','email')->ignore($user->id)],
             'phone'=>['sometimes','string','max:32','regex:/^\+?[0-9]{7,20}$/',Rule::unique('users','phone')->ignore($user->id)],
         ]);
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_name',$v,$user);
         return DB::transaction(function () use ($user,$v,$request): JsonResponse {
             $user=$this->lockAvailableUser($user);
             $changed=[];
@@ -428,6 +432,7 @@ class AuthController extends Controller
             'intent'=>['sometimes',Rule::in(['continue','login'])],
             'name'=>['nullable','string','max:120']]);
         if (!empty($v['name'])) $this->validateUnifiedFullName(trim($v['name']));
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_name',$v,newType:'user');
         $this->emailSender->ensureConfigured();
         $email = (string) $v['email'];
         $this->limitEmailRequests($email);
@@ -466,6 +471,7 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['code'=>['رمز التحقق غير صالح أو انتهت صلاحيته.']]);
         }
         $this->rejectBlockedAccount($user);
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_name',$v,newType:'user');
         $this->verification->verify($user, VerificationChallenge::PURPOSE_EMAIL_LOGIN, $user->email, (string)$v['code']);
         return DB::transaction(function () use ($user,$v,$request): JsonResponse {
             $user=$this->lockAvailableUser($user,email:$user->email);

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const api = window.AqerApi.baseUrl;
+  const {baseUrl:api,webSession:cookieEnabled} = window.AqerApi;
   const views = { login: 'تسجيل الدخول', register: 'إنشاء حساب', 'recover-account': 'استعادة الحساب' };
   const channels = {
     whatsapp: { label: 'واتساب', field: 'phone', start: '/whatsapp/start', verify: '/whatsapp/verify' },
@@ -15,14 +15,50 @@
   let contact = '', message = '';
   let recovery = '', recoveryMessage = '', registrationName = '';
   let busy = false;
-  let epoch = 0, refreshing = null;
-  const listeners = new Set(), requests = new Set();
+  let epoch = 0, refreshing = null, boot = null, logoutPending = false;
+  const listeners = new Set(), expiryListeners = new Set(), requests = new Set();
+  const logoutKey = 'aqer.web.logout-pending';
+  const revisionKey = 'aqer.web.session-revision';
+  const cookieLock = (run, mode = 'exclusive') => window.navigator.locks.request('aqer-web-session',{mode},run);
+
+  function cookieRevision() {
+    const value = Number(localStorage.getItem(revisionKey) ?? 0);
+    if (!Number.isSafeInteger(value) || value < 0) throw sessionChanged();
+    return value;
+  }
+
+  function advanceCookieRevision() {
+    // Counter for same-origin tab coordination only. It carries no session
+    // credential, claims or account ID.
+    const next = cookieRevision()+1;
+    localStorage.setItem(revisionKey,String(next));
+    return next;
+  }
+
+  function pendingLogout() {
+    try { return logoutPending || localStorage.getItem(logoutKey) === '1'; }
+    catch { return logoutPending; }
+  }
+
+  function setLogoutPending(value) {
+    logoutPending = value;
+    try {
+      if (value) localStorage.setItem(logoutKey,'1');
+      else localStorage.removeItem(logoutKey);
+    } catch { /* The in-memory flag still blocks restoration in this document. */ }
+  }
 
   function changeSession(next, reason) {
+    const previous = session;
     session = next;
     epoch += 1;
     for (const controller of requests) controller.abort();
     requests.clear();
+    if (reason === 'cookie-expired' && previous?.csrf) {
+      for (const listener of expiryListeners) {
+        try { listener(previous.user.id); } catch { /* A form cannot block expiration. */ }
+      }
+    }
     for (const listener of listeners) {
       try { listener({ scope: epoch, accountId: next?.user.id || 0, reason }); } catch { /* A view cannot prevent logout. */ }
     }
@@ -33,8 +69,28 @@
   }
 
   function signedIn() {
-    if (session?.expires && Date.now() >= session.expires) changeSession(null, 'expired');
+    if (session?.expires && Date.now() >= session.expires) changeSession(null, session.csrf ? 'cookie-expired' : 'expired');
     return Boolean(session);
+  }
+
+  if (cookieEnabled) window.addEventListener?.('storage',event => {
+    if (session?.csrf && (event.key === revisionKey || event.key === logoutKey) &&
+      (pendingLogout() || session.revision !== cookieRevision())) {
+      message = 'تغيّرت جلسة المتصفح في نافذة أخرى. تحقّق من الجلسة قبل المتابعة.';
+      changeSession(null,'cookie-tab-change');
+    }
+  });
+
+  function withAccountScope(snapshot,captured,run) {
+    if (!snapshot?.csrf) return run();
+    return cookieLock(()=>{
+      if (session !== snapshot || captured !== epoch || !signedIn()) throw sessionChanged();
+      if (pendingLogout() || snapshot.revision !== cookieRevision()) {
+        changeSession(null,'cookie-tab-change');
+        throw sessionChanged();
+      }
+      return run();
+    },'shared');
   }
 
   function plainDigits(value) {
@@ -72,7 +128,7 @@
         <h2>مرحبًا، ${esc(session.user.name)}</h2>
         <p>أنت مسجّل الدخول إلى حساب عقار اليمن.</p>
         ${session.user.suspended ? web.notice('على الحساب قيد مؤقت صادر من الخادم.') : ''}
-        <p class="web-meta">جلسة الدخول تستمر أثناء فتح الصفحة. بعد إغلاقها أو إعادة تحميلها، سجّل الدخول مجددًا للوصول إلى مسوداتك المحفوظة في الحساب.</p>
+        <p class="web-meta">${session.csrf ? 'يمكن استعادة جلسة هذا المتصفح حتى انتهاء صلاحيتها.' : 'جلسة الدخول تستمر أثناء فتح الصفحة. بعد إغلاقها أو إعادة تحميلها، سجّل الدخول مجددًا للوصول إلى مسوداتك المحفوظة في الحساب.'}</p>
         <div class="web-actions">${window.AqerAdmin?.entry() ?? ''}${web.anchor('account','افتح حسابي','secondary')}
           <button type="button" class="secondary" data-web-action="auth-logout" ${busy ? 'disabled' : ''}>${busy ? 'جارٍ تسجيل الخروج…' : 'تسجيل الخروج'}</button></div>
         ${message ? web.notice(message) : ''}
@@ -83,6 +139,9 @@
     const registering = ui().view() === 'register';
     const disabled = busy ? ' disabled' : '';
     const feedback = `<p class="auth-feedback web-status" role="status" aria-live="polite">${esc(message)}</p>`;
+    if (cookieEnabled && pendingLogout()) return web.page(`<section class="web-surface auth-card"><h2>تأكيد تسجيل الخروج</h2>
+      <p>أُخفيت بيانات الحساب. أكّد إنهاء جلسة هذا المتصفح على الخادم عند عودة الاتصال.</p>${feedback}
+      <button type="button" class="secondary" data-web-action="auth-finish-logout"${disabled}>أكمل تسجيل الخروج</button></section>`);
     const heading = registering ? '<h2>أنشئ حسابك في عقار اليمن</h2><p class="web-meta">يُتحقّق من البريد أو رقم واتساب برمز لمرة واحدة.</p>'
       : '<h2>الدخول بحساب المشروع</h2><p class="web-meta">استخدم رقم واتساب أو البريد المرتبط بحسابك.</p>';
     const other = '<div class="web-actions">' + (registering ? web.anchor('login','عندي حساب','web-link')
@@ -117,11 +176,27 @@
           aria-pressed="${method === name}" data-web-action="auth-method/${name}"${disabled}>${option.label}</button>`).join('')}
       </div>
       ${feedback}
+      ${cookieEnabled && !registering ? '<button type="button" class="secondary" data-web-action="auth-restore"'+disabled+'>تحقّق من جلسة المتصفح</button>' : ''}
       <form class="form-stack" method="post" data-web-form="auth-start" aria-busy="${busy}">
         ${registering ? `<label>الاسم الكامل<input name="name" autocomplete="name" maxlength="120" required value="${esc(registrationName)}"${disabled}></label>` : ''}
         ${field}<button type="submit" class="primary"${disabled}>${busy ? 'جارٍ طلب الرمز…' : 'أرسل الرمز عبر ' + channel.label}</button>
       </form>${other}
     </section>`);
+  }
+
+  function accessOptions(credential = {}) {
+    const headers = {};
+    if (credential.token) headers.Authorization = 'Bearer ' + credential.token;
+    if (credential.csrf) headers['X-Aqer-CSRF-Token'] = credential.csrf;
+    if (credential.cookie && !cookieEnabled) throw sessionChanged();
+    return credential.cookie
+      ? {headers,credentials:'include',referrerPolicy:'strict-origin-when-cross-origin'}
+      : {headers,credentials:'omit'};
+  }
+
+  function sessionAccess(snapshot,method) {
+    if (!snapshot?.csrf) return {token:snapshot?.token};
+    return {cookie:true,csrf:['GET','HEAD','OPTIONS'].includes(method) ? undefined : snapshot.csrf};
   }
 
   async function apiRequest(path, body, credential, method = 'POST', scoped = false) {
@@ -131,11 +206,11 @@
     const timeout = setTimeout(() => controller.abort(), 20000);
     try {
       const multipart = body instanceof FormData;
-      const headers = { Accept: 'application/json' };
+      const options = accessOptions(credential);
+      const headers = {Accept:'application/json',...options.headers};
       if (body && !multipart) headers['Content-Type'] = 'application/json';
-      if (credential) headers.Authorization = 'Bearer ' + credential;
       const response = await fetch(api + path, {
-        method, headers, credentials: 'omit', cache: 'no-store', redirect: 'error',
+        ...options, method, headers, cache: 'no-store', redirect: 'error',
         body: multipart ? body : body ? JSON.stringify(body) : undefined, signal: controller.signal,
       });
       let payload;
@@ -153,7 +228,7 @@
   }
 
   async function authRequest(path, body, credential) {
-    const result = await apiRequest('/auth' + path, body, credential);
+    const result = await apiRequest('/auth' + path, body, {token:credential});
     return result?.data;
   }
 
@@ -162,16 +237,19 @@
     const captured = epoch;
     if (authorized && scope !== undefined && scope !== captured) throw sessionChanged();
     if (authorized && !snapshot) throw Object.assign(new Error('Authentication required'), { status: 401 });
+    const credential = sessionAccess(snapshot,method);
+    if (snapshot?.recheck && credential.csrf) throw Object.assign(new Error('Revalidate cookie session'),{status:419,code:'WEB_SESSION_CSRF_INVALID'});
     try {
-      const result = await apiRequest(path, body, snapshot?.token, method, authorized);
+      const result = await withAccountScope(snapshot,captured,()=>apiRequest(path,body,credential,method,authorized));
       if (authorized && (!signedIn() || session !== snapshot || captured !== epoch)) throw sessionChanged();
       return result;
     } catch (error) {
       if (authorized && captured !== epoch) throw sessionChanged();
       if (snapshot && snapshot === session && error.status === 401) {
-        changeSession(null, 'unauthorized');
+        changeSession(null, snapshot.csrf ? 'cookie-expired' : 'unauthorized');
         ui().authNavigation();
       }
+      if (snapshot?.csrf && snapshot === session && error.status === 419) snapshot.recheck = true;
       throw error;
     }
   }
@@ -186,21 +264,24 @@
     requests.add(controller);
     const timeout = setTimeout(() => controller.abort(),20000);
     try {
-      const response = await fetch(api + path, {
-        headers:{Authorization:'Bearer ' + snapshot.token,Accept:'image/jpeg,image/png,image/webp,application/pdf'},
-        credentials:'omit', cache:'no-store', redirect:'error', signal:controller.signal,
+      const options = accessOptions(sessionAccess(snapshot,'GET'));
+      const {body,mime} = await withAccountScope(snapshot,captured,async ()=>{
+        const response = await fetch(api + path, {
+          ...options, headers:{...options.headers,Accept:'image/jpeg,image/png,image/webp,application/pdf'},
+          cache:'no-store', redirect:'error', signal:controller.signal,
+        });
+        if (!response.ok) throw window.AqerApi.failure(response);
+        const mime = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+        if (!['image/jpeg','image/png','image/webp','application/pdf'].includes(mime)) throw new Error('Unsupported document type');
+        return {body:await response.blob(),mime};
       });
-      if (!response.ok) throw window.AqerApi.failure(response);
-      const mime = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
-      if (!['image/jpeg','image/png','image/webp','application/pdf'].includes(mime)) throw new Error('Unsupported document type');
-      const body = await response.blob();
       if (!signedIn() || session !== snapshot || captured !== epoch) throw sessionChanged();
       if (body.size > 20 * 1024 * 1024) throw new Error('Document is too large');
       return new Blob([body],{type:mime});
     } catch (error) {
       if (captured !== epoch) throw sessionChanged();
       if (snapshot === session && error.status === 401) {
-        changeSession(null, 'unauthorized');
+        changeSession(null, snapshot.csrf ? 'cookie-expired' : 'unauthorized');
         ui().authNavigation();
       }
       throw error;
@@ -210,14 +291,51 @@
     }
   }
 
-  // The deployed contract accepts Bearer only. Never persist a token in browser
-  // storage. Revalidate a surviving in-memory session (including BFCache), and
-  // require sign-in after a full reload until the server provides a web session.
+  function checkedCookie(response, expectedAccount) {
+    const {user,web_session:receipt} = response?.data ?? {};
+    const accountId = Number(user?.id), expires = Date.parse(receipt?.expires_at);
+    if (!Number.isSafeInteger(accountId) || accountId <= 0 || (expectedAccount != null && accountId !== expectedAccount)
+      || receipt?.transport !== 'http_only_cookie' || !Number.isFinite(expires) || expires <= Date.now()
+      || typeof receipt.csrf_token !== 'string' || !/^[a-f0-9]{64}$/.test(receipt.csrf_token)) throw sessionChanged();
+    return {user:safeAccount(user),expires,csrf:receipt.csrf_token};
+  }
+
+  async function restoreCookie() {
+    if (!cookieEnabled || pendingLogout()) return {restored:false,requiresLogin:true};
+    const captured = epoch;
+    return cookieLock(async () => {
+      if (captured !== epoch || pendingLogout()) return {restored:false,requiresLogin:true};
+      if (session && signedIn()) return {restored:true,accountId:session.user.id};
+      try {
+        const revision=cookieRevision();
+        const result = await apiRequest('/auth/me',null,{cookie:true},'GET');
+        if (captured !== epoch || pendingLogout()) throw sessionChanged();
+        const next = checkedCookie(result);
+        message = '';
+        changeSession({...next,revision},'cookie-restored');
+        return {restored:true,accountId:next.user.id};
+      } catch (error) {
+        if (error.status !== 401 || error.code === 'SESSION_CHANGED') throw error;
+        return {restored:false,requiresLogin:true};
+      }
+    });
+  }
+
+  function ready() {
+    if (!cookieEnabled) return Promise.resolve();
+    boot ??= restoreCookie().catch(error => {
+      message = errorMessage(error,'restore');
+      update();
+      return {restored:false,requiresLogin:true};
+    });
+    return boot;
+  }
+
   async function refresh() {
     if (!signedIn()) return { restored: false, requiresLogin: true, reason: 'persistent-session-not-configured' };
-    if (refreshing) return refreshing;
     const snapshot = session, captured = epoch;
-    refreshing = (async () => {
+    if (refreshing?.snapshot === snapshot) return refreshing.promise;
+    const promise = (async () => {
       const result = await request('/auth/me', { authorized: true, scope: captured });
       // request() and this continuation are separate microtasks. Logout may
       // happen between them; a claims update must never resurrect its token.
@@ -228,17 +346,27 @@
         throw sessionChanged();
       }
       const previousClaims = JSON.stringify([snapshot.user.roles, snapshot.user.permissions, snapshot.user.owner, snapshot.user.suspended]);
-      snapshot.user = safeAccount(user);
+      try {
+        if (snapshot.csrf) Object.assign(snapshot,checkedCookie(result,snapshot.user.id),{recheck:false});
+        else snapshot.user = safeAccount(user);
+      } catch (error) {
+        if (captured === epoch) changeSession(null,'cookie-expired');
+        throw error;
+      }
       const nextClaims = JSON.stringify([snapshot.user.roles, snapshot.user.permissions, snapshot.user.owner, snapshot.user.suspended]);
       if (previousClaims !== nextClaims) changeSession(snapshot, 'claims-changed');
       return { restored: true, accountId: snapshot.user.id };
     })();
-    try { return await refreshing; } finally { refreshing = null; }
+    refreshing = {snapshot,promise};
+    try { return await promise; } finally { if (refreshing?.promise === promise) refreshing = null; }
   }
 
   function errorMessage(error, phase) {
+    const restriction = window.AqerApi.restrictionMessage(error);
+    if (restriction) return restriction;
     if (error.code === 'ACCOUNT_SUSPENDED' || error.code === 'ACCOUNT_BANNED') return 'الحساب موقوف لدى خادم عقار اليمن.';
     if (error.status === 429) return window.AqerApi.retryMessage(error);
+    if (phase === 'restore') return 'تعذّر التحقق من جلسة هذا المتصفح. أعد المحاولة عند عودة الاتصال.';
     if (phase === 'verify' && (error.status === 422 || error.status === 400)) return 'الرمز غير صحيح أو انتهت صلاحيته. جرّب مرة أخرى أو اطلب رمزًا جديدًا.';
     if (phase === 'start' && (error.status === 422 || error.status === 400)) return 'تعذّر طلب الرمز. تأكد من أن بيانات الدخول مرتبطة بحسابك.';
     return 'تعذّر الاتصال بخادم تسجيل الدخول. جرّب مرة أخرى.';
@@ -255,7 +383,7 @@
   }
 
   async function start(value, resend = false, name = '') {
-    if (busy || signedIn()) return;
+    if (busy || signedIn() || cookieEnabled && pendingLogout()) return;
     const channel = channels[method];
     const registering = resend ? pending.registering : ui().view() === 'register';
     registrationName = registering ? (resend ? pending.name : String(name).trim()) : '';
@@ -274,6 +402,8 @@
     message = '';
     update();
     try {
+      await ready();
+      if (signedIn() || cookieEnabled && pendingLogout()) return;
       await authRequest(channel.start, {
         [channel.field]: contact, intent: registering ? 'continue' : 'login',
         ...(registering ? { name: registrationName } : {}),
@@ -297,20 +427,31 @@
       return;
     }
 
-    const channel = channels[pending.method];
+    const attempt = pending, channel = channels[attempt.method], captured = epoch;
     busy = true;
     message = '';
     update();
     try {
       const response = await authRequest(channel.verify, {
-        [channel.field]: pending.address, code, ...(pending.registering ? { name: pending.name } : {}),
+        [channel.field]: attempt.address, code, ...(attempt.registering ? { name: attempt.name } : {}),
       });
       if (typeof response?.token !== 'string' || !response.token.trim() || !response.user || typeof response.user !== 'object') {
         throw new Error('Invalid authentication response');
       }
-      if (!(Number(response.user.id) > 0)) throw new Error('Invalid account');
-      changeSession({ token: response.token, expires: Date.parse(response.token_expires_at) || null, user: safeAccount(response.user) }, 'signed-in');
+      if (!(Number(response.user.id) > 0) || captured !== epoch) throw sessionChanged();
       pending = null;
+      const bearer = {token:response.token,expires:Date.parse(response.token_expires_at) || null,user:safeAccount(response.user)};
+      if (cookieEnabled) {
+        await cookieLock(async () => {
+          if (captured !== epoch || pendingLogout()) throw sessionChanged();
+          const revision=advanceCookieRevision();
+          const linked = await apiRequest('/auth/web-session',null,{token:bearer.token,cookie:true});
+          checkedCookie(linked,bearer.user.id);
+          const verified = checkedCookie(await apiRequest('/auth/me',null,{cookie:true},'GET'),bearer.user.id);
+          if (captured !== epoch || pendingLogout()) throw sessionChanged();
+          changeSession({...verified,revision},'signed-in');
+        });
+      } else changeSession(bearer,'signed-in');
       contact = '';
       registrationName = '';
     } catch (error) {
@@ -323,14 +464,18 @@
 
   async function logout() {
     if (busy || !signedIn()) return;
-    const token = session.token;
+    const snapshot = session;
     busy = true;
     message = '';
     pending = null;
+    if (snapshot.csrf) {
+      setLogoutPending(true);
+    }
     changeSession(null, 'signed-out');
     update();
     try {
-      await authRequest('/logout', null, token);
+      if (snapshot.csrf) await finishCookieLogout(snapshot);
+      else await authRequest('/logout', null, snapshot.token);
       message = 'تم تسجيل الخروج.';
     } catch (error) {
       message = error.status === 401 ? 'تم تسجيل الخروج.' : 'أُغلقت الجلسة في هذا المتصفح. تعذّر تأكيد إغلاقها على الخادم.';
@@ -338,6 +483,55 @@
       pending = null;
       busy = false;
       update('contact');
+    }
+  }
+
+  async function finishCookieLogout(snapshot) {
+    try {
+      await cookieLock(async () => {
+        if (snapshot && snapshot.revision !== cookieRevision()) throw sessionChanged();
+        advanceCookieRevision();
+        const current = snapshot ?? checkedCookie(await apiRequest('/auth/me',null,{cookie:true},'GET'));
+        await apiRequest('/auth/logout',null,{cookie:true,csrf:current.csrf});
+      });
+    } catch (error) {
+      if (error.status !== 401 || error.code === 'SESSION_CHANGED') throw error;
+    }
+    setLogoutPending(false);
+  }
+
+  function endErasedAccount(scope) {
+    if (scope !== epoch || !session) return false;
+    if (session.csrf) {
+      try { if (session.revision === cookieRevision()) advanceCookieRevision(); }
+      catch { /* The server has revoked the account even if storage is unavailable. */ }
+    }
+    pending = null;
+    contact = message = registrationName = '';
+    changeSession(null,'account-deleted');
+    return true;
+  }
+
+  async function cookieAction(action) {
+    if (!cookieEnabled || busy) return;
+    busy = true;
+    try {
+      if (action === 'auth-finish-logout' && pendingLogout()) {
+        await finishCookieLogout();
+        message = 'تم تسجيل الخروج.';
+      } else if (action === 'auth-revalidate' && signedIn()) {
+        await refresh();
+        ui().toast?.('تم التحقق من الجلسة. راجع مدخلاتك ثم أعد الإجراء.');
+      } else {
+        const result = await restoreCookie();
+        if (!result.restored) message = 'سجّل الدخول لاستعادة الوصول إلى حسابك.';
+      }
+    } catch (error) {
+      message = action === 'auth-finish-logout' ? 'تعذّر تأكيد إنهاء الجلسة على الخادم. حاول مجددًا عند عودة الاتصال.' : errorMessage(error,'restore');
+      ui().toast?.(message);
+    } finally {
+      busy = false;
+      update();
     }
   }
 
@@ -400,6 +594,7 @@
     if (busy) return 'handled';
 
     if (name === 'auth-logout') void logout();
+    else if (['auth-finish-logout','auth-restore','auth-revalidate'].includes(name)) void cookieAction(name);
     else if (name === 'auth-resend' && pending?.registering === (ui().view() === 'register')) void start(pending.address, true);
     else if (name === 'auth-recover-change') {
       recovery = recoveryMessage = '';
@@ -427,7 +622,8 @@
     accountCard, render: () => ui().view() === 'recover-account' ? recoverView() : render(), submit, action, request, file,
     scope: () => { signedIn(); return epoch; },
     onChange: listener => { listeners.add(listener); return () => listeners.delete(listener); },
-    ready: () => Promise.resolve(), refresh, restore: refresh };
+    onCookieExpiry: listener => { expiryListeners.add(listener); return () => expiryListeners.delete(listener); },
+    ready, refresh, endErasedAccount, restore: cookieEnabled ? restoreCookie : refresh };
   window.addEventListener?.('pageshow', event => {
     if (event.persisted && signedIn()) void refresh().then(() => ui().authNavigation()).catch(error => {
       if (error.status === 401) ui().authNavigation();

@@ -21,6 +21,8 @@ class SupportAgentHomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final canReviewPayments = ref.watch(authControllerProvider).asData?.value
         ?.hasPermission('payments.review') == true;
+    final canModerate = ref.watch(authControllerProvider).asData?.value
+        ?.hasPermission('content.moderate') == true;
     return _DashboardFrame(
       title: 'مركز الدعم',
       load: () {
@@ -29,7 +31,7 @@ class SupportAgentHomeScreen extends ConsumerWidget {
       },
       actingAsAgent: actingAsAgent,
       showHero: false,
-      topAction: returnToManager == null && !canReviewPayments ? null : Column(
+      topAction: returnToManager == null && !canReviewPayments && !canModerate ? null : Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (returnToManager != null)
@@ -44,6 +46,9 @@ class SupportAgentHomeScreen extends ConsumerWidget {
               icon: const EbrokerIcon(Icons.receipt_long_outlined),
               label: const Text('مستحقات المستخدمين'),
             ),
+          if (canModerate)
+            EbrokerOutlinedButton.icon(onPressed: () => context.push('/admin/content-moderation'),
+              icon: const EbrokerIcon(Icons.policy_outlined), label: const Text('الرقابة على المحتوى')),
         ],
       ),
       cards: const [
@@ -66,6 +71,9 @@ class PlatformAdminHomeScreen extends ConsumerWidget {
     return _DashboardFrame(
       title: 'لوحة الإدارة',
       load: () => ref.read(supportWorkspaceRepositoryProvider).dashboard(),
+      topAction: ref.watch(authControllerProvider).asData?.value?.hasPermission('content.moderate') != true ? null
+        : EbrokerOutlinedButton.icon(onPressed: () => context.push('/admin/content-moderation'),
+          icon: const EbrokerIcon(Icons.policy_outlined), label: const Text('الرقابة على المحتوى')),
       cards: const [
         _DashboardCardSpec('users', 'المستخدمون', Icons.people_alt_outlined, _DashboardAction.users),
         _DashboardCardSpec('pending_listing_reviews', 'إعلانات قيد المراجعة', Icons.fact_check_outlined, _DashboardAction.listingsAll),

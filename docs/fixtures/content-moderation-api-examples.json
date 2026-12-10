@@ -1,0 +1,349 @@
+{
+  "schema_version": 1,
+  "synthetic_examples": true,
+  "purpose": "Work and Flutter contract examples; omitted fields retain their existing API contract. IDs and text are synthetic, never production fixtures.",
+  "base_pr": 252,
+  "website_pr": 253,
+  "website_sha": "b6f2af6edbdac92a702846a3a89175eae3755d3c",
+  "hard_enabled_default": false,
+  "web_session_c02_default": false,
+  "categories": [
+    "insults",
+    "sexual",
+    "harassment",
+    "threats",
+    "hate",
+    "spam",
+    "personal_data"
+  ],
+  "cases": [
+    {
+      "name": "anonymous-name-review-requires-identity",
+      "method": "POST",
+      "path": "/api/auth/register",
+      "authenticated": false,
+      "request_excerpt": {"name": "reviewtoken اسم اصطناعي"},
+      "note": "Name excerpt only: the remaining registration fields retain their original contract and are not scanned. No anonymous moderation submission is created.",
+      "status": 422,
+      "response": {
+        "code": "content_moderation_review_requires_identity",
+        "message": "اختر اسمًا واضحًا وآمنًا لإكمال التحقق. يمكنك طلب مراجعة الاسم من حسابك بعد الدخول.",
+        "errors": {"name": ["يرجى تعديل هذا النص قبل إكمال التحقق."]},
+        "moderation": {
+          "action": "review", "surface": "public_name", "needs_review": true,
+          "fields": ["name"], "rule_ids": ["fixture-review"], "categories": ["harassment"],
+          "catalog_revision": 7, "reason": null, "masked_fields": [], "event_id": null
+        }
+      }
+    },
+    {
+      "name": "allow-original-contract",
+      "method": "POST",
+      "path": "/api/properties/321/comments",
+      "authenticated": true,
+      "request": {
+        "body": "تعليق اصطناعي سليم"
+      },
+      "status": 201,
+      "response": {
+        "message": "Comment added.",
+        "data": {
+          "id": 65,
+          "body": "تعليق اصطناعي سليم",
+          "status": "visible"
+        }
+      }
+    },
+    {
+      "name": "mask-does-not-delete-post",
+      "method": "POST",
+      "path": "/api/properties/321/comments",
+      "authenticated": true,
+      "request": {
+        "body": "مثال masktoken"
+      },
+      "status": 201,
+      "response": {
+        "data": {
+          "id": 66,
+          "body": "مثال *********",
+          "status": "visible"
+        },
+        "moderation": {
+          "action": "hide",
+          "rule_ids": [
+            "fixture-mask"
+          ],
+          "fields": [
+            "body"
+          ],
+          "needs_review": false,
+          "reason": null,
+          "surface": "comment",
+          "catalog_revision": 7,
+          "categories": [
+            "insults"
+          ],
+          "masked_fields": [
+            "body"
+          ],
+          "event_id": 52
+        }
+      }
+    },
+    {
+      "name": "blocked-field-keeps-input",
+      "method": "POST",
+      "path": "/api/properties/321",
+      "authenticated": true,
+      "request": {
+        "title": "عنوان blocktoken"
+      },
+      "status": 422,
+      "response": {
+        "code": "content_moderation_blocked",
+        "message": "تعذر إرسال النص لأنه يخالف سياسة المحتوى. عدّل الحقول المحددة وحاول مجددًا.",
+        "errors": {
+          "title": [
+            "يرجى تعديل النص المحدد."
+          ]
+        },
+        "moderation": {
+          "action": "block",
+          "rule_ids": [
+            "fixture-block"
+          ],
+          "fields": [
+            "title"
+          ],
+          "needs_review": false,
+          "reason": null,
+          "surface": "listing",
+          "catalog_revision": 7,
+          "categories": [
+            "sexual"
+          ],
+          "masked_fields": [],
+          "event_id": null
+        }
+      }
+    },
+    {
+      "name": "held-public-write-is-not-saved",
+      "method": "POST",
+      "path": "/api/properties/321/comments",
+      "authenticated": true,
+      "request": {
+        "body": "reviewtoken في سياق صحيح"
+      },
+      "status": 202,
+      "response": {
+        "code": "content_moderation_review_required",
+        "message": "أُرسل النص للمراجعة ولم تُحفظ هذه التغييرات بعد. احتفظ بمدخلاتك وأعد الإرسال بعد الموافقة.",
+        "errors": {
+          "body": [
+            "هذا النص قيد المراجعة."
+          ]
+        },
+        "moderation": {
+          "action": "review",
+          "rule_ids": [
+            "fixture-review"
+          ],
+          "fields": [
+            "body"
+          ],
+          "needs_review": true,
+          "reason": null,
+          "surface": "comment",
+          "catalog_revision": 7,
+          "categories": [
+            "harassment"
+          ],
+          "masked_fields": [],
+          "event_id": 51
+        }
+      }
+    },
+    {
+      "name": "owner-only-review-status",
+      "method": "GET",
+      "path": "/api/content-moderation/submissions/51",
+      "authenticated": true,
+      "status": 200,
+      "response": {
+        "data": {
+          "id": 51,
+          "surface": "comment",
+          "status": "approved",
+          "can_retry": true,
+          "message": "اعتُمد النص. أعد الإرسال من النموذج الأصلي؛ جميع قواعد العملية ما زالت مطبقة."
+        }
+      }
+    },
+    {
+      "name": "private-review-never-enters-admin-queue",
+      "method": "POST",
+      "path": "/api/messages/threads/20/messages",
+      "authenticated": true,
+      "status": 422,
+      "response": {
+        "code": "content_moderation_private_review_required",
+        "message": "تحتاج الرسالة إلى مراجعة منك قبل الإرسال. عدّل النص، أو استخدم البلاغ الصريح عند الحاجة؛ لن يُعرض نصها في لوحة الرقابة.",
+        "errors": {
+          "body": [
+            "راجع النص قبل الإرسال."
+          ]
+        },
+        "moderation": {
+          "action": "review",
+          "rule_ids": [
+            "fixture-review"
+          ],
+          "fields": [
+            "body"
+          ],
+          "needs_review": true,
+          "reason": null,
+          "surface": "private_message",
+          "catalog_revision": 7,
+          "categories": [
+            "harassment"
+          ],
+          "masked_fields": [],
+          "event_id": null
+        }
+      }
+    },
+    {
+      "name": "revision-conflict-no-silent-overwrite",
+      "method": "PATCH",
+      "path": "/api/admin/content-moderation/rules/8",
+      "permissions": [
+        "content.moderate",
+        "settings.manage"
+      ],
+      "request": {
+        "expected_revision": 6,
+        "pattern": "عبارة اصطناعية"
+      },
+      "status": 409,
+      "response": {
+        "code": "moderation_revision_conflict",
+        "message": "تغيرت البيانات. راجع النسخة الأحدث ثم أعد المحاولة.",
+        "meta": {
+          "current_revision": 7
+        }
+      }
+    },
+    {
+      "name": "explicit-human-decision",
+      "method": "POST",
+      "path": "/api/admin/content-moderation/events/51/decision",
+      "permissions": [
+        "content.moderate"
+      ],
+      "request": {
+        "expected_revision": 1,
+        "decision": "approve",
+        "reason": "context_allowed"
+      },
+      "status": 200,
+      "response": {
+        "data": {
+          "id": 51,
+          "surface": "comment",
+          "action": "review",
+          "status": "approved",
+          "human_decision": "approve",
+          "revision": 2,
+          "can_review": false
+        }
+      }
+    },
+    {
+      "name": "unavailable-preserves-input",
+      "method": "POST",
+      "path": "/api/properties/321/comments",
+      "authenticated": true,
+      "status": 503,
+      "response_headers": {
+        "Retry-After": "30"
+      },
+      "response": {
+        "code": "content_moderation_unavailable",
+        "message": "خدمة التحقق من النص غير جاهزة مؤقتًا. احتفظ بمدخلاتك وحاول لاحقًا."
+      }
+    },
+    {
+      "name": "surface-toggle-does-not-override-hard-off",
+      "method": "PATCH",
+      "path": "/api/admin/content-moderation/surfaces/comment",
+      "permissions": [
+        "content.moderate",
+        "settings.manage"
+      ],
+      "request": {
+        "expected_revision": 7,
+        "enabled": true
+      }
+    },
+    {
+      "name": "category-policy-update",
+      "method": "PATCH",
+      "path": "/api/admin/content-moderation/policies",
+      "permissions": [
+        "content.moderate",
+        "settings.manage"
+      ],
+      "request": {
+        "expected_revision": 8,
+        "policies": [
+          {
+            "surface": "comment",
+            "category": "insults",
+            "action": "hide"
+          }
+        ]
+      }
+    },
+    {
+      "name": "exception-is-scoped",
+      "method": "POST",
+      "path": "/api/admin/content-moderation/rules",
+      "permissions": [
+        "content.moderate",
+        "settings.manage"
+      ],
+      "request": {
+        "expected_revision": 9,
+        "kind": "exception",
+        "category": "insults",
+        "pattern": "عبارة سليمة اصطناعية",
+        "language": "ar-YE",
+        "surfaces": [
+          "listing",
+          "comment"
+        ],
+        "enabled": true,
+        "evasion": true
+      },
+      "status": 201
+    }
+  ],
+  "authorization_errors": {
+    "missing_session": 401,
+    "missing_permission": 403,
+    "another_owner_submission": 404,
+    "private_event_admin_read_or_decision": 404
+  },
+  "frontend_acceptance": [
+    "Preserve fields, photos, draft and rating stars after 422, 202, timeout or 503.",
+    "Treat 202 with content_moderation_review_required as held, not successful domain creation.",
+    "Show only returned sanitized content after hide.",
+    "Review approval requires explicit resubmission through original rules.",
+    "Do not retry catalog mutation automatically after 409; read current revision and review changes.",
+    "Clear actor-scoped moderation UI on logout/account switch/permission loss.",
+    "Do not display private event details or raw PII preview."
+  ]
+}

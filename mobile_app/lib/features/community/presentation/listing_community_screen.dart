@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/local/stage6_secure_session_store.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/data/auth_controller.dart';
+import '../../account/presentation/actor_scoped_page.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
 import 'community_dialogs.dart';
@@ -18,7 +20,7 @@ class ListingCommunityScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final actor=ref.watch(authControllerProvider).asData?.value?.id;
-    return _ListingCommunityBody(key:ValueKey((propertyId,advertiserId,actor)),
+    return _ListingCommunityBody(key:ValueKey((propertyId,advertiserId,actor,Stage6SecureSessionStore.instance.sessionEpoch)),
       propertyId:propertyId,advertiserId:advertiserId,advertiserName:advertiserName);
   }
 }
@@ -247,39 +249,41 @@ class _ListingCommunityScreenState
   }
 
   Future<void> _addComment() async {
-    final body = await _textDialog(
+    final repository = ref.read(communityRepositoryProvider);
+    final scope = ref.read(accountRequestScopeProvider);
+    final body = await showCommunityTextDialog(context, ref: ref,
       title: 'إضافة تعليق',
       hint: 'اكتب تعليقاً واضحاً ومحترماً',
+      onSubmit: (value) async {
+        scope.verify();
+        await repository.addComment(widget.propertyId, value);
+      },
     );
-    if (body == null) {
-      return;
-    }
-    await _run(() async {
-      await ref
-          .read(communityRepositoryProvider)
-          .addComment(widget.propertyId, body);
-    }, success: 'تمت إضافة التعليق.');
+    if (body == null || !mounted || !scope.isCurrent) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تمت إضافة التعليق.')));
+    await _load();
   }
 
   Future<void> _editComment(ListingCommentItem comment) async {
-    final body = await _textDialog(
+    final repository = ref.read(communityRepositoryProvider);
+    final scope = ref.read(accountRequestScopeProvider);
+    final body = await showCommunityTextDialog(context, ref: ref,
       title: 'تعديل التعليق',
       hint: 'التعليق',
       initial: comment.body,
+      onSubmit: (value) async {
+        scope.verify();
+        await repository.updateComment(comment.id, value);
+      },
     );
-    if (body == null) {
-      return;
-    }
-    await _run(() async {
-      await ref
-          .read(communityRepositoryProvider)
-          .updateComment(comment.id, body);
-    });
+    if (body == null || !mounted || !scope.isCurrent) return;
+    await _load();
   }
 
   Future<void> _deleteComment(ListingCommentItem comment) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showActorDialog<bool>(
           context: context,
+          ref: ref,
           builder: (dialogContext) => AlertDialog(
             title: const Text('حذف التعليق؟'),
             content: const Text('سيختفي التعليق من العرض العام.'),
@@ -305,22 +309,21 @@ class _ListingCommunityScreenState
   }
 
   Future<void> _rateAdvertiser() async {
+    final repository = ref.read(communityRepositoryProvider);
+    final scope = ref.read(accountRequestScopeProvider);
     final result = await showAdvertiserRatingDialog(
       context,
+      ref: ref,
       initialRating: _rating?.myRating?.rating ?? 5,
       initialComment: _rating?.myRating?.comment ?? '',
+      onSubmit: (value) async {
+        scope.verify();
+        await repository.rateAdvertiser(advertiserId: widget.advertiserId,
+          rating: value.rating, propertyId: widget.propertyId, comment: value.comment);
+      },
     );
-    if (result == null) {
-      return;
-    }
-    await _run(() async {
-      await ref.read(communityRepositoryProvider).rateAdvertiser(
-            advertiserId: widget.advertiserId,
-            rating: result.rating,
-            propertyId: widget.propertyId,
-            comment: result.comment,
-          );
-    });
+    if (result == null || !mounted || !scope.isCurrent) return;
+    await _load();
   }
 
   Future<void> _deleteRating() async {
@@ -357,26 +360,17 @@ class _ListingCommunityScreenState
     }
   }
 
-  Future<String?> _textDialog({
-    required String title,
-    required String hint,
-    String initial = '',
-  }) {
-    return showCommunityTextDialog(
-      context,
-      title: title,
-      hint: hint,
-      initial: initial,
-    );
-  }
-
   Future<void> _run(
     Future<void> Function() action, {
     String? success,
   }) async {
+    final scope = ref.read(accountRequestScopeProvider);
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    bool current() => mounted && scope.isCurrent && epoch == Stage6SecureSessionStore.instance.sessionEpoch;
     try {
+      scope.verify();
       await action();
-      if (!mounted) {
+      if (!mounted || !current()) {
         return;
       }
       if (success != null) {
@@ -386,7 +380,7 @@ class _ListingCommunityScreenState
       }
       await _load();
     } catch (error) {
-      if (!mounted) {
+      if (!mounted || !current()) {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(

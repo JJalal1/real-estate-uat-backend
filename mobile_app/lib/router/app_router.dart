@@ -48,6 +48,7 @@ import '../features/services/presentation/services_screen.dart';
 import '../features/support/presentation/support_center_screen.dart';
 import '../features/support/presentation/support_help_screen.dart';
 import '../features/support/presentation/support_staff_messages.dart';
+import '../features/moderation/presentation/content_moderation_screen.dart';
 import '../features/admin/presentation/general_manager_operations_screen.dart';
 import '../features/support/presentation/support_tasks_screen.dart';
 import '../features/support/presentation/support_users_screen.dart';
@@ -290,6 +291,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/admin/message-reports',
         redirect: (_, __) => '/support/workspace',
       ),
+      GoRoute(path: '/admin/content-moderation', builder: (_, __) =>
+        const Stage6AuthGate(child: ContentModerationScreen())),
       GoRoute(path: '/bookings', redirect: (_, __) => '/messages'),
       GoRoute(
         path: '/services',

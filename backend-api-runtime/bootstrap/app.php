@@ -20,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
             Route::middleware('api')->prefix('api')->group(base_path('routes/phase5.php'));
             Route::middleware('api')->prefix('api')->group(base_path('routes/broker_experience.php'));
             Route::middleware('api')->prefix('api')->group(base_path('routes/financial_v1.php'));
+            Route::middleware('api')->prefix('api')->group(base_path('routes/content_moderation.php'));
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
@@ -28,6 +29,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(at: '*', headers: Request::HEADER_X_FORWARDED_PROTO);
         $middleware->prepend(FastRenderHealthProbe::class);
         $middleware->appendToGroup('api', \App\Http\Middleware\CanonicalGovernorate::class);
+        $middleware->appendToGroup('api', \App\Http\Middleware\ContentModerationResponse::class);
         $middleware->append(RequestObservability::class);
         $middleware->append(\App\Http\Middleware\WebSessionResponse::class);
         $middleware->append(\App\Http\Middleware\RefreshBrokerAvailability::class);

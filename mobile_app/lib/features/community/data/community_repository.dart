@@ -2,16 +2,19 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/local/stage6_secure_session_store.dart';
 import '../../account/data/auth_repository.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/data/auth_controller.dart';
 import '../domain/community_models.dart';
 
 final communityRepositoryProvider = Provider<CommunityRepository>((ref) {
-  final actor = ref.watch(authControllerProvider.select((s) => s.asData?.value?.id));
+  final actor = ref.watch(authControllerProvider).asData?.value?.id;
+  var alive = true;
+  ref.onDispose(() => alive = false);
   return CommunityRepository(
     ref.watch(dioProvider),
-    ref.watch(authRepositoryProvider), requestScope: ref.watch(accountRequestScopeProvider), actorId: actor, currentActor: () => ref.read(authControllerProvider).asData?.value?.id,
+    ref.watch(authRepositoryProvider), requestScope: ref.watch(accountRequestScopeProvider), actorId: actor, currentActor: () => alive ? actor : null,
   );
 });
 
@@ -23,12 +26,18 @@ class CommunityRepository {
   final AccountRequestScope? _requestScope;
   final int? _actorId;
   final int? Function()? _currentActor;
+  final int _epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+  void _verify() {
+    _requestScope?.verify();
+    if (_epoch != Stage6SecureSessionStore.instance.sessionEpoch ||
+        (_currentActor != null && (_actorId == null || _currentActor() != _actorId))) {
+      throw StateError('ACCOUNT_CHANGED');
+    }
+  }
   Future<Options> _sessionOptions() async {
-    _requestScope?.verify();
-    if (_currentActor != null && (_actorId == null || _currentActor() != _actorId)) throw StateError('ACCOUNT_CHANGED');
+    _verify();
     final options = await (_requestScope?.options() ?? _auth.requiredAuthOptions());
-    _requestScope?.verify();
-    if (_currentActor != null && _currentActor() != _actorId) throw StateError('ACCOUNT_CHANGED');
+    _verify();
     return options;
   }
 
@@ -94,7 +103,7 @@ class CommunityRepository {
       },
       options: await _sessionOptions(),
     );
-    _requestScope?.verify();
+    _verify();
     return _ratingSummary(response.data);
   }
 
@@ -124,13 +133,12 @@ class CommunityRepository {
       if (error.response?.statusCode != 409 || data is! Map<String, dynamic> || data['code'] != 'report_already_received') rethrow;
       alreadyReceived = true;
     }
-    if (_currentActor != null && (_actorId == null || _currentActor() != _actorId)) throw StateError('ACCOUNT_CHANGED');
-    _requestScope?.verify();
+    _verify();
     return alreadyReceived;
   }
 
   ListingCommentItem _comment(Map<String, dynamic>? body) {
-    _requestScope?.verify();
+    _verify();
     final data = body?['data'];
     if (data is! Map<String, dynamic>) {
       throw StateError('Invalid comment response.');
