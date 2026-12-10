@@ -1,0 +1,158 @@
+{
+  "date_yemen": "2026-12-10",
+  "project": "aqer-yemen",
+  "region": "me-central1",
+  "actions": "metadata preparation only",
+  "software_handoff_commit": "29edbbe960fe1a1ab6e288afb1625c440d9976a4",
+  "latest_runtime_commit": "5939118cbef0456e7de54893c5246d427b149663",
+  "software_hashes_verified": 144,
+  "original_local_entries_unchanged": 28,
+  "test_sql": {
+    "name": "aqer-doha-load-pg",
+    "sdk_state": "STOPPED",
+    "activation_policy": "NEVER",
+    "settings_version": "33",
+    "retained_manual_backup": "1796776014853"
+  },
+  "main_sql": {
+    "name": "aqer-posttgres",
+    "state": "RUNNABLE",
+    "database_version": "POSTGRES_17",
+    "tier": "db-custom-2-8192",
+    "edition": "ENTERPRISE",
+    "dataDiskSizeGb": "10",
+    "dataDiskType": "PD_SSD",
+    "storageAutoResize": true,
+    "availabilityType": "ZONAL",
+    "deletionProtectionEnabled": true,
+    "settingsVersion": "24",
+    "backup": {
+      "startTime": "13:00",
+      "kind": "sql#backupConfiguration",
+      "location": "eu",
+      "backupRetentionSettings": {
+        "retentionUnit": "COUNT",
+        "retainedBackups": 7
+      },
+      "enabled": true,
+      "replicationLogArchivingEnabled": true,
+      "pointInTimeRecoveryEnabled": true,
+      "transactionLogRetentionDays": 7,
+      "transactionalLogStorageState": "CLOUD_STORAGE",
+      "backupTier": "STANDARD"
+    },
+    "unchanged": true
+  },
+  "routing_iam_and_service_templates_unchanged": true,
+  "main_api": {
+    "template_cpu": 2,
+    "template_memory_gib": 4,
+    "template_concurrency": 20,
+    "template_min": 0,
+    "service_max": 8,
+    "production_target_min_not_applied": 1,
+    "request_based": true,
+    "iam_private": true,
+    "default_revision_unchanged": "aqer-api-00001-7rw"
+  },
+  "preview": {
+    "iam_private": true,
+    "candidate_traffic_percent": 0,
+    "min": 0,
+    "revision_max": 8,
+    "service_max": 3
+  },
+  "media": {
+    "name": "aqer-yemen-media",
+    "location": "ME-CENTRAL1",
+    "storageClass": "STANDARD",
+    "iamConfiguration": {
+      "bucketPolicyOnly": {
+        "enabled": true,
+        "lockedTime": "2027-03-05T22:30:51.095Z"
+      },
+      "uniformBucketLevelAccess": {
+        "enabled": true,
+        "lockedTime": "2027-03-05T22:30:51.095Z"
+      },
+      "publicAccessPrevention": "enforced"
+    },
+    "softDeletePolicy": {
+      "retentionDurationSeconds": "604800",
+      "effectiveTime": "2026-12-05T22:30:51.095Z"
+    }
+  },
+  "tasks": {
+    "name": "aqer-doha-events",
+    "state": "PAUSED",
+    "count": 0,
+    "dispatch_per_second": 2,
+    "concurrent": 2,
+    "max_attempts": 5,
+    "enqueuer_scope": "queue only",
+    "new_user_managed_service_accounts": 0
+  },
+  "scheduler": "PAUSED",
+  "existing_worker_pool_instances": 0,
+  "monitoring": {
+    "dashboards": 1,
+    "enabled_policies": 2,
+    "conditions": 4,
+    "email_channels": 1,
+    "notification_delivery_tested": false
+  },
+  "monthly_budget": {
+    "project_only": true,
+    "approved_monthly_usd": 250,
+    "spending_cap": false,
+    "status": "configured",
+    "thresholds": [
+      0.5,
+      0.8,
+      1.0
+    ],
+    "forecast": 1.0,
+    "notification_channel": "projects/aqer-yemen/notificationChannels/15974594111113429880",
+    "default_iam_recipients": false
+  },
+  "firebase": {
+    "project": "aqer-yemen",
+    "reused_existing": true,
+    "android_package_names": [
+      "com.aqer.yemen.uat",
+      "com.aqer.yemen.uat.offline"
+    ],
+    "ios_bundle_ids": [
+      "com.aqer.yemen.ios.uat",
+      "com.aqer.yemen.ios.uat."
+    ],
+    "new_apps": 0,
+    "new_keys": 0,
+    "physical_push_delivery_tested": false
+  },
+  "secret_metadata": {
+    "secrets": 11,
+    "versions_checked": 11,
+    "payloads_read": 0,
+    "new_secrets": 0
+  },
+  "github": {
+    "environment": "doha-staging",
+    "required_reviewer": "JJalal1",
+    "deployer": "aqer-gh-doha-staging",
+    "production_publish_granted": false,
+    "trusted_existing_ref": "refs/heads/work/doha-verification-20261206",
+    "new_integration_ref_pending": true
+  },
+  "sites": {
+    "owned_or_editable_sites_in_connected_account": 0,
+    "published": false
+  },
+  "new_cloud_sql_or_run_services_or_buckets": 0,
+  "load_tests_rerun": false,
+  "software_deployed": false,
+  "source_writes_paused": false,
+  "pro_direct_message_delivered": false,
+  "pro_transport_error": "Steering requires an active compatible turn; browser helper also unavailable",
+  "private_reports_published": false
+}
