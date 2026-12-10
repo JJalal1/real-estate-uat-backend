@@ -1,0 +1,86 @@
+{
+  "project": "aqer-yemen",
+  "region": "me-central1",
+  "annual_commitment": false,
+  "api": {
+    "service": "aqer-api",
+    "cpu": 2,
+    "memory": "4Gi",
+    "concurrency": 20,
+    "apache_workers": 20,
+    "billing": "request-based",
+    "max_instances": 8,
+    "acceptance_min": 0,
+    "launch_min_after_approval": 1,
+    "private_until_cutover": true
+  },
+  "sql": {
+    "instance": "aqer-posttgres",
+    "tier": "db-custom-2-8192",
+    "version": "POSTGRES_17",
+    "edition": "ENTERPRISE",
+    "postgis": true,
+    "disk": "SSD",
+    "disk_gb": 10,
+    "disk_autogrowth": true,
+    "availability": "ZONAL",
+    "daily_backup": true,
+    "pitr_days": 7,
+    "deletion_protection": true
+  },
+  "test_sql": {
+    "instance": "aqer-doha-load-pg",
+    "activation_policy": "NEVER",
+    "restart_requires_new_approval": true
+  },
+  "media": {
+    "bucket": "aqer-yemen-media",
+    "storage_class": "STANDARD",
+    "location": "ME-CENTRAL1",
+    "public_access_prevention": "enforced",
+    "soft_delete_seconds": 604800
+  },
+  "queue": {
+    "name": "aqer-doha-events",
+    "location": "me-central1",
+    "state": "PAUSED",
+    "max_dispatch_per_second": 2,
+    "max_concurrent": 2,
+    "software_contract_pending": true
+  },
+  "fcm": {
+    "project": "aqer-yemen",
+    "existing_sender_identity": "aqer-uat-push-sender@aqer-yemen.iam.gserviceaccount.com",
+    "permission": "cloudmessaging.messages.create",
+    "new_static_keys": false
+  },
+  "budget": {
+    "monthly_usd": 250,
+    "project_only": true,
+    "thresholds": [
+      0.5,
+      0.8,
+      1.0
+    ],
+    "forecast": 1.0,
+    "automatic_spending_cap": false
+  },
+  "deferred": [
+    "gzip API verification",
+    "cloud performance",
+    "migration",
+    "production traffic",
+    "deployment",
+    "store publication",
+    "video",
+    "market index"
+  ],
+  "software_release_requires": [
+    "Pro reviewed integration SHA",
+    "API and session/CORS contract",
+    "reviewed migrations and RLS",
+    "connection budget",
+    "Cloud Tasks HTTP/OIDC/idempotency contract",
+    "provider credential names and registered app identities"
+  ]
+}

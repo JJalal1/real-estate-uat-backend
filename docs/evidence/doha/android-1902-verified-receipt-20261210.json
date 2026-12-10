@@ -1,0 +1,37 @@
+{
+  "verified_at_utc": "2026-12-10T01:26:23.593567+00:00",
+  "kind": "existing local emulator APK build receipt",
+  "file_name": "AQER-DOHA-EMULATOR-1902-x86_64.apk",
+  "bytes": 142472044,
+  "sha256": "307767c7a381e2acd4790eb0606239586685b767661b1b5ede143a5f201ca81e",
+  "recorded_sha256": "307767c7a381e2acd4790eb0606239586685b767661b1b5ede143a5f201ca81e",
+  "receipt_hash_matches": true,
+  "recorded_package": "com.aqer.yemen.uat.doha",
+  "recorded_version": 1902,
+  "recorded_abi": "x86_64",
+  "original_receipt_name": "emulator-apk-1902.json",
+  "original_receipt_sha256": "d5cef6c0337a5c801a609563d18d52f102c94b2558d8403caca3a8e32b38cee2",
+  "fresh_build": false,
+  "installed_or_launched": false,
+  "release_or_store_acceptance": false,
+  "exact_clean_git_commit_attested": false,
+  "github_build_run_attested": false,
+  "apk_manifest": {
+    "package": "com.aqer.yemen.uat.doha",
+    "version_code": 1902,
+    "version_name": "0.1.0",
+    "abis": [
+      "arm64-v8a",
+      "armeabi-v7a",
+      "x86_64"
+    ]
+  },
+  "apk_signature_verified": true,
+  "signer_certificate_sha256": "a128925d5e62c498458c1c2a5300f53a8e02676459b3025bedeaadd8eb565a85",
+  "signer_certificate_sha1": "45b9a835605c34282798ab702c74c3d0b8392e08",
+  "original_log": {
+    "file": "emulator-build-1902.log",
+    "assemble_uat_debug": true,
+    "reported_apk_built": true
+  }
+}
