@@ -1,0 +1,296 @@
+(() => {
+  'use strict';
+  const a = window.AqerAdmin, p = window.AqerPlatform, web = window.AqerWeb, auth = window.AqerAuth;
+  const { register, collection, section, table, list, select, field, note, facts, actions, actionForm, routeLink, caption } = a;
+  const { id, text, esc, plain, button, form, valueError } = p;
+  const root = a.rootPath, tasks = root + '/tasks', support = '/admin/support';
+  const staffGroup = 'admin-inbox';
+  const supportAccess = ['@support'];
+  const priorities = [['urgent','عاجلة'],['normal','عادية'],['low','منخفضة']];
+  const severities = [['','غير محددة'],['low','منخفضة'],['medium','متوسطة'],['high','عالية'],['critical','حرجة']];
+  const types = [['','كل المهام'],['listing_review','مراجعة إعلان'],['account_verification','توثيق حساب'],
+    ['support_ticket','محادثة دعم'],['report','بلاغ'],['payment_review','مراجعة سداد'],['receivable_followup','متابعة مستحق'],['contact_followup','متابعة تواصل']];
+  const scopes = [['inbox','الوارد الجديد'],['assigned','المسندة إليك'],['received','المستلمة'],['open_tickets','محادثات الدعم المفتوحة'],
+    ['waiting_user','بانتظار المستخدم'],['unreceived_overdue','المتأخرة دون استلام'],['completed','المنجزة'],['all','كل الأعمال'],
+    ['processing','قيد العمل'],['intervention','تحتاج تدخلك']];
+  const taskStatuses = [['','الكل'],['new','جديد'],['in_progress','قيد العمل'],['waiting_user','بانتظار المستخدم'],
+    ['waiting_internal','بانتظار الفريق'],['needs_followup','تحتاج متابعة'],['escalated','مصعّدة'],['completed','منجزة'],['rejected','مرفوضة']];
+  const taskColumns = [['المهمة',caption],['الحالة','status','status'],['المحافظة',row=>text(row.governorate_name,row.reported_governorate)],
+    ['المسؤول','assigned_to_name'],['الأولوية','priority','status'],['آخر نشاط',row=>text(row.last_activity_at,row.created_at),'date']];
+  const cases = new WeakMap(), reportData = new WeakMap(), contactsByPage = new WeakMap(), keys = new WeakMap();
+
+  function clientKey(ctx,signature) {
+    const stored = keys.get(ctx.root);
+    if (stored?.signature === signature) return stored.value;
+    const value = crypto.randomUUID();
+    keys.set(ctx.root,{value,signature});
+    return value;
+  }
+  const agentBody = () => a.mode() === 'support' ? {acting_as_agent:true} : {};
+  const agentQuery = () => a.mode() === 'support' ? '?acting_as_agent=1' : '';
+  const visibleScopes = () => a.mode() === 'support' ? scopes.filter(([key])=>!['all','processing','intervention'].includes(key)) : scopes;
+  const taskConfig = {filterKeys:['scope','type','status','priority','governorate','created_from','created_to','overdue'],
+    defaults:{scope:'inbox'},query:{workspace_v2:1}};
+  register('admin-inbox',{
+    title:'الوارد',group:staffGroup,parent:'admin-support',requires:supportAccess,
+    async show(ctx) {
+      const config = {...taskConfig,query:{...taskConfig.query,...(a.mode()==='support'?{acting_as_agent:1}:{})}};
+      const current = a.pages(ctx,config);
+      const response = await a.fetchList(ctx,tasks,current,config);
+      return section('مهام الدعم',form('filter',select('الصندوق','scope',visibleScopes(),current.scope)
+        + select('نوع المهمة','type',types,current.type) + select('الحالة','status',taskStatuses,current.status)
+        + select('الأولوية','priority',[['','الكل'],...priorities],current.priority)
+        + select('المحافظة','governorate',window.aqUI.cityOptions,current.governorate)
+        + field('من تاريخ','created_from',{type:'date',value:current.created_from})
+        + field('إلى تاريخ','created_to',{type:'date',value:current.created_to})
+        + select('المهام المتأخرة','overdue',[['','الكل'],['1','المتأخرة فقط']],current.overdue),'تصفية المهام')
+        + table(list(response?.data,'tasks','items'),taskColumns,{detail:'admin-task',preview:true}) + a.pager(response?.meta,current));
+    },
+    submit(ctx,op,input) {
+      if (op !== 'filter') return;
+      a.member(input,'scope',visibleScopes().map(([key])=>key));
+      return a.fillQuery(ctx,input,taskConfig);
+    },
+    async action(ctx,op) {
+      const result = a.movePage(ctx,op,taskConfig);
+      if (result) return result;
+      const ref = /^preview\/([1-9]\d{0,11})$/.exec(op)?.[1];
+      if (ref) {
+        const task = await ctx.api(tasks + '/' + ref + agentQuery());
+        if (ctx.active()) a.webPreview(caption(task),facts(task,[['الحالة','status'],['المحافظة','governorate_name'],['مسؤول المهمة','assigned_to_name']])
+          + actions(routeLink('platform/admin-task/' + ref,'افتح المهمة','primary')));
+      }
+    },
+  });
+
+  collection('admin-reported',{
+    title:'البلاغات',group:staffGroup,parent:'admin-inbox',requires:supportAccess,path:tasks,slots:['tasks','items'],
+    query:{type:'report',workspace_v2:1},detail:'admin-task',columns:taskColumns,
+    defaults:{scope:'inbox'},filterKeys:['scope','governorate','severity'],
+    filters:state=>select('الصندوق','scope',visibleScopes(),state.scope)
+      + select('المحافظة','governorate',window.aqUI.cityOptions,state.governorate)
+      + select('درجة الخطورة','severity',severities,state.severity),
+  });
+
+  function taskOperations(task, staff) {
+    const status = task.status;
+    const open = !['completed','rejected','closed'].includes(status);
+    const canWork = task.is_mine || a.mode() === 'manager' || a.has('support.manage');
+    const manage = a.has('support.manage','support.reassign');
+    const claim = open && task.can_claim ? actionForm('claim','استلم المهمة') : '';
+    return claim
+      + (open && manage && staff.length ? actionForm('assign','أسند المهمة',select('الموظف','user_id',staff.map(user=>[id(user.id ?? user.user_id),caption(user)]))) : '')
+      + (open && canWork ? actionForm('classify','تصنيف المهمة',select('الأولوية','priority',priorities,task.priority)
+        + select('الخطورة','severity',severities,task.severity)
+        + select('التصنيف','category',[['','تصنيف المهمة الحالي'],['support_ticket','طلب دعم'],['report','بلاغ'],['support_question','سؤال']],task.category))
+        + actionForm('status','تحديث حالة العمل',select('الحالة','status',[['in_progress','قيد العمل'],['waiting_internal','انتظار إجراء داخلي']],task.status))
+        + actionForm('escalate','تصعيد للمدير العام',note('سبب التصعيد'))
+        + (task.is_mine || manage ? actionForm('release','إعادة إلى الوارد') : '') : '')
+      + (open && canWork && task.source_type === 'account_verification'
+        ? actionForm('request-documents','طلب مستند إضافي',note('المستند المطلوب','note')) + actionForm('reject-verification','رفض طلب التحقق',note('السبب')) : '')
+      + (status==='escalated' && manage ? actionForm('resolve-escalation','معالجة التصعيد',note('توجيه الإدارة','note')) : '')
+      + (!open && manage ? actionForm('reopen','إعادة فتح المهمة') : '');
+  }
+
+  register('admin-task',{
+    title:'تفاصيل المهمة',group:staffGroup,parent:'admin-inbox',detail:true,requires:supportAccess,
+    async show(ctx) {
+      const [task,events] = await Promise.all([
+        ctx.api(tasks + '/' + ctx.id + agentQuery()),ctx.api(tasks + '/' + ctx.id + '/events').catch(error=>error.status === 401 ? Promise.reject(error) : []),
+      ]);
+      const resource = id(task.source_id);
+      const customer = id(task.customer_case_id ?? (task.source_type === 'support_ticket' ? task.source_id : null));
+      const staff = a.has('support.manage','support.reassign') ? list(await ctx.api(root + '/staff').catch(()=>[]),'staff','users').filter(r=>id(r.id ?? r.user_id)) : [];
+      cases.set(ctx.root,{task,staff});
+      const jumps = [
+        customer ? routeLink('platform/admin-support-case/' + customer,'محادثة صاحب الطلب') : '',
+        task.source_type === 'report' ? routeLink('platform/admin-report-case/' + ctx.id,'مراجعة البلاغات','primary') : '',
+        task.source_type === 'listing_review' && resource && a.has('listings.moderate') ? routeLink('platform/admin-listing-case/' + resource,'مراجعة الإعلان','primary') : '',
+        task.source_type === 'account_verification' && a.has('accounts.verify_profiles') && id(task.requester_user_id)
+          ? routeLink('platform/admin-verification-case/' + id(task.requester_user_id),'تفاصيل التوثيق') : '',
+        task.source_type === 'payment_review' && resource && a.has('payments.review') ? routeLink('platform/admin-payment/' + resource,'مراجعة إيصال السداد') : '',
+        task.source_type === 'receivable_followup' && resource ? routeLink('platform/admin-receivable/' + resource,'متابعة المستحق') : '',
+      ];
+      return section(caption(task),facts(task,[['المرجع','source_reference'],['صاحب الطلب','requester_name'],['المسؤول','assigned_to_name'],
+        ['الحالة','status'],['الأولوية','priority'],['درجة الخطورة','severity'],['المحافظة','governorate_name'],['موعد الاستجابة',row=>a.prettyDate(row.sla_due_at)]])
+        + actions(...jumps) + (task.last_message_preview ? web.notice(task.last_message_preview) : ''))
+        + section('إجراءات المهمة',taskOperations(task,staff) || web.notice('اختيارات التنفيذ تظهر حسب حالة المهمة وصلاحيتك.'))
+        + section('سجل المهمة',table(list(events,'events','items'),[['الإجراء',row=>text(row.label,row.action,row.event_type)],
+          ['المسؤول',row=>text(row.actor_name,row.actor?.name)],['الوقت','created_at','date']]));
+    },
+    submit(ctx,op,input) {
+      const cached = cases.get(ctx.root);
+      if (!cached) return;
+      const task = cached.task;
+      const path=tasks + '/' + ctx.id + '/';
+      const body={...agentBody()};
+      if (op === 'assign') {
+        const target=a.member(input,'user_id',cached.staff.map(row=>id(row.id ?? row.user_id)));
+        return a.change(ctx,input,path+'assign','PUT',{user_id:Number(target)},'أُسندت المهمة.');
+      }
+      if (op==='classify') {
+        const priority=a.member(input,'priority',priorities.map(([value])=>value));
+        const severity=plain(input,'severity'), category=plain(input,'category');
+        return a.change(ctx,input,path+'classification','PATCH',{...body,priority,...(severity?{severity}:{}),...(category?{category}:{})},'حُفظ تصنيف المهمة.');
+      }
+      if (op==='status') return a.change(ctx,input,path+'operational-status','PATCH',
+        {...body,status:a.member(input,'status',['in_progress','waiting_internal'])},'حُدّثت المهمة.');
+      if (op === 'claim' && task.can_claim) return a.change(ctx,input,path+op,'POST',body,'تم استلام المهمة.');
+      if (['release','reopen'].includes(op)) return a.change(ctx,input,path+op,'POST',{},'حُدّثت المهمة.');
+      if (['escalate','reject-verification','resolve-escalation','request-documents'].includes(op)) {
+        const key = ['resolve-escalation','request-documents'].includes(op) ? 'note' : 'reason';
+        return a.change(ctx,input,path+op,'POST',{...body,[key]:a.required(input,key,'أضف ملاحظة واضحة.')},'سُجل الإجراء في المهمة.');
+      }
+    },
+  });
+
+  const caseStatuses = [['in_progress','قيد المعالجة'],['waiting_requester','بانتظار المستخدم'],['resolved','تم الحل'],['closed','مغلقة']];
+  register('admin-support-case',{
+    title:'محادثة الدعم',group:'admin-support-messages',parent:'admin-support-messages',detail:true,requires:supportAccess,
+    async show(ctx) {
+      const raw=await ctx.api(support + '/cases/' + ctx.id);
+      const item=raw?.case ?? raw;
+      const messages=list(raw?.messages ?? item?.messages,'messages','items');
+      const active=!['resolved','closed','dismissed'].includes(item?.status);
+      const files=messages.flatMap(message=>list(message.attachments,'files')).filter(file=>id(file.id));
+      cases.set(ctx.root,{files,item});
+      return section(caption(item),facts(item,[['المرجع','reference'],['الحالة','status'],['صاحب الطلب','requester_name'],['القرار','resolution']])
+        + table(messages,[['المرسل',row=>text(row.actor_name,row.sender_name,row.actor_role)],
+          ['الرسالة',row=>text(row.body,row.message)],['الوقت','created_at','date']])
+        + (files.length ? actions(...files.map(f=>button('file/'+id(f.id),text(f.original_name,f.name,'مرفق')))) : '')
+        + (active ? form('reply',note('الرسالة للمستخدم','body'),'أرسل الرسالة') : ''))
+        + section('معالجة الحالة', actionForm('note','أضف ملاحظة داخلية',note('الملاحظة','body'))
+          + (active ? actionForm('case-status','حالة الطلب',select('الحالة','status',caseStatuses,item?.status)) : actionForm('reopen-case','إعادة فتح الحالة'))
+          + (a.has('support.escalate') ? actionForm('case-escalate','تصعيد الحالة',note('سبب التصعيد')) : '')
+          + (a.mode()==='manager' && item?.kind==='publication_hold' ? actionForm('restore-publication','رفع تعليق النشر',note('سبب الإجراء')) : ''));
+    },
+    async action(ctx,op) {
+      const file=/^file\/([1-9]\d{0,11})$/.exec(op)?.[1];
+      if(file && cases.get(ctx.root)?.files.some(row=>id(row.id)===file)) return a.filePreview(ctx,support + '/cases/' + ctx.id + '/files/' + file,'مرفق الدعم');
+    },
+    async submit(ctx,op,input) {
+      const path=support + '/cases/' + ctx.id + '/';
+      if (op==='reply') {
+        const body=a.required(input,'body','اكتب الرسالة.',1);
+        await ctx.api(path + 'reply',{method:'POST',body:{body,client_key:clientKey(ctx,body)}});
+        keys.delete(ctx.root);
+        return {reload:true,message:'أُرسلت الرسالة.'};
+      }
+      if (op==='note') return a.change(ctx,input,path+'note','POST',{body:a.required(input,'body','اكتب الملاحظة.')},'حُفظت الملاحظة.');
+      if (op==='case-status') return a.change(ctx,input,path+'status','PATCH',{status:a.member(input,'status',caseStatuses.map(([value])=>value))},'حُدثت الحالة.');
+      if (op==='reopen-case') return a.change(ctx,input,path+'reopen','POST',{},'أُعيد فتح الحالة.');
+      if (op==='case-escalate' || op==='restore-publication') return a.change(ctx,input,path+(op==='case-escalate'?'escalate':op),'POST',
+        {reason:a.required(input,'reason','أدخل سبب الإجراء.')},'سُجل الإجراء.');
+    },
+  });
+
+  const directContacts = member => id(member.id ?? member.user_id ?? member.member_id);
+  const threads = root + '/staff-messages';
+  register('admin-support-messages',{
+    title:'الرسائل',group:'admin-support-messages',parent:'admin-support',requires:supportAccess,
+    async show(ctx) {
+      const [internal,contacts,customer] = await Promise.all([ctx.api(threads),ctx.api(root+'/staff-contacts'),
+        ctx.api(root+'/support-messages'+agentQuery()).catch(error=>error.status===401?Promise.reject(error):[])]);
+      const members = list(contacts,'contacts','members').filter(member=>directContacts(member));
+      contactsByPage.set(ctx.root,members);
+      const open = members.length ? form('new-thread',select('الموظف','member',members.map(member=>[
+        directContacts(member),text(member.name,member.user_name,'موظف الدعم')])), 'افتح محادثة داخلية') : '';
+      return section('التواصل الداخلي',table(list(internal,'threads','items'),[['المحادثة',item=>text(item.name,item.peer_name,item.title,'محادثة الفريق')],
+        ['آخر رسالة',item=>text(item.last_message_preview,item.last_message)],['غير مقروء','unread_count'],['الوقت','last_message_at','date']],{detail:'admin-staff-message'}) + open)
+        + section('محادثات الدعم',table(list(customer,'tasks','items'),taskColumns,{detail:'admin-task'}));
+    },
+    async submit(ctx,op,input) {
+      if(op!=='new-thread')return;
+      const selected=a.member(input,'member',(contactsByPage.get(ctx.root)??[]).map(directContacts));
+      const record=contactsByPage.get(ctx.root).find(member=>directContacts(member)===selected);
+      const channel=record?.channel==='executive_direct' || a.mode()==='manager' ? 'executive_direct' : 'peer';
+      const data=await ctx.api(threads,{method:'POST',body:{member_id:Number(selected),channel}});
+      const thread=id(data?.thread?.id??data?.id);
+      if(thread) return {route:'platform/admin-staff-message/'+thread};
+    },
+  });
+  register('admin-staff-message',{
+    title:'محادثة الفريق',group:'admin-support-messages',parent:'admin-support-messages',detail:true,requires:supportAccess,
+    async show(ctx) {
+      const data=await ctx.api(threads+'/'+ctx.id);
+      const thread=data?.thread??data;
+      return section(text(thread?.title,thread?.peer_name,'محادثة الفريق'),
+        table(list(data?.messages??thread?.messages,'items'),[['المرسل',row=>text(row.sender_name,row.sender?.name)],['النص','body'],['الوقت','created_at','date']])
+        + (thread?.can_reply === false ? web.notice('المحادثة مؤرشفة.') : form('staff-send',note('الرسالة','body'),'أرسل للفريق')));
+    },
+    async submit(ctx,op,input) {
+      if(op!=='staff-send')return;
+      const body=a.required(input,'body','اكتب الرسالة.',1);
+      await ctx.api(threads+'/'+ctx.id,{method:'POST',body:{body,client_key:clientKey(ctx,body)}});
+      keys.delete(ctx.root);
+      return {reload:true,message:'أُرسلت الرسالة.'};
+    },
+  });
+
+  const reportDecisions = [['resolve','إغلاق بعد المعالجة'],['dismiss','رفض البلاغ'],['ban_listing','حظر الإعلان'],['suspend_listing','تعليق الإعلان'],
+    ['ban_account','حظر الحساب'],['suspend_account','إيقاف الحساب مؤقتًا'],['lift','رفع إجراء سابق']];
+  register('admin-report-case',{
+    title:'مراجعة البلاغات',group:staffGroup,parent:'admin-reported',detail:true,requires:supportAccess,
+    async show(ctx) {
+      const data=await ctx.api(tasks+'/'+ctx.id+'/reports');
+      const reports=list(data,'reports','cases','items');
+      reportData.set(ctx.root,data);
+      return section('ملف البلاغ',facts(data,[['الحالة','status'],['موضوع البلاغ','title']])
+        + table(reports,[['البلاغ',caption],['السبب','reason_code'],['الحالة','status','status'],['تاريخ البلاغ','created_at','date']])
+        + actions(...reports.filter(row=>id(row.id??row.case_id)).map(row=>button('evidence/'+id(row.id??row.case_id),'عرض أدلة البلاغ ' + id(row.id??row.case_id)))))
+        + (data?.can_decide === false ? '' : section('قرار البلاغ',
+          actionForm('report-decision','سجّل قرار المراجعة',select('القرار','action',reportDecisions) + note('السبب')
+            + field('معرّف الإعلان للإجراءات على إعلان','property_id',{max:12,inputmode:'numeric'})
+            + field('موعد الانتهاء للتعليق المؤقت','expires_at',{type:'datetime-local'})
+            + field('معرّف الإجراء عند الرفع','moderation_id',{max:12,inputmode:'numeric'}))));
+    },
+    async action(ctx,op) {
+      const ref=/^evidence\/([1-9]\d{0,11})$/.exec(op)?.[1];
+      const report=list(reportData.get(ctx.root),'reports','cases','items').find(row=>id(row.id??row.case_id)===ref);
+      if (!report) return;
+      const conversation = ['conversation','message','thread'].includes(report.target_type);
+      if (conversation && !a.has('conversations.review_private')) throw valueError('حسابك لا يملك صلاحية مراجعة أدلة المحادثة.');
+      const data=await ctx.api(conversation ? '/admin/messages/reports/'+ref+'/content' : tasks+'/'+ctx.id+'/reports/'+ref+'/listing');
+      if (!ctx.active()) return;
+      const item=data?.current ?? data?.listing ?? data;
+      a.webPreview('أدلة البلاغ',facts(item,[['العقار',caption],['الحالة','status'],['وصف البلاغ',row=>text(row.description,row.reason,row.body)]])
+        + table(list(data,'messages','evidence'),[['المحتوى',row=>text(row.body,row.description)],['الوقت','created_at','date']]));
+    },
+    submit(ctx,op,input) {
+      if(op!=='report-decision')return;
+      const action=a.member(input,'action',reportDecisions.map(([value])=>value));
+      const reason=a.required(input,'reason','اكتب سبب القرار.');
+      const property_id=id(plain(input,'property_id')), moderation_id=id(plain(input,'moderation_id'));
+      const expires_at=plain(input,'expires_at');
+      if (['ban_listing','suspend_listing'].includes(action) && !property_id) throw valueError('أدخل رقم الإعلان المعني.');
+      if (action.startsWith('suspend') && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(expires_at)) throw valueError('حدّد نهاية التعليق.');
+      if (action==='lift' && !moderation_id) throw valueError('أدخل رقم الإجراء المراد رفعه.');
+      const body={action,reason,...(property_id?{property_id:Number(property_id)}:{}),
+        ...(expires_at?{expires_at:expires_at+':00+03:00'}:{}),...(moderation_id?{moderation_id:Number(moderation_id)}:{})};
+      return a.change(ctx,input,tasks+'/'+ctx.id+'/report-decision','POST',
+        {...body,client_key:clientKey(ctx,JSON.stringify(body))},'سُجّل قرار البلاغ.');
+    },
+  });
+
+  collection('admin-team',{title:'حسابات فريق الدعم',group:'admin-support',parent:'admin-support',requires:supportAccess,path:root+'/staff',
+    slots:['staff','users','items'],columns:[['الموظف',caption],['الفريق','team_name'],['الدور','role'],['الحالة','status','status']]});
+  collection('admin-support-users',{title:'المستخدمون - الدعم',group:'admin-support',parent:'admin-support',requires:['users.view'],
+    path:'/admin/access/users',slots:['users','items'],detail:'admin-support-user',filterKeys:['search'],
+    filters:state=>field('ابحث باسم المستخدم أو رقمه','search',{value:state.search,max:120}),
+    columns:[['المستخدم',caption],['الحالة','effective_account_status','status'],['نوع الحساب','account_category']]});
+  register('admin-support-user',{
+    title:'حساب المستخدم لدى الدعم',group:'admin-support',parent:'admin-support-users',detail:true,requires:['support.handle_reports'],
+    async show(ctx) {
+      const result=await ctx.api(support+'/users/'+ctx.id);
+      const user=result?.user??result;
+      return section(caption(user),facts(user,[['الاسم','name'],['الحالة','account_status'],['نوع الحساب','account_type']]))
+        + section('طلبات المستخدم',table(list(result,'cases','support_cases'),[['الطلب',caption],['الحالة','status','status'],['التاريخ','created_at','date']],{detail:'admin-support-case'}));
+    },
+  });
+  collection('admin-support-log',{title:'سجل عمل الدعم',group:'admin-support',parent:'admin-support',requires:['support.view_worklog'],
+    path:support+'/worklog',slots:['events','logs','items'],
+    columns:[['الإجراء',row=>text(row.action,row.event_type,row.title)],['المسؤول','actor_name'],['المرجع','reference'],['التاريخ','created_at','date']]});
+  collection('admin-support-receivables',{title:'مستحقات المستخدمين',group:'admin-support',parent:'admin-support',requires:supportAccess,
+    path:root+'/receivables',detail:'admin-receivable',slots:['receivables','items'],idFrom:row=>row.receivable_id??row.id,
+    columns:[['المستحق','reference'],['المستخدم','debtor_name'],['المتبقي','remaining_amount'],['العملة','currency'],['الحالة','status','status']]});
+})();

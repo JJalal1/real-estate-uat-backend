@@ -36,6 +36,7 @@ class _Drafts extends Wave6Drafts {
   int? failUploadNumber;
   Completer<void>? saveGate, uploadGate;
   final attempts=<String,int>{};
+  final uploadCancellations = <CancelToken>[];
   int uploadCount=0;
   @override
   Future<ListingAccountDraft> save(String key,Map<String,dynamic> payload,int revision,{int? propertyId}) async {
@@ -46,6 +47,7 @@ class _Drafts extends Wave6Drafts {
   @override
   Future<ListingAccountDraft> upload(String key,String imageKey,String path,int revision,{CancelToken? cancelToken,ProgressCallback? onSendProgress}) async {
     attempts.update(imageKey,(n)=>n+1,ifAbsent:()=>1);uploadCount++;
+    if (cancelToken != null) uploadCancellations.add(cancelToken);
     onSendProgress?.call(5,10);
     if(uploadGate!=null) {
       await Future.any([uploadGate!.future,if(cancelToken!=null)cancelToken.whenCancel.then((error)=>throw error)]);
@@ -101,6 +103,23 @@ Future<void> _back(WidgetTester tester) async { await tester.binding.handlePopRo
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  const mediaChannel = MethodChannel('real_estate/media');
+  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final labeledPhotos = <String>[];
+  setUp(() {
+    labeledPhotos.clear();
+    // These cases exercise transport and recovery after the native classifier
+    // accepts a property photo. Rejection has its own photo-check/editor tests.
+    messenger.setMockMethodCallHandler(mediaChannel, (call) async {
+      if (call.method == 'labelListingPhoto') {
+        labeledPhotos.add(call.arguments['path'] as String);
+        return {'building': 0.95};
+      }
+      if (call.method == 'clearTemporaryFiles') return null;
+      throw MissingPluginException(call.method);
+    });
+  });
+  tearDown(() => messenger.setMockMethodCallHandler(mediaChannel, null));
   setUpAll(() async {
     final fonts=[('PrimaryFont','assets/ebroker/fonts/Manrope-Regular.ttf'),('NotoSansArabic','assets/fonts/NotoSansArabic-Regular.ttf'),('sans-serif','assets/fonts/NotoSansArabic-Regular.ttf')];
     for(final (family,path) in fonts) { final loader=FontLoader(family)..addFont(rootBundle.load(path));await loader.load(); }
@@ -212,6 +231,7 @@ void main() {
       final description=textField('وصف العقار (اختياري)');await tester.ensureVisible(description);await tester.enterText(description,'صور مستقلة للحفظ');
       await tester.pump(const Duration(seconds:1));await tester.pumpAndSettle();
       expect(drafts.uploadCount,3);expect(drafts.drafts.values.single.images.length,2);
+      expect(labeledPhotos, data['image_paths']);
       final tokens=(data['image_tokens'] as Map).values.cast<String>().toList(),failed=tokens[1];
       final retry=find.byKey(ValueKey('media-retry-$failed'));await tester.ensureVisible(retry);await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('صور الإعلان (3/12)'));await tester.pumpAndSettle();
@@ -255,13 +275,57 @@ void main() {
     final data=_photos(dir,1),recovery=Wave6Recovery(data),gate=Completer<void>(),drafts=_Drafts()..uploadGate=gate;
     await pumpWave6(tester,const ListingEditorScreen(),recovery:recovery,drafts:drafts);
     await tester.ensureVisible(textField('وصف العقار (اختياري)'));await tester.enterText(textField('وصف العقار (اختياري)'),'ارفع هذه الصورة');await tester.pump(const Duration(seconds:1));await tester.pump();
+    expect(drafts.uploadCount, 1);
     final remove=find.byTooltip('إزالة الصورة');await tester.ensureVisible(remove);await tester.tap(remove);await tester.pump();gate.complete();
     await tester.pump(const Duration(seconds:1));await tester.pumpAndSettle();
+    expect(drafts.uploadCancellations.single.isCancelled, isTrue);
     expect(recovery.snapshot!['image_order'],isEmpty);expect(find.byTooltip('إزالة الصورة'),findsNothing);expect(drafts.drafts.values.single.images,isEmpty);
     await finishWave6(tester);
   },timeout:const Timeout(Duration(seconds:45)));
 
-  testWidgets('permanent location denial offers settings and the manual map action remains available',(tester) async {
+  testWidgets('a deliberately saved incomplete draft retains its photo and resumes without inventing required fields', (tester) async {
+    final directory = Directory.systemTemp.createTempSync('listing-partial-manual-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final media = _photos(directory, 1);
+    final recovery = Wave6Recovery({
+      'editor_version': 11, 'type': 'house', 'purpose': 'sale', 'step': 0,
+      'type_confirmed': true, 'purpose_confirmed': true,
+      'media_version': 1,
+      'image_paths': media['image_paths'], 'image_tokens': media['image_tokens'],
+      'image_order': media['image_order'],
+      'fields': {'title': 'مسودة ناقصة'},
+    });
+    final drafts = _Drafts();
+    await pumpWave6(tester, _host(), recovery: recovery, drafts: drafts);
+    await _open(tester);
+    await tester.ensureVisible(textField('عنوان الإعلان'));
+    await tester.enterText(textField('عنوان الإعلان'), 'مسودة ناقصة محفوظة');
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(drafts.saves, isEmpty);
+    expect(drafts.uploadCount, 0);
+    await _back(tester);
+    await tester.tap(find.byKey(const ValueKey('listing-exit-save')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ListingEditorScreen), findsNothing);
+    final saved = drafts.drafts.values.single;
+    expect(saved.isRecovery, isFalse);
+    expect(saved.payload['latitude'], isNull);
+    expect(saved.payload['longitude'], isNull);
+    expect((saved.payload['fields'] as Map)['price'], '');
+    expect((saved.payload['fields'] as Map)['title'], 'مسودة ناقصة محفوظة');
+    expect(saved.images.keys, media['image_order']);
+    expect(drafts.uploadCount, 1);
+    await _open(tester);
+    expect(tester.widget<TextField>(textField('عنوان الإعلان')).controller!.text, 'مسودة ناقصة محفوظة');
+    expect(recovery.snapshot!['image_order'], media['image_order']);
+    expect(recovery.snapshot!['image_paths'], media['image_paths']);
+    expect(drafts.uploadCount, 1);
+    expect(tester.takeException(), isNull);
+    await finishWave6(tester);
+  }, timeout: const Timeout(Duration(seconds: 45)));
+
+  testWidgets('permanent location denial opens settings and the manual map action remains available',(tester) async {
     var opened=0;
     await pumpWave6(tester,ProviderScope(overrides:[
       propertyCurrentLocationProvider.overrideWithValue(()async=>throw PlatformException(code:'LOCATION_DENIED_FOREVER',message:'إذن الموقع مرفوض نهائيًا')),
@@ -269,7 +333,9 @@ void main() {
     ],child:const ListingEditorScreen()),recovery:Wave6Recovery({...editorSnapshot(),'step':1}));
     await tester.tap(find.byKey(const ValueKey('listing-current-location')));await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('listing-select-location')).hitTestable(),findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('listing-location-settings')));expect(opened,1);await finishWave6(tester);
+    expect(opened,1);
+    expect(find.text('بعد تفعيل الموقع، اضغط على تحديد موقعي الحالي مجددًا.'), findsOneWidget);
+    await finishWave6(tester);
   },timeout:const Timeout(Duration(seconds:45)));
 
   test('microphone denial stays explicit and text input remains available',() async {
