@@ -37,7 +37,11 @@ class ApiTokenService
 
     public function authenticate(Request $request, bool $required = true): ?User
     {
-        $plain = trim((string)$request->bearerToken());
+        $web = app(WebSessionService::class);
+        // Any explicit Authorization header owns this request. Invalid bearer
+        // credentials must never fall back to another account's browser cookie.
+        $cookieAuthentication = !$request->headers->has('Authorization') && $web->hasCookie($request);
+        $plain = $cookieAuthentication ? $web->credential($request) : trim((string)$request->bearerToken());
         if ($plain === '') {
             if ($required) throw new HttpException(401,'Authentication required.');
             return null;
@@ -46,7 +50,7 @@ class ApiTokenService
         $token = ApiToken::query()->with('user')
             ->where('token_hash',hash('sha256',$plain))->first();
 
-        if (! $token || ! $token->user) {
+        if (! $token || ! $token->user || ($cookieAuthentication && $token->name !== WebSessionService::TOKEN_NAME)) {
             if ($required) throw new HttpException(401,'Invalid authentication token.');
             return null;
         }
@@ -85,6 +89,9 @@ class ApiTokenService
         }
 
         $request->attributes->set('stage6_api_token_id',$token->id);
+        if ($cookieAuthentication) {
+            $request->attributes->set(WebSessionService::METADATA_ATTRIBUTE, $web->metadata($plain, $token));
+        }
         $request->setUserResolver(fn () => $user);
         return $user;
     }

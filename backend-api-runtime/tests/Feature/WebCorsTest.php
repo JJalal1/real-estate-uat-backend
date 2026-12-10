@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use Illuminate\Support\Env;
+use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
 class WebCorsTest extends TestCase
@@ -64,6 +65,63 @@ class WebCorsTest extends TestCase
             'Origin' => self::ORIGIN,
             'Access-Control-Request-Method' => 'GET',
         ])->assertNoContent()->assertHeader('Access-Control-Allow-Origin', '*');
+    }
+
+    public function test_allowed_browser_can_read_retry_and_request_id_headers_on_failed_responses(): void
+    {
+        $this->loadCorsConfig(self::ORIGIN);
+        Route::get('/api/cors-acceptance/limited', fn () => response()->json([
+            'message' => 'Please wait before retrying.',
+        ], 429, ['Retry-After' => '37', 'Cache-Control' => 'private, no-store']));
+
+        $response = $this->getJson('/api/cors-acceptance/limited', ['Origin' => self::ORIGIN]);
+
+        $response->assertStatus(429)
+            ->assertHeader('Retry-After', '37')
+            ->assertHeader('Access-Control-Allow-Origin', self::ORIGIN)
+            ->assertHeaderMissing('Access-Control-Allow-Credentials');
+        $exposed = array_map('strtolower', array_map('trim', explode(',',
+            (string) $response->headers->get('Access-Control-Expose-Headers'))));
+        $this->assertContains('retry-after', $exposed);
+        $this->assertContains('x-request-id', $exposed);
+        $this->assertNotContains('set-cookie', $exposed);
+        $this->assertNotContains('authorization', $exposed);
+        $this->assertStringContainsString('private', (string) $response->headers->get('Cache-Control'));
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+    }
+
+    public function test_write_and_upload_preflights_preserve_the_exact_origin_policy(): void
+    {
+        $this->loadCorsConfig(self::ORIGIN);
+
+        foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
+            $this->options('/api/listing-editor-drafts/acceptance', [], [
+                'Origin' => self::ORIGIN,
+                'Access-Control-Request-Method' => $method,
+                'Access-Control-Request-Headers' => 'authorization,content-type',
+            ])->assertNoContent()
+                ->assertHeader('Access-Control-Allow-Origin', self::ORIGIN)
+                ->assertHeader('Access-Control-Allow-Methods', $method)
+                ->assertHeader('Access-Control-Allow-Headers', 'authorization,content-type')
+                ->assertHeaderMissing('Access-Control-Allow-Credentials');
+        }
+
+        $this->options('/api/listing-editor-drafts/acceptance', [], [
+            'Origin' => self::ORIGIN.'.attacker.test',
+            'Access-Control-Request-Method' => 'PUT',
+            'Access-Control-Request-Headers' => 'authorization,content-type',
+        ])->assertNoContent()->assertHeaderMissing('Access-Control-Allow-Origin');
+    }
+
+    public function test_unauthorized_response_still_exposes_retry_contract_without_changing_authentication(): void
+    {
+        $this->loadCorsConfig(self::ORIGIN);
+
+        $this->getJson('/api/auth/me', ['Origin' => self::ORIGIN])
+            ->assertUnauthorized()
+            ->assertHeader('Access-Control-Allow-Origin', self::ORIGIN)
+            ->assertHeader('Access-Control-Expose-Headers', 'Retry-After, X-Request-ID')
+            ->assertHeaderMissing('Access-Control-Allow-Credentials');
     }
 
     private function loadCorsConfig(?string $origins): void

@@ -44,17 +44,22 @@ void main() {
 
   test('T07 HTTP serializes actual PHP arrays in list, map and Home and retains legacy scalar clients', () async {
     final uris = <Uri>[], dio = Dio(BaseOptions(baseUrl: 'https://fixture.example/api'));
+    var available = true;
     addTearDown(() => dio.close(force: true));
     dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
       uris.add(options.uri);
       handler.resolve(Response(requestOptions: options, statusCode: 200,
         headers: Headers.fromMap({'x-aqer-filter-contract': ['2']}), data: {
-          'data': options.path == '/marketplace' ? {'context': {'purpose': 'rent'}, 'sections': <String, dynamic>{}} : <Object>[],
+          'data': options.path == '/marketplace' ? {'context': {'purpose': 'rent'}, 'sections': <String, dynamic>{}}
+            : <Object>[if (options.path == '/properties' && available) {
+                'id': 41, 'title': 'إعلان اصطناعي متاح', 'type': 'apartment', 'purpose': 'rent',
+                'price': 250000, 'currency': 'YER', 'latitude': 15.4, 'longitude': 44.2,
+              }],
         }));
     }));
     final repository = PropertyRepository(dio, _NoCredentials());
     final filters = SmartSearchFilters.fromMap({'types': ['villa', 'apartment'], 'purpose': 'rent', 'max_price': 250000}).apiFilters;
-    await repository.searchListings(filters);
+    expect((await repository.searchListings(filters)).$1.map((row) => row.id), [41]);
     await repository.nearbyFiltered({...filters, 'south': 15, 'west': 44, 'north': 16, 'east': 45});
     await MarketplaceRepository(dio).feed(HomeFeedQuery(latitude: 15, longitude: 44, device: false,
       filters: SmartSearchFilters.fromApiFilters(filters)));
@@ -65,9 +70,14 @@ void main() {
       expect(uri.queryParameters['currency'], 'YER');
       expect(uri.queryParameters.containsKey('type'), isFalse);
     }
-    await repository.searchListings(filters);
-    expect(uris, hasLength(3), reason: 'A repeated identical public query uses its existing cache.');
+    // 1868 already revalidates public inventory: an identical query must stop
+    // showing a listing closed on another device, without changing its filters.
+    available = false;
+    expect((await repository.searchListings(filters)).$1, isEmpty);
+    expect(uris, hasLength(4), reason: 'The repeated public query revalidates live inventory.');
+    expect(uris.last, uris.first);
     await repository.searchListings({'type': 'apartment'});
+    expect(uris, hasLength(5));
     expect(uris.last.queryParameters['type'], 'apartment');
     expect(uris.last.queryParametersAll.containsKey('types[]'), isFalse);
   });

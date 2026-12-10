@@ -157,6 +157,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   bool _saiServerNeedsUpdate = false;
   bool _saiAccepted = false, _saiTouched = false, _hasRecoveredSai = false;
   bool _wholeFloor = false; // Read-only identity for existing legacy whole-floor listings.
+  String? _pendingWholeFloorType; // Recovery input awaiting the linked owner's details.
   List<Map<String, dynamic>> _rentalConditions = [];
   bool _existingSaiLoaded = false;
   int _saiPolicyRequest = 0;
@@ -391,7 +392,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   }
 
   Future<void> _saveAccount(Map<String, dynamic> snapshot, Map<String, String> photos, {bool manual = false}) {
-    if (_localOnly) {
+    if (_localOnly || (_pendingWholeFloorType != null && _ownedIdentitySource == null)) {
       _pendingAccount = null;
       return _accountTail;
     }
@@ -577,8 +578,71 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     if (!_applies('fixed_sai_amount')) _saiAmount.clear();
   }
 
+  // A recovery payload is editable input, not proof of a historical identity.
+  // Only the same owned listing loaded for the current actor can retain it.
+  PropertyDetails? get _ownedIdentitySource {
+    // The actor listener invalidates this editor on account changes. Keep this
+    // snapshot helper free of ref reads: dispose also writes local recovery.
+    if (!_sessionValid || _recoveryUserId == null) return null;
+    final property = _existing;
+    final linkedId = widget.existingProperty?.id ?? widget.accountDraft?.propertyId ?? _recoveredServerId;
+    if (property == null || !property.isOwner || property.id != linkedId ||
+        (_recoveredServerId != null && _recoveredServerId != property.id) ||
+        (widget.accountDraft?.propertyId != null && widget.accountDraft!.propertyId != property.id)) {
+      return null;
+    }
+    return property;
+  }
+
+  String _normalizeFloor(String value) {
+    final text = value.replaceAllMapped(RegExp('[٠-٩]'), (match) => (match[0]!.codeUnitAt(0) - 0x660).toString())
+        .trim().replaceAll('أ', 'ا').replaceAll('إ', 'ا')
+        .replaceFirst(RegExp(r'^(?:الدور|الطابق)\s*'), '');
+    return const {'ارضي':'0','الارضي':'0','الاول':'1','الثاني':'2','الثالث':'3','الرابع':'4',
+      'الخامس':'5','السادس':'6','السابع':'7','الثامن':'8','التاسع':'9','العاشر':'10'}[text] ?? text;
+  }
+
+  String? get _retainedLegacyFloor {
+    final property = _ownedIdentitySource;
+    if (_type != 'apartment' || property == null ||
+        !(property.type == 'apartment' || (property.type == 'floor' && _wholeFloor))) {
+      return null;
+    }
+    final stored = property.floorNumber;
+    if (stored == null || stored.trim().isEmpty) return null;
+    final normalized = _normalizeFloor(stored);
+    if (DynamicPropertySchema.floorOptionsFor('apartment').containsKey(normalized) ||
+        _normalizeFloor(_floorNumber.text) != normalized) {
+      return null;
+    }
+    return stored;
+  }
+
+  String get _floorValue => _retainedLegacyFloor ??
+      (_type == 'apartment' ? _normalizeFloor(_floorNumber.text) : _floorNumber.text.trim());
+  bool get _apartmentFloorValid => _retainedLegacyFloor != null ||
+      DynamicPropertySchema.floorOptionsFor('apartment').containsKey(_normalizeFloor(_floorNumber.text));
+  String get _wireType => _type == 'apartment' && _wholeFloor && _ownedIdentitySource?.type == 'floor'
+      ? 'floor' : _type;
+
+  void _reconcileRecoveredWholeFloor() {
+    final identity = _ownedIdentitySource;
+    if (identity == null && _existing == null && _recoveredServerId != null) {
+      // Keep the original recovery input locally while offline. It cannot
+      // grant a whole-floor identity or be sent until the linked owner loads.
+      _wholeFloor = false;
+      return;
+    }
+    _wholeFloor = (_wholeFloor || _pendingWholeFloorType != null) && _type == 'apartment' &&
+        identity != null && (identity.type == 'floor' ||
+          (identity.type == 'apartment' && identity.unitOccupiesEntireFloor));
+    _pendingWholeFloorType = null;
+  }
+
   Widget _floorSelector() {
-    final value = _floorNumber.text.trim(), options = DynamicPropertySchema.floorOptionsFor(_type);
+    final value = _floorValue, options = {...DynamicPropertySchema.floorOptionsFor(_type)};
+    final legacy = _retainedLegacyFloor;
+    if (legacy != null) options[legacy] = 'الدور ${arabicDigits(legacy)} (محفوظ للإعلان الحالي)';
     final selected = value.isNotEmpty && (options.containsKey(value) || _type != 'apartment') ? value : null;
     return _editorSelectField<String>(field: 'floor_number', key: const ValueKey('listing-floor-select'), value: selected,
       isExpanded: true, decoration: InputDecoration(labelText: _type == 'apartment' ? 'الشقة في الدور' : 'الدور',
@@ -644,7 +708,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       if (_unitsPerFloor.length != count || _unitsPerFloor.any((v) => (int.tryParse(v) ?? 0) < 1 || (int.tryParse(v) ?? 0) > 100)) result.add('units_per_floor');
     }
     if (_type == 'shop' && ((_optionalInt(_shopOpenings) ?? 0) < 1 || (_optionalInt(_shopOpenings) ?? 0) > 100)) result.add('shop_openings');
-    if (_type == 'apartment' && !DynamicPropertySchema.floorOptionsFor(_type).containsKey(_floorNumber.text.trim())) result.add('floor_number');
+    if (_type == 'apartment' && !_apartmentFloorValid) result.add('floor_number');
     if (_purpose == 'rent' && _rentalConditionsError() != null) result.add('rental_conditions');
     if (_effectiveImageCount == 0 || _photoKeys.any((key) => !key.startsWith('property-') && !_remotePhotos.containsKey(key))) result.add('photos');
     if (!_isSaiReady) result.add('sai');
@@ -804,12 +868,12 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     'entry_method': widget.startWithAssistant ? 'assistant' : 'manual',
     'sai_policy_version': 2, 'sai_choice_confirmed': _hasConfirmedSaiChoice,
     if (_hasConfirmedSaiChoice) 'sai_choice_basis': _confirmedSaiBasis,
-    'media_version':1, 'units_per_floor': _unitsPerFloor, 'same_floor_units': _sameFloorUnits, 'sai_amount_type': _saiAmountType, 'rental_conditions': _rentalConditions, 'unit_occupies_entire_floor': _wholeFloor, 'sai_touched': _saiTouched, 'sai_terms_accepted': _saiAccepted,
+    'media_version':1, 'units_per_floor': _unitsPerFloor, 'same_floor_units': _sameFloorUnits, 'sai_amount_type': _saiAmountType, 'rental_conditions': _rentalConditions, 'unit_occupies_entire_floor': _wholeFloor || _pendingWholeFloorType != null, 'sai_touched': _saiTouched, 'sai_terms_accepted': _saiAccepted,
     'type_confirmed': _typeConfirmed, 'purpose_confirmed': _purposeConfirmed, 'completion_only': _completionOnly, 'completion_reviewing': _reviewingCompleted,
     'draft_key': _draftKey, 'server_revision': _draftRevision, 'image_tokens': _localPhotoKeys, 'image_order': _photoKeys,
     'remote_images':_remotePhotos, 'removed_image_keys':_removedPhotoKeys.toList(), 'photo_states':_photoStates,
     'account_checkpoint_key':_checkpointKey, 'account_checkpoint_signature':_checkpointSignature,
-    'step': _step, 'purpose': _purpose, 'currency': _currency, 'type': _type, 'area_unit': _areaUnit,
+    'step': _step, 'purpose': _purpose, 'currency': _currency, 'type': _pendingWholeFloorType ?? _wireType, 'area_unit': _areaUnit,
     'tenure_type': _tenureType, 'parking': _parkingChoice, 'elevator': _elevatorChoice, 'facade': _facade,
     'location_accuracy_m': _locationAccuracyMetres, 'location_reduced_accuracy': _locationReducedAccuracy,
     'location_method': _locationMethod, 'location_context': _addressContext.toJson(),
@@ -817,7 +881,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     'replace_images': _replaceImages, 'price_display_mode': _priceDisplayMode,
     'server_property_id': _existing?.id ?? _recoveredServerId,
     'fields': {
-      for (final entry in _recoveryFields.entries) entry.key: entry.key == 'description' && (_descriptionCapture.active || _unconfirmedVoiceDescription != null) ? _descriptionVoiceBase : entry.value.text,
+      for (final entry in _recoveryFields.entries) entry.key: entry.key == 'floor_number' ? _floorValue :
+        entry.key == 'description' && (_descriptionCapture.active || _unconfirmedVoiceDescription != null) ? _descriptionVoiceBase : entry.value.text,
       for (final key in CategoryPropertyFacts.choiceKeys) key: _categoryChoices[key] ?? '',
     },
   };
@@ -966,6 +1031,13 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     final data = useLocal ? local : widget.accountDraft?.payload;
     if (!mounted) return;
     if (data != null) {
+      final linkedId = widget.existingProperty?.id ?? widget.accountDraft?.propertyId;
+      final payloadId = data['server_property_id'];
+      if ((linkedId != null && payloadId is int && linkedId != payloadId) ||
+          (widget.existingProperty != null && widget.accountDraft?.propertyId != null &&
+           widget.existingProperty!.id != widget.accountDraft!.propertyId)) {
+        throw StateError('المسودة لا تطابق الإعلان المرتبط. أعد فتح نسخته المحفوظة.');
+      }
       _firstSavedAt ??= data['first_saved_at'] as String? ?? data['saved_at'] as String?;
       _offlinePrepared = _offlinePrepared || data['offline_prepared'] == true || _offline;
       _draftSavedExplicitly = _draftSavedExplicitly || !isAutomaticListingRecovery(data) || widget.accountDraft?.propertyId != null;
@@ -995,7 +1067,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       }
       if (_typeLabels.containsKey(data['type'])) _type = data['type'] as String;
       if (data['type'] == 'floor') _type = 'apartment';
-      _wholeFloor = _type == 'apartment' && (widget.existingProperty != null || data['server_property_id'] is int) && (data['type'] == 'floor' || data['unit_occupies_entire_floor'] == true);
+      // The account draft's link is authoritative even when its payload omits
+      // the optional legacy server_property_id. Ownership is checked on resolve.
+      _wholeFloor = _type == 'apartment' && (linkedId != null || data['server_property_id'] is int) && (data['type'] == 'floor' || data['unit_occupies_entire_floor'] == true);
+      _pendingWholeFloorType = _wholeFloor ? (data['type'] == 'floor' ? 'floor' : 'apartment') : null;
       if (propertyAreaUnitLabels.containsKey(data['area_unit'])) _areaUnit = data['area_unit'] as String;
       _tenureType = const ['freehold', 'waqf'].contains(data['tenure_type']) ? data['tenure_type'] as String : null;
       _parkingChoice = const ['yes', 'no'].contains(data['parking']) ? data['parking'] as String : null;
@@ -1015,7 +1090,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         else if (_photoStates[key]=='uploading' || _photoStates[key]=='processing') { _photoStates[key]='queued'; }
       }
       final serverId = data['server_property_id'];
-      if (widget.existingProperty == null && serverId is int && serverId > 0) _recoveredServerId = serverId;
+      if (widget.existingProperty == null && serverId is int && serverId > 0) {
+        _recoveredServerId = widget.accountDraft?.propertyId ?? serverId;
+      }
       if (const ['percentage', 'fixed'].contains(data['sai_amount_type'])) {
         _saiAmountType = data['sai_amount_type'] as String;
       } else if (data['sai_touched'] == true && fields is Map && (fields['broker_sai_rate_percent']?.toString().trim().isNotEmpty ?? false)) {
@@ -1061,6 +1138,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     }
     if (_recoveredServerId!=null&& !_localOnly) await _resolveRecoveredDraft();
     if (!mounted || !_sessionValid) return;
+    _reconcileRecoveredWholeFloor();
     _clearHiddenFields();
     if (_completionOnly) _completionFields = _missingFields();
     _recoveryReady = true;
@@ -1071,16 +1149,19 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
 
   Future<bool> _resolveRecoveredDraft() async {
     if (_recoveredServerId == null || _workingDraft != null) return true;
+    final requestedId = _recoveredServerId!;
+    if (!_entryActorCurrent) return false;
     try {
-      final existing = await ref.read(propertyRepositoryProvider).details(_recoveredServerId!);
-      if (!mounted) return false;
+      final existing = await ref.read(propertyRepositoryProvider).details(requestedId);
+      if (!_entryActorCurrent || requestedId != _recoveredServerId || existing.id != requestedId) return false;
       setState(() {
         _workingDraft = existing;
+        _reconcileRecoveredWholeFloor();
         _loadCategoryFacts(existing.categoryFacts, preserve: _editedCategoryFields);
       });
       await _refreshSai(existing.id);
       return true;
-    } catch (error) { if (mounted) _message(friendlyApiError(error)); return false; }
+    } catch (error) { if (_entryActorCurrent) _message(friendlyApiError(error)); return false; }
   }
 
   PropertyDetails? get _existing => _workingDraft ?? widget.existingProperty;
@@ -2263,7 +2344,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         if (_unitNeedsFloor && _floorNumber.text.trim().isEmpty) {
           return 'أدخل رقم الدور.';
         }
-        if (_type == 'apartment' && !DynamicPropertySchema.floorOptionsFor(_type).containsKey(_floorNumber.text.trim())) return 'اختر دورًا من الأرضي إلى السابع.';
+        if (_type == 'apartment' && !_apartmentFloorValid) return 'اختر دورًا من الأرضي إلى السابع.';
       }
       if (_requiresResidential) {
         if ((_optionalInt(_bedrooms) ?? 0) < 1) return 'أدخل عدد غرف النوم.';
@@ -2510,7 +2591,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       title: _title.text.trim(),
       description: _description.text.trim(),
       purpose: _purpose,
-      type: _type,
+      type: _wireType,
       tenureType: _requiresSaleTenure ? _tenureType : null,
       price: _effectivePrice!,
       currency: _currency,
@@ -2538,7 +2619,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       unitNumber: _isUnitType && !_wholeFloor ? _unitNumber.text.trim() : null,
       unitOccupiesEntireFloor: _type == 'apartment' && _wholeFloor,
       floorNumber: _unitNeedsFloor && _floorNumber.text.trim().isNotEmpty
-          ? _floorNumber.text.trim()
+          ? _floorValue
           : null,
       landBoundaryGeoJson: _type == 'land' ? _landBoundaryGeoJson : null,
       latitude: _latitude!,
@@ -3041,6 +3122,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   void _applyListingType(String type) {
     if (_type != type) {
       _wholeFloor = false;
+      _pendingWholeFloorType = null;
       if (!ListingPhotoCheck.usesSamePhotoLabels(_type, type)) {
         final photos = _photoKeys;
         if (photos.isNotEmpty) {

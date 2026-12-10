@@ -49,6 +49,26 @@ class CategoryListingFeatures
         ];
     }
 
+    /** Existing category filters available to the search assistant. */
+    public static function filterModelProperties(): array
+    {
+        return [
+            'min_parking_spaces' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100],
+            'has_separate_majlis' => ['type' => 'boolean'],
+            'has_majlis_bathroom' => ['type' => 'boolean'],
+            'land_use' => ['type' => 'string', 'enum' => self::LAND_USES],
+            'min_street_width' => ['type' => 'number', 'minimum' => 0.01, 'maximum' => 1000],
+            'has_yard' => ['type' => 'boolean'],
+            'min_office_rooms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100],
+            'farm_water_source' => ['type' => 'string', 'enum' => self::WATER_SOURCES],
+            'farm_crop_type' => ['type' => 'string', 'enum' => self::CROP_TYPES],
+            'has_section_elevator' => ['type' => 'boolean'],
+            'min_floors' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50],
+            'min_total_units' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000],
+            'min_shop_openings' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100],
+        ];
+    }
+
     public static function facts(Property $property): array
     {
         return array_filter(

@@ -132,6 +132,125 @@ class Wave3AiAssistantTest extends TestCase
         $this->postJson('/api/ai/search', ['message' => 'تابع', 'filters' => ['status' => 'draft'], 'revision' => 6])->assertUnprocessable();
     }
 
+    public function test_current_elevator_true_and_false_reach_discovery_and_saved_search_without_unknown_matches(): void
+    {
+        [$owner, $headers] = $this->actor('current-elevator', 'owner');
+        $present = $this->listing($owner, ['type' => 'office', 'section_elevator' => true]);
+        $absent = $this->listing($owner, ['type' => 'office', 'section_elevator' => false, 'has_elevator' => true]);
+        $legacyPresent = $this->listing($owner, ['type' => 'office', 'has_elevator' => true]);
+        $this->listing($owner, ['type' => 'office']); // Unknown does not mean false.
+        $this->listing($owner, ['type' => 'office', 'section_elevator' => true, 'status' => 'draft', 'review_status' => 'draft']);
+
+        foreach ([true, false] as $available) {
+            $this->model(['set' => ['has_section_elevator' => $available], 'remove' => []]);
+            $filters = $this->postJson('/api/ai/search', [
+                'message' => $available ? 'أريد مكتبًا فيه مصعد' : 'أريد مكتبًا بدون مصعد',
+                'filters' => ['type' => 'office', 'purpose' => 'sale', 'currency' => 'YER', 'max_price' => 50000000],
+                'revision' => 1,
+            ])->assertOk()->assertJsonPath('data.filters.has_section_elevator', $available)
+                ->assertJsonMissingPath('data.filters.has_elevator')->json('data.filters');
+            Http::assertSent(function ($request): bool {
+                $schema = $request['generationConfig']['responseFormat']['text']['schema'];
+                $fields = $schema['properties']['set']['properties'];
+                return $fields['has_section_elevator'] === ['type' => 'boolean']
+                    && ! array_key_exists('has_elevator', $fields)
+                    && ! in_array('has_elevator', $schema['properties']['remove']['items']['enum'], true);
+            });
+            $expected = $available ? [$present->id, $legacyPresent->id] : [$absent->id];
+            $ids = array_column($this->getJson('/api/properties?'.http_build_query($filters))->assertOk()->json('data'), 'id');
+            sort($ids);
+            $this->assertSame($expected, $ids);
+            $this->withHeaders($headers)->postJson('/api/saved-searches', [
+                'name' => 'Synthetic elevator '.($available ? 'present' : 'absent'), 'filters' => $filters, 'alert_frequency' => 'off',
+            ])->assertCreated()->assertJsonPath('data.filters.has_section_elevator', $available)
+                ->assertJsonPath('data.matching_count', count($expected));
+        }
+    }
+
+    public function test_elevator_followup_preserves_context_and_removes_only_the_requested_current_filter(): void
+    {
+        $current = ['types' => ['apartment', 'office'], 'purpose' => 'rent', 'currency' => 'YER', 'max_price' => 100000,
+            'has_section_elevator' => false, 'south' => 15, 'west' => 44, 'north' => 16, 'east' => 45];
+        $this->model(['set' => ['has_section_elevator' => true], 'remove' => []]);
+        $next = $this->postJson('/api/ai/search', [
+            'message' => 'غير شرط المصعد إلى وجود مصعد', 'filters' => $current, 'revision' => 2,
+        ])->assertOk()->assertJsonPath('data.filters.has_section_elevator', true)->json('data.filters');
+        $this->assertSameFilters(array_replace($current, ['has_section_elevator' => true]), $next);
+        $this->model(['set' => (object) [], 'remove' => ['has_section_elevator']]);
+        $next = $this->postJson('/api/ai/search', [
+            'message' => 'ألغ شرط المصعد فقط', 'filters' => $next, 'revision' => 3,
+        ])->assertOk()->assertJsonMissingPath('data.filters.has_section_elevator')->json('data.filters');
+        unset($current['has_section_elevator']);
+        $this->assertSameFilters($current, $next);
+
+        $this->model(['set' => (object) [], 'remove' => []]);
+        $this->postJson('/api/ai/search', [
+            'message' => 'تابع', 'filters' => ['type' => 'apartment', 'purpose' => 'rent', 'has_elevator' => true], 'revision' => 4,
+        ])->assertOk()->assertJsonMissingPath('data.filters.has_elevator')->assertJsonMissingPath('data.filters.has_section_elevator');
+    }
+
+    public function test_existing_category_filters_survive_ai_followups_and_use_the_shared_model_enums(): void
+    {
+        $cases = [
+            ['type' => 'house', 'min_parking_spaces' => 2, 'has_separate_majlis' => true, 'has_majlis_bathroom' => false,
+                'min_floors' => 2, 'min_total_units' => 3],
+            ['type' => 'land', 'land_use' => 'residential', 'min_street_width' => 12.5],
+            ['type' => 'villa', 'has_yard' => false],
+            ['type' => 'office', 'min_office_rooms' => 3, 'has_section_elevator' => false],
+            ['type' => 'farm', 'farm_water_source' => 'well', 'farm_crop_type' => 'fruit'],
+            ['type' => 'shop', 'min_shop_openings' => 2, 'min_street_width' => 8.5],
+        ];
+        foreach ($cases as $filters) {
+            $current = $filters + ['purpose' => 'sale', 'currency' => 'YER', 'max_price' => 100000000];
+            $this->model(['set' => ['max_price' => 80000000], 'remove' => []]);
+            $next = $this->postJson('/api/ai/search', [
+                'message' => 'خل سقف السعر ثمانين مليون', 'filters' => $current, 'revision' => 1,
+            ])->assertOk()->json('data.filters');
+            $this->assertSameFilters(array_replace($current, ['max_price' => 80000000]), $next);
+        }
+        Http::assertSent(function ($request): bool {
+            $fields = $request['generationConfig']['responseFormat']['text']['schema']['properties']['set']['properties'];
+            return $fields['land_use']['enum'] === ['residential', 'commercial', 'agricultural', 'mixed']
+                && $fields['farm_water_source']['enum'] === ['well', 'network', 'rain', 'other']
+                && $fields['farm_crop_type']['enum'] === ['fruit', 'vegetables', 'grains', 'mixed', 'other'];
+        });
+    }
+
+    public function test_ai_category_changes_clear_only_inapplicable_facts_and_preserve_budget(): void
+    {
+        $this->model(['set' => ['farm_water_source' => 'rain', 'farm_crop_type' => 'grains'], 'remove' => []]);
+        $next = $this->postJson('/api/ai/search', [
+            'message' => 'مزرعة تعتمد على المطر وزراعتها حبوب',
+            'filters' => ['type' => 'farm', 'purpose' => 'sale', 'max_price' => 50000000, 'farm_water_source' => 'well', 'farm_crop_type' => 'fruit'],
+            'revision' => 1,
+        ])->assertOk()->assertJsonPath('data.filters.farm_water_source', 'rain')->assertJsonPath('data.filters.farm_crop_type', 'grains')
+            ->assertJsonPath('data.filters.max_price', 50000000)->json('data.filters');
+        $this->model(['set' => ['type' => 'land', 'land_use' => 'residential'], 'remove' => []]);
+        $this->postJson('/api/ai/search', ['message' => 'خلها أرض سكنية', 'filters' => $next, 'revision' => 2])
+            ->assertOk()->assertJsonPath('data.filters.land_use', 'residential')
+            ->assertJsonMissingPath('data.filters.farm_water_source')->assertJsonMissingPath('data.filters.farm_crop_type')
+            ->assertJsonPath('data.filters.max_price', 50000000);
+        $this->assertDatabaseCount('properties', 0);
+    }
+
+    public function test_invalid_current_category_filters_or_model_patches_cannot_broaden_the_search(): void
+    {
+        foreach ([['type' => 'land', 'land_use' => 'unknown'], ['type' => 'farm', 'farm_crop_type' => 0],
+            ['type' => 'office', 'has_section_elevator' => 'false'], ['type' => 'office', 'min_office_rooms' => 101]] as $filters) {
+            $this->postJson('/api/ai/search', ['message' => 'تابع', 'filters' => $filters, 'revision' => 1])->assertUnprocessable();
+        }
+        Http::assertNothingSent();
+        foreach ([['has_section_elevator' => 'false'], ['land_use' => 'unknown'], ['farm_water_source' => 'unknown'],
+            ['min_floors' => 51], ['min_street_width' => 0], ['has_elevator' => true], ['user_id' => 1]] as $set) {
+            $this->model(['set' => $set, 'remove' => []]);
+            $this->postJson('/api/ai/search', [
+                'message' => 'تابع', 'filters' => ['purpose' => 'sale', 'max_price' => 50000000], 'revision' => 2,
+            ])->assertStatus(503)->assertJsonPath('code', 'ai_unavailable');
+        }
+        $this->assertDatabaseCount('properties', 0);
+        $this->assertDatabaseCount('saved_property_searches', 0);
+    }
+
     public function test_disabled_provider_and_quota_failures_keep_manual_path_and_hide_secrets(): void
     {
         config(['gemini.enabled' => false]);
@@ -216,6 +335,15 @@ class Wave3AiAssistantTest extends TestCase
         $token = 'ai_fixture_'.$name;
         $user->apiTokens()->create(['name' => 'test', 'token_hash' => hash('sha256', $token), 'token_prefix' => substr($token, 0, 12), 'expires_at' => now()->addHour()]);
         return [$user, ['Authorization' => 'Bearer '.$token, 'Accept' => 'application/json']];
+    }
+
+    private function assertSameFilters(array $expected, array $actual): void
+    {
+        // JSON object member order is not part of the contract. Values and
+        // array order remain strict, especially false versus zero or absence.
+        ksort($expected);
+        ksort($actual);
+        $this->assertSame($expected, $actual);
     }
 
     private function listing(User $owner, array $changes = []): Property

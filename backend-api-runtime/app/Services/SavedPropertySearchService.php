@@ -15,19 +15,20 @@ class SavedPropertySearchService
     public function normalizeFilters(array $filters): array
     {
         $filters = SanaaRegion::fields($filters);
-        $allowed = array_keys(app(PropertyDiscoveryFilterService::class)->rules());
+        $rules = app(PropertyDiscoveryFilterService::class)->rules();
         $normalized = [];
-        foreach ($allowed as $key) {
+        foreach ($rules as $key => $constraints) {
             if (! array_key_exists($key, $filters) || $filters[$key] === null || $filters[$key] === '') {
                 continue;
             }
-            $normalized[$key] = match ($key) {
-                'search', 'purpose', 'type', 'area_polygon', 'currency', 'governorate', 'governorate_code', 'floor_number', 'building_facade' => trim((string) $filters[$key]),
-                'types' => array_values($filters[$key]),
-                'has_parking', 'has_elevator', 'unit_occupies_entire_floor', 'spotlight' => (bool) $filters[$key],
-                'advertiser_id' => (int) $filters[$key],
-                'min_bedrooms', 'min_bathrooms' => (int) $filters[$key],
-                default => (float) $filters[$key],
+            // The shared discovery rules own the wire types. A new category
+            // enum must not silently fall through to a numeric conversion.
+            $normalized[$key] = match (true) {
+                in_array('array', $constraints, true) => array_values($filters[$key]),
+                in_array('boolean', $constraints, true) => (bool) $filters[$key],
+                in_array('integer', $constraints, true) => (int) $filters[$key],
+                in_array('numeric', $constraints, true) => (float) $filters[$key],
+                default => trim((string) $filters[$key]),
             };
         }
         $normalized=app(DynamicPropertySchema::class)->filters($normalized);
@@ -37,8 +38,20 @@ class SavedPropertySearchService
 
     public function fingerprint(array $filters): string
     {
+        $canonical = $this->normalizeFilters($filters);
+        // Previously saved category booleans and counts were hashed as floats.
+        // Keep that internal representation for recoverable numeric criteria
+        // so corrected wire types do not create a duplicate saved search. Enum
+        // strings must retain their meaning; a historical zero cannot identify
+        // which land use, water source or crop the user originally requested.
+        foreach (CategoryListingFeatures::filterRules() as $key => $constraints) {
+            if (array_key_exists($key, $canonical) &&
+                (in_array('boolean', $constraints, true) || in_array('integer', $constraints, true))) {
+                $canonical[$key] = (float) $canonical[$key];
+            }
+        }
         return hash('sha256', json_encode(
-            $this->normalizeFilters($filters),
+            $canonical,
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION,
         ));
     }

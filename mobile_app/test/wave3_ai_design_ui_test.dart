@@ -9,6 +9,7 @@ import 'package:real_estate_mobile/core/widgets/ebroker_property_card.dart';
 import 'package:real_estate_mobile/core/widgets/property_card_gallery.dart';
 import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/discovery/data/ai_repository.dart';
+import 'package:real_estate_mobile/features/discovery/data/discovery_location.dart';
 import 'package:real_estate_mobile/features/discovery/data/marketplace_repository.dart';
 import 'package:real_estate_mobile/features/discovery/presentation/assisted_search_screen.dart';
 import 'package:real_estate_mobile/features/discovery/presentation/marketplace_home_screen.dart';
@@ -17,6 +18,14 @@ import 'package:real_estate_mobile/features/properties/presentation/listing_ai_s
 import 'package:real_estate_mobile/features/properties/presentation/property_question_section.dart';
 import 'broker_experience_ui_test.dart' show BrokerTestAuth;
 import 'support/wave3_fakes.dart';
+
+class _LocationPreferences extends DiscoveryLocationStore {
+  DiscoveryLocationPreferences saved = const DiscoveryLocationPreferences();
+  @override
+  Future<DiscoveryLocationPreferences> load() async => saved;
+  @override
+  Future<void> save(DiscoveryLocationPreferences preferences) async => saved = preferences;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -44,12 +53,12 @@ void main() {
 
   testWidgets('gallery pages update the RTL indicator while taps, favorite action and vertical scrolling remain usable', (tester) async {
     var opens = 0, favorites = 0;
-    await tester.pumpWidget(MaterialApp(theme: AppTheme.light, home: Directionality(textDirection: TextDirection.rtl,
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(theme: AppTheme.light, home: Directionality(textDirection: TextDirection.rtl,
       child: Scaffold(body: ListView(children: [EbrokerPropertyHorizontalCard(imageFirst: true,
         title: 'شقة مصورة', price: '100000', currency: 'YER', imageUrl: 'https://example.invalid/one.jpg',
         imageUrls: const ['https://example.invalid/one.jpg', 'https://example.invalid/two.jpg'], isSpotlight: true,
         trailing: IconButton(key: const ValueKey('gallery-favorite'), icon: const Icon(Icons.favorite_border), onPressed: () => favorites++),
-        onTap: () => opens++), const SizedBox(height: 1000), const Text('نهاية القائمة')])))));
+        onTap: () => opens++), const SizedBox(height: 1000), const Text('نهاية القائمة')]))))));
     await tester.pumpAndSettle();
     final pager = find.byKey(const ValueKey('property-card-gallery'));
     expect(find.byType(PropertyCardGallery), findsOneWidget); expect(find.byKey(const ValueKey('photo-dot-2')), findsNothing);
@@ -85,15 +94,22 @@ void main() {
   });
 
   testWidgets('home location chooser changes the actual feed and map destination to the selected region', (tester) async {
+    final preferences = _LocationPreferences();
     final feed = Wave3MarketplaceFake(onFeed: (q) async => MarketplaceFeed(label: q.governorate ?? 'صنعاء',
       governorate: q.governorate ?? 'صنعاء', sections: {'latest': [wave3Property(11)]}));
     final router = GoRouter(routes: [GoRoute(path: '/', builder: (_, __) => const MarketplaceHomeScreen()),
       GoRoute(path: '/marketplace-search-map', builder: (_, __) => const Scaffold(body: Text('الخريطة')))]); addTearDown(router.dispose);
-    await tester.pumpWidget(ProviderScope(overrides: [marketplaceRepositoryProvider.overrideWithValue(feed), homeLocationAttemptedProvider.overrideWith((_) => true)],
+    await tester.pumpWidget(ProviderScope(overrides: [marketplaceRepositoryProvider.overrideWithValue(feed), homeLocationAttemptedProvider.overrideWith((_) => true),
+      discoveryLocationStoreProvider.overrideWithValue(preferences)],
       child: MaterialApp.router(theme: AppTheme.light, routerConfig: router)));
     await tester.pumpAndSettle(); expect(feed.queries.single.device, false); expect(feed.queries.single.governorate, isNull);
     await tester.tap(find.text('صنعاء')); await tester.pumpAndSettle(); await tester.tap(find.text('تعز')); await tester.pumpAndSettle();
+    expect(feed.queries, hasLength(1), reason: 'Selecting a region only stages it until the owner applies the choice.');
+    expect(feed.queries.last.governorate, isNull);
+    expect(preferences.saved.manual, isNull);
+    await tester.tap(find.byKey(const ValueKey('governorate-apply'))); await tester.pumpAndSettle();
     expect(feed.queries.last.governorate, 'تعز'); expect(feed.queries.last.device, false);
+    expect(preferences.saved.manual?.governorate, 'تعز');
     await tester.tap(find.byKey(const ValueKey('floating-map-search'))); await tester.pumpAndSettle();
     expect(router.state.uri.path, '/marketplace-search-map'); expect(router.state.uri.queryParameters['lat'], '13.58'); expect(router.state.uri.queryParameters['lon'], '44.02');
     expect(tester.takeException(), isNull);
