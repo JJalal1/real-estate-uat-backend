@@ -66,8 +66,9 @@
   collection('admin-reported',{
     title:'البلاغات',group:staffGroup,parent:'admin-inbox',requires:supportAccess,path:tasks,slots:['tasks','items'],
     query:{type:'report',workspace_v2:1},detail:'admin-task',columns:taskColumns,
-    defaults:{scope:'inbox'},filterKeys:['scope','governorate','severity'],
+    defaults:{scope:'inbox'},filterKeys:['scope','status','governorate','severity'],
     filters:state=>select('الصندوق','scope',visibleScopes(),state.scope)
+      + select('الحالة','status',taskStatuses,state.status)
       + select('المحافظة','governorate',window.aqUI.cityOptions,state.governorate)
       + select('درجة الخطورة','severity',severities,state.severity),
   });
