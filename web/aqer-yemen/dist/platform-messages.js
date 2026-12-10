@@ -86,20 +86,36 @@
     },
   });
 
+  const alertHistory=new WeakSet();
   register('account-alerts', {
     title:'إشعارات الحساب',parent:'notifications',
     async show(ctx) {
-      const data = await ctx.api('/notifications?per_page=25');
-      const alertRows = list(data,['notifications','items']).map(notice => `<div class="web-row"><span>
+      const history=alertHistory.has(ctx.root);
+      const [response,badge]=await Promise.all([
+        ctx.raw('/notifications?per_page=25'+(history?'&platform_history=1':'')),
+        history?null:ctx.api('/notifications/unread-count').catch(()=>null),
+      ]);
+      const alertRows = list(response?.data,['notifications','items']).map(notice => `<div class="web-row"><span>
         <strong>${esc(text(notice.title,'إشعار'))}</strong><small>${esc(text(notice.body,notice.message,notice.created_at))}</small></span>
+        ${notice.entity_type === 'property_platform_receivable' && id(notice.entity_id) ? p.documentLink('platform/receivable/'+id(notice.entity_id),'افتح المستحق','secondary') : ''}
         ${!notice.read_at && id(notice.id) ? button('read/' + id(notice.id),'علّم كمقروء') : ''}</div>`);
-      return surface('الإشعارات من الخادم', '<div class="web-actions">' + button('read-all','علّم الكل كمقروء') + '</div>'
+      const unread=history?response?.meta?.unread_count:badge?.count;
+      return surface('الإشعارات من الخادم', '<div class="web-actions">' + button('read-all','علّم الكل كمقروء') + button('reload','حدّث الإشعارات') + '</div>'
+        + '<div class="web-actions" aria-label="نوع قائمة الإشعارات">'
+        + `<button type="button" class="secondary" data-web-action="platform:alerts-unread" aria-pressed="${!history}">غير المقروءة</button>
+          <button type="button" class="secondary" data-web-action="platform:alerts-history" aria-pressed="${history}">السجل الأخير</button></div>`
+        + (Number.isInteger(unread) && unread>=0 ? '<p class="web-meta">'+new Intl.NumberFormat('ar-YE').format(unread)+' غير مقروء</p>' : '')
         + rows(alertRows) + links(['notification-preferences','تفضيلات الإشعارات']));
     },
     async action(ctx,op) {
+      if (op==='alerts-history' || op==='alerts-unread') {
+        if (op==='alerts-history') alertHistory.add(ctx.root);
+        else alertHistory.delete(ctx.root);
+        return {reload:true};
+      }
       const alert = /^read\/([1-9]\d{0,11})$/.exec(op)?.[1];
       if (!alert && op !== 'read-all') return;
-      await ctx.api('/notifications/' + (alert ? alert + '/read' : 'read-all'),{method:'POST',body:{}});
+      await ctx.api('/notifications/' + (alert ? alert + '/read' : alertHistory.has(ctx.root)?'history/read-all':'read-all'),{method:'POST',body:{}});
       return {reload:true,message:'حُدّثت حالة القراءة.'};
     },
   });

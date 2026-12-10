@@ -26,7 +26,7 @@
     has_separate_majlis:{label:'مجلس مستقل',kind:'boolean',scope:'has_separate_majlis'},
     has_majlis_bathroom:{label:'حمام المجلس',kind:'boolean',scope:'has_majlis_bathroom'},
     land_use:{label:'استخدام الأرض',kind:'enum',scope:'land_use',choices:[['residential','سكني'],['commercial','تجاري'],['agricultural','زراعي'],['mixed','مختلط']]},
-    min_street_width:{label:'عرض الشارع الأدنى (م)',kind:'number',min:0.01,max:1000,scope:'street_width_m'},
+    min_street_width:{label:'عرض الشارع الأدنى (م)',kind:'number',min:0.01,max:1000,decimals:2,scope:'street_width_m'},
     has_yard:{label:'حوش',kind:'boolean',scope:'has_yard'},
     min_office_rooms:{label:'الحد الأدنى لغرف المكتب',kind:'integer',min:1,max:100,scope:'office_rooms'},
     farm_water_source:{label:'مصدر مياه المزرعة',kind:'enum',scope:'farm_water_source',choices:[['well','بئر'],['network','شبكة'],['rain','أمطار'],['other','آخر']]},
@@ -177,15 +177,20 @@
     applyFilters(next);
   }
 
-  async function refineSearch(message, revision) {
+  async function refineSearch(message, revision, current = {}) {
+    // These two explicit ranges belong to the catalog, not the AI contract.
+    // Keep them and sorting locally across a successful refinement.
+    const {sort,min_monthly_rent,max_monthly_rent,has_elevator,...active} = current;
+    const filters = savedFilters(active);
+    if (filters.type === 'floor') throw filterFault('شرط الدور التاريخي متاح في البحث اليدوي. يمكنك تغيير النوع قبل استخدام البحث الذكي.');
     const response = await window.AqerAuth.request('/ai/search',{
-      method:'POST',body:{message:message.trim(),filters:{},revision},
+      method:'POST',body:{message:message.trim(),filters,revision},
     });
     const result = response?.data;
     if (result?.revision !== revision || !result.filters || typeof result.filters !== 'object' || Array.isArray(result.filters)) {
       throw new Error('Invalid search interpretation');
     }
-    return chooseFilters(result.filters);
+    return chooseFilters({sort,min_monthly_rent,max_monthly_rent,...result.filters});
   }
 
   function filterFault(message) { return Object.assign(new Error(message),{inputMessage:message}); }
@@ -226,6 +231,7 @@
         } catch { valid = false; }
       } else {
         valid = /^-?\d{1,16}(?:\.\d{1,8})?$/.test(value) && Number.isFinite(Number(value))
+          && (value.split('.')[1]?.length ?? 0) <= (definition.decimals ?? 8)
           && Number(value)>=(definition.min ?? 0) && Number(value)<=(definition.max ?? Number.MAX_SAFE_INTEGER)
           && (definition.kind !== 'integer' || Number.isInteger(Number(value)));
         if (valid) value=String(Number(value));
@@ -281,6 +287,13 @@
     return result;
   }
 
+  function invalidSavedEnums(input) {
+    return Object.entries(definitions).filter(([key,definition]) => key !== 'sort' && definition.kind === 'enum'
+      && Object.hasOwn(input,key) && input[key] != null && input[key] !== ''
+      && !definition.choices.some(([value]) => value === input[key]))
+      .map(([key,{label,choices}]) => ({key,label,choices:choices.filter(([value])=>value !== '')}));
+  }
+
   function filterSummary(input=parameters) {
     const filters=chooseFilters(input), values=[];
     if (filters.types.length) values.push('الأنواع: ' + filters.types.map(type=>typeNames.get(type)).join('، '));
@@ -324,7 +337,7 @@
       let field;
       if (['boolean','enum'].includes(definition.kind)) field=ui().select(definition.label,key,
         [['','أي اختيار'],...(definition.kind==='boolean' ? [['1','نعم'],['0','لا']] : definition.choices)],selected);
-      else field=`<label>${esc(definition.label)}<input name="${key}" value="${esc(selected)}" type="${definition.kind==='text'?'text':'number'}" ${definition.kind==='text' ? 'maxlength="32"' : `min="${definition.min ?? 0}" max="${definition.max ?? Number.MAX_SAFE_INTEGER}" step="${definition.kind==='integer'?'1':'any'}"`}></label>`;
+      else field=`<label>${esc(definition.label)}<input name="${key}" value="${esc(selected)}" type="${definition.kind==='text'?'text':'number'}" ${definition.kind==='text' ? 'maxlength="32"' : `min="${definition.min ?? 0}" max="${definition.max ?? Number.MAX_SAFE_INTEGER}" step="${definition.kind==='integer'?1:definition.decimals?10**-definition.decimals:'any'}"`}></label>`;
       if (!visible) field=field.replace(/<(input|select)\b/g,'<$1 disabled');
       return `<div data-search-filter="${key}"${visible?'':' hidden'}>${field}</div>`;
     }).join('');
@@ -358,7 +371,9 @@
       </div>
     </div>`, 'إعلانات منشورة من خادم عقار اليمن.')
       .replace('<div class="catalog-layout">',(editing?`<p class="web-status">تعديل شروط البحث «${esc(editing)}». اضغط احفظ تغييرات البحث بعد المراجعة.</p><button type="button" class="secondary" data-web-action="live-cancel-saved-edit">إلغاء تعديل البحث المحفوظ</button>`:'')
-        +(summary.length?`<div class="criteria-tags" aria-label="شروط البحث الحالية">${summary.map(value=>`<span>${esc(value)}</span>`).join('')}</div>`:'')+'<div class="catalog-layout">');
+        +(summary.length?`<div class="criteria-tags" aria-label="شروط البحث الحالية">${summary.map(value=>`<span>${esc(value)}</span>`).join('')}</div>`:'')
+        +(!filterError ? '<div class="web-actions"><button type="button" class="secondary" data-smart>حسّن البحث بالوصف</button></div>' : '')
+        +'<div class="catalog-layout">');
   }
 
   function changeFilter(target) {
@@ -785,7 +800,7 @@
   }
 
   window.AqerLive = { listPage, detail, mount, collection, comparison, submit, action, applyMode, applyFilters, applySelection, filters:() => ({...parameters,types:[...parameters.types]}),
-    catalogRoute, restoreRoute, refineSearch, clearAccount, changeFilter, savedFilters, filterSummary, readRouteFilters,
+    catalogRoute, restoreRoute, refineSearch, clearAccount, changeFilter, savedFilters, filterSummary, readRouteFilters, invalidSavedEnums,
     cards:rows=>rememberDisplayed(rows.map(normalize).filter(Boolean)).map(item=>card(item)).join(''),
     routeForFilters:input=>{const query=appendFilters(new URLSearchParams(),chooseFilters(input),false); return 'server-catalog'+(query.size?'?'+query:'');} };
 })();

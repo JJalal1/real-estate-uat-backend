@@ -229,46 +229,127 @@
 
   const reportDecisions = [['resolve','إغلاق بعد المعالجة'],['dismiss','رفض البلاغ'],['ban_listing','حظر الإعلان'],['suspend_listing','تعليق الإعلان'],
     ['ban_account','حظر الحساب'],['suspend_account','إيقاف الحساب مؤقتًا'],['lift','رفع إجراء سابق']];
+  const reportTypes = {listing:'إعلان',advertiser:'معلن',conversation_thread:'محادثة',comment:'تعليق',rating:'تقييم'};
+  const contentReceipts = new WeakMap();
+  function reportedContent(report) {
+    if (!['comment','rating'].includes(report.type) || report.evidence?.type !== report.type) return null;
+    const target=id(report.evidence.target_id);
+    return target ? {kind:report.type,target} : null;
+  }
+  function reportOptions(data) {
+    const permissions=data?.permissions ?? {};
+    const reports=list(data,'reports');
+    const properties=new Map(reports.filter(report=>report.property?.belongs_to_target === true && id(report.property.id))
+      .map(report=>[id(report.property.id),text(report.property.title,'الإعلان '+report.property.id)]));
+    const existing=list(data,'actions');
+    const liftable=new Map(existing.filter(item=>item.effective === true && permissions[item.scope] === true && id(item.id))
+      .map(item=>[id(item.id),text(item.property_title,item.scope === 'account' ? 'الحساب' : 'الإعلان')+' · '+item.id]));
+    const choices=reportDecisions.filter(([key])=>key==='lift' ? liftable.size
+      : permissions.decide === true && (key.endsWith('_listing') ? permissions.listing === true && properties.size
+        : !key.endsWith('_account') || permissions.account === true));
+    return {reports,properties,existing,liftable,choices};
+  }
   register('admin-report-case',{
-    title:'مراجعة البلاغات',group:staffGroup,parent:'admin-reported',detail:true,requires:supportAccess,
+    title:'مراجعة البلاغات',group:staffGroup,parent:'admin-reported',detail:true,requires:['support.handle_reports'],
     async show(ctx) {
       const data=await ctx.api(tasks+'/'+ctx.id+'/reports');
-      const reports=list(data,'reports','cases','items');
+      const {reports,properties,existing,liftable,choices}=reportOptions(data);
       reportData.set(ctx.root,data);
-      return section('ملف البلاغ',facts(data,[['الحالة','status'],['موضوع البلاغ','title']])
-        + table(reports,[['البلاغ',caption],['السبب','reason_code'],['الحالة','status','status'],['تاريخ البلاغ','created_at','date']])
-        + actions(...reports.filter(row=>id(row.id??row.case_id)).map(row=>button('evidence/'+id(row.id??row.case_id),'عرض أدلة البلاغ ' + id(row.id??row.case_id)))))
-        + (data?.can_decide === false ? '' : section('قرار البلاغ',
-          actionForm('report-decision','سجّل قرار المراجعة',select('القرار','action',reportDecisions) + note('السبب')
-            + field('معرّف الإعلان للإجراءات على إعلان','property_id',{max:12,inputmode:'numeric'})
-            + field('موعد الانتهاء للتعليق المؤقت','expires_at',{type:'datetime-local'})
-            + field('معرّف الإجراء عند الرفع','moderation_id',{max:12,inputmode:'numeric'}))));
+      const evidence=reports.filter(row=>id(row.id) && (row.type === 'conversation_thread'
+        ? data.permissions?.conversation === true && a.has('conversations.review_private') && id(row.conversation_report_id)
+        : row.property || row.evidence));
+      const contributions=data.permissions?.decide === true && a.has('content.moderate') ? evidence.filter(reportedContent) : [];
+      const receipts=contentReceipts.get(ctx.root);
+      return section('ملف البلاغ',facts(data,[['الحالة','status'],['الحساب المعني',row=>row.target?.name],['عدد البلاغات','total_reports']])
+        + table(reports,[['نوع البلاغ',row=>reportTypes[row.type] ?? 'بلاغ'],['السبب','reason'],['المبلّغ','reporter_name'],['تاريخ البلاغ','created_at','date']])
+        + actions(...evidence.map(row=>button('evidence/'+id(row.id),'عرض أدلة البلاغ ' + id(row.id)))))
+        + section('سجل إجراءات البلاغ', table(existing,[['النطاق',item=>item.scope === 'account' ? 'الحساب' : 'الإعلان'],
+          ['الحالة',item=>item.lifted_at ? 'رُفع الإجراء' : item.effective === true ? 'نافذ' : 'منتهي'],
+          ['العقار','property_title'],['السبب','reason'],['وقت القرار','created_at','date'],['ينتهي','expires_at','date'],['سبب الرفع','lift_reason']]))
+        + contributions.map(report=>{
+          const content=reportedContent(report);
+          const hidden=receipts?.get(content.kind+'/'+content.target) === 'hidden';
+          const label=reportTypes[report.type];
+          const action=hidden ? 'unhide' : 'hide';
+          return section(label+' وارد في بلاغ '+id(report.id),facts(report,[['المحتوى وقت البلاغ',item=>item.evidence.body]])
+            + actionForm(action+'-content/'+id(report.id),hidden ? 'أعد إظهار '+label : 'أخفِ '+label,hidden ? '' : p.paragraph('سبب الإخفاء','reason',500)));
+        }).join('')
+        + (choices.length ? section('قرار البلاغ',actionForm('report-decision','سجّل قرار المراجعة',
+          select('القرار','action',[['','اختر الإجراء'],...choices]) + note('السبب')
+          + (properties.size ? select('الإعلان المعني','property_id',[['','اختر الإعلان'],...properties]) : '')
+          + (choices.some(([name])=>name.startsWith('suspend_')) ? field('نهاية التعليق المؤقت بتوقيت اليمن','expires_at',{type:'datetime-local'}) : '')
+          + (liftable.size ? select('الإجراء المراد رفعه','moderation_id',[['','اختر الإجراء'],...liftable]) : ''))) : '');
     },
     async action(ctx,op) {
       const ref=/^evidence\/([1-9]\d{0,11})$/.exec(op)?.[1];
-      const report=list(reportData.get(ctx.root),'reports','cases','items').find(row=>id(row.id??row.case_id)===ref);
+      const group=reportData.get(ctx.root);
+      const report=list(group,'reports').find(row=>id(row.id)===ref);
       if (!report) return;
-      const conversation = ['conversation','message','thread'].includes(report.target_type);
-      if (conversation && !a.has('conversations.review_private')) throw valueError('حسابك لا يملك صلاحية مراجعة أدلة المحادثة.');
-      const data=await ctx.api(conversation ? '/admin/messages/reports/'+ref+'/content' : tasks+'/'+ctx.id+'/reports/'+ref+'/listing');
+      const conversation=report.type === 'conversation_thread';
+      const threadReport=id(report.conversation_report_id);
+      if (conversation && (!threadReport || group.permissions?.conversation !== true || !a.has('conversations.review_private'))) {
+        throw valueError('حسابك لا يملك صلاحية مراجعة أدلة المحادثة.');
+      }
+      const data=conversation ? await ctx.api('/admin/messages/reports/'+threadReport+'/content')
+        : report.property ? await ctx.api(tasks+'/'+ctx.id+'/reports/'+ref+'/listing') : null;
       if (!ctx.active()) return;
-      const item=data?.current ?? data?.listing ?? data;
-      a.webPreview('أدلة البلاغ',facts(item,[['العقار',caption],['الحالة','status'],['وصف البلاغ',row=>text(row.description,row.reason,row.body)]])
+      const item=data?.current ?? data?.listing ?? data ?? {};
+      const snapshot=conversation ? null : report.evidence;
+      a.webPreview('أدلة البلاغ',facts(item,[['العقار',row=>text(row.title,snapshot?.listing?.title)],['الحالة','status'],
+        ['الظهور للزوار',row=>typeof row.visible === 'boolean' ? row.visible ? 'ظاهر' : 'مخفي' : '—'],
+        ['البلاغ',()=>text(report.details)],['المحتوى وقت البلاغ',()=>text(snapshot?.body)]])
         + table(list(data,'messages','evidence'),[['المحتوى',row=>text(row.body,row.description)],['الوقت','created_at','date']]));
     },
-    submit(ctx,op,input) {
+    async submit(ctx,op,input) {
+      const contentOp=/^(hide|unhide)-content\/([1-9]\d{0,11})$/.exec(op);
+      if (contentOp) {
+        const data=reportData.get(ctx.root), [,action,key]=contentOp;
+        if (data?.permissions?.decide !== true || !a.has('content.moderate')) throw valueError('حسابك لا يملك صلاحية إدارة هذا المحتوى.');
+        const report=list(data,'reports').find(item=>id(item.id)===key);
+        const content=report && reportedContent(report);
+        if (!content) throw valueError('تعذّر التحقق من المحتوى المرتبط بالبلاغ.');
+        const tracked=content.kind+'/'+content.target, receipts=contentReceipts.get(ctx.root) ?? new Map();
+        if ((action === 'unhide') !== (receipts.get(tracked) === 'hidden')) throw valueError('حدّث حالة المحتوى قبل تنفيذ الإجراء.');
+        a.assertConfirm(input);
+        const body=action === 'hide' ? {reason:a.required(input,'reason','أدخل سبب الإخفاء من خمسة أحرف على الأقل.',5)} : undefined;
+        if (body?.reason.length>500) throw valueError('سبب الإخفاء لا يتجاوز ٥٠٠ حرف.');
+        const response=await ctx.raw('/admin/community/'+content.kind+'s/'+content.target+'/'+action,{method:'POST',body});
+        const status=action === 'hide' ? 'hidden' : 'visible';
+        const confirmed=content.kind === 'comment'
+          ? id(response?.data?.id) === content.target && response?.data?.status === status
+          : typeof response?.message === 'string' && Boolean(response.message.trim());
+        if (!confirmed) throw valueError('تعذّر تأكيد الإجراء من الخادم. راجع حالة المحتوى قبل التكرار.');
+        if (ctx.active()) {
+          receipts.set(tracked,status);
+          contentReceipts.set(ctx.root,receipts);
+        }
+        return {reload:true,message:status === 'hidden' ? 'أُخفي المحتوى عن الزوار.' : 'أُعيد إظهار المحتوى.'};
+      }
       if(op!=='report-decision')return;
-      const action=a.member(input,'action',reportDecisions.map(([value])=>value));
+      const {properties,liftable,choices}=reportOptions(reportData.get(ctx.root));
+      const action=a.member(input,'action',choices.map(([value])=>value));
       const reason=a.required(input,'reason','اكتب سبب القرار.');
-      const property_id=id(plain(input,'property_id')), moderation_id=id(plain(input,'moderation_id'));
-      const expires_at=plain(input,'expires_at');
-      if (['ban_listing','suspend_listing'].includes(action) && !property_id) throw valueError('أدخل رقم الإعلان المعني.');
-      if (action.startsWith('suspend') && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(expires_at)) throw valueError('حدّد نهاية التعليق.');
-      if (action==='lift' && !moderation_id) throw valueError('أدخل رقم الإجراء المراد رفعه.');
-      const body={action,reason,...(property_id?{property_id:Number(property_id)}:{}),
-        ...(expires_at?{expires_at:expires_at+':00+03:00'}:{}),...(moderation_id?{moderation_id:Number(moderation_id)}:{})};
-      return a.change(ctx,input,tasks+'/'+ctx.id+'/report-decision','POST',
-        {...body,client_key:clientKey(ctx,JSON.stringify(body))},'سُجّل قرار البلاغ.');
+      const body={action,reason};
+      if (action.endsWith('_listing')) {
+        const property=id(plain(input,'property_id'));
+        if (!properties.has(property)) throw valueError('اختر إعلانًا تابعًا للملف من القائمة.');
+        body.property_id=Number(property);
+      }
+      if (action.startsWith('suspend_')) {
+        const expiresAt=plain(input,'expires_at');
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(expiresAt)) throw valueError('حدّد نهاية التعليق.');
+        body.expires_at=expiresAt+':00+03:00';
+      }
+      if (action==='lift') {
+        const moderation=id(plain(input,'moderation_id'));
+        if (!liftable.has(moderation)) throw valueError('اختر إجراءً نافذًا من سجل البلاغ.');
+        body.moderation_id=Number(moderation);
+      }
+      a.assertConfirm(input);
+      const receipt=await ctx.api(tasks+'/'+ctx.id+'/report-decision',{method:'POST',body:{...body,client_key:clientKey(ctx,JSON.stringify(body))}});
+      if (receipt?.saved !== true) throw valueError('تعذّر تأكيد قرار البلاغ. حدّث الملف قبل إعادة المحاولة.');
+      keys.delete(ctx.root);
+      return {reload:true,message:'سُجّل قرار البلاغ.'};
     },
   });
 

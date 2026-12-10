@@ -172,6 +172,22 @@
     const raw = digits(value).replace(/[أإ]/g,'ا').replace(/^(?:الدور|الطابق)\s*/u,'');
     return ({ارضي:'0',الارضي:'0',الاول:'1',الثاني:'2',الثالث:'3',الرابع:'4',الخامس:'5',السادس:'6',السابع:'7',الثامن:'8',التاسع:'9',العاشر:'10'})[raw] ?? raw;
   }
+  const currentApartmentFloor = value => /^[0-7]$/.test(value);
+  function ownedEditable(source) {
+    return /^[1-9]\d*$/.test(String(source?.id)) && source.is_owner === true && source.can_edit !== false
+      && source.status !== 'archived' && !['sold','rented'].includes(source.availability_status)
+      && !['submitted','under_review','rejected_blocked','rejected_duplicate'].includes(source.review_status);
+  }
+  function legacyListing(source) {
+    if (!ownedEditable(source)) return false;
+    const stored = floor(source.floor_number);
+    return source.type === 'floor' || source.type === 'apartment' && stored !== '' && !currentApartmentFloor(stored);
+  }
+  function retainsLegacyFloor(source, values) {
+    return legacyListing(source) && source.type === values.type && floor(source.floor_number) !== ''
+      && floor(source.floor_number) === floor(values.floor_number);
+  }
+  const rentProjectionKnown = source => Boolean(version(source)) && (source.purpose !== 'rent' || Object.hasOwn(source,'monthly_rent'));
   function normalize(key, value) {
     if (value === null || value === undefined) return '';
     if (key === 'units_per_floor' && Array.isArray(value)) return value.join(', ');
@@ -248,7 +264,7 @@
     return result;
   }
 
-  function validateValue(key, value, values, inputVersion) {
+  function validateValue(key, value, values, source) {
     const meta = metadata[key];
     if (!value) return;
     if (meta.max && value.length > meta.max) throw fault(key,`${meta.label}: الحد الأقصى ${meta.max} حرفًا.`);
@@ -268,33 +284,39 @@
       const limit = key === 'latitude' ? 90 : 180;
       if (!/^-?\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(+value) || Math.abs(+value) > limit) throw fault(key,'أدخل إحداثيين صحيحين لموقع العقار.');
     }
-    if (key === 'floor_number' && values.type === 'apartment' && inputVersion >= 8 && !/^[0-7]$/.test(value)) {
+    if (key === 'floor_number' && values.type === 'apartment' && !currentApartmentFloor(value) && !retainsLegacyFloor(source,values)) {
       throw fault(key,'اختر دورًا من الأرضي إلى السابع.');
     }
   }
 
-  function serialize(input, source = {}, editing = false) {
+  function serialize(input, source = {}, editing = false, {full = false} = {}) {
     const baseline = initial(source,editing), values = read(input,source,editing);
     const knownVersion = editing ? version(source) : 9;
-    const inputVersion = knownVersion ?? 1;
+    const inputVersion = full ? 9 : knownVersion ?? 1;
     const changed = key => values[key] !== baseline[key];
     const changedScope = changed('type') || changed('purpose');
+    if (full && (!legacyListing(source) || values.type !== source.type)) throw fault('type','أعد فتح المسودة المرتبطة بالإعلان القديم قبل إرسال النموذج الكامل.');
     if (!options.type.some(([key])=>key === values.type) && !(editing && source.type === 'floor' && values.type === 'floor')) {
       throw fault('type','اختر نوع عقار متاحًا. نطاق الدور القديم محفوظ للإعلانات السابقة فقط.');
     }
     const requiredKeys = ['title','type','purpose','address','currency', ...(values.purpose === 'rent' ? ['monthly_rent'] : ['price'])];
-    if (!editing || knownVersion >= 8 || changedScope) requiredKeys.push(...required(values,knownVersion ?? 9));
-    if (!editing) requiredKeys.push('latitude','longitude');
+    if (!editing || full || knownVersion >= 8 || changedScope) requiredKeys.push(...required(values,full ? 9 : knownVersion ?? 9));
+    if (!editing || full) requiredKeys.push('latitude','longitude');
     for (const key of requiredKeys) {
-      if ((!editing || changed(key) || changedScope) && visible(key,values) && !values[key]) throw fault(key,'أكمل الحقل المطلوب: '+metadata[key].label+'.');
+      if ((!editing || full || changed(key) || changedScope) && visible(key,values) && !values[key]) throw fault(key,'أكمل الحقل المطلوب: '+metadata[key].label+'.');
     }
     if (flag(values.unit_occupies_entire_floor) && !(editing && (source.type === 'floor' || flag(source.unit_occupies_entire_floor)))) {
       throw fault('unit_occupies_entire_floor','نطاق الدور القديم محفوظ للإعلانات السابقة فقط.');
     }
-    const rentFinanceChanged = ['purpose','currency','monthly_rent','rental_term_months','advance_months'].some(changed);
+    const rentalFields = Object.entries(metadata).filter(([,meta])=>meta.virtual).map(([key])=>key);
+    const rentFinanceChanged = full || ['purpose','currency','monthly_rent',...rentalFields].some(changed);
     if (editing && (source.purpose === 'rent' || values.purpose === 'rent') && rentFinanceChanged
-      && (!knownVersion || (source.purpose === 'rent' && (source.monthly_rent === undefined || source.monthly_rent === null)))) {
+      && !rentProjectionKnown(source)) {
       throw fault('monthly_rent','بيانات الإيجار المالية أو إصدار الإعلان غير مكتملة في استجابة الخادم. يمكنك حفظ التعديلات الأخرى؛ يلزم تحديث بيانات المالك قبل تغيير الإيجار أو غرضه.');
+    }
+    if (values.purpose === 'rent' && rentFinanceChanged) {
+      if (!values.monthly_rent) throw fault('monthly_rent','أدخل الإيجار الشهري صراحةً قبل تعديل البيانات المالية. يمكنك حفظ التقدم في مسودة الحساب.');
+      validateValue('monthly_rent',values.monthly_rent,values,source);
     }
     if (values.purpose === 'rent' && values.currency !== 'YER'
       && !(editing && source.purpose === 'rent' && values.currency === source.currency)) {
@@ -305,26 +327,31 @@
       if (meta.local || meta.virtual || ['rental_conditions','units_per_floor','land_boundary_geojson','unit_occupies_entire_floor'].includes(key)
         || !visible(key,values) || (key === 'area_unit' && !values.area_value)) continue;
       const value = values[key];
-      if (editing && !changed(key) || !editing && !value) continue;
+      if (editing && !full ? !changed(key) : !value && !(full && ['description','contact_whatsapp'].includes(key))) continue;
       // An unknown historical currency is display-only until explicitly changed.
-      validateValue(key,value,values,knownVersion ?? 9);
-      output[key] = value;
+      if (!(full && key === 'currency' && !changed(key))) validateValue(key,value,values,source);
+      output[key] = key === 'floor_number' && retainsLegacyFloor(source,values) ? String(source.floor_number) : value;
     }
-    if (!editing) { output.listing_input_version='9'; output.sai_policy_version='2'; }
+    if (!editing || full) { output.listing_input_version='9'; output.sai_policy_version='2'; }
+    if (full) {
+      output.unit_occupies_entire_floor=values.unit_occupies_entire_floor;
+      if (['includes_sai','excludes_sai'].includes(source.price_display_mode)) output.price_display_mode=source.price_display_mode;
+      if (values.purpose !== 'rent') output.rental_conditions='[]';
+    }
     if (output.area_value !== undefined || output.area_unit !== undefined) {
       if (!values.area_value || !values.area_unit) throw fault('area_value','أدخل المساحة ووحدتها معًا.');
-      validateValue('area_unit',values.area_unit,values,inputVersion);
+      validateValue('area_unit',values.area_unit,values,source);
       if (values.type === 'shop' && values.area_unit !== 'sqm') throw fault('area_unit','مساحة المحل بالمتر المربع. اختر الوحدة وراجع المساحة؛ لا نحوّل القيمة تلقائيًا.');
       output.area_value=values.area_value; output.area_unit=values.area_unit;
     }
-    if (visible('units_per_floor',values) && (!editing || changed('units_per_floor') || changed('floors_count') || changedScope)) {
+    if (visible('units_per_floor',values) && (!editing || full || changed('units_per_floor') || changed('floors_count') || changedScope)) {
       const units = digits(values.units_per_floor).split(/[،,\s]+/).filter(Boolean);
       if (units.some(value=>!/^\d+$/.test(value) || +value<1 || +value>100) || units.length>50
         || units.length && values.floors_count && units.length !== +values.floors_count) throw fault('units_per_floor','حدد عدد الوحدات في كل دور؛ العدد من ١ إلى ١٠٠ ويطابق عدد الأدوار.');
       if (units.length) output.units_per_floor=JSON.stringify(units.map(Number));
       else if (editing && baseline.units_per_floor) output.units_per_floor='';
     }
-    if (visible('land_boundary_geojson',values) && (!editing || changed('land_boundary_geojson'))) {
+    if (visible('land_boundary_geojson',values) && (!editing || full || changed('land_boundary_geojson'))) {
       if (values.land_boundary_geojson) {
         let geometry;
         try { geometry=JSON.parse(values.land_boundary_geojson); } catch { throw fault('land_boundary_geojson','راجع حدود الأرض المرسومة.'); }
@@ -333,18 +360,17 @@
       } else if (editing && baseline.land_boundary_geojson) output.land_boundary_geojson='';
     }
     if (visible('unit_occupies_entire_floor',values) && flag(values.unit_occupies_entire_floor) && changed('type')) output.unit_occupies_entire_floor='1';
-    const rentalFields = Object.entries(metadata).filter(([,meta])=>meta.virtual).map(([key])=>key);
-    if (values.purpose === 'rent' && (!editing || changedScope || rentalFields.some(changed))) {
+    if (values.purpose === 'rent' && (!editing || full || changedScope || rentalFields.some(changed))) {
       output.rental_conditions=JSON.stringify(rental(values,source));
-      if (editing && knownVersion < 6) {
+      if (editing && !full && knownVersion < 6) {
         for (const key of ['monthly_rent','rental_term_months','advance_months']) {
           if (!values[key]) throw fault(key,'الإعلان السابق يحتاج الإيجار الشهري ومدة العقد والمقدم معًا لتعديل شروطه المالية.');
           output[key]=values[key];
         }
       }
     }
-    if (values.purpose === 'rent' && (!editing || output.monthly_rent !== undefined) && (!editing || knownVersion >= 6)) output.price=values.monthly_rent;
-    if (editing && values.purpose === 'rent' && knownVersion < 6 && output.monthly_rent !== undefined) {
+    if (values.purpose === 'rent' && (!editing || output.monthly_rent !== undefined) && inputVersion >= 6) output.price=values.monthly_rent;
+    if (editing && !full && values.purpose === 'rent' && knownVersion < 6 && output.monthly_rent !== undefined) {
       for (const key of ['monthly_rent','rental_term_months','advance_months']) {
         if (!values[key]) throw fault(key,'أكمل بيانات الإيجار السابق قبل تعديل قيمه المالية.');
         output[key]=values[key];
@@ -359,5 +385,5 @@
 
   window.AqerListingSchema = Object.freeze({definition, metadata, options, digits, version, flag, floor,
     addressKeys,addressCombined,addressFromStored,addressDraft,addressInitial,
-    applies, visible, required, normalize, initial, read, rental, serialize});
+    applies, visible, required, normalize, initial, read, rental, serialize,rentProjectionKnown,ownedEditable,legacyListing,retainsLegacyFloor,currentApartmentFloor});
 })();

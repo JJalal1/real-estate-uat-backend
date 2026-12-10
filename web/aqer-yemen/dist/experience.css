@@ -10,6 +10,19 @@
 body{color:var(--ink)}
 .primary{background:var(--visit-teal)}
 .primary:not(:disabled):hover{background:var(--dark)}
+.primary.destructive{background:#a3262b;border-color:#a3262b}
+.primary.destructive:not(:disabled):hover{background:#811c21}
+.listing-card-with-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px}
+.listing-card-operations{min-width:44px}
+.listing-card-operations summary{display:grid;place-items:center;min-width:44px;cursor:pointer;list-style:none;padding:6px}
+.listing-card-operations summary::-webkit-details-marker{display:none}
+.listing-card-operations .web-actions{margin-top:6px}
+.web-actions [aria-pressed=true]{color:#fff;background:var(--teal)}
+.broker-achievements{min-width:0}
+.broker-achievement-rail{display:grid;grid-auto-flow:column;grid-auto-columns:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.broker-achievement-card{display:flex;flex-direction:column;justify-content:center;min-height:88px;padding:14px 18px;gap:4px;border:1px solid var(--line);border-radius:12px;background:var(--page);color:var(--ink);scroll-snap-align:start}
+.broker-achievement-card span{font-size:.875rem;color:var(--muted)}
+.broker-achievement-card:focus-visible,.rotation-dot:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
 .secondary:not(:disabled):hover{background:var(--visit-mint)}
 .primary,.secondary{transition:background-color .15s ease,border-color .15s ease}
 .home-assistant small{font-size:13px}

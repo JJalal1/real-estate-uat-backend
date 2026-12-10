@@ -191,7 +191,7 @@
   }
 
   window.aqUI = {
-    open, close, icon, esc, toast, refresh: render, price: item => number.format(item.price), detail,
+    open, close, dismissPanel: (restoreFocus = true)=>dismissPanel(restoreFocus), icon, esc, toast, refresh: render, price: item => number.format(item.price), detail,
     isSaved: id => saves.includes(id), toggleSaved, toggleCompare,
     compared: () => previewEnabled() ? rowsFor(compareIds) : [],
     all: () => previewEnabled() ? listings : [], title: view => views[view], select: selectLabel, cities, cityOptions, typeOptions,
@@ -460,6 +460,7 @@
     const showTabs = menu.some(view => connectedRoute(view) === currentView);
     const boxed = !home && currentView !== 'account';
     byId('home-bar').hidden = byId('home').hidden = !home;
+    rotateHome(home);
     byId('sub-bar').hidden = !boxed || inAdmin;
     byId('back').hidden = showTabs;
     const title = currentView === 'web-document' ? resolveDocument(documentRoute)?.[0] ?? views[currentView] : views[currentView];
@@ -637,6 +638,7 @@
   }
 
   function smart() {
+    const currentFilters = currentView === 'server-catalog' ? live.filters() : {};
     const hints = ['شقة للبيع في صنعاء', 'فيلا للإيجار في بيت بوس', 'أرض في السنينة'];
     open('بحث ذكي', '<form id="smart-form" class="form-stack"><label>صف العقار اللي تبحث عنه بكلماتك'
       + '<input id="smart-text" required placeholder="مثال، شقة للبيع في صنعاء"></label><div class="suggestions">'
@@ -662,7 +664,7 @@
         pending = true; submit.disabled = true; input.readOnly = true;
         status.textContent = 'جارٍ فهم شروط البحث…';
         try {
-          const filters = await live.refineSearch(text,requestRevision);
+          const filters = await live.refineSearch(text,requestRevision,currentFilters);
           if (!form.isConnected || !dialog.open || byId('smart-form') !== form) return;
           live.applyFilters(filters); live.applyMode('grid'); go('server-catalog');
         } catch (error) {
@@ -695,6 +697,51 @@
       searchStarted = true;
       go('search');
     };
+  }
+
+  const homeRotators=[...document.querySelectorAll('[data-home-rotation]')];
+  const homeCards=['المساعد الذكي','استكشف الخريطة','نصيحة عقارية'];
+  let homeSlide=0, rotationTimer=null, rotationHome=null;
+  let rotationPaused=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  function showHomeSlide(index) {
+    homeSlide=index;
+    for (const group of homeRotators) {
+      [...group.querySelectorAll('[data-home-slide]')].forEach((slide,position)=>{
+        slide.toggleAttribute('inert',position!==index);
+        slide.setAttribute('aria-hidden',String(position!==index));
+      });
+      [...group.querySelectorAll('[data-home-slide-number]')].forEach((control,position)=>{
+        control.setAttribute('aria-pressed',String(position===index));
+      });
+      group.querySelector('[data-home-pause]').textContent=rotationPaused ? 'شغّل التبديل' : 'أوقف التبديل';
+    }
+  }
+  function rotateHome(home) {
+    if (rotationHome === home || !homeRotators.length) return;
+    rotationHome=home;
+    clearInterval(rotationTimer);
+    if (!home) return;
+    showHomeSlide(0);
+    rotationTimer=setInterval(()=>{
+      if (!rotationPaused && !document.hidden && !dialog.open && !homeRotators.some(group=>group.matches(':hover,:focus-within'))) {
+        showHomeSlide((homeSlide+1)%homeCards.length);
+      }
+    },5000);
+  }
+  for (const group of homeRotators) {
+    group.insertAdjacentHTML('beforeend','<div class="home-rotation-controls">'
+      +homeCards.map((label,index)=>`<button class="rotation-dot" type="button" data-home-slide-number="${index}" aria-label="${label}"></button>`).join('')
+      +'<button type="button" data-home-pause></button></div>');
+    group.querySelector('.home-rotation-controls').addEventListener('click',event=>{
+      const item=event.target.closest('button');
+      if (!item) return;
+      if (item.hasAttribute('data-home-pause')) {
+        rotationPaused=!rotationPaused;
+        showHomeSlide(homeSlide);
+      } else {
+        showHomeSlide(Number(item.dataset.homeSlideNumber));
+      }
+    });
   }
 
   function openMap(listingId) {
@@ -929,4 +976,5 @@
   });
   if (location.hash && location.hash !== '#home') navigate(location.hash.slice(1));
   else render();
+  void auth.ready?.();
 })();
