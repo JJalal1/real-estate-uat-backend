@@ -398,6 +398,8 @@
     const preferred = (image, variants) => [...variants.map(key => image.variants?.[key]), image.url].map(picture).find(Boolean) || '';
     const cardPhotos = [item.main_image, ...(Array.isArray(item.image_urls) ? item.image_urls : [])].map(picture).filter(Boolean);
     const photos = [...new Set(cardPhotos.length ? cardPhotos : imageRows.map(image => preferred(image, ['card'])).filter(Boolean))].slice(0, 12);
+    const cover = photos.length && imageRows.find(image => [image.variants?.card, image.url].some(url => picture(url) === photos[0]));
+    const cardThumbnail = cover ? picture(cover.variants?.thumb) : '';
     const galleryImages = imageRows.map(image => ({
       full: preferred(image, ['gallery', 'detail', 'preview']),
       thumb: preferred(image, ['thumb', 'card', 'preview']),
@@ -408,7 +410,7 @@
       id: String(item.id), title: item.title, purpose: item.purpose,
       type: typeNames.get(item.type) || 'عقار', address: typeof item.address === 'string' ? item.address : '',
       price: item.display_price ?? item.price, currency: currencies.get(item.currency) || item.currency || 'ريال',
-      bedrooms: item.bedrooms, bathrooms: item.bathrooms, area: item.area_m2, photos, galleryPhotos, thumbnailPhotos, location: approximateCoordinates(item),
+      bedrooms: item.bedrooms, bathrooms: item.bathrooms, area: item.area_m2, photos, cardThumbnail, galleryPhotos, thumbnailPhotos, location: approximateCoordinates(item),
       description: typeof item.description === 'string' ? item.description : '',
     };
   }
@@ -446,9 +448,13 @@
     return items;
   }
 
-  function media(src, alt = '', lazy = true) {
+  function media(src, alt = '', lazy = true, thumbnail = '') {
     const safe = picture(src);
-    return `<img src="${esc(safe || placeholder)}" ${safe ? 'data-live-image' : 'data-missing-image'} alt="${esc(alt)}" width="560" height="400" ${lazy ? 'loading="lazy"' : ''} decoding="async">`;
+    const image = `<img src="${esc(safe || placeholder)}" ${safe ? 'data-live-image' : 'data-missing-image'} alt="${esc(alt)}" width="560" height="400" ${lazy ? 'loading="lazy"' : ''} decoding="async">`;
+    const small = picture(thumbnail);
+    return safe && small && small !== safe
+      ? `<picture><source data-live-thumbnail media="(max-width: 520px) and (max-resolution: 2dppx)" srcset="${esc(small)}">${image}</picture>`
+      : image;
   }
 
   function liveLink(item) {
@@ -471,7 +477,7 @@
     ].filter(Boolean);
     return `<article class="web-card live-card">
       <a class="live-card-main" href="#live-property/${esc(item.id)}" data-web-detail="live-property/${esc(item.id)}">
-        <span class="live-card-media">${media(photo)}</span>
+        <span class="live-card-media">${media(photo, '', true, options.compact ? item.cardThumbnail : '')}</span>
         <span class="live-card-tags"><span class="web-pill">${badge}</span> <small>${esc(item.type)}</small></span>
         <div><h3>${esc(item.title)}</h3>${item.address ? `<small class="live-address">${esc(item.address)}</small>` : ''}</div>
         <div><span class="web-listing-price">${amount(item)}</span>${facts.length ? `<div class="live-facts">${facts.map(esc).join(' · ')}</div>` : ''}</div>
@@ -515,7 +521,7 @@
     const total = Number.isInteger(payload.meta?.total) ? payload.meta.total : items.length;
     return `${toolbar(total)}${compareTray()}
       ${items.length ? (mode === 'map' ? mapList(items)
-        : `<div class="live-cards ${mode === 'list' ? 'live-list-mode' : ''}">${items.map(item => card(item)).join('')}</div>`)
+        : `<div class="live-cards ${mode === 'list' ? 'live-list-mode' : ''}">${items.map(item => card(item, { compact: mode === 'list' })).join('')}</div>`)
         : web.notice('لا توجد عقارات تطابق هذه التصفية. جرّب محافظة أخرى أو مسح الفلاتر.')}
       ${lastPage > 1 || page > 1 ? `<nav class="live-pager" aria-label="صفحات العقارات">
         <button class="secondary" data-web-action="live-prev" ${page <= 1 ? 'disabled' : ''}>السابقة</button>
@@ -646,6 +652,14 @@
       target.innerHTML = drawList(payload, items);
       if (mode === 'map') window.AqerExplore.mountMap(items, {
         locate: item => item.location, caption: item => item.type, link: liveLink, catalog: 'uat',
+        showList: () => {
+          if (!target.isConnected) return;
+          window.AqerExplore.disposeMap();
+          applyMode('list');
+          ui().catalogAddress();
+          target.innerHTML = drawList(payload, items);
+          target.querySelector('[data-web-action="live-mode/list"]')?.focus();
+        },
       });
     } catch (error) {
       if (!target.isConnected) return;
