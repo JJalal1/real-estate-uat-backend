@@ -115,6 +115,53 @@ test('rename uses only name and never changes alert frequency or activation sett
   assert.deepEqual(plain(env.calls.at(-1).options.body),{name:'اسم محدّث'});assert.equal(env.calls.at(-1).url,'/saved-searches/17');
 });
 
+test('C06 repairs corrupted enum values explicitly without removing the remaining saved criteria',async()=>{
+  const before=row(17,{type:'farm',purpose:'sale',farm_water_source:0,farm_crop_type:'0',min_area_m2:70,spotlight:false});
+  const expected={...before.filters,farm_water_source:'well',farm_crop_type:'fruit'};
+  const env=environment(async(url,options)=> options.method==='PATCH' ? {data:{...before,filters:options.body.filters}} : {data:[before]});
+  const index=env.definitions.get('saved-searches'), detail=env.definitions.get('saved-search'), ctx=env.ctx('17');
+  assert.doesNotMatch(await index.show(env.ctx()),/open-search\/17/);
+  const markup=await detail.show(ctx);
+  assert.match(markup,/repair-search-enums/);
+  assert.match(markup,/farm_water_source/);
+  assert.match(markup,/farm_crop_type/);
+  const fields=new FormData();
+  fields.set('farm_water_source','well');
+  await assert.rejects(detail.submit(ctx,'repair-search-enums',fields),/قيمة صريحة/);
+  assert.equal(env.calls.filter(call=>call.options.method==='PATCH').length,0);
+  fields.set('farm_crop_type','fruit');
+  assert.equal((await detail.submit(ctx,'repair-search-enums',fields)).reload,true);
+  assert.deepEqual(plain(env.calls.at(-1).options.body),{filters:expected});
+});
+
+test('C06 rejects a rename receipt that silently drops false or a saved type',async()=>{
+  const original=row(17,{types:['apartment','office'],has_section_elevator:false,min_parking_spaces:2});
+  const env=environment(async(url,options)=> options.method==='PATCH'
+    ? {data:{...original,name:options.body.name,filters:{types:['apartment','office'],min_parking_spaces:2}}} : {data:[original]});
+  const detail=env.definitions.get('saved-search'),ctx=env.ctx('17');
+  await detail.show(ctx);
+  const fields=new FormData();fields.set('name','اسم جديد');
+  await assert.rejects(detail.submit(ctx,'rename-search',fields),/تعذّر تأكيد/);
+  assert.deepEqual(plain(env.calls.at(-1).options.body),{name:'اسم جديد'});
+});
+
+test('C07 carries the current location and budget into AI, with false distinct from a missing elevator choice',async()=>{
+  const filters={types:['apartment','office'],governorate:'صنعاء',purpose:'sale',max_price:50000000};
+  const env=environment(async(url,options)=>{
+    assert.equal(url,'/ai/search');
+    assert.deepEqual(plain(options.body),{message:'بدون مصعد',filters,revision:7});
+    return {data:{filters:{...filters,has_section_elevator:false},revision:7,changed:true}};
+  });
+  const live=env.window.AqerLive;
+  const accepted=await live.refineSearch('بدون مصعد',7,{...filters,has_elevator:true});
+  assert.match(live.routeForFilters(accepted),/has_section_elevator=0/);
+  assert.equal(live.savedFilters(accepted).has_section_elevator,false);
+  assert.equal(live.savedFilters(filters).has_section_elevator,undefined);
+  assert.throws(()=>live.savedFilters({type:'land',min_street_width:1.234}),/عرض الشارع/);
+  assert.throws(()=>live.savedFilters({types:['land','apartment'],has_section_elevator:false}),/لا ينطبق/);
+  assert.equal(live.savedFilters({type:'land',min_street_width:1.25}).min_street_width,1.25);
+});
+
 test('editing a saved search through current filters PATCHes the owned record and preserves unrelated settings',async()=>{
   const original=row(17,{types:['apartment','villa'],purpose:'sale',has_parking:true});
   const env=environment(async(url,options)=>options.method==='PATCH'?{data:{...original,...options.body}}:{data:[original]});

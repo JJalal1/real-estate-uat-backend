@@ -193,12 +193,14 @@
   }
 
   const states = new WeakMap(), mounted = new Set();
-  function checkpointIssue(property) {
-    if (!property?.id) return '';
-    const value = String(property.floor_number ?? '').trim();
-    if (property.type === 'floor' || (property.type === 'apartment' && value
-      && !/^[0-7]$/.test(window.AqerListingSchema?.floor?.(value) ?? p.digits?.(value) ?? value))) {
-      return 'هذا إعلان قديم لا تقبل مسودات الحساب الحالية نوعه أو رقم دوره. يمكن تعديل الإعلان نفسه مع إبقاء قيمه؛ ربط هذه الحالة بمسودة مشتركة يحتاج تحديث عقد الخادم.';
+  function checkpointIssue(property, values = property) {
+    const schema = window.AqerListingSchema;
+    const value = schema.floor(values?.floor_number);
+    if (values?.type === 'floor' && !(schema.ownedEditable(property) && property.type === 'floor')) {
+      return 'نوع «دور» متاح فقط لمسودة مرتبطة بدور قائم يملكه حسابك ويمكن تعديله.';
+    }
+    if (values?.type === 'apartment' && value && !schema.currentApartmentFloor(value) && !schema.retainsLegacyFloor(property,values)) {
+      return 'اختر من الأرضي إلى السابع. يُحفظ الدور التاريخي عند استكمال مسودته المرتبطة بالإعلان نفسه وبقيمته المسجلة.';
     }
     return '';
   }
@@ -215,6 +217,10 @@
   function readState(state, form) {
     canonicalizeRemoved(state);
     const values = window.AqerListingEditor.read(form);
+    const schema = window.AqerListingSchema;
+    const issue = checkpointIssue(state.property,values);
+    if (issue) throw failure(issue,422,'draft_legacy_floor_invalid');
+    if (schema.retainsLegacyFloor(state.property,values)) values.floor_number = String(state.property.floor_number);
     const payload = toPayload(values, state.session.row?.payload || {});
     const propertyImages = Array.isArray(state.property.images) ? state.property.images : [];
     const original = state.session.row?.payload.image_order || propertyImages.map(image => 'property-' + image.id);
@@ -363,8 +369,6 @@
   async function beforeSave(ctx, form, upload) {
     let state = states.get(ctx.root);
     if (!state) return upload; // Existing published listing: preserve its normal partial update.
-    const issue = checkpointIssue(state.property);
-    if (issue) throw p.valueError(issue + ' لم تُنقل صور المسودة أو تُحذف.');
     const signature = JSON.stringify(window.AqerListingEditor.read(form)), version = state.changes;
     await checkpoint(state, form);
     if (signature !== JSON.stringify(window.AqerListingEditor.read(form)) || version !== state.changes) throw p.valueError('تغيّر الإدخال أثناء الرفع. راجع بياناتك ثم اضغط الحفظ مرة أخرى.');
@@ -405,10 +409,13 @@
     title: 'استكمال مسودة الحساب', parent: 'account-drafts', detail: true, keyPattern: UUID,
     async show(ctx) {
       const row = checked(await ctx.api(endpoint(ctx.id)), ctx.id);
-      const property = row.property_id ? await ctx.api('/properties/' + row.property_id) : {};
+      const property = row.property_id ? await window.AqerListingEditor.loadProperty(ctx,row.property_id,true) : {};
+      if (row.property_id && (String(property?.id) !== String(row.property_id) || property.is_owner === false)) {
+        throw failure('الإعلان المرتبط بهذه المسودة غير متاح في حسابك.',404,'draft_property_unavailable');
+      }
       const value = toProperty(row, property);
       makeState(ctx, row, property);
-      return window.AqerListingEditor.render(ctx, value, Boolean(row.property_id), { original: property });
+      return window.AqerListingEditor.render(ctx, value, Boolean(row.property_id), { original: property, linkedDraft: Boolean(row.property_id) });
     },
     after: ctx => window.AqerListingEditor.after(ctx, editorForm(ctx)),
     submit: (ctx, op, input) => op === 'listing-save' ? window.AqerListingEditor.save(ctx, input) : undefined,

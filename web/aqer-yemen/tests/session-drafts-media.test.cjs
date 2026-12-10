@@ -23,7 +23,7 @@ function env(fetch = async()=>{throw Error('Unexpected network');}) {
     localStorage:{getItem:()=>null,setItem:(...args)=>storageWrites.push(args)},
     sessionStorage:{getItem:()=>null,setItem:(...args)=>storageWrites.push(args)}});
   const run=name=>vm.runInContext(readFileSync(path.join(dist,name),'utf8'),context,{filename:name});
-  run('web-api.js'); run('web-auth.js'); run('web-account-drafts.js');
+  for (const name of ['web-api.js','web-auth.js','web-listing-sai.js','web-listing-schema.js','web-account-drafts.js']) run(name);
   return {window,context,run,storageWrites,views};
 }
 function transport() {
@@ -231,12 +231,19 @@ test('capacity overflow refuses replacement before writing or deleting any saved
   assert.equal(t.calls.length,0);assert.deepEqual(t.row,before);
 });
 
-test('legacy floor checkpoint incompatibility is explicit without rewriting the stored type or floor number',()=>{
+test('legacy floor checkpoint requires the matching, editable owned listing and retains its floor',()=>{
   const {window}=env();
-  const original={id:42,type:'floor',floor_number:'11'};
-  assert.match(window.AqerListingDrafts.checkpointIssue(original),/إعلان قديم/);
-  assert.match(window.AqerListingDrafts.checkpointIssue({id:43,type:'apartment',floor_number:'8'}),/رقم دوره/);
-  assert.equal(window.AqerListingDrafts.checkpointIssue({id:44,type:'apartment',floor_number:'3'}),'');
+  const {checkpointIssue}=window.AqerListingDrafts;
+  const original={id:42,type:'floor',floor_number:'11',is_owner:true};
+  assert.equal(checkpointIssue(original),'');
+  assert.match(checkpointIssue({...original,is_owner:false}),/يملكه حسابك/);
+  assert.match(checkpointIssue({...original,review_status:'under_review'}),/يمكن تعديله/);
+  assert.match(checkpointIssue({id:43,type:'apartment',floor_number:'8'}),/الدور التاريخي/);
+  const apartment={id:43,type:'apartment',floor_number:'8',is_owner:true};
+  assert.equal(checkpointIssue(apartment,{type:'apartment',floor_number:'الثامن'}),'');
+  assert.match(checkpointIssue(apartment,{type:'apartment',floor_number:'9'}),/الدور التاريخي/);
+  assert.match(checkpointIssue({}, {...apartment,property_id:43}),/الدور التاريخي/);
+  assert.equal(checkpointIssue({id:44,type:'apartment',floor_number:'3'}),'');
   assert.equal(original.type,'floor');assert.equal(original.floor_number,'11');
 });
 

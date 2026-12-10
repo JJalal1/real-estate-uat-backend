@@ -11,6 +11,7 @@
       ['admin-verification','توثيق أنواع الحسابات','طلبات المالك والدلال والمكتب'],
       ['admin-broker-verification','توثيق الدلالين','التحقق المهني والمستندات'],
       ['admin-publication-blocks','قيود نشر الإعلانات'],
+      ['admin-content-moderation','الرقابة على المحتوى'],
     ]],
     ['الحسابات والإدارة',[
       ['admin-people','الحسابات والأدوار','الحالة والصلاحيات المباشرة'],
@@ -201,7 +202,7 @@
         ['بانتظار المستخدم',counts?.waiting_user,'admin-inbox'],['المهام المنجزة',counts?.completed,'admin-inbox'],
         ['غير مقروء',text(data?.unread_conversations,counts?.unread_conversations),'admin-support-messages'],
         ['المتأخر',text(counts?.unreceived_overdue,counts?.overdue),'admin-inbox'],
-      ])) + section('مساحة فريق الدعم',cards([['admin-inbox','المهام والوارد'],['admin-reported','البلاغات'],
+      ])) + section('مساحة فريق الدعم',cards([['admin-inbox','المهام والوارد'],['admin-reported','البلاغات'],['admin-content-moderation','الرقابة على المحتوى'],
         ['admin-support-messages','محادثات الدعم والتواصل الداخلي'],['admin-map','الخريطة'],['admin-support-receivables','مستحقات المستخدمين'],
         ['admin-team','حسابات الدعم'],['admin-support-users','المستخدمون - الدعم'],['admin-support-log','سجل عمل الدعم']]));
     },

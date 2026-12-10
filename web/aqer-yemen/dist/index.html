@@ -40,6 +40,7 @@
   <script defer src="platform-messages.js"></script>
   <script defer src="platform-work.js"></script>
   <script defer src="admin-console.js"></script>
+  <script defer src="web-content-moderation.js"></script>
   <script defer src="admin-home.js"></script>
   <script defer src="admin-accounts.js"></script>
   <script defer src="admin-listings.js"></script>
@@ -88,19 +89,35 @@
       <div class="desktop-hero-copy">
         <h2 id="desktop-hero-title">تصفّح عقارات اليمن</h2>
         <p>إعلانات البيع والإيجار المنشورة حسب المحافظة ونوع العقار.</p>
-        <div class="hero-actions"><a class="primary" href="#server-catalog" data-view="server-catalog">الإعلانات المنشورة</a><a class="secondary" href="#server-catalog?mode=map" data-catalog-map>استكشف الخريطة</a><button type="button" class="hero-smart" data-smart><i data-icon="sparkles" data-size="20"></i>البحث الذكي</button></div>
+        <div class="hero-actions"><a class="primary" href="#server-catalog" data-view="server-catalog">الإعلانات المنشورة</a><a class="secondary" href="#server-catalog?mode=map" data-catalog-map>استكشف الخريطة</a></div>
+        <div class="home-rotation home-rotation-desktop" data-home-rotation aria-label="بطاقات الرئيسية">
+          <div class="home-rotation-slides">
+            <button class="home-assistant hero-smart" type="button" data-home-slide data-smart><span><strong>المساعد الذكي</strong><small>ابحث عن عقار أو جهّز إعلانك</small></span><i data-icon="sparkles" data-size="28"></i></button>
+            <button class="home-assistant hero-smart" type="button" data-home-slide data-open-map aria-hidden="true" inert><span><strong>استكشف الخريطة</strong><small>شاهد العقارات القريبة منك</small></span><i data-art="material-map" data-size="28"></i></button>
+            <div class="home-assistant hero-smart" data-home-slide aria-hidden="true" inert><span><strong>نصيحة عقارية</strong><small>حدّد احتياجك قبل البحث</small></span><i data-icon="grid" data-size="28"></i></div>
+          </div>
+        </div>
       </div>
       <picture class="desktop-hero-photo">
         <source media="(min-width: 900px)" srcset="assets/photos/sanaa-house.webp">
         <img src="assets/aqer-mark.svg" alt="صورة توضيحية لمنزل في صنعاء" width="640" height="390" fetchpriority="high">
       </picture>
     </section>
-    <div class="home-tools">
-      <button class="home-assistant" id="quick-search">
-        <span><strong>بحث ذكي</strong><small>صف العقار اللي تبحث عنه بكلماتك</small></span>
-        <img src="assets/home-smart-assistant.webp" alt="" width="176" loading="lazy" decoding="async">
-        <i data-art="material-left" data-size="22"></i>
-      </button>
+    <div class="home-tools home-rotation" data-home-rotation aria-label="بطاقات الرئيسية">
+      <div class="home-rotation-slides">
+        <button class="home-assistant" type="button" id="quick-search" data-home-slide>
+          <span><strong>المساعد الذكي</strong><small>ابحث عن عقار أو جهّز إعلانك</small></span>
+          <img src="assets/home-smart-assistant.webp" alt="" width="176" loading="lazy" decoding="async">
+          <i data-art="material-left" data-size="22"></i>
+        </button>
+        <button class="home-assistant" type="button" data-home-slide data-open-map aria-hidden="true" inert>
+          <span><strong>استكشف الخريطة</strong><small>شاهد العقارات القريبة منك</small></span>
+          <i data-art="material-map" data-size="34"></i><i data-art="material-left" data-size="22"></i>
+        </button>
+        <div class="home-assistant" data-home-slide aria-hidden="true" inert>
+          <span><strong>نصيحة عقارية</strong><small>حدّد احتياجك قبل البحث</small></span><i data-icon="grid" data-size="34"></i>
+        </div>
+      </div>
     </div>
     <section class="home-latest" aria-labelledby="home-latest-title">
       <div class="home-section-head"><div><h2 id="home-latest-title">أحدث الإعلانات المنشورة</h2><p>إعلانات عقار اليمن حسب اختيارك</p></div><a class="web-link" href="#server-catalog" data-view="server-catalog">عرض الكل</a></div>
