@@ -242,6 +242,7 @@ class MessageRepository {
   Future<ReportedConversationContent> openReportedContent(int reportId) async {
     final response = await _dio.get<Map<String, dynamic>>(
         '/admin/messages/reports/$reportId/content',
+        queryParameters: const {'purpose': 'report_review'},
         options: await _sessionOptions());
     return ReportedConversationContent.fromJson(_dataMap(response.data));
   }

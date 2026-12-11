@@ -186,6 +186,8 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::get('/support/listing-decisions/{property}', [SupportController::class, 'listingDecision']);
     Route::post('/support/listing-decisions/{property}/review', [SupportController::class, 'reviewListingDecision']);
     Route::get('/support/moderation/{action}', [SupportController::class, 'moderationNotice'])->name('support.moderation.notice');
+    Route::post('/support/moderation/{action}/appeal', [SupportController::class, 'appealModeration'])
+        ->middleware('throttle:10,1,ugc-appeals')->name('support.moderation.appeal');
     Route::get('/support/publication-holds/{case}', [SupportController::class, 'publicationHold']);
     Route::post('/support/publication-holds/{case}/review', [SupportController::class, 'reviewPublicationHold']);
     Route::get('/support/cases/mine', [SupportController::class, 'mine']);
@@ -300,6 +302,8 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
         Route::post('/cases/{case}/restore-publication', [SupportController::class, 'restorePublication'])
             ->middleware(['permission:support.handle_reports', 'permission:users.manage_status']);
         Route::get('/cases/{case}', [SupportController::class, 'showAdmin'])->middleware('permission:support.handle_reports');
+        Route::post('/cases/{case}/moderation-appeal', [SupportController::class, 'decideModerationAppeal'])
+            ->middleware(['permission:support.handle_reports', 'throttle:30,1,ugc-appeal-decisions']);
         Route::post('/cases/{case}/start', [SupportController::class, 'start'])->middleware('permission:support.handle_reports');
         Route::post('/cases/{case}/reply', [SupportController::class, 'replyAdmin'])->middleware('permission:support.handle_reports');
         Route::post('/cases/{case}/note', [SupportController::class, 'note'])->middleware('permission:support.handle_reports');

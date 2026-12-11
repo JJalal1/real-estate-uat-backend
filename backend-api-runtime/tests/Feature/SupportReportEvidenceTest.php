@@ -111,6 +111,7 @@ class SupportReportEvidenceTest extends TestCase
 
     public function test_private_snapshot_is_not_exposed_by_the_group_or_generic_support_timeline(): void
     {
+        config(['ugc_policy.require_private_evidence_purpose' => true]);
         $target = User::factory()->create();
         $reporter = User::factory()->create();
         $reviewer = User::factory()->create();
@@ -129,14 +130,21 @@ class SupportReportEvidenceTest extends TestCase
         $report = ConversationReport::query()->sole();
         $case = SupportCase::query()->findOrFail($report->support_case_id);
         $this->assertDatabaseHas('support_case_events', ['support_case_id' => $case->id, 'event' => SupportReportEvidence::CAPTURE_EVENT]);
+        $stored = $case->events()->where('event', SupportReportEvidence::CAPTURE_EVENT)->sole();
+        $this->assertArrayHasKey('encrypted_snapshot', $stored->metadata);
+        $this->assertStringNotContainsString($body, $stored->getRawOriginal('metadata'));
         $task = SupportTask::query()->create([
             'source_type' => 'report', 'source_id' => $case->report_group_id, 'subject' => 'مراجعة البلاغات', 'status' => 'in_progress',
             'assigned_to_user_id' => $reviewer->id, 'claimed_at' => now(),
         ]);
         $base = '/api/admin/workspace/tasks/'.$task->id.'/reports';
         $this->getJson($base, $reviewerHeaders)->assertOk()->assertJsonPath('data.reports.0.evidence', null);
-        $this->getJson('/api/admin/messages/reports/'.$report->id.'/content', $reviewerHeaders)
+        $content = '/api/admin/messages/reports/'.$report->id.'/content';
+        $this->getJson($content, $reviewerHeaders)->assertUnprocessable();
+        $this->getJson("$content?purpose=report_review", $reporterHeaders)->assertForbidden();
+        $this->getJson("$content?purpose=report_review", $reviewerHeaders)
             ->assertOk()->assertJsonPath('data.messages.0.body', $body);
+        $this->assertDatabaseCount('private_message_access_events', 1);
         $this->postJson($base.'/'.$case->id.'/contact', [
             'body' => 'نحتاج بعض المعلومات الإضافية.', 'client_key' => (string) Str::uuid(),
         ], $reviewerHeaders)->assertOk();

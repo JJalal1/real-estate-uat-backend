@@ -417,6 +417,7 @@
     const cover = photos.length && imageRows.find(image => [image.variants?.card, image.url].some(url => picture(url) === photos[0]));
     const cardThumbnail = cover ? picture(cover.variants?.thumb) : '';
     const galleryImages = imageRows.map(image => ({
+      id: /^[1-9]\d{0,11}$/.test(String(image.id)) ? String(image.id) : '',
       full: preferred(image, ['gallery', 'detail', 'preview']),
       thumb: preferred(image, ['thumb', 'card', 'preview']),
     })).filter(image => image.full).slice(0, 12);
@@ -426,7 +427,8 @@
       id: String(item.id), title: item.title, purpose: item.purpose,
       type: typeNames.get(item.type) || 'عقار', address: typeof item.address === 'string' ? item.address : '',
       price: item.display_price ?? item.price, currency: currencies.get(item.currency) || item.currency || 'ريال',
-      bedrooms: item.bedrooms, bathrooms: item.bathrooms, area: item.area_m2, photos, cardThumbnail, galleryPhotos, thumbnailPhotos, location: approximateCoordinates(item),
+      bedrooms: item.bedrooms, bathrooms: item.bathrooms, area: item.area_m2, photos, cardThumbnail, galleryPhotos, thumbnailPhotos,
+      galleryImageIds: galleryImages.map(image => image.id), location: approximateCoordinates(item),
       description: typeof item.description === 'string' ? item.description : '',
     };
   }
@@ -673,10 +675,12 @@
     const thumbnails = item.thumbnailPhotos ?? photos;
     if (!photos.length) return web.notice('لا توجد صور متاحة لهذا الإعلان.');
     const index = gallery.id === item.id && gallery.index < photos.length ? gallery.index : 0;
+    const reportId = item.galleryImageIds?.[index];
     return `<div class="live-photo-stage">${media(photos[index], 'صورة العقار ' + number.format(index + 1), false)}</div>
       ${photos.length > 1 ? `<div class="live-thumbnails" role="group" aria-label="صور العقار">
         ${photos.map((photo,i) => `<button type="button" aria-label="عرض الصورة ${number.format(i+1)}" aria-pressed="${i === index}" data-web-action="live-photo/${item.id}/${i}">${media(thumbnails[i])}</button>`).join('')}
-      </div>` : ''}`;
+      </div>` : ''}
+      ${reportId ? window.AqerPlatform.links(['platform/report-image/' + item.id + '-' + reportId,'أبلغ عن الصورة المعروضة']) : ''}`;
   }
 
   function drawDetail(payload) {

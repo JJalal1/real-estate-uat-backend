@@ -100,10 +100,12 @@
   register('listing-engagement', {
     title:'التفاعل مع الإعلان',parent:catalog,detail:true,authorized:false,
     async show(ctx) {
-      const comments = await ctx.api('/properties/' + ctx.id + '/comments');
-      const commentsMarkup = rows(list(comments,['comments','items']).map(item =>
-        row(text(item.author?.name,item.user_name,item.author_name,'مستخدم عقار اليمن'),text(item.body,item.comment,item.text))));
       const signed = window.AqerAuth.signedIn();
+      const comments = await ctx.api('/properties/' + ctx.id + '/comments',{authorized:signed});
+      const commentsMarkup = rows(list(comments,['comments','items']).map(item =>
+        row(text(item.author?.name,item.user_name,item.author_name,'مستخدم عقار اليمن'),text(item.body,item.comment,item.text))
+        + (signed && id(item.id) && !item.is_owner && !item.is_mine
+          ? links(['platform/report-comment/' + id(item.id),'أبلغ عن التعليق']) : '')));
       return surface('التعليقات والتواصل',links(['live-property/' + ctx.id,'العودة إلى الإعلان'],
         ['platform/contact-property/' + ctx.id,'التواصل مع المعلن','primary'],['platform/report-property/' + ctx.id,'الإبلاغ عن الإعلان'])
         + commentsMarkup
@@ -126,22 +128,46 @@
     },
   });
 
-  for (const [key,target] of [['report-property','listing'],['report-advertiser','advertiser']]) {
+  for (const [key,target,label] of [['report-property','listing','إعلان'],['report-advertiser','advertiser','معلن'],
+    ['report-image','listing_image','صورة إعلان'],['report-comment','comment','تعليق'],['report-rating','rating','تقييم']]) {
     register(key, {
-      title:target === 'listing' ? 'بلاغ عن إعلان' : 'بلاغ عن معلن',parent:catalog,detail:true,
-      show() {
-        return surface('إرسال بلاغ للدعم',form('report',
+      title:'بلاغ عن ' + label,parent:catalog,detail:true,
+      ...(target === 'listing_image' ? {keyPattern:/^[1-9]\d{0,11}-[1-9]\d{0,11}$/} : {}),
+      async show(ctx) {
+        let photo = '';
+        if (target === 'listing_image') {
+          const [property, image] = ctx.id.split('-');
+          const listing = await ctx.api('/properties/' + property,{authorized:false});
+          const images = list(listing,['images']);
+          const index = images.findIndex(item => id(item.id) === image);
+          if (index === -1) return surface('بلاغ عن صورة',web.notice('الصورة لم تعد متاحة في هذا الإعلان.'));
+          photo = '<p>' + esc(text(listing.title)) + ' · ' + esc('الصورة ' + (index + 1)) + '</p>';
+          const preview = window.AqerApi.mediaUrl(images[index].variants?.thumb ?? images[index].url);
+          if (preview) photo += '<img width="160" src="' + esc(preview) + '" alt="الصورة المشار إليها في البلاغ">';
+        }
+        return surface('إرسال بلاغ عن ' + label,photo + form('report',
           select('سبب البلاغ','reason',[['fraud','احتيال'],['misleading','معلومات مضللة'],['duplicate','تكرار'],
-            ['spam','محتوى مزعج'],['abuse','إساءة'],['privacy','خصوصية'],['other','أخرى']])
+            ['spam','محتوى مزعج'],['abuse','إساءة'],['privacy','خصوصية'],['harassment','مضايقة'],
+            ['impersonation','انتحال الصفة'],['dangerous_content','تهديد أو محتوى خطر'],
+            ['child_safety','سلامة القاصرين'],['intellectual_property','انتهاك حقوق المحتوى'],['other','أخرى']])
           + p.paragraph('تفاصيل البلاغ','details',5000),'إرسال البلاغ'));
       },
       async submit(ctx,op,input) {
         if (op !== 'report') return;
         const why = plain(input,'reason'), body = plain(input,'details');
         if (body.length < 5) throw p.valueError('أضف تفاصيل واضحة للبلاغ.');
-        await ctx.api('/reports',{method:'POST',body:{target_type:target,target_id:Number(ctx.id),reason:why,details:body}});
-        if (ctx.active()) ctx.root.querySelector('[data-platform-body]').innerHTML = surface('تم إرسال البلاغ',links(['help-cases','طلبات الدعم']));
-        return {message:'أُرسل البلاغ إلى الدعم.'};
+        const [property, image] = target === 'listing_image' ? ctx.id.split('-') : ['',ctx.id];
+        let receipt;
+        try {
+          receipt = await ctx.api('/reports',{method:'POST',body:{target_type:target,target_id:Number(image),
+            ...(property ? {property_id:Number(property)} : {}),reason:why,details:body}});
+        } catch (error) {
+          if (error.code !== 'report_already_received') throw error;
+          receipt = {reference:error.reference};
+        }
+        const reference = typeof receipt?.reference === 'string' ? receipt.reference : '';
+        if (ctx.active()) ctx.root.querySelector('[data-platform-body]').innerHTML = surface('تم استلام البلاغ',
+          (reference ? '<p>' + esc('رقم البلاغ ' + reference) + '</p>' : '') + links(['help-cases','طلبات الدعم']));
       },
     });
   }

@@ -85,7 +85,8 @@
       const data=await ctx.api('/broker/achievements/ratings');
       if (!Number.isFinite(data?.average) || !Number.isInteger(data?.count) || !Array.isArray(data?.latest)) throw p.valueError('تعذّر تأكيد ملخص التقييمات.');
       return surface('تقييمات العملاء',details([['متوسط التقييم',metric.format(data.average)+' / ٥'],['عدد التقييمات',metric.format(data.count)]])
-        + rows(data.latest.map(item=>row(text(item.rater_name,'عميل'),[metric.format(item.rating)+' / ٥',text(item.comment),displayedDate(item.created_at)].filter(Boolean).join(' · ')))));
+        + rows(data.latest.map(item=>row(text(item.rater_name,'عميل'),[metric.format(item.rating)+' / ٥',text(item.comment),displayedDate(item.created_at)].filter(Boolean).join(' · '))
+          + (id(item.id) ? links(['platform/report-rating/'+id(item.id),'أبلغ عن التقييم']) : ''))));
     },
   });
   const inquiryPages=new WeakMap();

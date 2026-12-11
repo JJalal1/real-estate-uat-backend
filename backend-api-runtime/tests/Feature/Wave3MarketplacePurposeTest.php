@@ -53,6 +53,7 @@ class Wave3MarketplacePurposeTest extends TestCase
 
     public function test_cached_market_sections_recheck_visibility_and_spotlight_expiration(): void
     {
+        $this->freezeSecond();
         config(['background.discovery_search_cache' => 'array', 'background.discovery_cache_public_feeds' => true]);
         $owner = User::create(['name' => 'Synthetic market cache owner', 'email' => 'cached-market@example.test',
             'password' => 'fixture-only', 'account_status' => 'active', 'phone_verified_at' => now()]);

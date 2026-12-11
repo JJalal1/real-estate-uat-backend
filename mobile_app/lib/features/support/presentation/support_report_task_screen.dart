@@ -84,13 +84,14 @@ class _SupportReportTaskScreenState
     String label, {
     int? propertyId,
     int? moderationId,
+    int? caseId,
   }) async {
     final sendReason = action.contains('_account') ||
         action.contains('_listing') ||
-        action == 'lift';
+        action == 'lift' || action == 'hide_image';
     final input = await _prompt(
       label,
-      field: action.endsWith('_listing')
+      field: action.endsWith('_listing') || action == 'hide_image'
           ? 'السبب الذي سيظهر لصاحب الإعلان'
           : sendReason
               ? 'السبب الذي سيظهر لصاحب الحساب'
@@ -99,7 +100,7 @@ class _SupportReportTaskScreenState
     );
     if (input == null || !mounted || !_scope.isCurrent) return;
     final key = _requestKeys.putIfAbsent(
-      '$action/$propertyId/$moderationId/${input.$1}/${input.$2}',
+      '$action/$propertyId/$moderationId/$caseId/${input.$1}/${input.$2}',
       newClientRequestKey,
     );
     await _run(() async {
@@ -109,6 +110,7 @@ class _SupportReportTaskScreenState
         'client_key': key,
         if (propertyId != null) 'property_id': propertyId,
         if (moderationId != null) 'moderation_id': moderationId,
+        if (caseId != null) 'case_id': caseId,
         if (input.$2 != null)
           'expires_at': DateTime.now()
               .toUtc()
@@ -609,18 +611,24 @@ class _SupportReportTaskScreenState
     final historicalListing = evidence?['listing'];
     final historicalBody = evidence?['body'];
     final rating = evidence?['rating'];
+    final contentId = evidence?['target_id'];
+    final contentStatus = report['content_status'];
+    final contentType = report['type'];
     final listing = report['type'] == 'listing';
+    final photo = report['type'] == 'listing_image';
     final propertyId = property?['id'] as int?;
     final belongsToAccount = property?['belongs_to_target'] == true;
     final canModerate = rights['decide'] == true &&
-        (listing
-            ? rights['listing'] == true &&
+        (listing || photo
+            ? rights[photo ? 'image' : 'listing'] == true &&
                 propertyId != null &&
                 belongsToAccount
             : rights['account'] == true);
     final targetActions = actions.where((action) =>
         action['effective'] == true &&
-        (listing
+        (photo
+            ? action['scope'] == 'image' && action['image_id'] == report['image_id']
+            : listing
             ? action['scope'] == 'listing' &&
                 propertyId != null &&
                 action['property_id'] == propertyId
@@ -647,7 +655,7 @@ class _SupportReportTaskScreenState
                 const SizedBox(height: 8),
                 Text(details),
               ],
-            if (!listing)
+            if (!listing && !photo)
               ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
@@ -662,7 +670,7 @@ class _SupportReportTaskScreenState
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.home_outlined, size: 18),
-                title: Text(listing
+                title: Text(photo ? 'فتح الصورة المبلّغ عنها' : listing
                     ? 'فتح الإعلان المبلّغ عنه'
                     : 'فتح الإعلان المرتبط'),
                 subtitle: Text(property['title'].toString()),
@@ -685,6 +693,16 @@ class _SupportReportTaskScreenState
               const Text('تعذّر إثبات لقطة تاريخية لهذا البلاغ.'),
             for (final file in files)
               SupportAttachmentButton(caseId: caseId, file: file, staff: true),
+            if (rights['content'] == true && rights['decide'] == true &&
+                contentId is int && (contentType == 'comment' || contentType == 'rating') &&
+                (contentStatus == 'visible' || contentStatus == 'hidden'))
+              TextButton(
+                onPressed: _busy ? null : () {
+                  Navigator.of(dialog).pop();
+                  _moderateContribution(contentId, contentType == 'rating', contentStatus == 'hidden');
+                },
+                child: Text(contentStatus == 'hidden' ? 'أعد إظهار المحتوى' : 'أخفِ المحتوى'),
+              ),
             Wrap(spacing: 8, children: [
               if (conversation != null &&
                   rights['conversation'] == true &&
@@ -712,11 +730,13 @@ class _SupportReportTaskScreenState
             ]),
             if (canModerate || targetActions.isNotEmpty) ...[
               const Divider(),
-              Text(listing ? 'الإجراء على الإعلان' : 'الإجراء على المستخدم',
+              Text(photo ? 'الإجراء على الصورة' : listing ? 'الإجراء على الإعلان' : 'الإجراء على المستخدم',
                   style: Theme.of(context).textTheme.titleSmall),
               for (final action in targetActions) _activeActionBadge(action),
               if (canModerate)
-                for (final (action, label, icon) in listing
+                for (final (action, label, icon) in photo
+                    ? const [('hide_image', 'إخفاء الصورة', Icons.hide_image_outlined)]
+                    : listing
                     ? const [
                         (
                           'suspend_listing',
@@ -752,7 +772,8 @@ class _SupportReportTaskScreenState
                         : () {
                             Navigator.of(dialog).pop();
                             _decision(action, label,
-                                propertyId: listing ? propertyId : null);
+                                propertyId: listing ? propertyId : null,
+                                caseId: photo ? caseId : null);
                           },
                   ),
             ],
@@ -776,6 +797,26 @@ class _SupportReportTaskScreenState
         ]),
       );
 
+  Future<void> _moderateContribution(int id, bool rating, bool restoring) async {
+    final support = ref.read(supportRepositoryProvider);
+    if (restoring) {
+      final confirmed = await showActorDialog<bool>(context: context, ref: ref,
+        builder: (dialog) => AlertDialog(
+          title: const Text('إعادة إظهار المحتوى للزوار'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('أعد الإظهار')),
+          ],
+        ));
+      if (confirmed != true || !mounted || !_scope.isCurrent) return;
+      await _run(() => rating ? support.restoreRating(id) : support.restoreComment(id));
+    } else {
+      final input = await _prompt('إخفاء المحتوى', field: 'سبب الإخفاء', minimum: 5, maximum: 500);
+      if (input == null || !mounted || !_scope.isCurrent) return;
+      await _run(() => rating ? support.hideRating(id, input.$1) : support.hideComment(id, input.$1));
+    }
+  }
+
   Widget _activeActionBadge(Map<String, dynamic> action) {
     final until = _date(action['expires_at']);
     return AppStatusBadge(
@@ -786,7 +827,8 @@ class _SupportReportTaskScreenState
 
   Widget _actionCard(Map<String, dynamic> action, Map<String, dynamic> rights) {
     final listing = action['scope'] == 'listing';
-    final allowed = rights[listing ? 'listing' : 'account'] == true;
+    final photo = action['scope'] == 'image';
+    final allowed = rights[photo ? 'image' : listing ? 'listing' : 'account'] == true;
     final created = _date(action['created_at']);
     final until = _date(action['expires_at']);
     final lifted = _date(action['lifted_at']);
@@ -794,7 +836,7 @@ class _SupportReportTaskScreenState
     final propertyTitle = action['property_title']?.toString();
     return Card(
         child: ListTile(
-      title: Text(listing
+      title: Text(photo ? 'إجراء على صورة إعلان' : listing
           ? propertyTitle ??
               'إجراء على إعلان رقم ${action['property_id'] ?? 'محذوف'}'
           : 'إجراء على الحساب وإعلاناته'),
@@ -861,6 +903,7 @@ String _accountStatus(Object? status) => switch (status) {
 
 String _reportType(Map<String, dynamic> report) => switch (report['type']) {
       'listing' => 'بلاغ عن إعلان',
+      'listing_image' => 'بلاغ عن صورة إعلان',
       'advertiser' when report['context_property_id'] != null =>
         'بلاغ عن مستخدم من التعليقات والتقييمات',
       'advertiser' => 'بلاغ عن حساب',
@@ -878,5 +921,9 @@ String _reason(Object? reason) => switch (reason) {
       'duplicate' => 'إعلان مكرر',
       'misleading' => 'معلومات مضللة',
       'harassment' => 'مضايقة',
+      'impersonation' => 'انتحال الصفة',
+      'dangerous_content' => 'تهديد أو محتوى خطر',
+      'child_safety' => 'سلامة القاصرين',
+      'intellectual_property' => 'انتهاك حقوق المحتوى',
       _ => 'سبب آخر',
     };

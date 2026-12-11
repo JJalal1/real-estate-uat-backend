@@ -16,6 +16,7 @@ class SupportReportDecisions
         $id = match ($case->target_type) {
             'advertiser' => $case->target_id,
             'listing' => Property::query()->whereKey($case->target_id)->value('user_id'),
+            'listing_image' => Property::query()->whereKey($case->context_property_id)->value('user_id'),
             'comment' => ListingComment::query()->whereKey($case->target_id)->value('author_user_id'),
             'rating' => AdvertiserRating::query()->whereKey($case->target_id)->value('rater_user_id'),
             'conversation_thread' => MessageThreadParticipant::query()->where('thread_id', $case->target_id)

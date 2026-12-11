@@ -779,6 +779,13 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
                     actingAsAgent: widget.actingAsAgent);
               }
             : null,
+        onAppealResolution: snapshot.details.summary.targetType == 'moderation_appeal'
+            ? (decision, note) {
+                verify();
+                return support.decideModerationAppeal(caseId, decision, note,
+                  keys.putIfAbsent('appeal:$decision:$note', newClientRequestKey));
+              }
+            : null,
       ),
     );
   }
@@ -1282,6 +1289,7 @@ class _SupportCaseDialog extends ConsumerStatefulWidget {
     required this.onInternalNote,
     required this.onStatus,
     this.onDealResolution,
+    this.onAppealResolution,
     required this.onSuggest,
     this.onClassify,
   });
@@ -1293,6 +1301,7 @@ class _SupportCaseDialog extends ConsumerStatefulWidget {
   final Future<SupportCaseDetails> Function(String) onInternalNote;
   final Future<void> Function(String) onStatus;
   final Future<void> Function(String, String)? onDealResolution;
+  final Future<void> Function(String, String)? onAppealResolution;
   final Future<Map<String, dynamic>> Function() onSuggest;
   final Future<void> Function()? onClassify;
 
@@ -1530,20 +1539,30 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
                       ),
                     if (canApprove)
                       EbrokerFilledButton(
-                        onPressed: _busy ? null : () => _resolveBroker('approve'),
+                        onPressed: _busy ? null : () => _resolveDecision('approve'),
                         child: const Text('اعتماد المبلغ'),
                       ),
                     if (canRetry)
                       EbrokerFilledButton(
-                        onPressed: _busy ? null : () => _resolveBroker('retry'),
+                        onPressed: _busy ? null : () => _resolveDecision('retry'),
                         child: const Text('طلب تأكيد العميل مجددًا'),
                       ),
                     if (canApprove || canRetry)
                       EbrokerOutlinedButton(
-                        onPressed: _busy ? null : () => _resolveBroker('cancel'),
+                        onPressed: _busy ? null : () => _resolveDecision('cancel'),
                         child: const Text('إلغاء نتيجة الصفقة'),
                       ),
-                    if (!d.summary.isClosed)
+                    if (widget.onAppealResolution != null && !d.summary.isClosed) ...[
+                      EbrokerFilledButton(
+                        onPressed: _busy ? null : () => _resolveDecision('uphold', appeal: true),
+                        child: const Text('أبقِ القرار'),
+                      ),
+                      EbrokerOutlinedButton(
+                        onPressed: _busy ? null : () => _resolveDecision('lift', appeal: true),
+                        child: const Text('ارفع الإجراء'),
+                      ),
+                    ],
+                    if (!d.summary.isClosed && widget.onAppealResolution == null)
                       EbrokerOutlinedButton.icon(
                         onPressed: _busy ? null : _suggest,
                         icon: const EbrokerIcon(Icons.auto_awesome_outlined),
@@ -1565,9 +1584,9 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
                         const PopupMenuItem(
                             value: 'waiting_requester',
                             child: Text('انتظار المستخدم')),
-                        if (widget.onDealResolution == null) const PopupMenuItem(
+                        if (widget.onDealResolution == null && widget.onAppealResolution == null) const PopupMenuItem(
                             value: 'resolved', child: Text('إغلاق كمحلولة')),
-                        if (widget.onDealResolution == null) const PopupMenuItem(
+                        if (widget.onDealResolution == null && widget.onAppealResolution == null) const PopupMenuItem(
                             value: 'dismissed', child: Text('رفض / إغلاق')),
                       ],
                       child: EbrokerOutlinedButton.icon(
@@ -1678,13 +1697,15 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
     }
   }
 
-  Future<void> _resolveBroker(String decision) async {
+  Future<void> _resolveDecision(String decision, {bool appeal = false}) async {
     if (!_current || _busy) return;
     String note = '';
     final form = GlobalKey<FormState>();
     final title = switch (decision) {
       'approve' => 'اعتماد المبلغ',
       'retry' => 'طلب تأكيد النتيجة',
+      'uphold' => 'إبقاء القرار بعد الاعتراض',
+      'lift' => 'رفع الإجراء بعد الاعتراض',
       _ => 'إلغاء النتيجة',
     };
     final reportedAmount = _amount('basis_amount', 'currency');
@@ -1705,7 +1726,8 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
         EbrokerFilledButton(onPressed: () { if (form.currentState?.validate() == true) Navigator.pop(c, true); }, child: const Text('حفظ القرار'))]));
       if (ok != true || !_current || _details == null) return;
       _revision++;
-      await widget.onDealResolution!(decision, note.trim());
+      final resolve = appeal ? widget.onAppealResolution : widget.onDealResolution;
+      await resolve!(decision, note.trim());
       if (mounted && widget.isAuthorized()) Navigator.pop(context);
     } catch (error) {
       if (_current) _showError(error);

@@ -759,7 +759,7 @@ class PropertyController extends Controller
             $locked = Property::query()->lockForUpdate()->findOrFail($property->id);
             $this->assertOwner($locked, $user);
             abort_unless($locked->ownerCanDelete(),409,'This listing cannot be deleted in its current review state.');
-            $images = $locked->images()->get();
+            $images = PropertyImage::query()->where('property_id', $locked->id)->get();
             $docs = $locked->documents()->get();
             $this->identity->releaseRepresentationForListing($locked);
             $locked->delete();
@@ -840,13 +840,15 @@ class PropertyController extends Controller
 
     public function media(Request $request, PropertyImage $image)
     {
+        $sameImage = fn (Builder $photos) => $photos->whereKey($image->id);
         $publicProperty = app(\App\Services\PropertyDiscoveryFilterService::class)->publicQuery()
+            ->whereHas('images', $sameImage)
             ->whereKey($image->property_id)->first(['id','updated_at']);
 
         if (! $publicProperty) {
             $user = $this->tokens->authenticate($request, false);
             abort_unless($user, 404);
-            $property = $image->property()->firstOrFail();
+            $property = $image->property()->whereHas('images', $sameImage)->firstOrFail();
             $isOwner = (int) $property->user_id === (int) $user->id;
             $isReviewer = $user->hasPermission('listings.moderate');
             abort_unless($isOwner || $isReviewer, 404);

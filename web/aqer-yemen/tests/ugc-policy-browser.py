@@ -44,10 +44,34 @@ def exercise(browser, origin, api, ids, db, otp, width):
     LOCAL["submit"](page, "comment", "POST", f"/api/properties/{ids['property']}/comments", 201)
     expect(page.locator("#other-view")).to_contain_text(message)
 
-    LOCAL["go"](page, "server-catalog")
-    expect(page.locator("#other-view")).to_be_visible()
+    # The public gallery must submit the selected image ID, not the listing ID
+    # or the position of the image among its derivatives.
+    listing = ids["property"]
+    photo_dir = db.parent / "storage/app/private/listing-originals" / str(listing)
+    photo_dir.mkdir(parents=True)
+    with sqlite3.connect(db) as connection:
+        for index in (0, 1):
+            filename = f"fixture-{index}.png"
+            (photo_dir / filename).write_bytes(LOCAL["PHOTO"])
+            image_id = connection.execute(
+                "insert into property_images (property_id,path,sort_order,is_primary) values (?,?,?,?)",
+                (listing, f"listing-originals/{listing}/{filename}", index, int(index == 0)),
+            ).lastrowid
+    LOCAL["go"](page, f"live-property/{listing}")
+    page.locator(f'[data-web-action="live-photo/{listing}/1"]').click()
+    page.get_by_role("link", name="أبلغ عن الصورة المعروضة").click()
+    report = LOCAL["editor"](page, "report")
+    report.locator("[name=reason]").select_option("intellectual_property")
+    report.locator("[name=details]").fill("بلاغ اصطناعي عن الصورة الثانية")
+    LOCAL["submit"](page, "report", "POST", "/api/reports", 201)
+    expect(page.locator("#other-view")).to_contain_text("رقم البلاغ")
+    with sqlite3.connect(db) as connection:
+        assert connection.execute(
+            "select target_type,target_id,context_property_id from support_cases where kind='report'"
+        ).fetchone() == ("listing_image", image_id, listing)
     context.close()
     print(f"PASS {width} decline, explicit consent, retained comment, and resend", flush=True)
+    print(f"PASS {width} report the selected gallery image and display its receipt", flush=True)
 
 
 def main():

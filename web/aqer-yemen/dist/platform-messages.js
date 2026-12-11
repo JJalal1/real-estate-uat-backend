@@ -13,16 +13,18 @@
     }
     return draft.value;
   };
-  function lines(data) {
+  function lines(data, thread) {
     const items = list(data,['messages','items']);
     if (!items.length) return web.notice('لا توجد رسائل بعد.');
     return `<ol class="platform-messages">${items.map(message => {
-      const mine = message.mine === true || Number(message.sender_user_id ?? message.actor_user_id) === auth.accountId();
+      const mine = message.mine === true || message.is_mine === true || Number(message.sender_user_id ?? message.actor_user_id) === auth.accountId();
       const author = text(message.sender_name,message.actor_name,mine ? 'أنت' : '',
         message.actor_role === 'assistant' ? 'مساعد الدعم' : 'المحادثة');
       const attachments = list(message.attachments).map(file => esc(text(file.name,file.original_name,'مرفق'))).join(' · ');
+      const report = thread && id(message.id) && id(message.sender_user_id) && !mine && message.message_type !== 'call_started'
+        ? p.documentLink('platform/report-conversation/'+thread+'-'+id(message.id),'أبلغ عن الرسالة','secondary') : '';
       return `<li data-mine="${mine}"><strong>${esc(author)}</strong><p>${esc(text(message.body,message.message))}</p>
-        ${attachments ? `<p class="web-meta">${attachments}</p>` : ''}<small>${esc(text(message.created_at))}</small></li>`;
+        ${attachments ? `<p class="web-meta">${attachments}</p>` : ''}<small>${esc(text(message.created_at))}</small>${report}</li>`;
     }).join('')}</ol>`;
   }
 
@@ -43,10 +45,11 @@
       const raw = await ctx.api('/messages/threads/' + ctx.id + '?unified=1');
       const info = raw?.thread ?? raw ?? {};
       const messages = list(raw?.messages,['items','data']);
-      return surface(text(info.title,info.other_user?.name,info.other_user_name,'المحادثة'),lines(messages)
-        + (info.blocked_by_me || info.blocked_by_other ? web.notice('إرسال الرسائل متوقف في هذه المحادثة.')
+      return surface(text(info.title,info.other_user?.name,info.other_user_name,'المحادثة'),lines(messages,ctx.id)
+        + (info.can_send === false || info.blocked_by_me || info.blocked_by_other ? web.notice('إرسال الرسائل متوقف في هذه المحادثة.')
           : form('send-message',p.paragraph('الرسالة','body',2000),'أرسل الرسالة'))
-        + links(['platform/message-profile/' + ctx.id,'ملف طرف المحادثة'],['account-inbox','كل الرسائل'])
+        + links(['platform/message-profile/' + ctx.id,'ملف طرف المحادثة'],['account-inbox','كل الرسائل'],
+          ['platform/report-conversation/' + ctx.id,'أبلغ عن المحادثة'])
         + '<div class="web-actions">' + button('read-message','علّم المحادثة كمقروءة') + button('reload','تحديث') + '</div>');
     },
     async submit(ctx,op,input) {
@@ -67,6 +70,41 @@
       if (op !== 'read-message') return;
       await ctx.api('/messages/threads/' + ctx.id + '/read',{method:'POST',body:{}});
       return {message:'عُلّمت المحادثة كمقروءة.'};
+    },
+  });
+
+  register('report-conversation', {
+    detail:true, title:'بلاغ عن محادثة', parent:'account-inbox',
+    keyPattern:/^[1-9]\d{0,11}(?:-[1-9]\d{0,11})?$/,
+    show(ctx) {
+      const [thread, message] = ctx.id.split('-');
+      const categories = [['abuse','إساءة'],['harassment','مضايقة'],['fraud','احتيال'],['privacy','خصوصية'],
+        ['spam','رسائل مزعجة'],['impersonation','انتحال الصفة'],['dangerous_content','تهديد أو محتوى خطر'],
+        ['child_safety','سلامة القاصرين'],['intellectual_property','انتهاك حقوق المحتوى'],['other','أخرى']];
+      return surface(message ? 'بلاغ عن رسالة' : 'بلاغ عن محادثة',
+        web.notice(message ? 'يتضمن البلاغ الرسالة المحددة. يراجعها موظف مخوّل في سياق البلاغ.'
+          : 'قد يتضمن البلاغ جزءًا من المحادثة عند وقت الإرسال. يراجعه موظف مخوّل في سياق البلاغ.')
+        + form('report-private',window.aqUI.select('سبب البلاغ','reason',categories,'abuse')
+          + p.paragraph('تفاصيل البلاغ','details',5000),'إرسال البلاغ')
+        + links(['platform/message/'+thread,'العودة إلى المحادثة']));
+    },
+    async submit(ctx,op,input) {
+      if (op !== 'report-private') return;
+      const [thread, message] = ctx.id.split('-');
+      const details = plain(input,'details');
+      if (details.length < 5) throw p.valueError('أضف تفاصيل واضحة للبلاغ.');
+      let receipt;
+      try {
+        receipt = await ctx.api('/messages/threads/'+thread+'/report',{method:'POST',
+          body:{reason:plain(input,'reason'),details,...(message ? {message_id:Number(message)} : {})}});
+      } catch (error) {
+        if (error.code !== 'report_already_received') throw error;
+        return {message:'وصل بلاغك سابقًا.'};
+      }
+      const reference = typeof receipt?.reference === 'string' ? receipt.reference : '';
+      if (ctx.active()) ctx.root.querySelector('[data-platform-body]').innerHTML = surface('تم استلام البلاغ',
+        (reference ? '<p>'+esc('رقم البلاغ '+reference)+'</p>' : '') + links(['platform/message/'+thread,'العودة إلى المحادثة']));
+      return {message:'وصل بلاغك.'};
     },
   });
 
@@ -99,11 +137,35 @@
       support_staff_thread:'staff-thread', executive_support_task:'manager-decision',
       property_platform_receivable:'receivable', broker_deal_outcome:'broker-deal',
       property_agreement:'agreement', rental_contract:'rental',
+      support_moderation:'moderation-notice',
     };
     if (targets[notice.entity_type]) return 'platform/'+targets[notice.entity_type]+'/'+key;
     if (['property','listing'].includes(notice.entity_type)) return 'live-property/'+key;
     return null;
   }
+
+  register('moderation-notice', {
+    title:'قرار مركز الدعم',parent:'account-alerts',detail:true,
+    async show(ctx) {
+      const notice = await ctx.api('/support/moderation/'+ctx.id);
+      const appeal = notice.appeal;
+      return surface(text(notice.title,'قرار مركز الدعم'),details([
+        ['الإعلان',notice.property_title],['سبب القرار',notice.reason],['موعد انتهاء الإيقاف',notice.until],
+        ...(appeal ? [['مرجع الاعتراض',appeal.reference],
+          ['حالة الاعتراض',appeal.decision === 'lift' ? 'رُفع الإجراء' : appeal.decision === 'uphold' ? 'أُبقي القرار' : 'قيد المراجعة'],
+          ['سبب نتيجة الاعتراض',appeal.reason]] : []),
+      ]) + (notice.can_request_review === true ? form('moderation-appeal',
+        p.paragraph('سبب الاعتراض','body',5000),'أرسل الاعتراض') : ''));
+    },
+    async submit(ctx,op,input) {
+      if (op !== 'moderation-appeal') return;
+      const body = plain(input,'body');
+      if (body.length < 5) throw p.valueError('اكتب سبب الاعتراض.');
+      const receipt = await ctx.api('/support/moderation/'+ctx.id+'/appeal',{method:'POST',body:{body}});
+      if (!receipt?.reference) throw p.valueError('تعذّر تأكيد استلام الاعتراض.');
+      return {reload:true,message:'وصل الاعتراض إلى الدعم.'};
+    },
+  });
 
   register('push-notice',{
     title:'فتح الإشعار',parent:'account-alerts',detail:true,

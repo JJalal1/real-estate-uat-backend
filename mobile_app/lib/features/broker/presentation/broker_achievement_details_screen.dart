@@ -6,6 +6,8 @@ import '../../../core/network/api_error_message.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/presentation/actor_scoped_page.dart';
+import '../../community/data/community_repository.dart';
+import '../../community/presentation/community_dialogs.dart';
 import '../data/broker_repository.dart';
 import '../domain/broker_achievement_details.dart';
 import '../domain/broker_models.dart';
@@ -91,6 +93,25 @@ class BrokerAchievementRatingsScreen extends StatelessWidget {
 
 class _RatingsBody extends ConsumerWidget {
   const _RatingsBody();
+
+  Future<void> _report(BuildContext context, WidgetRef ref, int id) async {
+    final scope = ref.read(accountRequestScopeProvider);
+    final repository = ref.read(communityRepositoryProvider);
+    final input = await showCommunityReportDialog(context, ref: ref, label: 'التقييم');
+    if (input == null) return;
+    try {
+      if (!context.mounted || !scope.isCurrent) return;
+      final duplicate = await repository.report(targetType: 'rating', targetId: id,
+        reason: input.reason, details: input.details, attachment: input.attachment);
+      if (context.mounted && scope.isCurrent) showReportReceipt(context, alreadyReceived: duplicate);
+    } catch (error) {
+      if (context.mounted && scope.isCurrent) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
+      }
+    } finally {
+      await clearReportEvidence(input.attachment);
+    }
+  }
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     Future<void> refresh() async {
@@ -193,6 +214,15 @@ class _RatingsBody extends ConsumerWidget {
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ],
+                            if (item.id > 0)
+                              Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: TextButton.icon(
+                                  onPressed: () => _report(context, ref, item.id),
+                                  icon: const Icon(Icons.flag_outlined),
+                                  label: const Text('أبلغ عن التقييم'),
+                                ),
+                              ),
                           ],
                         ),
                       ),

@@ -8,6 +8,7 @@ use App\Models\ListingComment;
 use App\Models\MessageThread;
 use App\Models\PrivateMessage;
 use App\Models\Property;
+use App\Models\PropertyImage;
 use App\Models\SupportCase;
 use App\Models\SupportCaseEvent;
 use App\Models\SupportReportGroup;
@@ -15,6 +16,7 @@ use App\Models\SupportTask;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Crypt;
 
 class SupportReportEvidence
 {
@@ -26,6 +28,7 @@ class SupportReportEvidence
         SupportCase $case,
         ?Property $listing,
         ListingComment|AdvertiserRating|null $contribution = null,
+        ?PropertyImage $image = null,
     ): array {
         $snapshot = [
             'type' => $case->target_type,
@@ -44,8 +47,23 @@ class SupportReportEvidence
             $snapshot['body'] = $contribution->comment;
             $snapshot['rating'] = $contribution->rating;
         }
+        if ($image !== null) {
+            $snapshot['image'] = [
+                'id' => $image->id,
+                'fingerprint' => app(ListingWorkflowService::class)->mediaFingerprint($image),
+            ];
+        }
 
         return $snapshot;
+    }
+
+    public static function matchesReportedImage(SupportCase $case, PropertyImage $image): bool
+    {
+        $record = self::reviewSnapshot($case)['image'] ?? [];
+
+        return (int) $case->target_id === (int) $image->id
+            && (int) $case->context_property_id === (int) $image->property_id
+            && hash_equals((string) ($record['fingerprint'] ?? ''), app(ListingWorkflowService::class)->mediaFingerprint($image));
     }
 
     public static function reviewSnapshot(SupportCase $case): ?array
@@ -63,9 +81,12 @@ class SupportReportEvidence
 
     public static function store(SupportCase $case, array $snapshot): void
     {
+        $metadata = $case->target_type === 'conversation_thread'
+            ? ['encrypted_snapshot' => Crypt::encryptString(json_encode($snapshot, JSON_THROW_ON_ERROR))]
+            : $snapshot;
         $case->events()->create([
             'event' => self::CAPTURE_EVENT,
-            'metadata' => $snapshot,
+            'metadata' => $metadata,
             'created_at' => now(),
         ]);
     }
@@ -109,6 +130,13 @@ class SupportReportEvidence
     public static function conversationContent(SupportCase $case, ConversationReport $report, MessageThread $thread): array
     {
         $snapshot = self::snapshot($case);
+        if (isset($snapshot['encrypted_snapshot'])) {
+            try {
+                $snapshot = json_decode(Crypt::decryptString($snapshot['encrypted_snapshot']), true, 512, JSON_THROW_ON_ERROR);
+            } catch (\Illuminate\Contracts\Encryption\DecryptException|\JsonException) {
+                abort(503, 'تعذّر فتح لقطة البلاغ.');
+            }
+        }
         $cutoff = $report->created_at ?? $case->created_at;
         if ($snapshot !== null) {
             $messages = $snapshot['messages'];

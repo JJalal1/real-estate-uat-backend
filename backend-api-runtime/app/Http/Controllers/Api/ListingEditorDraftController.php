@@ -117,7 +117,7 @@ class ListingEditorDraftController extends Controller
             if ($property || $draft->property_id) $clean['draft_kind']='saved';
             foreach ($clean['image_order'] as $token) if (str_starts_with($token,'property-')) {
                 $propertyId=$property?->id ?? $draft->property_id;
-                abort_unless($propertyId && \App\Models\PropertyImage::query()->where('property_id',$propertyId)->whereKey((int)substr($token,9))->exists(),422,'الصورة لا تنتمي لهذا الإعلان.');
+                abort_unless($propertyId && \App\Models\PropertyImage::query()->availableForListing()->where('property_id',$propertyId)->whereKey((int)substr($token,9))->exists(),422,'الصورة غير متاحة لهذا الإعلان.');
             }
             if (($clean['draft_kind'] ?? null) === 'recovery' && (int)($clean['editor_version'] ?? 0) >= 10) {
                 abort_if($this->drafts->progress($clean) <= 50, 422, 'يبدأ الحفظ التلقائي بعد إكمال أكثر من نصف البيانات.');

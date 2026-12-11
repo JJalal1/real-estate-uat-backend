@@ -28,6 +28,78 @@ class UnifiedSupportReportsApiTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_image_report_binds_one_visible_photo_and_hides_all_its_public_variants(): void
+    {
+        Storage::fake('local');
+        config(['ugc_policy.immediate_review_reasons' => ['child_safety']]);
+        [$owner, $ownerHeaders] = $this->account();
+        [, $reporter] = $this->account();
+        [, $reviewer] = $this->account('support_agent');
+        [, $otherStaff] = $this->account('support_agent');
+        [, $manager] = $this->account('super_admin');
+        $listing = $this->listing($owner);
+        $images = app(\App\Services\ListingImageService::class);
+        $path = $images->store(UploadedFile::fake()->image('fixture.png'), 'listing-originals/'.$listing->id);
+        $photo = $listing->images()->create(['path' => $path, 'is_primary' => true]);
+        $otherPath = $images->store(UploadedFile::fake()->image('fixture-other.png', 201, 205), 'listing-originals/'.$listing->id);
+        $another = $listing->images()->create(['path' => $otherPath, 'sort_order' => 1]);
+        $body = [
+            'target_type' => 'listing_image', 'target_id' => $photo->id, 'property_id' => $listing->id,
+            'reason' => 'child_safety', 'details' => 'بلاغ اصطناعي لاختبار نطاق الصورة.',
+        ];
+        $this->postJson('/api/reports', array_replace($body, ['property_id' => $listing->id + 99]), $reporter)
+            ->assertNotFound();
+        $received = $this->postJson('/api/reports', $body, $reporter)->assertCreated()->assertJsonMissingPath('data');
+        $case = SupportCase::query()->where('target_type', 'listing_image')->sole();
+        $received->assertJsonPath('reference', $case->reference);
+        $this->postJson('/api/reports', $body, $reporter)->assertConflict()->assertJsonPath('reference', $case->reference);
+        $task = SupportTask::query()->where('source_type', 'report')->sole();
+        $this->assertSame('urgent', $task->priority);
+        $base = "/api/admin/workspace/tasks/{$task->id}";
+        $evidence = "$base/reports/{$case->id}/listing";
+        $photoUrl = "$evidence/photos/{$photo->id}";
+        $this->getJson($photoUrl, $reporter)->assertForbidden();
+        $this->postJson("$base/claim", [], $reviewer)->assertOk();
+        $this->getJson("$base/reports?type=listing", $reviewer)->assertOk()
+            ->assertJsonPath('data.reports.0.image_id', $photo->id);
+        $this->getJson($evidence, $reviewer)->assertOk()->assertJsonCount(1, 'data.images');
+        $this->get($photoUrl, $reviewer)->assertOk();
+        $this->getJson("$evidence/photos/{$another->id}", $reviewer)->assertNotFound();
+        $this->getJson($photoUrl, $otherStaff)->assertConflict();
+        $decision = ['action' => 'hide_image', 'case_id' => $case->id,
+            'reason' => 'قرار على الصورة المحددة', 'client_key' => (string) Str::uuid()];
+        $publicPhoto = "/api/property-media/{$photo->id}";
+        $etag = $this->get("$publicPhoto?variant=card")->assertOk()->headers->get('ETag');
+        $this->postJson("$base/report-decision", $decision, $reviewer)->assertOk();
+        $this->postJson("$base/report-decision", $decision, $reviewer)->assertOk();
+        $this->getJson("/api/properties/{$listing->id}")->assertOk()
+            ->assertJsonCount(1, 'data.images')->assertJsonPath('data.images.0.id', $another->id);
+        foreach (array_keys(config('listing_media.variants')) as $variant) {
+            $this->get("$publicPhoto?variant=$variant", ['If-None-Match' => $etag])->assertNotFound();
+        }
+        $this->get($photoUrl, $reviewer)->assertOk();
+        $action = SupportModerationAction::query()->where('scope', 'image')->sole();
+        $notice = "/api/support/moderation/{$action->id}";
+        $appealBody = ['body' => 'سبب اعتراض اصطناعي على الإخفاء.'];
+        $this->postJson("$notice/appeal", $appealBody, $ownerHeaders)->assertConflict();
+        config(['ugc_policy.appeal_window_hours' => 1]);
+        $this->postJson("$notice/appeal", $appealBody, $reporter)->assertNotFound();
+        $this->getJson($notice, $ownerHeaders)->assertOk()->assertJsonPath('data.can_request_review', true);
+        $this->postJson("$notice/appeal", $appealBody, $ownerHeaders)->assertOk();
+        $appeal = SupportCase::query()->where('target_type', 'moderation_appeal')->sole();
+        $this->postJson("$notice/appeal", $appealBody, $ownerHeaders)->assertOk()->assertJsonPath('data.reference', $appeal->reference);
+        $appealTask = SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $appeal->id)->sole();
+        $appealRoute = "/api/admin/support/cases/{$appeal->id}/moderation-appeal";
+        $outcome = ['decision' => 'lift', 'reason' => 'رفع بعد المراجعة المستقلة', 'client_key' => (string) Str::uuid()];
+        $this->postJson("/api/admin/workspace/tasks/{$appealTask->id}/claim", [], $reviewer)->assertOk();
+        $this->postJson($appealRoute, $outcome, $reviewer)->assertForbidden();
+        $this->postJson("/api/admin/workspace/tasks/{$appealTask->id}/release", [], $manager)->assertOk();
+        $this->postJson("/api/admin/workspace/tasks/{$appealTask->id}/claim", [], $otherStaff)->assertOk();
+        $this->postJson($appealRoute, $outcome, $otherStaff)->assertOk();
+        $this->getJson($notice, $ownerHeaders)->assertOk()->assertJsonPath('data.appeal.decision', 'lift');
+        $this->get($publicPhoto)->assertOk();
+    }
+
     public function test_reporters_count_once_across_targets_and_contacts_only_appear_after_a_real_message(): void
     {
         Storage::fake('local');
