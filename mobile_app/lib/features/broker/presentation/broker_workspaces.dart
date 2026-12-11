@@ -663,7 +663,8 @@ class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final body = InboxActivityListener(onRefresh: _refreshLive, child: RefreshIndicator(
+    final body = InboxActivityListener(enabled: widget.includeOtherThreads,
+      onRefresh: _refreshLive, child: RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),

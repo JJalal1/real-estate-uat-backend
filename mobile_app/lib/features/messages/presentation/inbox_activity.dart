@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/offline/offline_connection.dart';
 
 /// Server pages are canonical. Cached pages from older releases can still
 /// contain one row per listing. Keep the most recent row for each person.
@@ -42,40 +45,75 @@ bool isMarketplaceInboxVisible(BuildContext context) {
 
 /// Only poll the visible marketplace inbox. Staff and support own their own
 /// refresh lifecycles and never share this list.
-class InboxActivityListener extends StatefulWidget {
+class InboxActivityListener extends ConsumerStatefulWidget {
   const InboxActivityListener(
-      {required this.onRefresh, required this.child, super.key});
+      {required this.onRefresh, required this.child, this.enabled = true, super.key});
   final VoidCallback onRefresh;
   final Widget child;
+  final bool enabled;
 
   @override
-  State<InboxActivityListener> createState() => _InboxActivityListenerState();
+  ConsumerState<InboxActivityListener> createState() => _InboxActivityListenerState();
 }
 
-class _InboxActivityListenerState extends State<InboxActivityListener>
+class _InboxActivityListenerState extends ConsumerState<InboxActivityListener>
     with WidgetsBindingObserver {
-  late final Timer _poll;
+  Timer? _poll;
+  TabController? _tabs;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _poll =
-        Timer.periodic(const Duration(seconds: 6), (_) => _refreshIfVisible());
+    ref.listenManual(offlineConnectionProvider, (_, __) => _syncPolling());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tabs = DefaultTabController.maybeOf(context);
+    if (!identical(_tabs, tabs)) {
+      _tabs?.removeListener(_syncPolling);
+      _tabs = tabs;
+      _tabs?.addListener(_syncPolling);
+    }
+    _syncPolling();
+  }
+
+  @override
+  void didUpdateWidget(InboxActivityListener oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled != widget.enabled) _syncPolling();
+  }
+
+  void _syncPolling() {
+    final connection = ref.read(offlineConnectionProvider);
+    final visible = isMarketplaceInboxVisible(context);
+    if (widget.enabled && visible &&
+        connection != OfflineConnection.offline &&
+        connection != OfflineConnection.unavailable) {
+      _poll ??= Timer.periodic(const Duration(seconds: 6), (_) => _refreshIfVisible());
+    } else {
+      _poll?.cancel();
+      _poll = null;
+    }
   }
 
   void _refreshIfVisible() {
-    if (!mounted || !isMarketplaceInboxVisible(context)) return;
+    if (_poll == null || !mounted || !isMarketplaceInboxVisible(context)) return;
     widget.onRefresh();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _syncPolling();
     if (state == AppLifecycleState.resumed) _refreshIfVisible();
   }
 
   @override
   void dispose() {
-    _poll.cancel();
+    _poll?.cancel();
+    _tabs?.removeListener(_syncPolling);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

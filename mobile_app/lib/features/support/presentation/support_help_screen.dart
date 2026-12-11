@@ -798,6 +798,7 @@ class _SupportChatAvatar extends StatelessWidget {
         width: size,
         height: size,
         fit: BoxFit.cover,
+        cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).ceil().clamp(1, 256),
         excludeFromSemantics: true,
         errorBuilder: (context, error, stackTrace) => Container(
           height: size,

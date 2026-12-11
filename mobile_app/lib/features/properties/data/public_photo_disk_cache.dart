@@ -148,9 +148,14 @@ class PublicPhotoDiskCache {
     });
   }
 
-  Future<void> forget(String url) async {
+  Future<void> forget(String url, {int? expectedEpoch}) async {
     if (!eligible(url)) return;
-    await _serial<void>(() async { await _remove(await _directory(), _key(url)); invalidations++; });
+    final epoch = expectedEpoch ?? _epoch;
+    await _serial<void>(() async {
+      if (epoch != _epoch) return;
+      await _remove(await _directory(), _key(url));
+      invalidations++;
+    });
   }
 
   void invalidate() {

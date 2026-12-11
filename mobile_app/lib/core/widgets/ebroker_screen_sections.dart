@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme/app_tokens.dart';
@@ -15,15 +17,29 @@ class EbrokerHomeBanner extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(top: 15.rh(context), left: 18, right: 18),
-    child: Semantics(button: true, label: 'استكشف العقارات',
-      child: GestureDetector(onTap: onTap,
-        child: ClipRRect(borderRadius: BorderRadius.circular(8),
-          child: Image.asset(ebrokerBannerAsset, height: 170.rs(context),
-            width: double.infinity, fit: BoxFit.cover))),
-    ),
-  );
+  Widget build(BuildContext context) {
+    const sourceWidth = 3840;
+    const aspectRatio = sourceWidth / 800;
+    final height = 170.rs(context);
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    return Padding(
+      padding: EdgeInsets.only(top: 15.rh(context), left: 18, right: 18),
+      child: Semantics(button: true, label: 'استكشف العقارات',
+        child: GestureDetector(onTap: onTap,
+          child: ClipRRect(borderRadius: BorderRadius.circular(8),
+            child: LayoutBuilder(builder: (context, constraints) {
+              // Cover needs enough source pixels for both viewport axes.
+              final cacheWidth = constraints.hasBoundedWidth
+                  ? (math.max(constraints.maxWidth, height * aspectRatio) *
+                      pixelRatio).ceil().clamp(1, sourceWidth)
+                  : null;
+              return Image.asset(ebrokerBannerAsset, height: height,
+                width: double.infinity, fit: BoxFit.cover,
+                cacheWidth: cacheWidth == sourceWidth ? null : cacheWidth);
+            }))),
+      ),
+    );
+  }
 }
 
 // property_details/widgets/property_header.dart. The price widget is supplied

@@ -62,7 +62,7 @@ class _PreviewDisk extends PublicPhotoDiskCache {
   @override
   Future<void> put(String url, Uint8List bytes, Headers headers, {required int expectedEpoch}) async {}
   @override
-  Future<void> forget(String url) async {}
+  Future<void> forget(String url, {int? expectedEpoch}) async {}
 }
 
 late Uint8List uxImage;

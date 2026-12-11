@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:real_estate_mobile/core/local/stage6_secure_session_store.dart';
 import 'package:real_estate_mobile/core/network/api_client.dart';
+import 'package:real_estate_mobile/core/offline/offline_connection.dart';
 import 'package:real_estate_mobile/core/theme/app_theme.dart';
 import 'package:real_estate_mobile/core/widgets/app_components.dart';
 import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
@@ -15,6 +16,7 @@ import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
 import 'package:real_estate_mobile/features/messages/data/message_repository.dart';
 import 'package:real_estate_mobile/features/messages/data/unread_inbox_repository.dart';
 import 'package:real_estate_mobile/features/messages/presentation/messages_screen.dart';
+import 'package:real_estate_mobile/features/messages/presentation/inbox_activity.dart';
 import 'package:real_estate_mobile/features/messages/presentation/message_thread_card.dart';
 import 'package:real_estate_mobile/features/messages/presentation/notifications_screen.dart';
 import 'package:real_estate_mobile/features/messages/presentation/unread_inbox_badge.dart';
@@ -128,6 +130,61 @@ Future<void> _more(WidgetTester tester, String key) async {
 }
 
 void main() {
+  phase23WidgetTest('connection and restored snapshots refresh inbox page one once', (tester) async {
+    final wire = _Wire((request) async => _page(1, [_row(1)]));
+    final container = await _open(tester, wire, const MessagesScreen());
+    final connection = container.read(offlineConnectionProvider.notifier);
+    connection.offline();
+    await tester.pump();
+    wire.requests.clear();
+
+    connection.online();
+    container.read(offlineResumeRevisionProvider.notifier).state++;
+    await tester.pumpAndSettle();
+
+    expect(wire.requests.where((request) => request.path == '/messages/threads'), hasLength(1));
+    expect(wire.pages, [1]);
+  });
+
+  testWidgets('inbox polling restarts only when visible and connected', (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final connection = container.read(offlineConnectionProvider.notifier);
+    final visible = ValueNotifier(true);
+    addTearDown(visible.dispose);
+    var polls = 0;
+    connection.online();
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(home: ValueListenableBuilder<bool>(
+        valueListenable: visible,
+        builder: (_, showing, child) => TickerMode(enabled: showing, child: child!),
+        child: InboxActivityListener(onRefresh: () => polls++, child: const SizedBox()),
+      )),
+    ));
+    await tester.pump(const Duration(seconds: 6));
+    expect(polls, 1);
+
+    visible.value = false;
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 9));
+    expect(polls, 1);
+    visible.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    expect(polls, 1);
+    await tester.pump(const Duration(seconds: 3));
+    expect(polls, 2);
+
+    connection.offline();
+    await tester.pump(const Duration(seconds: 60));
+    expect(polls, 2);
+    connection.online();
+    await tester.pump(const Duration(seconds: 6));
+    expect(polls, 3);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   phase23WidgetTest('marketplace unread badge counts threads across pages without support messages', (tester) async {
     var cleared = false;
     final wire = _Wire((request) async {

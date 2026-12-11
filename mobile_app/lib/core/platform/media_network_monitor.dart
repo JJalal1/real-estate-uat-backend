@@ -9,7 +9,7 @@ final mediaNetworkMonitorProvider = Provider<MediaNetworkMonitor>((ref) => Media
 class MediaNetworkMonitor {
   static const channel = MethodChannel('real_estate/network');
   final policy = AdaptiveImagePolicy();
-  Future<ImageNetworkConditions>? _pending;
+  Future<ImageNetworkConditions>? _inFlight;
   DateTime? _checked;
   void reportPrefetch(int requests, int bytes, int hits,
     {ImageNetworkConditions? network, bool? eligible, int? scope}) {
@@ -23,10 +23,17 @@ class MediaNetworkMonitor {
     }).catchError((Object _) {}));
   }
   Future<ImageNetworkConditions> snapshot({bool refresh = false}) {
-    if (!refresh && _pending != null && _checked != null &&
-        DateTime.now().difference(_checked!) < const Duration(seconds: 2)) { return _pending!; }
-    _checked = DateTime.now();
-    return _pending = _read();
+    final pending = _inFlight;
+    if (pending != null) return pending;
+    final cached = _current;
+    if (!refresh && cached != null && _checked != null &&
+        DateTime.now().difference(_checked!) < const Duration(seconds: 2)) {
+      return Future.value(cached);
+    }
+    return _inFlight = _read().whenComplete(() {
+      _checked = DateTime.now();
+      _inFlight = null;
+    });
   }
   ImageNetworkConditions? _current;
   ImageNetworkConditions? get latest => _current;

@@ -65,7 +65,7 @@ class PublicPhotoLoader {
       });
     if (cancelToken.isCancelled) throw cancelToken.cancelError!;
     if (const [401,403,404].contains(response.statusCode)) {
-      await disk.forget(url);
+      await disk.forget(url, expectedEpoch: epoch);
       throw DioException.badResponse(statusCode: response.statusCode!, requestOptions: response.requestOptions, response: response);
     }
     // A 304 intentionally omits entity headers (Symfony removes MIME/length).
@@ -77,7 +77,9 @@ class PublicPhotoLoader {
       'cache-control': [response.headers.value('cache-control') ?? 'public, max-age=86400'],
       'etag': [response.headers.value('etag') ?? cached.etag],
     }) : response.headers;
-    if (!disk.accepts(cacheHeaders)) unawaited(disk.forget(url));
+    if (!disk.accepts(cacheHeaders)) {
+      unawaited(disk.forget(url, expectedEpoch: epoch));
+    }
     if (requirePublicResponse && !disk.accepts(cacheHeaders) && foregroundAttached?.call() != true) {
       throw StateError('Speculative image response is not publicly cacheable');
     }
