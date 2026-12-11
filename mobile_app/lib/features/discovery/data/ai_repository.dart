@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
@@ -12,6 +13,11 @@ final aiRepositoryProvider = Provider<AiRepository>((ref) => AiRepository(ref.wa
 
 class AiRepository {
   AiRepository(this._dio, this._auth);
+  static const _cancelKey = #aqerAiCancelToken;
+
+  static Future<T> withCancellation<T>(CancelToken token, Future<T> Function() request) =>
+      runZoned(request, zoneValues: {_cancelKey: token});
+
   final Dio _dio;
   final AuthRepository _auth;
   final Map<String, Future<Map<String, dynamic>>> _descriptions = {};
@@ -20,6 +26,7 @@ class AiRepository {
   Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> data, {bool private = false, Options? authOptions}) async {
     final auth = authOptions ?? (private ? await _auth.requiredAuthOptions() : Options());
     final response = await _dio.post<Map<String, dynamic>>(path, data: data,
+      cancelToken: Zone.current[_cancelKey] as CancelToken?,
       options: auth.copyWith(receiveTimeout: const Duration(seconds: 40)));
     final body = response.data?['data'];
     if (body is! Map) throw StateError('Invalid assistant response.');

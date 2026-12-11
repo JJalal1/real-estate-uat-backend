@@ -291,6 +291,8 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
         onChanged:_session.setDraftText,onSubmitted:(_)=>_send(),
          decoration:InputDecoration(hintText:_capture.active ? null : state.started ? 'أكمل بحثك…' : _initialHint,isDense:true,border:InputBorder.none))),
          _voiceButton(state, compact: true),
+         if (state.interpreting) IconButton(tooltip: 'إلغاء البحث الذكي', icon: const Icon(Icons.close),
+           onPressed: _journeySession.cancelInterpretation),
          IconButton(key:const ValueKey('smart-search-send'),tooltip:'بحث',onPressed:state.interpreting || _capture.active ? null : _send,
           icon:state.interpreting?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.search)),
         IconButton(tooltip: 'إغلاق البحث', onPressed: _closeMapEditor, icon: const Icon(Icons.close)),
@@ -397,6 +399,7 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
             _voiceButton(state),
           ]),
           _voiceFeedback(),
+          if (state.interpreting) TextButton(onPressed: _journeySession.cancelInterpretation, child: const Text('إلغاء البحث الذكي')),
           if (state.interpreting) Padding(
             key: const ValueKey('smart-search-query-pending'),
             padding: const EdgeInsets.only(top: 8),

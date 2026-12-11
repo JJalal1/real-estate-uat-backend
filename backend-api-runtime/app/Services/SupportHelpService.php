@@ -454,7 +454,9 @@ PATTERN;
 
     private function modelAnswer(SupportCaseMessage $question, User $user, bool $attached, array $context): ?array
     {
-        if (!$this->gemini->available()) return null;
+        if (! config('gemini.private_support_text') || ! $this->gemini->available()
+            || AiInputPrivacy::containsSecrets($question->body)
+            || ($attached && ! config('gemini.private_support_images'))) return null;
         $image = $attached ? $this->files->assistantImage($question) : null;
         if ($attached && !$image) return null;
 
@@ -472,13 +474,14 @@ PATTERN;
     /** @param list<array{string, string}> $context Recent visible turns, oldest first. */
     public function askModel(User $user, string $question, array $context, ?string $jpeg = null): ?array
     {
-        if (!$this->gemini->available()) return null;
+        if (! $this->gemini->available() || AiInputPrivacy::containsSecrets($question)) return null;
+        $context = array_values(array_filter($context, static fn (array $turn) => ! AiInputPrivacy::containsSecrets($turn[1])));
 
         $input = [
-            'question' => mb_substr($question, 0, 1400),
+            'question' => AiInputPrivacy::publicText($question, 1400),
             'conversation' => array_map(
-                fn (array $turn) => [$turn[0], mb_substr($turn[1], 0, 380)],
-                array_slice($context, -self::CONTEXT_TURNS),
+                fn (array $turn) => [$turn[0], AiInputPrivacy::publicText($turn[1], 380)],
+                array_slice($context, config('gemini.efficient_prompts') ? -6 : -self::CONTEXT_TURNS),
             ),
             'knowledge' => array_map(fn (array $topic) => $topic[1], self::FAQ),
             'sai_policy' => [],

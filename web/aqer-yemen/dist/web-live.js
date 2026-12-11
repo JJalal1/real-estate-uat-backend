@@ -177,14 +177,14 @@
     applyFilters(next);
   }
 
-  async function refineSearch(message, revision, current = {}) {
+  async function refineSearch(message, revision, current = {}, signal) {
     // These two explicit ranges belong to the catalog, not the AI contract.
     // Keep them and sorting locally across a successful refinement.
     const {sort,min_monthly_rent,max_monthly_rent,has_elevator,...active} = current;
     const filters = savedFilters(active);
     if (filters.type === 'floor') throw filterFault('شرط الدور التاريخي متاح في البحث اليدوي. يمكنك تغيير النوع قبل استخدام البحث الذكي.');
     const response = await window.AqerAuth.request('/ai/search',{
-      method:'POST',body:{message:message.trim(),filters,revision},
+      method:'POST',signal,body:{message:message.trim(),filters,revision},
     });
     const result = response?.data;
     if (result?.revision !== revision || !result.filters || typeof result.filters !== 'object' || Array.isArray(result.filters)) {

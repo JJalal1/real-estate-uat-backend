@@ -66,7 +66,19 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
   bool _cameraViewport = false;
   bool _resumeViewportSearch = false;
   int _inference = 0, _results = 0;
-  CancelToken? _resultTransfer;
+  CancelToken? _resultTransfer, _inferenceTransfer;
+
+  void _cancelInferenceTransfer() {
+    _inference++;
+    _inferenceTransfer?.cancel('Search interpretation ended');
+    _inferenceTransfer = null;
+  }
+
+  void cancelInterpretation() {
+    if (!state.interpreting) return;
+    _cancelInferenceTransfer();
+    state = state.copyWith(interpreting: false, clearAiError: true);
+  }
   UatMapRequestTiming? get resultTiming => UatMapRequestTiming.of(_resultTransfer);
   bool _failedMore = false;
   bool get isLoadingMore => _failedMore;
@@ -128,13 +140,13 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     _journeyActive = false;
     // Route pop precedes Widget disposal and its transition animation. Reject
     // deliveries now; defer only the observable state reset to a safe frame.
-    _inference++; _results++;
+    _cancelInferenceTransfer(); _results++;
     _resultTransfer?.cancel('Search journey ended');
     scheduleMicrotask(() { if (mounted && token == _journey) reset(); });
   }
   void setDraftText(String value) {
     if (value == state.draftText) return;
-    if (state.interpreting) _inference++;
+    if (state.interpreting) _cancelInferenceTransfer();
     state = state.copyWith(draftText: value, interpreting: false);
   }
   void startFromHome({required String location, String? type}) => reset();
@@ -212,7 +224,9 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     final text = message.trim();
     if (text.isEmpty || text.length > 5000) return;
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
-    final request = ++_inference, revision = state.revision;
+    _cancelInferenceTransfer();
+    final transfer = _inferenceTransfer = CancelToken();
+    final request = _inference, revision = state.revision;
     final filters = state.filters;
     state = state.copyWith(interpreting: true, clearAiError: true, lastRequest: text);
     try {
@@ -233,7 +247,7 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
       if (lockedGovernorateCode != null) {
         input = Map.of(constrainFilters(SmartSearchFilters.fromMap(input)).values);
       }
-      final result = await _ai.refine(text, input, revision);
+      final result = await AiRepository.withCancellation(transfer, () => _ai.refine(text, input, revision));
       if (!_acceptInferenceDelivery(request, revision, epoch)) return;
       if (result['revision'] != revision || result['filters'] is! Map) throw StateError('Invalid search session response.');
       final values = Map<String, dynamic>.from(result['filters'] as Map);
@@ -259,6 +273,8 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
       await search();
     } catch (error) {
       if (_acceptInferenceDelivery(request, revision, epoch)) state = state.copyWith(interpreting: false, aiError: friendlyApiError(error));
+    } finally {
+      if (identical(_inferenceTransfer, transfer)) _inferenceTransfer = null;
     }
   }
 
@@ -288,7 +304,7 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     _cameraViewport = cameraViewport || (_cameraViewport && _mapViewportFields.every((key) =>
         filters.values[key] != null && filters.values[key] == state.filters.values[key]));
     _resumeViewportSearch = false;
-    _inference++; _results++;
+    _cancelInferenceTransfer(); _results++;
     _resultTransfer?.cancel('Search criteria changed');
     if (!filters.values.containsKey('area_polygon')) _locationBeforeDrawing = null;
     final scoped = constrainFilters(filters);
@@ -305,7 +321,7 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
   void remove(String key) => replaceManually(state.filters.without(key));
 
   void reset({bool useLocation = false}) {
-    _inference++; _results++;
+    _cancelInferenceTransfer(); _results++;
     _resultTransfer?.cancel('Search journey ended');
     _resultTransfer = null;
     _cameraViewport = false;
@@ -380,7 +396,7 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
   Future<void> retryResults() => state.loading ? Future.value() : search(more: _failedMore);
 
   @override
-  void dispose() { _inference++; _results++; _resultTransfer?.cancel('Search disposed'); super.dispose(); }
+  void dispose() { _cancelInferenceTransfer(); _results++; _resultTransfer?.cancel('Search disposed'); super.dispose(); }
 }
 
 // One owner route controls a journey. List/map share it; full exit invalidates it.

@@ -199,9 +199,12 @@
     return {cookie:true,csrf:['GET','HEAD','OPTIONS'].includes(method) ? undefined : snapshot.csrf};
   }
 
-  async function apiRequest(path, body, credential, method = 'POST', scoped = false) {
+  async function apiRequest(path, body, credential, method = 'POST', scoped = false, signal) {
     if (!/^\/(?!\/)[\w/-]+(?:\?[^#]*)?$/.test(path)) throw new Error('Invalid API path');
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    signal?.addEventListener('abort', abort, { once: true });
     if (scoped) requests.add(controller);
     const timeout = setTimeout(() => controller.abort(), 20000);
     try {
@@ -233,6 +236,7 @@
       return payload;
     } finally {
       clearTimeout(timeout);
+      signal?.removeEventListener('abort', abort);
       requests.delete(controller);
     }
   }
@@ -242,7 +246,7 @@
     return result?.data;
   }
 
-  async function request(path, { method = 'GET', body, authorized = false, scope } = {}) {
+  async function request(path, { method = 'GET', body, authorized = false, scope, signal } = {}) {
     const snapshot = authorized && signedIn() ? session : null;
     const captured = epoch;
     if (authorized && scope !== undefined && scope !== captured) throw sessionChanged();
@@ -250,7 +254,7 @@
     const credential = sessionAccess(snapshot,method);
     if (snapshot?.recheck && credential.csrf) throw Object.assign(new Error('Revalidate cookie session'),{status:419,code:'WEB_SESSION_CSRF_INVALID'});
     try {
-      const result = await withAccountScope(snapshot,captured,()=>apiRequest(path,body,credential,method,authorized));
+      const result = await withAccountScope(snapshot,captured,()=>apiRequest(path,body,credential,method,authorized,signal));
       if (authorized && (!signedIn() || session !== snapshot || captured !== epoch)) throw sessionChanged();
       return result;
     } catch (error) {

@@ -103,6 +103,8 @@ class SupportAssistantQualityApiTest extends TestCase
     {
         config([
             'gemini.enabled' => true,
+            'gemini.private_support_text' => true,
+            'gemini.private_support_images' => true,
             'gemini.key' => 'test-only',
             'gemini.model' => 'gemini-fixture',
             'gemini.support_model' => 'gemini-3.8-flash',
