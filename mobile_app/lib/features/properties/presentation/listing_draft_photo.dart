@@ -45,6 +45,16 @@ class ListingPhotoCache {
   int prefetchRequests = 0, prefetchBytes = 0, prefetchReadyHits = 0;
   bool hasForegroundLease(String key) => (_entries[key]?.foregroundReferences ?? 0) > 0;
   Uint8List? peek(String key) => _entries[key]?.data;
+
+  ImageProvider<Object> decodedImage(String key, Uint8List bytes, int? width) {
+    final provider = ResizeImage.resizeIfNeeded(width, null, MemoryImage(bytes));
+    final entry = _entries[key];
+    if (entry != null && identical(entry.data, bytes)) {
+      entry.decodedImages.add(provider);
+    }
+    return provider;
+  }
+
   Uint8List? peekPublicPreview(String url) {
     if (!AdaptiveImagePolicy.supportsVariants(url)) return null;
     for (final variant in const ['card','thumb','preview','detail']) {
@@ -57,7 +67,7 @@ class ListingPhotoCache {
     _epoch++;
     for (final entry in _entries.values) {
       entry.cancellation?.cancel('Account image cache cleared');
-      if (entry.data != null) MemoryImage(entry.data!).evict();
+      entry.evictDecodedImages();
     }
     _entries.clear();
   }
@@ -85,7 +95,7 @@ class ListingPhotoCache {
   Future<Uint8List> load(String key, Future<Uint8List> Function() loader, {CancelToken? cancellation, bool retain = false}) {
     _entries.removeWhere((_, e) {
       final expired = e.references == 0 && e.completedAt != null && _clock().difference(e.completedAt!) > ttl;
-      if (expired && e.data != null) MemoryImage(e.data!).evict();
+      if (expired) e.evictDecodedImages();
       return expired;
     });
     final previous = _entries.remove(key);
@@ -111,7 +121,7 @@ class ListingPhotoCache {
   void forget(String key) {
     final entry = _entries.remove(key);
     entry?.cancellation?.cancel('Image retry');
-    if (entry?.data != null) MemoryImage(entry!.data!).evict();
+    entry?.evictDecodedImages();
   }
   void _trim() {
     while (_entries.length > maxEntries || _entries.values.fold<int>(0, (sum, e) => sum + e.bytes) > maxBytes) {
@@ -119,7 +129,7 @@ class ListingPhotoCache {
       if (idle.isEmpty) break;
       final entry = idle.first;
       entry.value.cancellation?.cancel('Image cache evicted');
-      if (entry.value.data != null) MemoryImage(entry.value.data!).evict();
+      entry.value.evictDecodedImages();
       _entries.remove(entry.key);
     }
   }
@@ -140,6 +150,14 @@ class _PhotoEntry {
   int references = 0;
   int foregroundReferences = 0;
   bool prefetched = false;
+  final decodedImages = <ImageProvider<Object>>{};
+
+  void evictDecodedImages() {
+    for (final image in decodedImages) {
+      unawaited(image.evict());
+    }
+    decodedImages.clear();
+  }
 }
 
 class ListingDraftPhoto extends ConsumerStatefulWidget {
@@ -357,7 +375,9 @@ class _ListingDraftPhotoState extends ConsumerState<_VisibleListingDraftPhoto> {
   Widget build(BuildContext context) => FutureBuilder<Uint8List>(future: _bytes, builder: (_, snapshot) {
     if (snapshot.connectionState==ConnectionState.done && snapshot.hasData) { _displayBytes = snapshot.data; }
     if (_displayBytes != null) { return Stack(fit: StackFit.expand, children: [
-      Image.memory(_displayBytes!, fit: widget.fit, cacheWidth:widget.cacheWidth, gaplessPlayback:true,
+      Image(image: ref.read(listingPhotoCacheProvider).decodedImage(
+          _cacheKey, _displayBytes!, widget.cacheWidth),
+        fit: widget.fit, gaplessPlayback: true,
         errorBuilder: (_, __, ___) => _retry()),
       if (snapshot.hasError) Align(alignment:Alignment.bottomCenter, child: _retry()),
     ]); }

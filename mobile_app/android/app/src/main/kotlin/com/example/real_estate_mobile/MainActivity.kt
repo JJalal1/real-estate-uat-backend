@@ -2,6 +2,7 @@ package com.example.real_estate_mobile
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -55,6 +56,15 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         ContactActions(this, flutterEngine.dartExecutor.binaryMessenger)
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "real_estate/maps")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "isGoogleMapsConfigured") {
+                    result.success(isGoogleMapsConfigured())
+                } else {
+                    result.notImplemented()
+                }
+            }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LISTING_PREVIEW_NAVIGATION_CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -207,6 +217,17 @@ class MainActivity : FlutterActivity() {
                     result.error("SECURE_STORAGE_FAILED", error.message, null)
                 }
             }
+    }
+
+    private fun isGoogleMapsConfigured(): Boolean {
+        return try {
+            val key = packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA)
+                .metaData?.getString("com.google.android.geo.API_KEY")
+            !key.isNullOrBlank() &&
+                packageManager.getApplicationInfo("com.google.android.gms", 0).enabled
+        } catch (ignored: PackageManager.NameNotFoundException) {
+            false
+        }
     }
 
     private fun setListingPreviewNavigationHidden(hidden: Boolean) {

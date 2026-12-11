@@ -61,6 +61,8 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
   int? _actor;
   int _sessionEpoch = 0;
   bool? _query;
+  bool _connectionRefreshScheduled = false;
+  bool _restoreInbox = false;
 
   @override
   void initState() {
@@ -87,15 +89,36 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
       if (actor != null) Future<void>.microtask(_load);
     });
     ref.listenManual(offlineConnectionProvider, (old, next) {
-      if (old != OfflineConnection.online && next == OfflineConnection.online) _refreshLive();
+      if (old != OfflineConnection.online && next == OfflineConnection.online) {
+        _scheduleConnectionRefresh(restore: false);
+      }
     });
     ref.listenManual(offlineResumeRevisionProvider, (_, __) {
-      if (mounted) Future.microtask(_load);
+      _scheduleConnectionRefresh(restore: true);
     });
     Future.microtask(_load);
   }
 
   Future<void> _load() => _fetchPage(1);
+
+  void _scheduleConnectionRefresh({required bool restore}) {
+    _restoreInbox = _restoreInbox || restore;
+    if (_connectionRefreshScheduled) return;
+    _connectionRefreshScheduled = true;
+    // The coordinator publishes both connectivity and snapshot restoration
+    // during one reconnect. A full reload also satisfies a queued quiet check.
+    Future<void>.microtask(() async {
+      final reload = _restoreInbox;
+      _connectionRefreshScheduled = false;
+      _restoreInbox = false;
+      if (!mounted) return;
+      if (reload) {
+        await _load();
+      } else {
+        _refreshLive();
+      }
+    });
+  }
 
   void _refreshLive() {
     if (!mounted || _loading || _loadingMore || _quietBusy || _actor == null || !isMarketplaceInboxVisible(context)) return;

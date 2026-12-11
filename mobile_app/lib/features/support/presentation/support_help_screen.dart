@@ -793,11 +793,12 @@ class _SupportChatAvatar extends StatelessWidget {
     return ClipOval(
       child: Image.asset(
         assistant
-            ? 'assets/ebroker/images/support_assistant_avatar.png'
-            : 'assets/ebroker/images/support_agent_avatar.png',
+            ? 'assets/ebroker_optimized/support_assistant_avatar.webp'
+            : 'assets/ebroker_optimized/support_agent_avatar.webp',
         width: size,
         height: size,
         fit: BoxFit.cover,
+        cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).ceil().clamp(1, 256),
         excludeFromSemantics: true,
         errorBuilder: (context, error, stackTrace) => Container(
           height: size,
@@ -829,7 +830,7 @@ class _SupportChatWallpaper extends StatelessWidget {
         Opacity(
           opacity: dark ? 0.06 : 0.35,
           child: Image.asset(
-            'assets/ebroker/chat_background/support_assistant_wallpaper.png',
+            'assets/ebroker_optimized/support_assistant_wallpaper.webp',
             fit: BoxFit.none,
             scale: 2,
             repeat: ImageRepeat.repeat,

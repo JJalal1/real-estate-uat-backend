@@ -65,6 +65,29 @@ void main() {
     expect(await store.read(_url), isNull);
   });
 
+  test('clearing public downloads preserves active files and the next cache epoch', () async {
+    final photos = Directory('${root.path}/public-photos');
+    final protected = [
+      File('${root.path}/draft.json'),
+      File('${root.path}/outbox.json'),
+      File('${root.path}/active-upload.part'),
+    ];
+    for (final file in protected) {
+      await file.writeAsBytes(bytes);
+    }
+    final store = PublicPhotoDiskCache(origin: Uri.parse(_origin), directory: () async => photos);
+    final oldEpoch = store.epoch;
+    await store.put(_url, bytes, _headers(), expectedEpoch: oldEpoch);
+    await store.clear();
+    expect(await store.read(_url), isNull);
+    await store.put(_url, bytes, _headers(), expectedEpoch: store.epoch);
+    await store.forget(_url, expectedEpoch: oldEpoch);
+    expect((await store.read(_url))?.bytes, bytes);
+    for (final file in protected) {
+      expect(await file.readAsBytes(), bytes);
+    }
+  });
+
   test('cold restart renders stored preview and ten returns make zero image requests', () async {
     final first = cache(); await first.put(_url, bytes, _headers(), expectedEpoch: first.epoch);
     final requests = <RequestOptions>[];

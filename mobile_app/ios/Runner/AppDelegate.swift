@@ -9,18 +9,12 @@ import UIKit
   private var speechBridge: AqerSpeechBridge?
   private var pushBridge: AqerPushBridge?
   private var mapChannel: FlutterMethodChannel?
-  private var googleMapsConfigured = false
+  private var googleMapsConfigured: Bool?
 
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    if let value = Bundle.main.object(forInfoDictionaryKey: "AqerGoogleMapsAPIKey") as? String {
-      let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !key.isEmpty, !key.hasPrefix("$(") {
-        googleMapsConfigured = GMSServices.provideAPIKey(key)
-      }
-    }
     pushBridge = AqerPushBridge(sessionToken: AqerCoreBridge.persistedSessionToken)
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -33,12 +27,21 @@ import UIKit
     )
     channel.setMethodCallHandler { [weak self] call, result in
       if call.method == "isGoogleMapsConfigured" {
-        result(self?.googleMapsConfigured == true)
+        result(self?.configureGoogleMaps() ?? false)
       } else {
         result(FlutterMethodNotImplemented)
       }
     }
     mapChannel = channel
+  }
+
+  private func configureGoogleMaps() -> Bool {
+    if let googleMapsConfigured { return googleMapsConfigured }
+    let value = Bundle.main.object(forInfoDictionaryKey: "AqerGoogleMapsAPIKey") as? String
+    let key = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let configured = !key.isEmpty && !key.hasPrefix("$(") && GMSServices.provideAPIKey(key)
+    googleMapsConfigured = configured
+    return configured
   }
 
   fileprivate func configureBridges(controller: FlutterViewController) {

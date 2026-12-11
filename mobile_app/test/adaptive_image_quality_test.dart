@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_estate_mobile/core/network/adaptive_image_policy.dart';
@@ -79,6 +80,28 @@ void main() {
       MediaNetworkMonitor.channel,(_) async => throw PlatformException(code:'unavailable'));
     expect((await MediaNetworkMonitor().snapshot()).metered,isNull);
   });
+  test('eight concurrent forced samples share one native network read', () async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final gate = Completer<void>();
+    var calls = 0;
+    messenger.setMockMethodCallHandler(MediaNetworkMonitor.channel, (call) async {
+      expect(call.method, 'imageNetworkState');
+      calls++;
+      await gate.future;
+      return {'metered': true, 'dataSaver': true, 'networkKey': 'metered'};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(MediaNetworkMonitor.channel, null));
+    final monitor = MediaNetworkMonitor();
+    final pending = List.generate(8, (_) => monitor.snapshot(refresh: true));
+    gate.complete();
+    final states = await Future.wait(pending);
+    expect(calls, 1);
+    expect(states.every((state) => state.dataSaver && state.metered == true), isTrue);
+    await monitor.snapshot();
+    expect(calls, 1);
+    await monitor.snapshot(refresh: true);
+    expect(calls, 2);
+  });
   test('shared leases transfer once and cancel only after the last viewer leaves', () async {
     final cache=ListingPhotoCache();final done=Completer<Uint8List>();
     CancelToken? token;var calls=0;
@@ -89,6 +112,29 @@ void main() {
     done.complete(Uint8List.fromList([1,2,3]));await first.future;
     var fresh=0;await cache.load('public:image',()async {fresh++;return Uint8List.fromList([4]);});
     expect(fresh,1);cache.clear();
+  });
+  test('session clear evicts the exact decoded widths from Flutter image cache', () async {
+    final photos = ListingPhotoCache();
+    final bytes = Uint8List.fromList([1, 2, 3]);
+    const id = 'private:fixture';
+    final lease = photos.acquire(id, (_) async => bytes);
+    await lease.future;
+    final imageCache = PaintingBinding.instance.imageCache;
+    final keys = await Future.wait([
+      for (final width in [128, 256])
+        photos.decodedImage(id, bytes, width).obtainKey(ImageConfiguration.empty),
+    ]);
+    for (final key in keys) {
+      imageCache.putIfAbsent(key, () =>
+          OneFrameImageStreamCompleter(Completer<ImageInfo>().future));
+      expect(imageCache.containsKey(key), isTrue);
+    }
+    photos.clear();
+    await Future<void>.delayed(Duration.zero);
+    for (final key in keys) {
+      expect(imageCache.containsKey(key), isFalse);
+    }
+    lease.close();
   });
   test('returning to a completed image uses zero extra bytes; account clear forces a new request', () async {
     final cache=ListingPhotoCache();var calls=0;

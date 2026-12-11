@@ -49,7 +49,7 @@ class PropertyLocationScreen extends StatelessWidget {
   );
 }
 
-class _PublicPropertyMap extends StatefulWidget {
+class _PublicPropertyMap extends ConsumerStatefulWidget {
   const _PublicPropertyMap({
     required this.latitude,
     required this.longitude,
@@ -62,10 +62,10 @@ class _PublicPropertyMap extends StatefulWidget {
   final bool interactive;
   final String? listingTitle;
   @override
-  State<_PublicPropertyMap> createState() => _PublicPropertyMapState();
+  ConsumerState<_PublicPropertyMap> createState() => _PublicPropertyMapState();
 }
 
-class _PublicPropertyMapState extends State<_PublicPropertyMap> {
+class _PublicPropertyMapState extends ConsumerState<_PublicPropertyMap> {
   AqerMapController? _controller;
   Timer? _timeout;
   int _attempt = 0;
@@ -145,6 +145,8 @@ class _PublicPropertyMapState extends State<_PublicPropertyMap> {
   @override
   Widget build(BuildContext context) {
     final attempt = _attempt;
+    final canSwitchLayer = (widget.interactive || _isReview) &&
+        ref.watch(googleMapsAvailableProvider).valueOrNull == true;
     return Stack(fit: StackFit.expand, children: [
     AqerMap(key: ValueKey(attempt),
       useAlternateRenderer: _alternate,
@@ -181,7 +183,7 @@ class _PublicPropertyMapState extends State<_PublicPropertyMap> {
           ]),
         ))
       : const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2)))),
-    if (widget.interactive && AqerMap.supportsGoogle)
+    if (widget.interactive && canSwitchLayer)
       Align(
         alignment: const Alignment(-1, .42),
         child: Padding(
@@ -194,7 +196,7 @@ class _PublicPropertyMapState extends State<_PublicPropertyMap> {
           ),
         ),
       ),
-    if (_isReview && AqerMap.supportsGoogle)
+    if (_isReview && canSwitchLayer)
       PositionedDirectional(start: 12, end: 12, top: 12,
         child: SafeArea(bottom: false, child: Wrap(spacing: 8, children: [
           ActionChip(
