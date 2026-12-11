@@ -85,8 +85,14 @@ class Stage14ServicesPaymentsApiTest extends TestCase
         $this->withHeaders($adminHeaders)->postJson("/api/admin/payments/orders/$orderId/refund",['reason'=>'Customer requested refund'])->assertOk()->assertJsonPath('data.status','refunded')->assertJsonPath('data.entitlement.status','revoked');
         $this->assertDatabaseHas('service_entitlements',['service_order_id'=>$orderId,'status'=>'revoked']);
         $event=PaymentEvent::query()->where('service_order_id',$orderId)->firstOrFail();
-        try{DB::table('payment_events')->where('id',$event->id)->update(['event'=>'tampered']);$this->fail('Immutable payment event update was allowed.');}catch(QueryException){}
-        try{DB::table('payment_events')->where('id',$event->id)->delete();$this->fail('Immutable payment event delete was allowed.');}catch(QueryException){}
+        try {
+            DB::transaction(fn () => DB::table('payment_events')->where('id',$event->id)->update(['event'=>'tampered']));
+            $this->fail('Immutable payment event update was allowed.');
+        } catch (QueryException) {}
+        try {
+            DB::transaction(fn () => DB::table('payment_events')->where('id',$event->id)->delete());
+            $this->fail('Immutable payment event delete was allowed.');
+        } catch (QueryException) {}
         $this->assertDatabaseHas('payment_events',['id'=>$event->id,'event'=>'order_created']);
     }
 

@@ -9,8 +9,9 @@ const _trustedLegacyShareOrigins =
     String.fromEnvironment('APP_LEGACY_SHARE_ORIGINS');
 
 Uri _shareBase() {
-  if (_configuredShareBaseUrl.isEmpty)
+  if (_configuredShareBaseUrl.isEmpty) {
     return Uri.parse(ApiEnvironmentConfig.resolveBaseUrl());
+  }
   final configured = Uri.parse(_configuredShareBaseUrl);
   final loopback = ApiEnvironmentConfig.environment == 'local' &&
       {'127.0.0.1', 'localhost', '10.0.2.2', '::1'}.contains(configured.host);
@@ -103,8 +104,9 @@ String? internalLocationForAppLink(Uri uri) {
   if (!isCustomLink) return null;
 
   final segments = uri.pathSegments;
-  if (segments.length == 1 && segments.single == 'agreements')
+  if (segments.length == 1 && segments.single == 'agreements') {
     return '/messages';
+  }
   if (segments.length == 3 &&
       segments[0] == 'broker' &&
       segments[1] == 'deals') {
