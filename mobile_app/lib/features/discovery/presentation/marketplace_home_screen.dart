@@ -197,7 +197,7 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
               : EbrokerImage('location', size: 17, color: theme.colorScheme.primary),
             label: Text(location.needsConfirmation ? location.label : (data?.label ?? location.label), maxLines: 1, overflow: TextOverflow.ellipsis)))),
           Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text('عقار اليمن', maxLines: 1, overflow: TextOverflow.ellipsis,
+            Text('عقاري', maxLines: 1, overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.w700)),
           ])),
         ]), actions: [IconButton(tooltip: 'الإشعارات', onPressed: () => context.push('/notifications'),

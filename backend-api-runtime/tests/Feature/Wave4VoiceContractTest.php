@@ -11,10 +11,12 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Tests\Concerns\SyntheticGeminiAccess;
 use Tests\TestCase;
 
 class Wave4VoiceContractTest extends TestCase
 {
+    use SyntheticGeminiAccess;
     use RefreshDatabase;
 
     protected function setUp(): void

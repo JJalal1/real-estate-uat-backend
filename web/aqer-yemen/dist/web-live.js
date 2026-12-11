@@ -178,19 +178,22 @@
     applyFilters(next);
   }
 
+  let searchReceipt;
   async function refineSearch(message, revision, current = {}, signal) {
     // These two explicit ranges belong to the catalog, not the AI contract.
     // Keep them and sorting locally across a successful refinement.
     const {sort,min_monthly_rent,max_monthly_rent,has_elevator,...active} = current;
     const filters = savedFilters(active);
     if (filters.type === 'floor') throw filterFault('شرط الدور التاريخي متاح في البحث اليدوي. يمكنك تغيير النوع قبل استخدام البحث الذكي.');
+    const scope = accountScope();
     const response = await window.AqerAuth.request('/ai/search',{
-      method:'POST',signal,body:{message:message.trim(),filters,revision},
+      method:'POST',signal,...(window.AqerAuth.signedIn?.() ? {authorized:true} : {}),body:{message:message.trim(),filters,revision},
     });
     const result = response?.data;
     if (result?.revision !== revision || !result.filters || typeof result.filters !== 'object' || Array.isArray(result.filters)) {
       throw new Error('Invalid search interpretation');
     }
+    if (!signal?.aborted && scope === accountScope()) searchReceipt = {value:result.ai_receipt,scope};
     return chooseFilters({sort,min_monthly_rent,max_monthly_rent,...result.filters});
   }
 
@@ -370,10 +373,11 @@
         <p>جارٍ تحميل الإعلانات المنشورة…</p>
         <div class="catalog-placeholders" aria-hidden="true"><div></div><div></div><div></div></div>
       </div>
-    </div>`, 'إعلانات منشورة من خادم عقار اليمن.')
+    </div>`, 'إعلانات منشورة من خادم عقاري.')
       .replace('<div class="catalog-layout">',(editing?`<p class="web-status">تعديل شروط البحث «${esc(editing)}». اضغط احفظ تغييرات البحث بعد المراجعة.</p><button type="button" class="secondary" data-web-action="live-cancel-saved-edit">إلغاء تعديل البحث المحفوظ</button>`:'')
         +(summary.length?`<div class="criteria-tags" aria-label="شروط البحث الحالية">${summary.map(value=>`<span>${esc(value)}</span>`).join('')}</div>`:'')
-        +(!filterError ? '<div class="web-actions"><button type="button" class="secondary" data-smart>حسّن البحث بالوصف</button></div>' : '')
+        +(!filterError ? '<div class="web-actions"><button type="button" class="secondary" data-smart>حسّن البحث بالوصف</button>'
+          +(searchReceipt?.scope === accountScope() ? window.AqerAiPrivacy?.reportButton(searchReceipt.value) ?? '' : '')+'</div>' : '')
         +'<div class="catalog-layout">');
   }
 
@@ -539,7 +543,7 @@
     slot.innerHTML = '';
     try {
       const result = await window.AqerAuth.request('/ai/property-matches', {
-        method: 'POST', signal: transfer.signal, body: { query, filters, exclude },
+        method: 'POST', signal: transfer.signal, ...(window.AqerAuth.signedIn?.() ? {authorized:true} : {}), body: { query, filters, exclude },
       });
       if (!current() || transfer.signal.aborted) return;
       const rows = (result.data || []).filter(row => row.match === 'semantic').map(normalize).filter(Boolean);
@@ -687,7 +691,7 @@
     const item = normalize(payload.data);
     if (!item) return web.notice('الإعلان غير متاح للتصفح.');
     document.getElementById('screen-title').textContent = item.title;
-    document.title = item.title + ' · عقار اليمن';
+    document.title = item.title + ' · عقاري';
     const related = rememberDisplayed((Array.isArray(payload.data.similar) ? payload.data.similar : []).map(normalize).filter(Boolean).slice(0, 4));
     rememberDisplayed([item]);
     const recent = stored('recent').filter(entry => entry.id !== item.id);
@@ -715,11 +719,49 @@
           ['platform/contact-property/' + item.id, 'تواصل مع المعلن'],
           ['platform/report-property/' + item.id, 'أبلغ عن الإعلان'])}</div>
       </section>
+      <section class="web-surface">
+        <h2>اسأل عن هذا العقار</h2>
+        <form class="form-stack" data-ai-property-question="${item.id}">
+          <label>سؤالك<input name="question" maxlength="800" required></label>
+          <button type="submit" class="secondary">عرض الإجابة</button>
+          <p data-ai-status role="status"></p><div data-ai-feedback></div>
+        </form>
+      </section>
     </article>${related.length ? `<section class="web-page-section"><h2>عقارات مشابهة</h2><div class="live-cards">${related.map(item => card(item)).join('')}</div></section>` : ''}`;
   }
 
   function normalizeRows(payload) {
     return rememberDisplayed((Array.isArray(payload.data) ? payload.data : []).map(normalize).filter(Boolean));
+  }
+
+  async function askProperty(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const property = form.dataset.aiPropertyQuestion;
+    if (!/^\d{1,14}$/.test(property)) return;
+    const question = String(new FormData(form).get('question') || '').trim();
+    const submit = form.querySelector('button');
+    if (!question || submit.disabled) return;
+    const status = form.querySelector('[data-ai-status]');
+    const feedback = form.querySelector('[data-ai-feedback]');
+    const scope = accountScope();
+    const current = () => form.isConnected && scope === accountScope();
+    submit.disabled = true;
+    status.textContent = 'جارٍ قراءة بيانات الإعلان…';
+    feedback.replaceChildren();
+    try {
+      const result = await window.AqerAuth.request('/properties/'+property+'/ask',{
+        method:'POST',authorized:window.AqerAuth.signedIn(),scope:window.AqerAuth.scope(),body:{question},
+      });
+      if (!current()) return;
+      if (typeof result?.data?.answer !== 'string') throw new Error('Missing answer');
+      status.textContent = result.data.answer;
+      feedback.innerHTML = window.AqerAiPrivacy?.reportButton(result.data.ai_receipt) ?? '';
+    } catch (error) {
+      if (current()) status.textContent = window.AqerApi.moderationMessage(error) || 'تعذّر عرض الإجابة. يمكنك مراجعة الإعلان أو التواصل مع المعلن.';
+    } finally {
+      if (form.isConnected) submit.disabled = false;
+    }
   }
 
   function request(path) {
@@ -786,6 +828,8 @@
   async function mount(mapFallback = []) {
     void ensureFavorites().catch(() => {});
     if (ui().view() === 'home') void mountHome();
+    const storedView = document.querySelector('[data-live-stored]');
+    if (storedView) void mountStored(storedView);
     const target = document.querySelector('[data-live-content]');
     if (!target || target.closest('[hidden]') || filterError) return;
     const id = target.dataset.liveContent;
@@ -795,7 +839,11 @@
     try {
       const payload = await request(id === 'list' ? '/properties?' + query : '/properties/' + id);
       if (!target.isConnected) return;
-      if (id !== 'list') { target.innerHTML = drawDetail(payload); return; }
+      if (id !== 'list') {
+        target.innerHTML = drawDetail(payload);
+        target.querySelector?.('[data-ai-property-question]')?.addEventListener('submit', askProperty);
+        return;
+      }
       const items = normalizeRows(payload);
       target.innerHTML = drawList(payload, items);
     } catch (error) {
@@ -820,13 +868,46 @@
 
   function collection(view) {
     if (view === 'saved') return web.page(web.notice('المفضلة مرتبطة بحسابك.') + web.anchor('favorites-account','افتح مفضلة الحساب','primary'));
-    const rows = rememberDisplayed(stored(view));
-    return rows.length ? web.page(`<section class="web-page-section"><h2>شوهد مؤخرًا على هذا المتصفح</h2><div class="live-cards">${rows.map(item => card(item)).join('')}</div></section>`,
-      'سجل محلي لإعلانات سبق فتحها. افتح الإعلان للتحقق من أحدث حالته وتفاصيله.') : '';
+    if (view !== 'recent' || stored(view).length === 0) return '';
+    return web.page(`<section class="web-page-section"><h2>شوهد مؤخرًا على هذا المتصفح</h2>
+      ${storedPlaceholder('recent')}</section>`);
   }
 
   function comparison() {
-    const rows = rememberDisplayed(stored('compare'));
+    return storedPlaceholder('compare');
+  }
+
+  function storedPlaceholder(view) {
+    if (stored(view).length === 0) return view === 'compare' ? drawComparison([]) : '';
+    return `<div data-live-stored="${view}" aria-live="polite">${web.notice('جارٍ التحقق من الإعلانات المنشورة…')}</div>`;
+  }
+
+  async function mountStored(target) {
+    const view = target.dataset.liveStored;
+    if (!['recent', 'compare'].includes(view)) return;
+    const rows = stored(view);
+    const query = new URLSearchParams();
+    for (const id of new Set(rows.map(item => item.id))) query.append('ids[]', id);
+    try {
+      const result = await fetchData('/properties/visible?' + query);
+      const ids = result.data?.data?.property_ids;
+      if (!Array.isArray(ids)) throw new Error('Invalid visibility response');
+      if (!target.isConnected) return;
+      const checked = new Set(rows.map(item => item.id)), visible = new Set(ids.map(String));
+      const latest = stored(view);
+      const kept = latest.filter(item => checked.has(item.id) && visible.has(item.id));
+      remember(view, latest.filter(item => !checked.has(item.id) || visible.has(item.id)));
+      for (const id of checked) if (!visible.has(id)) displayed.delete(id);
+      rememberDisplayed(kept);
+      target.innerHTML = view === 'compare' ? drawComparison(kept)
+        : kept.length ? `<div class="live-cards">${kept.map(item => card(item)).join('')}</div>`
+          : web.notice('لا توجد إعلانات متاحة في سجل المشاهدة.');
+    } catch {
+      if (target.isConnected) target.innerHTML = web.notice('تعذّر التحقق من الإعلانات. أعد فتح الصفحة بعد الاتصال.');
+    }
+  }
+
+  function drawComparison(rows) {
     if (!rows.length) return '<p>اختر إعلانين منشورين لعرض تفاصيلهما جنبًا إلى جنب.</p>';
     const columns = [
       ['السعر', item => amount(item)], ['النوع', item => esc(item.type)],

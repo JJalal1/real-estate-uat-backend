@@ -18,7 +18,7 @@ function environment({ base = 'http://127.0.0.1:8765/api', hostname = '127.0.0.1
   const storage = new Map();
   const document = { querySelector: selector => selector === '[data-live-content]' ? target : null,
     getElementById: () => null, addEventListener() {} };
-  const window = { AQER_API_BASE: base, location: { hostname }, aqUI: ui,
+  const window = { AQER_API_BASE: base, location: { hostname, origin: 'https://' + hostname }, aqUI: ui,
     AqerWeb: { notice: value => `<p>${ui.esc(value)}</p>`, anchor: () => '', page: value => value },
     AqerExplore: { mountMap() {} } };
   const context = vm.createContext({ window, document, console, URL, URLSearchParams, Intl, Date, AbortController,
@@ -48,8 +48,8 @@ test('deployment URL is shared and loopback HTTP is restricted to local previews
   assert.equal(local.window.AqerApi.baseUrl, 'http://127.0.0.1:8765/api');
   assert.equal(local.window.AqerApi.mediaUrl('/api/property-media/7?variant=card'),
     'http://127.0.0.1:8765/api/property-media/7?variant=card');
-  const shipped = environment({ base: null });
-  assert.equal(shipped.window.AqerApi.baseUrl, 'https://aqer-api-982331876719.me-central1.run.app/api');
+  const shipped = environment({ base: null, hostname: 'approved.example.test' });
+  assert.equal(shipped.window.AqerApi.baseUrl, 'https://approved.example.test/api');
   for (const base of ['http://example.org/api','https://user:password@example.org/api',
     'https://example.org/api?token=secret','https://example.org/other','https://example.org/api#secret']) {
     assert.throws(() => environment({ base }), /Invalid Aqer API/);
@@ -141,6 +141,38 @@ test('public cache coalesces allowed responses, but malformed success is a retry
   await invalid.window.AqerLive.mount();
   assert.match(invalid.target.innerHTML,/أعد المحاولة/);
   assert.doesNotMatch(invalid.target.innerHTML,/لا توجد عقارات/);
+});
+
+test('comparison revalidates local property IDs before rendering and removes archived entries', async () => {
+  const stored = [
+    { id:'17', title:'archived fixture', photos:['https://excluded.test/old.jpg'] },
+    { id:'18', title:'current fixture', area:25 },
+  ];
+  const key = 'aqer.web.live-compare.1';
+  let unavailable = false;
+  const env = environment({fetch: async (raw, options) => {
+    const request = new URL(raw);
+    assert.equal(request.pathname,'/api/properties/visible');
+    assert.equal(options.credentials,'omit');
+    assert.deepEqual(request.searchParams.getAll('ids[]'), unavailable ? ['18'] : ['17','18']);
+    return unavailable ? json({},503) : json({data:{property_ids:[18]}},200,{'Cache-Control':'no-store'});
+  }});
+  const target = {dataset:{liveStored:'compare'},isConnected:true,innerHTML:''};
+  env.ui.view = () => 'compare';
+  env.document.querySelector = selector => selector === '[data-live-stored]' ? target : null;
+  env.context.localStorage.setItem(key,JSON.stringify(stored));
+  env.run('web-live.js');
+  assert.doesNotMatch(env.window.AqerLive.comparison(), /archived fixture|current fixture/);
+  await env.window.AqerLive.mount();
+  await flush();
+  assert.match(target.innerHTML,/current fixture/);
+  assert.doesNotMatch(target.innerHTML,/archived fixture|excluded\.test/);
+  assert.deepEqual(JSON.parse(env.context.localStorage.getItem(key)).map(row => row.id),['18']);
+  unavailable = true;
+  await env.window.AqerLive.mount();
+  await flush();
+  assert.doesNotMatch(target.innerHTML,/current fixture/);
+  assert.match(target.innerHTML,/تعذّر التحقق/);
 });
 
 test('public forbidden/not-found/rate-limit states remain distinct and escape server validation text', async () => {

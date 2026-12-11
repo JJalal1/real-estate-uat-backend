@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Models\VerificationChallenge;
 use App\Services\AccountErasureService;
 use App\Services\EmailVerificationSender;
+use App\Services\LegalDocuments;
 use App\Services\VerificationCodeService;
 use App\Services\WhatsAppVerificationSender;
 use Illuminate\Http\RedirectResponse;
@@ -17,11 +18,12 @@ use Illuminate\View\View;
 
 class AccountDeletionWebController extends Controller
 {
-    public function show(Request $request): View
+    public function show(Request $request, LegalDocuments $legal): View
     {
         return view('account-deletion', [
             'otpStarted' => (bool) $request->session()->get('account_deletion_started', false),
             'completed' => (bool) $request->session()->pull('account_deletion_completed', false),
+            'supportUrl' => collect($legal->index())->firstWhere('key', 'support')['url'] ?? null,
         ]);
     }
 
@@ -52,7 +54,7 @@ class AccountDeletionWebController extends Controller
                 $user,
                 VerificationChallenge::PURPOSE_ACCOUNT_DELETION,
                 $destination,
-                allowUatCode:$channel==='phone',
+                allowUatCode:false,
             );
             if ($channel==='email') {
                 $email->sendCode($destination,(string)$created['code']);
@@ -95,7 +97,7 @@ class AccountDeletionWebController extends Controller
             $destination,
             (string)$v['code'],
         );
-        $erasure->erase($user,$request);
+        $erasure->erase($user,$request,verifiedDestination:$destination);
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();

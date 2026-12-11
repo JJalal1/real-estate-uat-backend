@@ -16,7 +16,7 @@ class AqerBrandMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _brandSurface(context, SvgPicture.asset(
     'assets/brand/aqer-mark.svg', width: size, height: size,
-    fit: BoxFit.contain, semanticsLabel: 'عقار', matchTextDirection: false,
+    fit: BoxFit.contain, semanticsLabel: 'عقاري', matchTextDirection: false,
   ));
 }
 
@@ -27,7 +27,7 @@ class AqerBrandWordmark extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _brandSurface(context, SvgPicture.asset(
     'assets/brand/aqer-wordmark.svg', width: width, height: width * 1024 / 2760,
-    fit: BoxFit.contain, semanticsLabel: 'عقار Aqer', matchTextDirection: false,
+    fit: BoxFit.contain, semanticsLabel: 'عقاري Aqari', matchTextDirection: false,
   ));
 }
 

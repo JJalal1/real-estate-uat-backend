@@ -4,12 +4,18 @@ namespace Tests\Feature;
 
 use App\Models\AccountVerificationProfile;
 use App\Models\ListingEditorDraft;
+use App\Models\ListingMediaUpload;
 use App\Models\Property;
 use App\Models\User;
 use App\Models\VerificationChallenge;
 use App\Services\AccountErasureService;
 use App\Services\ApiTokenService;
+use App\Services\CloudAssetStorageService;
+use App\Services\CloudEventOutbox;
 use App\Services\ListingImageService;
+use App\Services\ListingMediaIntake;
+use App\Services\PrivacyRetention;
+use App\Services\PropertySemanticIndex;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -87,7 +93,7 @@ class AccountErasureLaunchTest extends TestCase
 
         $this->get('/account-deletion')
             ->assertOk()
-            ->assertSee('عقار | Aqer عقارات اليمن')
+            ->assertSee('عقاري | Aqari')
             ->assertSee('حذف الحساب والبيانات');
 
         $this->post('/account-deletion/start',['login'=>$user->phone])
@@ -212,6 +218,92 @@ class AccountErasureLaunchTest extends TestCase
             'code'=>'123456',
             'confirm_phrase'=>'حذف حسابي نهائيًا',
         ])->assertSessionHasErrors('code');
+    }
+
+    public function test_suspended_owner_can_confirm_from_public_web_with_a_verified_channel(): void
+    {
+        $user=$this->user(['account_status'=>User::STATUS_SUSPENDED]);
+        $this->post('/account-deletion/start',['login'=>$user->phone])->assertRedirect();
+        VerificationChallenge::where('user_id',$user->id)->latest('id')->firstOrFail()
+            ->forceFill(['code_hash'=>Hash::make('123456')])->save();
+
+        $this->post('/account-deletion/confirm', [
+            'code'=>'123456', 'confirm_phrase'=>'حذف حسابي نهائيًا',
+        ])->assertRedirect('/account-deletion');
+        $this->assertSame(User::STATUS_DELETED,$user->fresh()->account_status);
+    }
+
+    public function test_erasure_fences_pending_uploads_and_semantic_jobs_and_can_verify_a_restored_ledger(): void
+    {
+        $user=$this->user();
+        $property=$this->property($user);
+        $draft=$this->draft($user, ['editor-drafts/'.$user->id.'/checkpoint/unused.jpg']);
+        $upload=ListingMediaUpload::create([
+            'id'=>(string) Str::uuid(), 'draft_id'=>$draft->id, 'actor_id'=>$user->id,
+            'image_key'=>(string) Str::uuid(), 'sha256'=>str_repeat('a',64), 'size'=>10,
+            'mime'=>'image/jpeg', 'state'=>'received', 'expires_at'=>now()->addHour(),
+        ]);
+        $outbox=app(CloudEventOutbox::class);
+        $prepare=$outbox->record('media.prepare',$upload->id,['upload_id'=>$upload->id],immediate:false);
+        $revision=(string) Str::uuid();
+        DB::table('property_search_embeddings')->insert([
+            'property_id'=>$property->id,'revision'=>$revision,'model'=>'fixture','fingerprint'=>str_repeat('b',64),'updated_at'=>now(),
+        ]);
+        $index=$outbox->record(PropertySemanticIndex::REFRESH,$revision,
+            ['property_id'=>$property->id,'revision'=>$revision],immediate:false);
+        $this->get('/l/properties/'.$property->id)->assertOk()->assertHeader('Cache-Control','no-store, private');
+        $this->partialMock(CloudAssetStorageService::class)
+            ->shouldReceive('clearListingIntake')->once()->with($upload->stagingPath(),null);
+
+        app(AccountErasureService::class)->erase($user,Request::create('/api/account','DELETE'));
+        $this->get('/l/properties/'.$property->id)->assertNotFound();
+        $this->assertDatabaseMissing('property_search_embeddings',['property_id'=>$property->id]);
+        foreach ([$prepare,$index] as $id) {
+            $this->assertDatabaseHas('cloud_task_events',['id'=>$id,'state'=>'done','last_failure'=>'cancelled']);
+        }
+        $this->assertDatabaseHas('cloud_task_events',['kind'=>'media.cleanup','state'=>'pending']);
+        $this->assertDatabaseHas('listing_media_uploads',['id'=>$upload->id,'state'=>'cancelled']);
+        app(ListingMediaIntake::class)->prepare($upload->id);
+        app(ListingMediaIntake::class)->cleanup($upload->id);
+        $this->assertDatabaseMissing('listing_media_uploads',['id'=>$upload->id]);
+
+        $receipt=DB::table('account_erasure_receipts')->where('user_id',$user->id)->value('id');
+        $manifest=tempnam(sys_get_temp_dir(),'aqari-restore-');
+        try {
+            file_put_contents($manifest,json_encode([$receipt]));
+            $this->artisan('privacy:verify-restored-erasure',['receipt-file'=>$manifest])->assertSuccessful();
+            file_put_contents($manifest,json_encode([$receipt,(string) Str::uuid()]));
+            $this->artisan('privacy:verify-restored-erasure',['receipt-file'=>$manifest])->assertFailed();
+        } finally {
+            unlink($manifest);
+        }
+    }
+
+    public function test_document_hold_takes_priority_and_no_retention_period_is_inferred(): void
+    {
+        Storage::fake('local');
+        $user=$this->user();
+        $profile=AccountVerificationProfile::create([
+            'user_id'=>$user->id, 'type'=>AccountVerificationProfile::TYPE_OWNER,
+            'status'=>AccountVerificationProfile::STATUS_APPROVED, 'submitted_at'=>now(),
+        ]);
+        $path='account_verification/'.$user->id.'/held.jpg';
+        Storage::disk('local')->put($path,'synthetic');
+        $profile->documents()->create([
+            'kind'=>'identity_document','path'=>$path,'original_name'=>'fixture.jpg','mime_type'=>'image/jpeg','size_bytes'=>9,
+        ]);
+        $retention=app(PrivacyRetention::class);
+        $this->assertSame('awaiting_policy',$retention->disposition('R06',$user->id,now())['status']);
+        config(['privacy_retention.approval_reference'=>'fixture', 'privacy_retention.rules'=>'{"R06":{"days":7}}']);
+        $this->assertSame('eligible_for_review',$retention->disposition('R06',$user->id,now()->subDays(8))['status']);
+        DB::table('privacy_retention_holds')->insert([
+            'category'=>'R14','user_id'=>$user->id,'authority_reference'=>'fixture','placed_at'=>now(),
+        ]);
+        $this->assertSame('held',$retention->disposition('R06',$user->id,now()->subDays(8))['status']);
+        $receipt=app(AccountErasureService::class)->erase($user,Request::create('/api/account','DELETE'));
+        $this->assertTrue($receipt['verification_documents_held']);
+        Storage::disk('local')->assertExists($path);
+        $this->assertDatabaseHas('account_verification_profiles',['id'=>$profile->id]);
     }
 
     public function test_staff_account_cannot_use_consumer_erasure_path(): void

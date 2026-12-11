@@ -128,11 +128,18 @@ BEGIN
 END
 $$;
 
-DROP EVENT TRIGGER IF EXISTS enable_rls_on_public_table_create;
-CREATE EVENT TRIGGER enable_rls_on_public_table_create
-ON ddl_command_end
-WHEN TAG IN ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
-EXECUTE FUNCTION public.enable_rls_for_new_public_tables();
+DO $managed_platform$
+BEGIN
+    DROP EVENT TRIGGER IF EXISTS enable_rls_on_public_table_create;
+    CREATE EVENT TRIGGER enable_rls_on_public_table_create
+    ON ddl_command_end
+    WHEN TAG IN ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
+    EXECUTE FUNCTION public.enable_rls_for_new_public_tables();
+EXCEPTION WHEN insufficient_privilege THEN
+    -- The final migration and database preflight check RLS table by table.
+    RAISE NOTICE 'Managed PostgreSQL: verify RLS after each migration batch.';
+END
+$managed_platform$;
 SQL);
     }
 

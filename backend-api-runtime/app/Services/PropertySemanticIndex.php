@@ -74,14 +74,23 @@ class PropertySemanticIndex
         $row = DB::table('property_search_embeddings')->where('property_id', $propertyId)->where('revision', $revision);
         $entry = $row->first();
         if (! $entry || $entry->embedding !== null) return;
-        $listing = Property::query()->publiclyVisible()->find($propertyId, ['id', 'title', 'description']);
+        $listing = Property::query()->publiclyVisible()->find($propertyId, ['id', 'user_id', 'title', 'description']);
         $document = $listing ? $this->text($listing) : '';
         if ($document === '' || $entry->fingerprint !== $this->fingerprint($document)) {
             $this->queue($propertyId);
             return;
         }
 
-        $vector = $this->gemini->embed($document, false);
+        try {
+            $vector = $this->gemini->forSubjects([(int) $listing->user_id],
+                fn () => $this->gemini->embed($document, false));
+        } catch (\Illuminate\Http\Exceptions\HttpResponseException $error) {
+            if ($error->getResponse()->getStatusCode() !== 428 && $error->getResponse()->getData(true)['code'] !== 'ai_policy_unavailable') {
+                throw $error;
+            }
+            $row->delete();
+            return;
+        }
         DB::transaction(function () use ($row, $propertyId, $entry, $vector): void {
             if (! Property::withoutGlobalScopes()->lockForUpdate()->find($propertyId, ['id'])) return;
             $latest = Property::query()->publiclyVisible()->find($propertyId, ['id', 'title', 'description']);
@@ -98,6 +107,17 @@ class PropertySemanticIndex
         if (! config('ai_semantic.enabled')) return;
         $this->events->record(self::VISIBILITY, (string) Str::uuid(),
             ['user_id' => $userId, 'after_property_id' => $after], $due, immediate: false);
+    }
+
+    public function forgetOwner(int $userId): void
+    {
+        $this->events->cancelFor(self::VISIBILITY, 'user_id', [$userId]);
+        DB::table('properties')->where('user_id', $userId)->select('id')->chunkById(100, function ($rows): void {
+            $ids = $rows->pluck('id')->all();
+            DB::table('property_search_embeddings')->whereIn('property_id', $ids)->delete();
+            $this->events->cancelFor(self::REFRESH, 'property_id', $ids);
+            $this->events->cancelFor(self::VISIBILITY, 'property_id', $ids);
+        });
     }
 
     public function queueVisibility(int $id, CarbonInterface $due): void

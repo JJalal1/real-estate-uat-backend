@@ -37,8 +37,16 @@ class WebSessionContractTest extends TestCase
         config([
             'web_session.enabled' => true,
             'web_session.origins' => [self::ORIGIN],
+            'web_session.site_domain' => 'example.test',
             'background.reminders_via_scheduler' => true,
         ]);
+    }
+
+    public function test_cross_site_origins_cannot_mint_a_session_even_if_listed(): void
+    {
+        [, $bearer] = $this->account();
+        config(['web_session.site_domain'=>null]);
+        $this->bridge($bearer)->assertForbidden()->assertJsonPath('code','WEB_SESSION_ORIGIN_REJECTED');
     }
 
     public function test_disabled_candidate_preserves_bearer_authentication_and_issues_no_cookie(): void

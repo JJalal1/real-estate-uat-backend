@@ -76,7 +76,7 @@ self.addEventListener('push', event => {
     });
     if (!revision) return;
     const tag = 'aqer-push-' + notificationId;
-    await self.registration.showNotification('عقار اليمن', {
+    await self.registration.showNotification('عقاري', {
       body: 'لديك تحديث في حسابك.',
       tag, renotify: false, data: {id: notificationId, revision},
     });

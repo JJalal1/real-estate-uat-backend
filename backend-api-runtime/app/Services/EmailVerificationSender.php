@@ -25,7 +25,7 @@ class EmailVerificationSender
         $mailer = app()->environment('local', 'testing') ? 'array' : (string) config('mail.default');
         try {
             Mail::mailer($mailer)->raw("رمز التحقق الخاص بك: {$code}\nصالح لمدة 10 دقائق. لا تشاركه مع أي شخص.",
-                fn (Message $message) => $message->to($email)->subject('رمز الدخول إلى عقارات حولك'));
+                fn (Message $message) => $message->to($email)->subject('رمز الدخول إلى عقاري'));
         } catch (\Throwable) {
             // Do not include provider exceptions, destinations or plaintext OTPs in logs.
             throw new HttpException(503, 'تعذر إرسال رمز البريد. جرّب مجددًا أو استخدم واتساب.');

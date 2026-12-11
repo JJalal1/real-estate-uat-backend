@@ -142,12 +142,14 @@ class SmartSearchService
             if ($details !== null) $explicit = ['set' => $details, 'remove' => []];
         }
 
-        $providerContext = $efficient ? array_intersect_key($current, array_flip(self::FIELDS)) : $current;
+        $providerContext = array_intersect_key($current, array_flip(self::FIELDS));
         // Validate only the new turn with the provider. Coordinates, sponsor ID
         // and exact boundaries are inherited locally and never needed to parse it.
-        if ($efficient && isset($providerContext['search'])) {
+        if (isset($providerContext['search'])) {
             $providerContext['search'] = AiInputPrivacy::publicText($providerContext['search'], 120);
         }
+        $providerMessage = AiInputPrivacy::publicText($message, 5000);
+        if ($explicit === null && $providerMessage === '') $this->gemini->unavailable();
         try {
             $patch = $explicit ?? $this->gemini->forTask('search', fn () => $this->gemini->object(
                 'Interpret an Arabic Yemen real-estate search follow-up as a PATCH to current_filters. Return only set and remove. '
@@ -166,7 +168,7 @@ class SmartSearchService
                 .'Elevator availability uses has_section_elevator: true for present, false for explicitly absent. Never emit the retired has_elevator field. '
                 .'Never invent unavailable fields, listings, results or locations. If the request is unclear or outside property search, return empty set and remove. '
                 .'A reset is handled by the app button, not by dropping all filters. Schema names are the only supported filters.',
-                ['current_filters' => $providerContext, 'follow_up' => $message,
+                ['current_filters' => $providerContext, 'follow_up' => $providerMessage,
                     ...($efficient ? [] : ['property_schema' => app(DynamicPropertySchema::class)->definition()])], $schema,
             ));
         } catch (HttpResponseException $error) {

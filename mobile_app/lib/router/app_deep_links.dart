@@ -1,14 +1,36 @@
+import '../core/network/api_client.dart';
+
 const String appDeepLinkScheme = 'realestate';
 const String appDeepLinkHost = 'app';
 const String _configuredShareBaseUrl = String.fromEnvironment(
   'APP_SHARE_BASE_URL',
-  defaultValue: 'https://real-estate-uat-api-frankfurt.onrender.com',
 );
+const _trustedLegacyShareOrigins =
+    String.fromEnvironment('APP_LEGACY_SHARE_ORIGINS');
+
+Uri _shareBase() {
+  if (_configuredShareBaseUrl.isEmpty) {
+    return Uri.parse(ApiEnvironmentConfig.resolveBaseUrl());
+  }
+  final configured = Uri.parse(_configuredShareBaseUrl);
+  final loopback = ApiEnvironmentConfig.environment == 'local' &&
+      {'127.0.0.1', 'localhost', '10.0.2.2', '::1'}.contains(configured.host);
+  if (configured.host.isEmpty ||
+      configured.userInfo.isNotEmpty ||
+      configured.hasQuery ||
+      configured.hasFragment ||
+      (configured.scheme != 'https' &&
+          !(loopback && configured.scheme == 'http'))) {
+    throw StateError('APP_SHARE_BASE_URL must be an approved HTTPS origin.');
+  }
+  return configured;
+}
 
 Uri propertyPublicShareLink(int propertyId) {
   _requirePositive(propertyId, 'propertyId');
-  final base = Uri.parse(_configuredShareBaseUrl);
-  return base.replace(path: '/l/properties/$propertyId', query: null, fragment: null);
+  final base = _shareBase();
+  return base.replace(
+      path: '/l/properties/$propertyId', query: null, fragment: null);
 }
 
 Uri propertyAppDeepLink(int propertyId) {
@@ -59,21 +81,21 @@ Uri rentalContractAppDeepLink(int contractId) {
 /// Converts only links owned by this app into an internal GoRouter location.
 /// Unknown hosts/schemes are intentionally ignored instead of being rewritten.
 String? internalLocationForAppLink(Uri uri) {
-  final shareBase = Uri.tryParse(_configuredShareBaseUrl);
   // Only canonical, unambiguous origins and paths may become app routes.
   // Reject credentials, fragments, query-borne tokens and alternate ports.
   if (uri.userInfo.isNotEmpty || uri.hasFragment || uri.hasQuery) return null;
   final isCustomLink = uri.scheme == appDeepLinkScheme &&
       uri.host == appDeepLinkHost &&
       uri.port == 0;
-  final isPublicShareLink = shareBase != null &&
-      uri.scheme == 'https' &&
-      uri.scheme == shareBase.scheme &&
-      uri.host == shareBase.host &&
-      uri.port == shareBase.port &&
+  final isPublicShareLink = uri.scheme == 'https' &&
       uri.pathSegments.length == 3 &&
       uri.pathSegments[0] == 'l' &&
-      uri.pathSegments[1] == 'properties';
+      uri.pathSegments[1] == 'properties' &&
+      (uri.origin == _shareBase().origin ||
+          _trustedLegacyShareOrigins
+              .split(',')
+              .map((item) => item.trim())
+              .contains(uri.origin));
 
   if (isPublicShareLink) {
     final id = int.tryParse(uri.pathSegments[2]) ?? 0;
@@ -82,8 +104,12 @@ String? internalLocationForAppLink(Uri uri) {
   if (!isCustomLink) return null;
 
   final segments = uri.pathSegments;
-  if (segments.length == 1 && segments.single == 'agreements') return '/messages';
-  if (segments.length == 3 && segments[0] == 'broker' && segments[1] == 'deals') {
+  if (segments.length == 1 && segments.single == 'agreements') {
+    return '/messages';
+  }
+  if (segments.length == 3 &&
+      segments[0] == 'broker' &&
+      segments[1] == 'deals') {
     final id = int.tryParse(segments[2]) ?? 0;
     return id > 0 ? '/broker/deals/$id' : null;
   }

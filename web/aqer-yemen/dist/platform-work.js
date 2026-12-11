@@ -239,6 +239,7 @@
         + (key === 'admin-listing' ? surface('مراجعة الإعلان', '<div class="web-actions">' + button('start-review','ابدأ المراجعة','primary') + '</div>') : '')
         + (key === 'receivable' && id(result?.payment?.id ?? result?.latest_payment?.id) ? links(
           ['platform/payment-proof/' + id(result?.payment?.id ?? result?.latest_payment?.id),'متابعة إثبات السداد']) : '')
+        + (['agreement','rental','receivable'].includes(key) ? web.financialDisclosureLink?.() ?? '' : '')
         + links([parent,'ارجع إلى السجل']);
     },
     async action(ctx,op) {

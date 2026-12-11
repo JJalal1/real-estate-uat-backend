@@ -242,8 +242,23 @@ class ListingMediaIntake
             if (in_array($row->state,['issued','received','processing'],true)) return;
             $this->storage->clearListingIntake($row->stagingPath(),$row->session_uri);
             if ($row->state !== 'ready' && $row->original_path) $this->images->removeIfUnused($row->original_path,true);
-            $row->update(['session_uri'=>null]);
+            if (User::query()->whereKey($row->actor_id)->where('account_status', User::STATUS_DELETED)->exists()) {
+                $row->delete();
+            } else {
+                $row->update(['session_uri'=>null]);
+            }
         });
+    }
+
+    /** Fence unfinished writes before deleting the parent drafts. Preserve the cleanup pointer for retries. */
+    public function retireForAccount(User $user): void
+    {
+        $rows = ListingMediaUpload::query()->where('actor_id', $user->id)->lockForUpdate()->get();
+        $this->outbox->cancelFor('media.prepare', 'upload_id', $rows->modelKeys());
+        foreach ($rows as $row) {
+            $row->update(['state'=>'cancelled']);
+            $this->outbox->record('media.cleanup', $row->id.':account-erasure', ['upload_id'=>$row->id], immediate: false);
+        }
     }
 
     private function editable(User $actor, string $key): ListingEditorDraft

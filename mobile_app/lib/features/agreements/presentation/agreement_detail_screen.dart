@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/public_policy_links.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -237,6 +238,7 @@ class _AgreementDetailPageState extends ConsumerState<_AgreementDetailScreenForA
         ]),
         if (agreement.canAccept) ...[
           const SizedBox(height: 16),
+          const FinancialDisclosureLink(),
           EbrokerFilledButton.icon(
             onPressed: _busy || _loading || _error != null ? null : _accept,
             icon: const EbrokerIcon(Icons.verified_outlined),

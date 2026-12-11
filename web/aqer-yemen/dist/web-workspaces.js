@@ -155,7 +155,7 @@
     { id: 'staff-1', kind: 'support-team', title: 'تنسيق مراجعة البلاغات', messages: [{ body: 'نراجع البلاغات الواردة حسب الحالة والأولوية.', mine: false }] },
   ];
   const initialAlerts = [
-    { id: 'welcome', title: 'أهلًا بك في معاينة عقار اليمن', meta: 'الحساب', route: 'directory' },
+    { id: 'welcome', title: 'أهلًا بك في معاينة عقاري', meta: 'الحساب', route: 'directory' },
     { id: 'saved', title: 'تقدر ترجع للعقارات المحفوظة في المفضلة', meta: 'التصفح', route: 'saved' },
     { id: 'support', title: 'مركز المساعدة متاح من المتصفح', meta: 'الدعم', route: 'support' },
   ];

@@ -101,7 +101,7 @@ class RouteApi(FIXTURE.SyntheticApi):
         if path == "/ai/search":
             body = request.post_data_json
             record["body"] = body
-            assert "authorization" not in request.headers
+            assert request.headers.get("authorization") == "Bearer synthetic-browser-acceptance-only"
             assert body["filters"] == {}
             if self.smart == "error":
                 return reply({}, 503)

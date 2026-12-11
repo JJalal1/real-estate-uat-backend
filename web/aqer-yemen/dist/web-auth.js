@@ -107,7 +107,7 @@
     const claims = list => Array.isArray(list) ? [...new Set(list.filter(value => typeof value === 'string'))] : [];
     return {
       id: Number(user.id) || 0,
-      name: typeof user.name === 'string' && user.name.trim() ? user.name.trim() : 'حساب عقار اليمن',
+      name: typeof user.name === 'string' && user.name.trim() ? user.name.trim() : 'حساب عقاري',
       suspended: ['suspended','banned'].includes(user.account_status) || Boolean(user.temporary_account_suspension_id),
       owner: user.is_platform_owner === true,
       roles: claims(user.roles),
@@ -116,7 +116,7 @@
   }
 
   function accountCard() {
-    if (!signedIn()) return `<div class="web-actions">${web.anchor('login', 'تسجيل الدخول إلى عقار اليمن', 'primary account-entry')}
+    if (!signedIn()) return `<div class="web-actions">${web.anchor('login', 'تسجيل الدخول إلى عقاري', 'primary account-entry')}
       ${web.anchor('register', 'إنشاء حساب', 'secondary')}</div>`;
     return `<div class="auth-account-status"><span>حساب المشروع: <strong>${esc(session.user.name)}</strong></span>
       ${web.anchor('login','إدارة جلسة الدخول','secondary')}</div>`;
@@ -126,7 +126,7 @@
     if (signedIn()) {
       return web.page(`<section class="web-surface auth-card">
         <h2>مرحبًا، ${esc(session.user.name)}</h2>
-        <p>أنت مسجّل الدخول إلى حساب عقار اليمن.</p>
+        <p>أنت مسجّل الدخول إلى حساب عقاري.</p>
         ${session.user.suspended ? web.notice('على الحساب قيد مؤقت صادر من الخادم.') : ''}
         <p class="web-meta">${session.csrf ? 'يمكن استعادة جلسة هذا المتصفح حتى انتهاء صلاحيتها.' : 'جلسة الدخول تستمر أثناء فتح الصفحة. بعد إغلاقها أو إعادة تحميلها، سجّل الدخول مجددًا للوصول إلى مسوداتك المحفوظة في الحساب.'}</p>
         <div class="web-actions">${window.AqerAdmin?.entry() ?? ''}${web.anchor('account','افتح حسابي','secondary')}
@@ -142,7 +142,7 @@
     if (cookieEnabled && pendingLogout()) return web.page(`<section class="web-surface auth-card"><h2>تأكيد تسجيل الخروج</h2>
       <p>أُخفيت بيانات الحساب. أكّد إنهاء جلسة هذا المتصفح على الخادم عند عودة الاتصال.</p>${feedback}
       <button type="button" class="secondary" data-web-action="auth-finish-logout"${disabled}>أكمل تسجيل الخروج</button></section>`);
-    const heading = registering ? '<h2>أنشئ حسابك في عقار اليمن</h2><p class="web-meta">يُتحقّق من البريد أو رقم واتساب برمز لمرة واحدة.</p>'
+    const heading = registering ? '<h2>أنشئ حسابك في عقاري</h2><p class="web-meta">يُتحقّق من البريد أو رقم واتساب برمز لمرة واحدة.</p>'
       : '<h2>الدخول بحساب المشروع</h2><p class="web-meta">استخدم رقم واتساب أو البريد المرتبط بحسابك.</p>';
     const other = '<div class="web-actions">' + (registering ? web.anchor('login','عندي حساب','web-link')
       : web.anchor('register','إنشاء حساب','web-link') + web.anchor('recover-account','استعادة الحساب','web-link')) + '</div>';
@@ -311,6 +311,9 @@
       if (snapshot && snapshot === session && error.code === 'ugc_policy_acceptance_required') {
         window.AqerUgc?.prompt(error.policy,captured);
       }
+      if (snapshot && snapshot === session && error.code === 'ai_consent_required') {
+        void window.AqerAiPrivacy?.openPreferences(captured,error.consentPurpose);
+      }
       throw error;
     }
   }
@@ -427,7 +430,7 @@
     if (restriction) return restriction;
     const moderation = window.AqerApi.moderationMessage(error);
     if (moderation) return moderation;
-    if (error.code === 'ACCOUNT_SUSPENDED' || error.code === 'ACCOUNT_BANNED') return 'الحساب موقوف لدى خادم عقار اليمن.';
+    if (error.code === 'ACCOUNT_SUSPENDED' || error.code === 'ACCOUNT_BANNED') return 'الحساب موقوف لدى خادم عقاري.';
     if (error.status === 429) return window.AqerApi.retryMessage(error);
     if (phase === 'restore') return 'تعذّر التحقق من جلسة هذا المتصفح. أعد المحاولة عند عودة الاتصال.';
     if (phase === 'verify' && (error.status === 422 || error.status === 400)) return 'الرمز غير صحيح أو انتهت صلاحيته. جرّب مرة أخرى أو اطلب رمزًا جديدًا.';
@@ -603,7 +606,7 @@
   function recoverView() {
     const disabled = busy ? ' disabled' : '';
     return web.page(`<section class="web-surface auth-card">
-      <h2>استعادة حساب عقار اليمن</h2>
+      <h2>استعادة حساب عقاري</h2>
       <p role="status" class="web-status">${esc(recoveryMessage)}</p>
       ${recovery ? `<form class="form-stack" data-web-form="auth-recover-finish">
         <label>رمز الاستعادة<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required${disabled}></label>

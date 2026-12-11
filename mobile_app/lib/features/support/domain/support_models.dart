@@ -113,6 +113,7 @@ class SupportMessageItem {
     this.createdAt,
     this.clientKey,
     this.actionPath,
+    this.aiReceipt,
     this.attachments = const [],
   });
 
@@ -124,6 +125,7 @@ class SupportMessageItem {
   final String body;
   final String? clientKey;
   final String? actionPath;
+  final String? aiReceipt;
   final List<SupportAttachment> attachments;
   final DateTime? createdAt;
 
@@ -137,6 +139,7 @@ class SupportMessageItem {
       body: json['body']?.toString() ?? '',
       clientKey: _nullable(json['client_key']),
       actionPath: _nullable(json['action_path']),
+      aiReceipt: _nullable(json['ai_receipt']),
       attachments: (json['attachments'] as List? ?? const [])
           .whereType<Map<String, dynamic>>().map(SupportAttachment.fromJson).toList(growable: false),
       createdAt: _date(json['created_at']),

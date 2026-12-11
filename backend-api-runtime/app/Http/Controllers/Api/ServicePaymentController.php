@@ -25,6 +25,7 @@ class ServicePaymentController extends Controller
 
     public function catalog(): JsonResponse
     {
+        if (!config('digital_services.checkout_enabled')) return response()->json(['data'=>[]]);
         $rows=ServiceOffering::query()->where('is_active',true)->where('price_amount','>',0)->orderBy('sort_order')->orderBy('id')->get();
         return response()->json(['data'=>$rows->map(fn(ServiceOffering $offer)=>$this->offeringData($offer))->values()]);
     }
@@ -61,6 +62,7 @@ class ServicePaymentController extends Controller
 
     public function createOrder(Request $request): JsonResponse
     {
+        $this->requireDigitalCheckout();
         /** @var User $user */ $user=$request->user();
         $data=$request->validate(['offering_id'=>['required','integer'],'target_id'=>['nullable','integer','min:1']]);
         $offering=ServiceOffering::query()->whereKey($data['offering_id'])->where('is_active',true)->firstOrFail();
@@ -159,6 +161,7 @@ class ServicePaymentController extends Controller
 
     public function settle(Request $request, ServiceOrder $order): JsonResponse
     {
+        $this->requireDigitalCheckout();
         /** @var User $actor */ $actor=$request->user();
         $data=$request->validate([
             'provider'=>['required','in:manual_admin,bank_transfer,external_gateway'],
@@ -215,6 +218,16 @@ class ServicePaymentController extends Controller
         $property=Property::query()->whereKey($targetId)->where('user_id',$user->id)->where('status','published')->where('review_status','approved')->first();
         abort_unless($property,404);
         return [$property->id,$property->title];
+    }
+
+    private function requireDigitalCheckout(): void
+    {
+        if (config('digital_services.checkout_enabled')) return;
+
+        throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+            'code'=>'digital_checkout_disabled',
+            'message'=>'شراء الخدمات الرقمية غير متاح حاليًا.',
+        ], 409)->header('Cache-Control', 'no-store'));
     }
 
     private function newReference(): string

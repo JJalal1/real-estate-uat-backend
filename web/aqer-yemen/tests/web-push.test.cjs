@@ -69,7 +69,7 @@ test('Web Push keeps only an account-bound receipt, ignores replays, and opens t
   await worker.push('17','45',hash);
   assert.equal(worker.shown.length,1);
   const notice=worker.shown[0];
-  assert.equal(notice.title,'عقار اليمن');
+  assert.equal(notice.title,'عقاري');
   assert.equal(JSON.stringify(notice).includes('sentinel'),false);
   await worker.dispatch('notificationclick',{notification:notice});
   assert.deepEqual(worker.opened,['https://aqer.example.test/app/#platform/push-notice/17']);

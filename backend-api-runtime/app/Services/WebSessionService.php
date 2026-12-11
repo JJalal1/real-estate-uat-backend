@@ -54,6 +54,21 @@ final class WebSessionService
         if ($origin === null || !in_array($origin, $this->origins(), true)) {
             $this->reject(403, 'WEB_SESSION_ORIGIN_REJECTED', 'The browser origin is not allowed.');
         }
+        $sourceHost = (string) parse_url($origin, PHP_URL_HOST);
+        $apiHost = strtolower($request->getHost());
+        if ($request->header('Sec-Fetch-Site') === 'cross-site' || ! $this->firstParty($sourceHost, $apiHost)) {
+            $this->reject(403, 'WEB_SESSION_ORIGIN_REJECTED', 'The browser origin is not allowed.');
+        }
+    }
+
+    private function firstParty(string $source, string $apiHost): bool
+    {
+        if ($source === $apiHost) return true;
+        $domain = strtolower(trim((string) config('web_session.site_domain')));
+        if (!preg_match('/\A[a-z0-9-]+(?:\.[a-z0-9-]+)+\z/', $domain)) return false;
+        $belongs = static fn (string $host): bool => $host === $domain || str_ends_with($host, '.'.$domain);
+
+        return $belongs($source) && $belongs($apiHost);
     }
 
     public function credential(Request $request): string

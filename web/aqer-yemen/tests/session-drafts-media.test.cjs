@@ -12,7 +12,8 @@ const photo = '22222222-2222-4222-8222-222222222222';
 const secondPhoto = '33333333-3333-4333-8333-333333333333';
 function env(fetch = async()=>{throw Error('Unexpected network');}) {
   const storageWrites=[], views=new Map();
-  const window={AQER_API_BASE:'http://127.0.0.1:8765/api',location:{hostname:'127.0.0.1'},addEventListener(){},
+  const window={AQER_API_BASE:'http://127.0.0.1:8765/api',AQER_LEGACY_MEDIA_ORIGINS:['https://synthetic.supabase.co'],
+    location:{hostname:'127.0.0.1'},addEventListener(){},
     aqUI:{view:()=> 'login',refresh(){},authNavigation(){},esc:value=>String(value??'')},
     AqerWeb:{page:value=>value,anchor:()=>'',notice:value=>value},
     AqerPlatform:{register:(key,value)=>views.set(key,value),esc:value=>String(value??'')},
@@ -318,6 +319,7 @@ test('private card sources require exact API origin and do not pass credentials 
   assert.equal(media.source('http://127.0.0.1:8765/api/property-media/7?variant=card&v=v2-wm-bf7611483e0689ad9ccd7').path,'/property-media/7?variant=card&v=v2-wm-bf7611483e0689ad9ccd7');
   assert.equal(media.source('https://foreign.example/api/property-media/7'),null);
   assert.equal(media.source('https://synthetic.supabase.co/public.jpg').url,'https://synthetic.supabase.co/public.jpg');
+  assert.equal(media.source('https://unknown.supabase.co/public.jpg'),null);
   assert.equal(media.source('https://images.example/public.jpg'),null);
   assert.match(media.markup('http://127.0.0.1:8765/api/property-media/7?variant=card'),/data-account-photo=/);
   assert.doesNotMatch(media.markup('http://127.0.0.1:8765/api/property-media/7?variant=card'),/ src=/);

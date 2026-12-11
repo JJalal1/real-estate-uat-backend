@@ -25,6 +25,15 @@ final class UgcPolicy
             'rules_url' => trim((string) config('ugc_policy.rules_url')),
         ];
         $effective = DateTimeImmutable::createFromFormat(DATE_ATOM, $policy['effective_at']);
+        if (config('legal_documents.use_for_ugc')) {
+            $library = app(LegalDocuments::class);
+            $terms = $library->matchesUgc('terms', $policy, $this->approvalReference());
+            $rules = $library->matchesUgc('ugc', $policy, $this->approvalReference());
+            $policy['terms_url'] = $terms['url'] ?? '';
+            $policy['rules_url'] = $rules['url'] ?? '';
+            $policy['terms_sha256'] = $terms['sha256'] ?? null;
+            $policy['rules_sha256'] = $rules['sha256'] ?? null;
+        }
 
         if (!preg_match('/\A[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}\z/', $policy['version'])
             || !$effective || $effective->format(DATE_ATOM) !== $policy['effective_at'] || $effective > now()

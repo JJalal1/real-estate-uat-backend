@@ -2,6 +2,7 @@
 
 use App\Models\Property;
 use App\Http\Controllers\AccountDeletionWebController;
+use App\Http\Controllers\LegalDocumentsController;
 use App\Services\AppleAppLinkAssociation;
 use Illuminate\Support\Facades\Route;
 
@@ -9,16 +10,16 @@ Route::get('/', function () {
     return view('welcome');
 });
 
-Route::get('/l/properties/{property}', function (Property $property) {
-    abort_unless(
-        $property->status === 'published' &&
-        $property->availability_status === 'available',
-        404,
-    );
+Route::get('/legal', [LegalDocumentsController::class, 'index']);
+Route::get('/legal/{key}/{version}', [LegalDocumentsController::class, 'show'])
+    ->where(['key' => '[a-z-]+', 'version' => '[A-Za-z0-9][A-Za-z0-9._-]{0,79}']);
+
+Route::get('/l/properties/{property}', function (string $property) {
+    $listing = Property::query()->publiclyVisible()->findOrFail($property);
 
     return response()
-        ->view('property-link', ['property' => $property])
-        ->header('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+        ->view('property-link', ['property' => $listing])
+        ->header('Cache-Control', 'no-store');
 })->whereNumber('property');
 
 Route::get('/.well-known/assetlinks.json', function () {
@@ -37,7 +38,8 @@ Route::get('/.well-known/apple-app-site-association', function (AppleAppLinkAsso
 });
 
 
-Route::get('/account-deletion', [AccountDeletionWebController::class, 'show'])->name('account-deletion.show');
+Route::get('/account-deletion', [AccountDeletionWebController::class, 'show'])
+    ->middleware('cache.headers:private;no_store')->name('account-deletion.show');
 Route::post('/account-deletion/start', [AccountDeletionWebController::class, 'start'])
     ->middleware('throttle:5,60')
     ->name('account-deletion.start');

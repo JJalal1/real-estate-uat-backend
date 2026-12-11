@@ -16,7 +16,7 @@ class CloudEventController
 {
     public function receive(Request $request, CloudTaskTransport $transport, CloudEventOutbox $outbox)
     {
-        abort_unless(config('cloud_events.receive') && strlen((string)config('cloud_events.signing_key'))>=32,404);
+        abort_unless(config('cloud_events.worker_only') && config('cloud_events.receive') && $transport->hasSigningKey(),404);
         $input=$request->validate(['id'=>['required','uuid'],'delivery'=>['required','integer','min:1']]);
         $signature=$transport->signature($input['id'],(int)$input['delivery']);
         abort_unless(hash_equals($signature,(string)$request->header('X-Aqer-Event-Signature')),403);

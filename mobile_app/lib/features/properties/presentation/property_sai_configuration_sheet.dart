@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/public_policy_links.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_components.dart';
@@ -171,6 +172,7 @@ class _SaiConfigurationBodyState extends State<_SaiConfigurationBody> {
                   onPressed: _busy ? null : () => _save(null),
                   expand: true,
                 ),
+              const FinancialDisclosureLink(),
               const SizedBox(height: AppSpacing.s8),
               AppButton(
                 label: 'العودة بدون إرسال',

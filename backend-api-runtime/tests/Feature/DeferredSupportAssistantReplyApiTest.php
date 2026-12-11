@@ -14,10 +14,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Tests\Concerns\SyntheticGeminiAccess;
 use Tests\TestCase;
 
 class DeferredSupportAssistantReplyApiTest extends TestCase
 {
+    use SyntheticGeminiAccess;
     use RefreshDatabase;
 
     public function test_message_is_persisted_without_waiting_for_the_provider_and_can_resume_after_reopening(): void

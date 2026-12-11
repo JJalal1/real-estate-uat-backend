@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:dio/dio.dart';
 import '../network/api_client.dart';
+import '../../features/account/data/auth_repository.dart';
+import '../local/stage6_secure_session_store.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class VoiceEvent {
@@ -46,6 +48,7 @@ class SystemVoiceInput implements VoiceInput {
 
 class _NativeVoiceRecording implements RetryableVoiceRecording {
   _NativeVoiceRecording(this._transcribe, this._liveDictation);
+  final int _sessionEpoch = Stage6SecureSessionStore.instance.sessionEpoch;
   final VoiceTranscriber? _transcribe;
   final bool _liveDictation;
   bool _dictating = false;
@@ -105,7 +108,9 @@ class _NativeVoiceRecording implements RetryableVoiceRecording {
     _events.add(const VoiceEvent('processing'));
     VoiceEvent outcome;
     try {
-      if (_transcribe == null) throw StateError('Transcription not configured');
+      if (_transcribe == null || _sessionEpoch != Stage6SecureSessionStore.instance.sessionEpoch) {
+        throw StateError('Transcription unavailable for this session');
+      }
       final text = (await _transcribe(path, _cancelToken)).trim();
       outcome = text.isEmpty ? const VoiceEvent('error', code: 'SPEECH_NO_MATCH') : VoiceEvent('final', text: text);
     } on DioException catch (error) {
@@ -165,11 +170,19 @@ class _NativeVoiceRecording implements RetryableVoiceRecording {
 
 final voiceInputProvider = Provider<VoiceInput>((ref) {
   final dio = ref.watch(dioProvider);
+  final auth = ref.watch(authRepositoryProvider);
   return SystemVoiceInput(liveDictation: true, transcribe: (path, token) async {
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    final authorization = await auth.optionalAuthOptions();
     final audio = await MultipartFile.fromFile(path, filename: 'speech.m4a');
+    if (epoch != Stage6SecureSessionStore.instance.sessionEpoch || token.isCancelled) {
+      throw StateError('ACCOUNT_CHANGED');
+    }
     final response = await dio.post<Map<String, dynamic>>('/ai/transcribe',
       data: FormData.fromMap({'audio': audio}), cancelToken: token,
-      options: Options(sendTimeout: const Duration(seconds: 90), receiveTimeout: const Duration(seconds: 90)));
+      options: (authorization ?? Options()).copyWith(
+        sendTimeout: const Duration(seconds: 90), receiveTimeout: const Duration(seconds: 90),
+      ));
     final data = response.data?['data'];
     if (data is! Map || data['transcript'] is! String || data['complete'] != true) throw StateError('Incomplete transcription');
     return data['transcript'] as String;

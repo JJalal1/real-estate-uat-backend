@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f7fa">
   <meta name="description" content="تصفّح عقارات اليمن للبيع والإيجار، استكشف الخريطة والمشاريع العقارية، وقارن العقارات واحفظ المفضلة.">
-  <title>عقار اليمن</title>
+  <title>عقاري</title>
   <link rel="icon" href="assets/aqer-mark.svg" type="image/svg+xml">
   <link rel="preload" href="assets/Cairo-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
@@ -30,6 +30,7 @@
   <script defer src="web-live.js"></script>
   <script defer src="web-auth.js"></script>
   <script defer src="web-ugc-policy.js"></script>
+  <script defer src="web-ai-privacy.js"></script>
   <script defer src="web-platform.js"></script>
   <script defer src="web-push.js"></script>
   <script defer src="platform-account.js"></script>
@@ -54,9 +55,9 @@
 <body>
 <a class="skip" href="#main">تخطَّ إلى المحتوى</a>
 <header class="desktop-header">
-  <div class="desktop-top"><div class="shell"><span>عقارات للبيع والإيجار في اليمن</span><nav aria-label="روابط المساعدة"><a href="#guides" data-view="guides">الدليل العقاري</a><a href="#support" data-view="support">الدعم</a><a href="#about" data-view="about">عن عقار اليمن</a></nav></div></div>
+  <div class="desktop-top"><div class="shell"><span>عقارات للبيع والإيجار في اليمن</span><nav aria-label="روابط المساعدة"><a href="#guides" data-view="guides">الدليل العقاري</a><a href="#support" data-view="support">الدعم</a><a href="#about" data-view="about">عن عقاري</a></nav></div></div>
   <div class="shell desktop-bar">
-    <a class="desktop-brand" href="#home" data-view="home"><img src="assets/aqer-mark.svg" alt="" width="46" height="46"><span>عقار اليمن</span></a>
+    <a class="desktop-brand" href="#home" data-view="home"><img src="assets/aqer-mark.svg" alt="" width="46" height="46"><span>عقاري</span></a>
     <nav class="desktop-navigation" aria-label="التنقل على الكمبيوتر">
       <a href="#home" data-view="home">الرئيسية</a>
       <details class="site-menu"><summary>العقارات</summary><div>
@@ -75,9 +76,9 @@
 </header>
 <header class="home-bar" id="home-bar">
   <div class="shell home-bar-inner">
-    <a class="home-brand" href="#home" data-view="home" aria-label="عقار اليمن، الرئيسية"><img src="assets/aqer-mark.svg" alt="" width="32" height="32"></a>
+    <a class="home-brand" href="#home" data-view="home" aria-label="عقاري، الرئيسية"><img src="assets/aqer-mark.svg" alt="" width="32" height="32"></a>
     <button class="location-button flat" id="region-top" aria-label="تغيير المنطقة"><i data-art="location" data-size="17"></i><span id="header-city">صنعاء</span></button>
-    <h1>عقار اليمن</h1>
+    <h1>عقاري</h1>
     <button id="notifications" class="square flat" aria-label="الإشعارات"><i data-art="notification" data-size="21"></i></button>
     <button class="square flat" type="button" data-site-menu aria-controls="site-navigation" aria-label="فتح القائمة"><i data-icon="menu" data-size="22"></i></button>
   </div>
@@ -122,7 +123,7 @@
       </div>
     </div>
     <section class="home-latest" aria-labelledby="home-latest-title">
-      <div class="home-section-head"><div><h2 id="home-latest-title">أحدث الإعلانات المنشورة</h2><p>إعلانات عقار اليمن حسب اختيارك</p></div><a class="web-link" href="#server-catalog" data-view="server-catalog">عرض الكل</a></div>
+      <div class="home-section-head"><div><h2 id="home-latest-title">أحدث الإعلانات المنشورة</h2><p>إعلانات عقاري حسب اختيارك</p></div><a class="web-link" href="#server-catalog" data-view="server-catalog">عرض الكل</a></div>
       <div id="home-uat-feed" aria-live="polite"><div class="web-cards home-feed-placeholders" aria-hidden="true"><div></div><div></div><div></div></div></div>
     </section>
     <div id="home-feed"></div>
@@ -132,10 +133,10 @@
 </main>
 <footer class="web-footer">
   <div class="shell footer-layout">
-    <div class="footer-brand"><a href="#home" data-view="home"><img src="assets/aqer-mark.svg" alt="" width="43" height="43">عقار اليمن</a><p>تصفّح العقارات والمشاريع والدلالين حسب المحافظة.</p></div>
+    <div class="footer-brand"><a href="#home" data-view="home"><img src="assets/aqer-mark.svg" alt="" width="43" height="43">عقاري</a><p>تصفّح العقارات والمشاريع والدلالين حسب المحافظة.</p></div>
     <section><h2>العقارات</h2><a href="#server-catalog" data-view="server-catalog">الإعلانات المنشورة</a><a href="#search" data-view="search">البحث عن عقار</a><a href="#cities" data-view="cities">المحافظات</a><a href="#map" data-open-map>الخريطة</a><a href="#projects" data-view="projects">المشاريع</a></section>
     <section><h2>الخدمات</h2><a href="#brokers" data-view="brokers">دليل الدلالين</a><a href="#services" data-view="services">الخدمات</a><a href="#guides" data-view="guides">الدليل العقاري</a><a href="#account-drafts" data-view="account-drafts">مسودات الحساب</a></section>
-    <section><h2>عقار اليمن</h2><a href="#login" data-view="login">تسجيل الدخول</a><a href="#about" data-view="about">عن الموقع</a><a href="#faq" data-view="faq">الأسئلة الشائعة</a><a href="#contact" data-view="contact">تواصل معنا</a><a href="#privacy" data-view="privacy">الخصوصية والبيانات</a><a href="#directory" data-view="directory">كل صفحات الموقع</a></section>
+    <section><h2>عقاري</h2><a href="#login" data-view="login">تسجيل الدخول</a><a href="#about" data-view="about">عن الموقع</a><a href="#faq" data-view="faq">الأسئلة الشائعة</a><a href="#contact" data-view="contact">تواصل معنا</a><a href="#privacy" data-view="privacy">الخصوصية والبيانات</a><a href="#directory" data-view="directory">كل صفحات الموقع</a></section>
   </div>
 </footer>
 <div class="overlay-frame shell" id="floating-layer">

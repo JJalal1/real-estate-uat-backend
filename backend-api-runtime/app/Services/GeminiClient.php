@@ -18,6 +18,18 @@ class GeminiClient
 
     private string $probeFailure = 'not_attempted';
     private string $task = 'general';
+    private ?array $dataSubjects = null;
+
+    public function forSubjects(array $userIds, Closure $work): mixed
+    {
+        $previous = $this->dataSubjects;
+        $this->dataSubjects = $userIds;
+        try {
+            return $work();
+        } finally {
+            $this->dataSubjects = $previous;
+        }
+    }
 
     // Keep the existing provider interface used by listing and support clients.
     public function forTask(string $task, Closure $generate): mixed
@@ -116,6 +128,15 @@ class GeminiClient
         $started = null;
         $usage = [];
         $first = null;
+        $purposes = match ($this->task) {
+            'search' => ['search_text'],
+            'listing_extract', 'listing_description' => ['listing_text'],
+            'property_question' => ['property_question'],
+            'transcribe' => ['voice'],
+            'support' => $attachments === [] ? ['support_text'] : ['support_text', 'support_image'],
+            'listing_photo', 'duplicate_photo' => ['duplicate_image'],
+            default => [],
+        };
         try {
             if ($efficient && $this->task === 'search') {
                 $fingerprint = hash_hmac('sha256', $model."
@@ -128,6 +149,7 @@ class GeminiClient
                 }
             }
             for ($attempt = 0; $attempt < 2; $attempt++) {
+                app(AiProviderAccess::class)->authorizeTransfer($purposes, $this->dataSubjects);
                 // Charge every outbound attempt, including the one retry, to
                 // the persistent UTC budget. No request lock spans network I/O.
                 if (! $this->reserveRequest()) {
@@ -179,6 +201,7 @@ class GeminiClient
             $value = json_decode($text, true, 16, JSON_THROW_ON_ERROR);
             if (! is_array($value) || ($value !== [] && array_is_list($value))) $this->unavailable();
             $this->probeFailure = 'none';
+            request()->attributes->set('aqari_ai_answer_generated', true);
             return $value;
         } catch (HttpResponseException $error) {
             throw $error;
@@ -253,6 +276,7 @@ class GeminiClient
             || AiInputPrivacy::containsSecrets($text)) {
             $this->unavailable();
         }
+        app(AiProviderAccess::class)->authorizeTransfer([$query ? 'search_text' : 'listing_index'], $this->dataSubjects);
         if (! $this->reserveRequest()) $this->unavailable(429, 60);
         $prefix = $query ? "task: search result | query: " : "title: Yemeni real estate listing | text: ";
         $start = hrtime(true);

@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
+use Tests\Concerns\SyntheticGeminiAccess;
 use Tests\TestCase;
 
 class UatListingAiProbeTest extends TestCase
 {
+    use SyntheticGeminiAccess;
     use RefreshDatabase;
 
     protected function setUp(): void

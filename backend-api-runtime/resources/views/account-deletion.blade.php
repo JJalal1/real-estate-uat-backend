@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>حذف حساب عقار | Aqer</title>
+  <title>حذف حساب عقاري | Aqari</title>
   <style>
     body{font-family:system-ui,-apple-system,sans-serif;background:#f4f7f8;color:#172b3a;margin:0}
     main{max-width:680px;margin:0 auto;padding:32px 18px 60px}
@@ -17,10 +17,11 @@
 <body>
 <main>
   <div class="card">
-    <div class="brand">عقار | Aqer عقارات اليمن</div>
+    <div class="brand">عقاري | Aqari</div>
     <h1>حذف الحساب والبيانات</h1>
-    <p class="note">يمكنك حذف حساب عقار من داخل التطبيق أو من هذه الصفحة إذا لم يعد التطبيق مثبتًا لديك.</p>
-    <p class="note">عند الحذف نلغي الوصول ونمسح بيانات الهوية ووثائق التحقق ونؤرشف الإعلانات. قد نحتفظ بالسجلات المالية والعقود وسجل التدقيق والرسائل المشتركة بالقدر اللازم لحماية حقوق الأطراف والالتزامات النظامية، تحت هوية محذوفة.</p>
+    <p class="note">يمكنك حذف حسابك في عقاري من داخل التطبيق أو من هذه الصفحة.</p>
+    <p class="note">عند الحذف نلغي الوصول ونمسح بيانات الهوية ونؤرشف الإعلانات. قد نحتفظ بوثائق عليها حجز حفظ وبالسجلات المالية والعقود وسجل التدقيق والرسائل المشتركة لحماية حقوق الأطراف والالتزامات النظامية.</p>
+    <p><a href="{{ url('/legal') }}">السياسات المعتمدة ووسائل التواصل</a></p>
   </div>
 
   @if($completed)
@@ -37,6 +38,13 @@
         <button type="submit">إرسال رمز التحقق</button>
       </form>
     </div>
+
+    @if($supportUrl)
+    <div class="card">
+      <p>إذا فقدت وسيلة التحقق المسجّلة، اطلب مساعدة الفريق المختص بإثبات ملكية الحساب.</p>
+      <a href="{{ $supportUrl }}">وسائل التواصل المعتمدة</a>
+    </div>
+    @endif
 
     @if($otpStarted)
     <div class="card">

@@ -3,9 +3,9 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>{{ $property->title }} | عقار</title>
+    <title>{{ $property->title }} | عقاري</title>
     <meta name="description" content="{{ mb_strimwidth(strip_tags((string) $property->description), 0, 150, '…', 'UTF-8') }}">
-    <meta property="og:title" content="{{ $property->title }} | عقار">
+    <meta property="og:title" content="{{ $property->title }} | عقاري">
     <meta property="og:description" content="{{ mb_strimwidth(strip_tags((string) $property->description), 0, 150, '…', 'UTF-8') }}">
     <meta property="og:type" content="website">
     <meta property="og:url" content="{{ url('/l/properties/'.$property->id) }}">
@@ -20,12 +20,12 @@
 <body>
 <main>
     <div class="card">
-        <div class="brand">عقار | Aqer عقارات اليمن</div>
+        <div class="brand">عقاري | Aqari</div>
         <h1>{{ $property->title }}</h1>
         <p class="muted">{{ $property->address }}</p>
         <p>{{ mb_strimwidth(strip_tags((string) $property->description), 0, 260, '…', 'UTF-8') }}</p>
         <p><strong>{{ number_format((float) $property->price) }} {{ $property->currency }}</strong></p>
-        <a class="button" href="realestate://app/properties/{{ $property->id }}">فتح في تطبيق عقار</a>
+        <a class="button" href="realestate://app/properties/{{ $property->id }}">فتح في تطبيق عقاري</a>
     </div>
 </main>
 </body>

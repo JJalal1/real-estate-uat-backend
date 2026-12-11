@@ -8,10 +8,12 @@ use App\Services\SavedPropertySearchService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Tests\Concerns\SyntheticGeminiAccess;
 use Tests\TestCase;
 
 class Wave01SharedFiltersTest extends TestCase
 {
+    use SyntheticGeminiAccess;
     use RefreshDatabase;
 
     private function listing(string $type, string $purpose = 'sale', array $changes = []): Property

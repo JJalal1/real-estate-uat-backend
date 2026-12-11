@@ -107,7 +107,7 @@
     return `<div class="admin-shell">
       <aside class="admin-sidebar" aria-label="التنقل الإداري">
         <a class="admin-brand" href="#${initial()}" data-view="${initial()}">
-          <img alt="" width="40" height="40" src="assets/aqer-mark.svg"><span><strong>عقار اليمن</strong><small>مساحة الإدارة</small></span>
+          <img alt="" width="40" height="40" src="assets/aqer-mark.svg"><span><strong>عقاري</strong><small>مساحة الإدارة</small></span>
         </a>
         <nav class="admin-nav" aria-label="أقسام الإدارة">${nav}</nav>
         <div class="admin-sidebar-foot">${web.anchor('home','واجهة الموقع','web-link')}</div>

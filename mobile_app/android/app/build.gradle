@@ -109,7 +109,7 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         testInstrumentationRunner = aqerReleaseUiTest ? 'com.example.real_estate_mobile.Phase1UiInstrumentation' : 'androidx.test.runner.AndroidJUnitRunner'
-        manifestPlaceholders["aqerAppLinkHost"] = project.findProperty("AQER_APP_LINK_HOST") ?: "real-estate-uat-api-frankfurt.onrender.com"
+        manifestPlaceholders["aqerAppLinkHost"] = project.findProperty("AQER_APP_LINK_HOST") ?: "aqari.invalid"
         manifestPlaceholders["aqerAppLinkAutoVerify"] = project.findProperty("AQER_APP_LINK_AUTO_VERIFY") ?: "false"
         buildConfigField "boolean", "AQER_PUSH_ENABLED", aqerPushEnabled.toString()
         buildConfigField "String", "AQER_FIREBASE_API_KEY", aqerBuildConfigString(aqerFirebaseApiKey)
@@ -138,7 +138,7 @@ android {
                 ndk { abiFilters.addAll(aqerRequestedReleaseTargets.collect { aqerFlutterReleaseAbis[it] }) }
             }
             applicationId aqerUatApplicationId
-            resValue 'string', 'aqer_app_name', project.findProperty('AQER_UAT_APP_NAME') ?: 'عقار UAT'
+            resValue 'string', 'aqer_app_name', project.findProperty('AQER_UAT_APP_NAME') ?: 'عقاري'
             buildConfigField 'boolean', 'AQER_PUSH_ENABLED', aqerUatClientEnabled.toString()
             buildConfigField 'String', 'AQER_FIREBASE_API_KEY', aqerBuildConfigString(aqerUatFirebase.getProperty('aqer.uat.firebase.apiKey', ''))
             buildConfigField 'String', 'AQER_FIREBASE_APP_ID', aqerBuildConfigString(aqerUatFirebase.getProperty('aqer.uat.firebase.appId', ''))
@@ -148,7 +148,7 @@ android {
         production {
             dimension 'environment'
             if (aqerProductionApplicationId) applicationId aqerProductionApplicationId
-            resValue 'string', 'aqer_app_name', 'عقار'
+            resValue 'string', 'aqer_app_name', 'عقاري'
         }
     }
 

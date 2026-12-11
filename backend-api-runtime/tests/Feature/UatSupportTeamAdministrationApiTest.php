@@ -73,6 +73,7 @@ class UatSupportTeamAdministrationApiTest extends TestCase
             'code' => 'test_account_service', 'name_ar' => 'خدمة حساب', 'name_en' => 'Account service',
             'target_type' => 'account', 'duration_days' => 7, 'price_amount' => 100, 'currency' => 'YER', 'is_active' => true,
         ]);
+        config(['digital_services.checkout_enabled'=>true]);
         $order = $this->withHeaders($formerHeaders)->postJson('/api/services/orders', ['offering_id' => $offer->id])
             ->assertCreated()->json('data.id');
 

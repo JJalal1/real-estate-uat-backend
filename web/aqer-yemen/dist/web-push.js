@@ -112,7 +112,7 @@
         analyticsModule ??= Promise.all([import(sdk+'firebase-app.js'),import(sdk+'firebase-analytics.js')]);
         const [apps,events] = await analyticsModule;
         if (!await events.isSupported() || !current(profile.session) || !safeTelemetryPage()) return;
-        const publicPage = {page_location:sanitizedPage(),page_referrer:'',page_title:'Aqer Yemen'};
+        const publicPage = {page_location:sanitizedPage(),page_referrer:'',page_title:'Aqari'};
         analytics ??= events.initializeAnalytics(firebaseApp(apps,config),{config:{
           ...publicPage,send_page_view:false,allow_google_signals:false,allow_ad_personalization_signals:false,
         }});

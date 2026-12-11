@@ -3,8 +3,8 @@
 
   // Deployment configuration only. Never place IAM or user credentials here.
   // A local test harness may set AQER_API_BASE before this script loads.
-  const fallback = 'https://aqer-api-982331876719.me-central1.run.app/api';
-  const requested = window.AQER_API_BASE ?? document.querySelector('meta[name="aqer-api-base"]')?.content ?? fallback;
+  const requested = window.AQER_API_BASE ?? document.querySelector('meta[name="aqer-api-base"]')?.content
+    ?? new URL('/api', window.location.origin).href;
   const endpoint = new URL(requested);
   const loopback = host => ['localhost', '127.0.0.1', '[::1]'].includes(host);
   const localHttp = endpoint.protocol === 'http:' && loopback(endpoint.hostname) && loopback(window.location.hostname);
@@ -13,6 +13,15 @@
     throw new Error('Invalid Aqer API configuration');
   }
   const baseUrl = endpoint.href.replace(/\/$/, '');
+  const legacyMediaOrigins = new Set((Array.isArray(window.AQER_LEGACY_MEDIA_ORIGINS) ? window.AQER_LEGACY_MEDIA_ORIGINS : [])
+    .filter(value => typeof value === 'string' && /^https:\/\/[a-zA-Z0-9.-]+(?::[0-9]+)?$/.test(value))
+    .flatMap(value => {
+      try { return [new URL(value).origin]; } catch { return []; }
+    }));
+
+  function publicPolicyUrl(path) {
+    return ['/legal', '/legal#financial', '/account-deletion'].includes(path) ? new URL(path, endpoint.origin).href : '';
+  }
   // This is deployment input from the approved HTTPS origin. No shipped page
   // supplies it. Origin cannot be set by our fetch code.
   const candidate = window.AQER_WEB_SESSION;
@@ -27,7 +36,7 @@
       const url = new URL(value, endpoint.origin);
       if (url.username || url.password) return '';
       if (url.origin === endpoint.origin && (url.protocol === 'https:' || localHttp)) return url.href;
-      if (url.protocol === 'https:' && url.hostname.endsWith('.supabase.co')) return url.href;
+      if (url.protocol === 'https:' && legacyMediaOrigins.has(url.origin)) return url.href;
     } catch { /* Invalid media is represented by the existing placeholder. */ }
     return '';
   }
@@ -36,6 +45,8 @@
     ugc_policy_acceptance_required: [428, 'وافق على شروط الاستخدام وقواعد النشر قبل المتابعة. يمكنك متابعة التصفح.'],
     ugc_policy_changed: [409, 'تغيّر إصدار شروط النشر. أعد المحاولة لمراجعة الإصدار الحالي.'],
     ugc_policy_unavailable: [503, 'تعذّر تحميل الإصدار الساري من شروط النشر. حاول لاحقًا.'],
+    ai_consent_required: [428, 'راجع موافقة إرسال البيانات إلى Gemini ثم أعد المحاولة.'],
+    ai_policy_unavailable: [503, 'المساعد غير متاح لهذا الطلب. يمكنك متابعة البحث العادي.'],
     content_moderation_review_required: [202, 'أُحيل النص إلى المراجعة. احتفظ بالمدخلات وأعد الإرسال بعد الموافقة.'],
     content_moderation_blocked: [422, 'تعذّر إرسال النص بسبب سياسة المحتوى. عدّل الحقول المحددة وحاول مجددًا.'],
     content_moderation_review_requires_identity: [422, 'عدّل الاسم لإكمال التسجيل. يمكنك طلب مراجعته من الحساب بعد الدخول.'],
@@ -59,6 +70,7 @@
     if (Object.hasOwn(moderationErrors,payload?.code) && moderationErrors[payload.code][0] === response.status) {
       error.code=payload.code;
       if (error.code === 'ugc_policy_acceptance_required') error.policy = payload.policy;
+      if (error.code === 'ai_consent_required') error.consentPurpose = payload.consent?.purpose;
       const eventId=payload.moderation?.event_id;
       if (response.status === 202 && payload.moderation?.surface !== 'private_message'
         && Number.isSafeInteger(eventId) && eventId > 0) error.reviewId=eventId;
@@ -99,6 +111,6 @@
       + (error.moderationReason ? ' السبب '+error.moderationReason : '');
   };
 
-  window.AqerApi = Object.freeze({ baseUrl, webSession, mediaUrl, failure, validationText, retryMessage, restrictionMessage,
+  window.AqerApi = Object.freeze({ baseUrl, webSession, publicPolicyUrl, mediaUrl, failure, validationText, retryMessage, restrictionMessage,
     moderationMessage, maskedNotice });
 })();

@@ -10,10 +10,12 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Tests\Concerns\SyntheticGeminiAccess;
 use Tests\TestCase;
 
 class Wave3AiAssistantTest extends TestCase
 {
+    use SyntheticGeminiAccess;
     use RefreshDatabase;
 
     protected function setUp(): void

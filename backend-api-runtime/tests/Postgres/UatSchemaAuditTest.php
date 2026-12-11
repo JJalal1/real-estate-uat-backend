@@ -44,7 +44,9 @@ SQL);
         $this->assertSame([], $unprotected);
         $this->assertFalse((bool) DB::selectOne("SELECT relrowsecurity FROM pg_class WHERE oid = 'spatial_ref_sys'::regclass")->relrowsecurity);
         foreach (['anon', 'authenticated'] as $role) {
-            foreach (['users', 'api_tokens', 'private_messages', 'account_verification_documents', 'support_tasks', 'broker_customer_followups', 'ai_daily_usage'] as $table) {
+            foreach (['users', 'api_tokens', 'private_messages', 'account_verification_documents', 'support_tasks',
+                'broker_customer_followups', 'ai_daily_usage', 'account_erasure_receipts', 'privacy_retention_holds',
+                'ai_answer_receipts', 'ai_transfer_decisions', 'ai_review_eligibilities'] as $table) {
                 foreach (['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'] as $privilege) {
                     $allowed = DB::selectOne('SELECT has_table_privilege(?, ?, ?) AS allowed', [$role, 'public.'.$table, $privilege]);
                     $this->assertFalse((bool) $allowed->allowed, "$role can $privilege $table");
@@ -54,6 +56,20 @@ SQL);
         $function = DB::selectOne("SELECT prosecdef, proconfig FROM pg_proc WHERE oid = 'public.enable_rls_for_new_public_tables()'::regprocedure");
         $this->assertFalse((bool) $function->prosecdef);
         $this->assertStringContainsString('search_path=pg_catalog', $function->proconfig);
+    }
+
+    public function test_database_preflight_rejects_schema_owner_as_runtime_and_detects_missing_rls(): void
+    {
+        $this->artisan('doha:check-database', ['--scope'=>'migration'])->assertSuccessful();
+        $this->artisan('doha:check-database', ['--scope'=>'api'])->assertFailed();
+        $this->artisan('doha:check-database', ['--scope'=>'worker'])->assertFailed();
+        DB::beginTransaction();
+        try {
+            DB::statement('ALTER TABLE public.ai_answer_receipts DISABLE ROW LEVEL SECURITY');
+            $this->artisan('doha:check-database', ['--scope'=>'migration'])->assertFailed();
+        } finally {
+            DB::rollBack();
+        }
     }
 
     public function test_new_tables_are_private_and_rls_blocks_even_an_explicit_select_grant(): void

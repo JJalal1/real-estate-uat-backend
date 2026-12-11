@@ -78,7 +78,7 @@
         needs_more_info:'يحتاج استكمالًا', rejected:'غير معتمد', not_required:'غير مطلوب' };
       return surface(title, details([['الحالة',statuses[data.status] || text(data.status,'غير متاحة')],
         ['تاريخ الإرسال',data.submitted_at], ['تاريخ المراجعة',data.reviewed_at], ['ملاحظة',data.note]])
-        + '<p>مراجعة الحالة متاحة هنا. تصوير الهوية والسيلفي المطلوبان للتوثيق من تطبيق عقار اليمن.</p>'
+        + '<p>مراجعة الحالة متاحة هنا. تصوير الهوية والسيلفي المطلوبان للتوثيق من تطبيق عقاري.</p>'
         + links(['account-profile','بيانات الحساب'],[key === 'broker-verification' ? 'account-verification' : 'broker-verification',
           key === 'broker-verification' ? 'توثيق الحساب' : 'توثيق الدلال أو المكتب']));
     },
@@ -91,7 +91,8 @@
       const content = list(blocked,['users']).map(user => `<div class="web-row"><span>${esc(text(user.name,'حساب محظور'))}</span>
         ${id(user.id) ? button('unblock/' + id(user.id),'إلغاء الحظر') : ''}</div>`);
       return surface('الحسابات المحظورة',rows(content))
-        + surface('حذف الحساب','<div class="web-actions">'+button('erase-account','حذف الحساب نهائيًا','primary destructive')+'</div>')
+        + surface('حذف الحساب','<div class="web-actions">'+button('erase-account','حذف الحساب نهائيًا','primary destructive')+web.publicPolicyLinks()+'</div>')
+        + '<button type="button" class="secondary" data-ai-privacy>خصوصية المساعد الذكي</button>'
         + surface('طلب مراجعة حذف الحساب', ticket?.case_id
           ? details([['رقم الطلب',ticket.reference],['الحالة',ticket.status]]) + links(['platform/help-case/' + id(ticket.case_id),'تابع الطلب'])
           : form('deletion-review','<label>ملاحظة للدعم<textarea name="note" rows="3" maxlength="1000"></textarea></label>'
@@ -102,7 +103,7 @@
       if (op === 'erase-account') {
         p.confirmRemoval(ctx,{
           title:'حذف الحساب نهائيًا',label:'تأكيد حذف الحساب',
-          description:'سيلغى دخولك وتزال بيانات هويتك ووثائق التحقق وتؤرشف إعلاناتك. تبقى فقط السجلات المالية والعقود وسجل التدقيق والرسائل المشتركة اللازمة لسلامة حقوق الأطراف، تحت هوية محذوفة.',
+          description:'سيلغى دخولك وتزال بيانات هويتك وتؤرشف إعلاناتك. قد تبقى الوثائق الخاضعة للحفظ والسجلات المالية والعقود وسجل التدقيق والرسائل المشتركة.',
           async perform() {
             const receipt=await ctx.api('/account',{method:'DELETE',body:{confirm_phrase:'حذف حسابي نهائيًا'}});
             if (!['account_deleted','access_revoked','personal_identity_erased','public_listings_archived'].every(key=>receipt?.[key] === true)) {

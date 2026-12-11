@@ -10,7 +10,6 @@ use Illuminate\Support\Str;
 
 class CloudEventOutbox
 {
-    private const LIMIT = 8;
     private const IN_FLIGHT_SECONDS = 210;
 
     public function __construct(private readonly CloudTaskTransport $transport) {}
@@ -35,6 +34,16 @@ class CloudEventOutbox
     {
         CloudTaskEvent::query()->whereKey($id)->whereIn('state',['pending','running','failed'])
             ->update(['state'=>'done','last_failure'=>'cancelled','lease_until'=>null,'run_token'=>null,'finished_at'=>now()]);
+    }
+
+    public function cancelFor(string $kind, string $key, array $values): void
+    {
+        if (DB::getDriverName() === 'pgsql') $values = array_map('strval', $values);
+        foreach (array_chunk($values, 100) as $chunk) {
+            CloudTaskEvent::query()->where('kind', $kind)->whereIn('payload->'.$key, $chunk)
+                ->whereIn('state', ['pending', 'running', 'failed'])
+                ->update(['state'=>'done','last_failure'=>'cancelled','lease_until'=>null,'run_token'=>null,'finished_at'=>now()]);
+        }
     }
 
     public function dispatch(string $id): bool
@@ -89,11 +98,12 @@ class CloudEventOutbox
     /** Returns true for terminal/obsolete deliveries, false when Cloud Tasks should retry. */
     public function run(string $id, int $delivery, Closure $handler): bool
     {
-        $claim=DB::transaction(function () use ($id,$delivery) {
+        $maxAttempts = (int) config('cloud_events.max_attempts');
+        $claim=DB::transaction(function () use ($id,$delivery,$maxAttempts) {
             $row=CloudTaskEvent::query()->lockForUpdate()->find($id);
             if (!$row || $row->delivery !== $delivery || in_array($row->state,['done','failed'],true)) return true;
             if ($row->due_at->isFuture() || $row->lease_until?->isFuture()) return false;
-            if ($row->attempts >= self::LIMIT) {
+            if ($row->attempts >= $maxAttempts) {
                 $row->update(['state'=>'failed','last_failure'=>'attempts_exhausted','finished_at'=>now(),'lease_until'=>null,'run_token'=>null]);
                 return true;
             }
@@ -112,7 +122,7 @@ class CloudEventOutbox
         } catch (\Throwable) {
             $complete=false;
         }
-        $finished=$complete || $claim->attempts >= self::LIMIT;
+        $finished=$complete || $claim->attempts >= $maxAttempts;
         CloudTaskEvent::query()->whereKey($id)->where('run_token',$claim->run_token)->update([
             'state'=>$complete ? 'done' : ($finished ? 'failed' : 'pending'),
             'lease_until'=>null,'run_token'=>null,'finished_at'=>$finished ? now() : null,
