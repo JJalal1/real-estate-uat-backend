@@ -10,6 +10,7 @@ use App\Models\SupportTaskEvent;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -239,7 +240,16 @@ final class ReceivableFollowUpService
             ], fn ($value) => $value !== null));
     }
 
-    private function confirmedAmounts(array $filters): array
+    /** Aggregate report for executive analysis, without debtor or payment records. */
+    public function executiveTotals(CarbonInterface $from, CarbonInterface $until): array
+    {
+        return [
+            'outstanding' => CurrencyTotals::sum($this->outstanding(null)->toBase(), 'amount_total - amount_paid'),
+            'confirmed' => $this->confirmedAmounts([], [$from, $until]),
+        ];
+    }
+
+    private function confirmedAmounts(array $filters, ?array $range = null): array
     {
         $payments = DB::table('property_payments as pay')
             ->join('property_deal_financial_terms as term', 'term.id', '=', 'pay.deal_financial_term_id')
@@ -259,7 +269,9 @@ final class ReceivableFollowUpService
         }
 
         $period = $filters['period'] ?? '30d';
-        if ($period !== 'all') {
+        if ($range !== null) {
+            $payments->where('pay.confirmed_at', '>=', $range[0])->where('pay.confirmed_at', '<', $range[1]);
+        } elseif ($period !== 'all') {
             $today = Carbon::today('Asia/Aden');
             $from = (clone $today)->subDays(match ($period) { '7d' => 6, '30d' => 29, default => 0 });
             $payments->where('pay.confirmed_at', '>=', $from->utc())

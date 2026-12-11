@@ -83,6 +83,7 @@ class GeneralManagerOperationsController extends Controller
         $result['governorates'] = $market->governorates();
         $result['market_report'] = $market->reports($start->utc(), $end->addDay()->utc(), $province);
         $result['finance_follow_up'] = $finance->overview($province, $period);
+        if (config('manager_assistant.enabled')) $result['assistant_available'] = true;
         $result['journey'] = [];
         foreach (array_keys(self::JOURNEY) as $metric) {
             $result['journey'][$metric] = $this->journey($metric, $start, $end, $province, $statistics)->count();

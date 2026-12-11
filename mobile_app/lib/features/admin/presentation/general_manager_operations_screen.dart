@@ -12,6 +12,7 @@ import '../../support/domain/support_workspace_models.dart';
 import '../../support/presentation/support_report_task_screen.dart';
 import '../data/general_manager_repository.dart';
 import '../domain/general_manager_insights.dart';
+import 'general_manager_assistant_panel.dart';
 import 'general_manager_finance_screens.dart';
 
 enum GeneralManagerSection { home, reports, journey }
@@ -113,8 +114,11 @@ class _GeneralManagerOperationsScreenState
                 _InlineFailure(
                     error: loaded.error!,
                     onRetry: () => ref.invalidate(_operations(filter)))
-              else if (data != null)
-                ..._content(context, data)
+              else if (data != null) ...[
+                if (home && data.assistantAvailable && TickerMode.of(context))
+                  const GeneralManagerAssistantPanel(),
+                ..._content(context, data),
+              ]
               else
                 _filters(),
             ],
