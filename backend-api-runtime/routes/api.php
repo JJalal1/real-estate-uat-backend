@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\PropertyIdentityController;
 use App\Http\Controllers\Api\PropertySaiController;
 use App\Http\Controllers\Api\RegionsController;
 use App\Http\Controllers\Api\SupportController;
+use App\Http\Controllers\Api\UgcPolicyController;
 use App\Http\Controllers\Api\ServicePaymentController;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -53,6 +54,7 @@ Route::get('/health', function () {
 });
 
 Route::get('/release', [ReleaseController::class, 'show']);
+Route::get('/ugc-policy', [UgcPolicyController::class, 'show'])->middleware('throttle:60,1');
 Route::get('/content-moderation/submissions/{event}', [\App\Http\Controllers\Api\ContentModerationSubmissionController::class, 'show'])
     ->whereNumber('event')->middleware(['auth.api', 'throttle:60,1']);
 
@@ -109,6 +111,8 @@ Route::get('/services/catalog', [ServicePaymentController::class, 'catalog']);
 Route::get('/properties/{property}/services', [ServicePaymentController::class, 'propertyServices']);
 
 Route::middleware(['auth.api', 'account.active'])->group(function () {
+    Route::get('/account/ugc-policy', [UgcPolicyController::class, 'status'])->middleware('throttle:120,1,ugc-policy-status');
+    Route::post('/account/ugc-policy/accept', [UgcPolicyController::class, 'accept'])->middleware('throttle:20,1,ugc-policy-accept');
     Route::get('/account/blocked-users',[\App\Http\Controllers\Api\AccountSafetyController::class,'blocked']);
     Route::put('/users/{user}/messaging-block',[\App\Http\Controllers\Api\AccountSafetyController::class,'block'])->middleware('throttle:30,1,messaging-block');
     Route::delete('/users/{user}/messaging-block',[\App\Http\Controllers\Api\AccountSafetyController::class,'unblock'])->middleware('throttle:30,1,messaging-block');
@@ -116,17 +120,17 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::post('/account/deletion-request',[\App\Http\Controllers\Api\AccountSafetyController::class,'requestDeletion'])->middleware('throttle:5,1,account-deletion');
     Route::delete('/account',[\App\Http\Controllers\Api\AccountSafetyController::class,'erase'])->middleware('throttle:2,60,account-erasure');
 
-    Route::post('/brokers/{broker}/conversation', [\App\Http\Controllers\Api\MessagingController::class,'startForBroker'])->middleware('throttle:12,1');
+    Route::post('/brokers/{broker}/conversation', [\App\Http\Controllers\Api\MessagingController::class,'startForBroker'])->middleware('throttle:12,1')->middleware('ugc.accepted');
     Route::get('/listing-editor-drafts', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'index']);
     Route::post('/listing-editor-drafts/restart', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'restart'])->middleware('throttle:60,1');
     Route::get('/listing-editor-drafts/{key}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'show']);
-    Route::put('/listing-editor-drafts/{key}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'save'])->middleware('throttle:120,1');
+    Route::put('/listing-editor-drafts/{key}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'save'])->middleware('throttle:120,1')->middleware('ugc.accepted');
     Route::delete('/listing-editor-drafts/{key}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'destroy']);
-    Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}', [ListingMediaIntakeController::class, 'issue'])->middleware('throttle:60,1');
-    Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}/offset', [ListingMediaIntakeController::class, 'offset'])->middleware('throttle:60,1');
-    Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}/complete', [ListingMediaIntakeController::class, 'complete'])->middleware('throttle:60,1');
+    Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}', [ListingMediaIntakeController::class, 'issue'])->middleware('throttle:60,1')->middleware('ugc.accepted');
+    Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}/offset', [ListingMediaIntakeController::class, 'offset'])->middleware('throttle:60,1')->middleware('ugc.accepted');
+    Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}/complete', [ListingMediaIntakeController::class, 'complete'])->middleware('throttle:60,1')->middleware('ugc.accepted');
     Route::delete('/listing-editor-drafts/{key}/uploads/{imageKey}', [ListingMediaIntakeController::class, 'cancel']);
-    Route::post('/listing-editor-drafts/{key}/images/{imageKey}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'upload'])->middleware('throttle:30,1');
+    Route::post('/listing-editor-drafts/{key}/images/{imageKey}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'upload'])->middleware('throttle:30,1')->middleware('ugc.accepted');
     Route::get('/listing-editor-drafts/{key}/images/{imageKey}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'image']);
     Route::delete('/listing-editor-drafts/{key}/images/{imageKey}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'removeImage']);
 
@@ -140,10 +144,10 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::get('/properties/{property}/sai-management', [PropertySaiController::class, 'management']);
     Route::get('/services/hub', [FreeServicesHubController::class, 'show']);
     Route::get('/properties/mine/list', [PropertyController::class, 'mine']);
-    Route::post('/properties', [PropertyController::class, 'store']);
-    Route::post('/properties/{property}', [PropertyController::class, 'update']);
+    Route::post('/properties', [PropertyController::class, 'store'])->middleware('ugc.accepted');
+    Route::post('/properties/{property}', [PropertyController::class, 'update'])->middleware('ugc.accepted');
     Route::delete('/properties/{property}', [PropertyController::class, 'destroy']);
-    Route::post('/properties/{property}/submit', [PropertyController::class, 'submit']);
+    Route::post('/properties/{property}/submit', [PropertyController::class, 'submit'])->middleware('ugc.accepted');
     Route::post('/properties/{property}/identity/check', [PropertyIdentityController::class, 'check']);
     Route::post('/properties/{property}/identity/self-verify', [PropertyIdentityController::class, 'selfVerify']);
     Route::put('/properties/{property}/sai', [PropertySaiController::class, 'update']);
@@ -166,10 +170,10 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::post('/broker/account-verification', [BrokerAccountVerificationController::class, 'submit'])->middleware('throttle:4,1');
     Route::get('/broker/account-verification/users/{user}/documents/{kind}', [BrokerAccountVerificationController::class, 'document']);
 
-    Route::post('/properties/{property}/comments', [CommunityController::class, 'storeComment']);
-    Route::patch('/comments/{comment}', [CommunityController::class, 'updateComment']);
+    Route::post('/properties/{property}/comments', [CommunityController::class, 'storeComment'])->middleware('ugc.accepted');
+    Route::patch('/comments/{comment}', [CommunityController::class, 'updateComment'])->middleware('ugc.accepted');
     Route::delete('/comments/{comment}', [CommunityController::class, 'deleteComment']);
-    Route::put('/advertisers/{advertiser}/rating', [CommunityController::class, 'upsertRating']);
+    Route::put('/advertisers/{advertiser}/rating', [CommunityController::class, 'upsertRating'])->middleware('ugc.accepted');
     Route::delete('/advertisers/{advertiser}/rating', [CommunityController::class, 'deleteRating']);
 
     Route::post('/reports', [SupportController::class, 'report'])->middleware('throttle:10,1,content-report');
@@ -220,12 +224,12 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::post('/bookings/{booking}/complete', [BookingController::class, 'complete'])->middleware(\App\Http\Middleware\RetiredViewingFeature::class);
 
     Route::get('/messages/threads', [MessagingController::class, 'threads']);
-    Route::post('/properties/{property}/conversation', [MessagingController::class, 'startForProperty']);
+    Route::post('/properties/{property}/conversation', [MessagingController::class, 'startForProperty'])->middleware('ugc.accepted');
     Route::get('/messages/threads/{thread}', [MessagingController::class, 'show']);
     Route::get('/messages/threads/{thread}/profile', [BrokerExperienceController::class, 'conversationProfile'])->whereNumber('thread');
     Route::match(['get', 'post'], '/messages/threads/{thread}/typing', [MessagingController::class, 'typing'])
         ->middleware('throttle:120,1,message-typing');
-    Route::post('/messages/threads/{thread}/messages', [MessagingController::class, 'send'])->middleware('throttle:60,1,message-send');
+    Route::post('/messages/threads/{thread}/messages', [MessagingController::class, 'send'])->middleware('throttle:60,1,message-send')->middleware('ugc.accepted');
     Route::post('/messages/threads/{thread}/external-call', [MessagingController::class, 'startExternalCall'])->middleware('throttle:12,1');
     Route::post('/messages/threads/{thread}/read', [MessagingController::class, 'markRead']);
     Route::post('/messages/threads/{thread}/report', [MessagingController::class, 'report'])->middleware('throttle:10,1,content-report');

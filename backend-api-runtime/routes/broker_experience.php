@@ -12,8 +12,8 @@ Route::middleware(['auth.api','account.active'])->group(function (): void {
     Route::get('/broker/workspace', [BrokerExperienceController::class,'workspace']);
     Route::get('/broker/achievements/ratings', [BrokerExperienceController::class,'achievementRatings']);
     Route::get('/broker/achievements/inquiries', [BrokerExperienceController::class,'achievementInquiries']);
-    Route::patch('/broker/profile', [BrokerExperienceController::class,'updateProfile']);
-    Route::post('/broker/profile/photo', [BrokerExperienceController::class,'uploadPhoto']);
+    Route::patch('/broker/profile', [BrokerExperienceController::class,'updateProfile'])->middleware('ugc.accepted');
+    Route::post('/broker/profile/photo', [BrokerExperienceController::class,'uploadPhoto'])->middleware('ugc.accepted');
     Route::post('/broker/support/tasks/{task}/resolution', [BrokerExperienceController::class,'resolveDeal'])->middleware('permission:support.handle_reports');
     Route::get('/broker/customers', [BrokerExperienceController::class,'customers']);
     Route::patch('/broker/customers/{thread}/stage', [BrokerExperienceController::class,'updateCustomer']);
