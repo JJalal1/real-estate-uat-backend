@@ -77,7 +77,10 @@ class CloudMediaIntakeTest extends TestCase
         $this->assertDatabaseCount('cloud_task_events',2);
         $job=CloudTaskEvent::where('kind','media.prepare')->sole();
         $this->getJson($draft,$owner)->assertJsonCount(0,'data.images');
+        $this->postJson('/api/internal/cloud-events',['id'=>$job->id,'delivery'=>1])->assertNotFound();
+        config(['cloud_events.worker_only'=>true]);
         $this->postJson('/api/internal/cloud-events',['id'=>$job->id,'delivery'=>1])->assertForbidden();
+        config(['cloud_events.worker_only'=>false]);
         $this->storageUnavailable=true;
         $this->deliver($job)->assertServiceUnavailable();
         $this->assertSame('retryable_failure',$job->fresh()->last_failure);
@@ -226,7 +229,8 @@ class CloudMediaIntakeTest extends TestCase
         }
         DB::transaction(fn()=>$outbox->record('unknown','fails',[]));
         $job=CloudTaskEvent::sole();
-        for ($i=1;$i<8;$i++) $this->deliver($job)->assertServiceUnavailable();
+        $this->assertSame(5,config('cloud_events.max_attempts'));
+        for ($i=1;$i<5;$i++) $this->deliver($job)->assertServiceUnavailable();
         $this->deliver($job)->assertNoContent();
         $this->assertSame('failed',$job->fresh()->state);
         $this->assertTrue($outbox->retry($job->id));
@@ -237,9 +241,15 @@ class CloudMediaIntakeTest extends TestCase
 
     private function deliver(CloudTaskEvent $job)
     {
-        return $this->postJson('/api/internal/cloud-events',['id'=>$job->id,'delivery'=>$job->delivery],[
-            'X-Aqer-Event-Signature'=>app(CloudTaskTransport::class)->signature($job->id,$job->delivery),
-        ]);
+        $previous = config('cloud_events.worker_only');
+        config(['cloud_events.worker_only'=>true]);
+        try {
+            return $this->postJson('/api/internal/cloud-events',['id'=>$job->id,'delivery'=>$job->delivery],[
+                'X-Aqer-Event-Signature'=>app(CloudTaskTransport::class)->signature($job->id,$job->delivery),
+            ]);
+        } finally {
+            config(['cloud_events.worker_only'=>$previous]);
+        }
     }
 
     private function provider(CloudRequest $request)

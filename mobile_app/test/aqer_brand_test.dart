@@ -48,7 +48,7 @@ void main() {
     // The only animation is the existing progress state, so do not wait for idle.
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(AqerBrandWordmark), findsOneWidget);
-    expect(find.bySemanticsLabel('عقار Aqer'), findsOneWidget);
+    expect(find.bySemanticsLabel('عقاري Aqari'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.runAsync(() async {

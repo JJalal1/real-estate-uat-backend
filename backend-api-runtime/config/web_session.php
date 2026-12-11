@@ -7,4 +7,5 @@ return [
     // topology and browser acceptance; this does not support third-party cookies.
     'enabled' => env('AQER_WEB_SESSION_ENABLED', false),
     'origins' => WebSessionService::parseOrigins((string) env('AQER_WEB_SESSION_ORIGINS', '')),
+    'site_domain' => env('AQER_WEB_SESSION_SITE_DOMAIN'),
 ];

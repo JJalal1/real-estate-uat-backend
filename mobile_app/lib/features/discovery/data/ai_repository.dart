@@ -5,14 +5,19 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../account/data/auth_controller.dart';
 import '../../account/data/auth_repository.dart';
 import '../../properties/domain/arabic_price_words.dart';
 import '../domain/governorate_search.dart';
 
-final aiRepositoryProvider = Provider<AiRepository>((ref) => AiRepository(ref.watch(dioProvider), ref.watch(authRepositoryProvider)));
+final aiRepositoryProvider = Provider<AiRepository>((ref) => AiRepository(
+  ref.watch(dioProvider),
+  ref.watch(authRepositoryProvider),
+  hasAccount: () => ref.read(authControllerProvider).asData?.value != null,
+));
 
 class AiRepository {
-  AiRepository(this._dio, this._auth);
+  AiRepository(this._dio, this._auth, {bool Function()? hasAccount}) : _hasAccount = hasAccount;
   static const _cancelKey = #aqerAiCancelToken;
 
   static Future<T> withCancellation<T>(CancelToken token, Future<T> Function() request) =>
@@ -20,14 +25,20 @@ class AiRepository {
 
   final Dio _dio;
   final AuthRepository _auth;
+  final bool Function()? _hasAccount;
   final Map<String, Future<Map<String, dynamic>>> _descriptions = {};
   DateTime? descriptionRetryAt;
 
   Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> data, {bool private = false, Options? authOptions}) async {
-    final auth = authOptions ?? (private ? await _auth.requiredAuthOptions() : await _auth.optionalAuthOptions()) ?? Options();
+    var auth = authOptions;
+    if (auth == null && private) {
+      auth = await _auth.requiredAuthOptions();
+    } else if (auth == null && _hasAccount?.call() == true) {
+      auth = await _auth.optionalAuthOptions();
+    }
     final response = await _dio.post<Map<String, dynamic>>(path, data: data,
       cancelToken: Zone.current[_cancelKey] as CancelToken?,
-      options: auth.copyWith(receiveTimeout: const Duration(seconds: 40)));
+      options: (auth ?? Options()).copyWith(receiveTimeout: const Duration(seconds: 40)));
     final body = response.data?['data'];
     if (body is! Map) throw StateError('Invalid assistant response.');
     return Map<String, dynamic>.from(body);

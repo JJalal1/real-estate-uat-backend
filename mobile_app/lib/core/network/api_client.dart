@@ -34,11 +34,13 @@ class ApiEnvironmentConfig {
     final raw = (baseUrlOverride ?? configuredBaseUrl).trim();
     final uri = Uri.tryParse(raw);
 
-    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+    if (uri == null || !{'https', 'http'}.contains(uri.scheme) || uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment ||
+        !{'/api', '/api/'}.contains(uri.path)) {
       throw StateError('API_BASE_URL is not a valid absolute URL.');
     }
 
-    if (env == 'uat') {
+    if (env != 'local') {
       final host = uri.host.toLowerCase();
       final isLoopback = host == '127.0.0.1' ||
           host == 'localhost' ||
@@ -46,7 +48,7 @@ class ApiEnvironmentConfig {
           host == '::1';
       if (uri.scheme.toLowerCase() != 'https' || isLoopback) {
         throw StateError(
-          'UAT API_BASE_URL must be a non-loopback HTTPS URL.',
+          'API_BASE_URL must be a non-loopback HTTPS URL for a remote build.',
         );
       }
     }

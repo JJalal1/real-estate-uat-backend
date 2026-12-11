@@ -13,8 +13,16 @@ class CloudTaskTransport
     public function signature(string $id, int $delivery): string
     {
         $key = (string) config('cloud_events.signing_key');
-        if (strlen($key) < 32) throw new RuntimeException('Cloud task signer is not configured.');
+        if (!$this->hasSigningKey()) throw new RuntimeException('Cloud task signer is not configured.');
         return hash_hmac('sha256', "aqer-task-v1\n$id\n$delivery", $key);
+    }
+
+    public function hasSigningKey(): bool
+    {
+        $key = (string) config('cloud_events.signing_key');
+        $appKey = (string) config('app.key');
+        $raw = str_starts_with($appKey, 'base64:') ? base64_decode(substr($appKey, 7), true) : $appKey;
+        return strlen($key) >= 32 && !hash_equals($appKey, $key) && (!is_string($raw) || !hash_equals($raw, $key));
     }
 
     public function send(CloudTaskEvent $event): void

@@ -3,8 +3,8 @@
 
   // Deployment configuration only. Never place IAM or user credentials here.
   // A local test harness may set AQER_API_BASE before this script loads.
-  const fallback = 'https://aqer-api-982331876719.me-central1.run.app/api';
-  const requested = window.AQER_API_BASE ?? document.querySelector('meta[name="aqer-api-base"]')?.content ?? fallback;
+  const requested = window.AQER_API_BASE ?? document.querySelector('meta[name="aqer-api-base"]')?.content
+    ?? new URL('/api', window.location.origin).href;
   const endpoint = new URL(requested);
   const loopback = host => ['localhost', '127.0.0.1', '[::1]'].includes(host);
   const localHttp = endpoint.protocol === 'http:' && loopback(endpoint.hostname) && loopback(window.location.hostname);
@@ -13,6 +13,11 @@
     throw new Error('Invalid Aqer API configuration');
   }
   const baseUrl = endpoint.href.replace(/\/$/, '');
+  const legacyMediaOrigins = new Set((Array.isArray(window.AQER_LEGACY_MEDIA_ORIGINS) ? window.AQER_LEGACY_MEDIA_ORIGINS : [])
+    .filter(value => typeof value === 'string' && /^https:\/\/[a-zA-Z0-9.-]+(?::[0-9]+)?$/.test(value))
+    .flatMap(value => {
+      try { return [new URL(value).origin]; } catch { return []; }
+    }));
 
   function publicPolicyUrl(path) {
     return ['/legal', '/legal#financial', '/account-deletion'].includes(path) ? new URL(path, endpoint.origin).href : '';
@@ -31,7 +36,7 @@
       const url = new URL(value, endpoint.origin);
       if (url.username || url.password) return '';
       if (url.origin === endpoint.origin && (url.protocol === 'https:' || localHttp)) return url.href;
-      if (url.protocol === 'https:' && url.hostname.endsWith('.supabase.co')) return url.href;
+      if (url.protocol === 'https:' && legacyMediaOrigins.has(url.origin)) return url.href;
     } catch { /* Invalid media is represented by the existing placeholder. */ }
     return '';
   }

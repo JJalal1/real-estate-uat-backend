@@ -109,7 +109,7 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         testInstrumentationRunner = aqerReleaseUiTest ? 'com.example.real_estate_mobile.Phase1UiInstrumentation' : 'androidx.test.runner.AndroidJUnitRunner'
-        manifestPlaceholders["aqerAppLinkHost"] = project.findProperty("AQER_APP_LINK_HOST") ?: "real-estate-uat-api-frankfurt.onrender.com"
+        manifestPlaceholders["aqerAppLinkHost"] = project.findProperty("AQER_APP_LINK_HOST") ?: "aqari.invalid"
         manifestPlaceholders["aqerAppLinkAutoVerify"] = project.findProperty("AQER_APP_LINK_AUTO_VERIFY") ?: "false"
         buildConfigField "boolean", "AQER_PUSH_ENABLED", aqerPushEnabled.toString()
         buildConfigField "String", "AQER_FIREBASE_API_KEY", aqerBuildConfigString(aqerFirebaseApiKey)

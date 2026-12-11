@@ -828,6 +828,8 @@
   async function mount(mapFallback = []) {
     void ensureFavorites().catch(() => {});
     if (ui().view() === 'home') void mountHome();
+    const storedView = document.querySelector('[data-live-stored]');
+    if (storedView) void mountStored(storedView);
     const target = document.querySelector('[data-live-content]');
     if (!target || target.closest('[hidden]') || filterError) return;
     const id = target.dataset.liveContent;
@@ -866,13 +868,46 @@
 
   function collection(view) {
     if (view === 'saved') return web.page(web.notice('المفضلة مرتبطة بحسابك.') + web.anchor('favorites-account','افتح مفضلة الحساب','primary'));
-    const rows = rememberDisplayed(stored(view));
-    return rows.length ? web.page(`<section class="web-page-section"><h2>شوهد مؤخرًا على هذا المتصفح</h2><div class="live-cards">${rows.map(item => card(item)).join('')}</div></section>`,
-      'سجل محلي لإعلانات سبق فتحها. افتح الإعلان للتحقق من أحدث حالته وتفاصيله.') : '';
+    if (view !== 'recent' || stored(view).length === 0) return '';
+    return web.page(`<section class="web-page-section"><h2>شوهد مؤخرًا على هذا المتصفح</h2>
+      ${storedPlaceholder('recent')}</section>`);
   }
 
   function comparison() {
-    const rows = rememberDisplayed(stored('compare'));
+    return storedPlaceholder('compare');
+  }
+
+  function storedPlaceholder(view) {
+    if (stored(view).length === 0) return view === 'compare' ? drawComparison([]) : '';
+    return `<div data-live-stored="${view}" aria-live="polite">${web.notice('جارٍ التحقق من الإعلانات المنشورة…')}</div>`;
+  }
+
+  async function mountStored(target) {
+    const view = target.dataset.liveStored;
+    if (!['recent', 'compare'].includes(view)) return;
+    const rows = stored(view);
+    const query = new URLSearchParams();
+    for (const id of new Set(rows.map(item => item.id))) query.append('ids[]', id);
+    try {
+      const result = await fetchData('/properties/visible?' + query);
+      const ids = result.data?.data?.property_ids;
+      if (!Array.isArray(ids)) throw new Error('Invalid visibility response');
+      if (!target.isConnected) return;
+      const checked = new Set(rows.map(item => item.id)), visible = new Set(ids.map(String));
+      const latest = stored(view);
+      const kept = latest.filter(item => checked.has(item.id) && visible.has(item.id));
+      remember(view, latest.filter(item => !checked.has(item.id) || visible.has(item.id)));
+      for (const id of checked) if (!visible.has(id)) displayed.delete(id);
+      rememberDisplayed(kept);
+      target.innerHTML = view === 'compare' ? drawComparison(kept)
+        : kept.length ? `<div class="live-cards">${kept.map(item => card(item)).join('')}</div>`
+          : web.notice('لا توجد إعلانات متاحة في سجل المشاهدة.');
+    } catch {
+      if (target.isConnected) target.innerHTML = web.notice('تعذّر التحقق من الإعلانات. أعد فتح الصفحة بعد الاتصال.');
+    }
+  }
+
+  function drawComparison(rows) {
     if (!rows.length) return '<p>اختر إعلانين منشورين لعرض تفاصيلهما جنبًا إلى جنب.</p>';
     const columns = [
       ['السعر', item => amount(item)], ['النوع', item => esc(item.type)],

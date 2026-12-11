@@ -150,9 +150,14 @@ class CloudNotificationAvailabilityTest extends TestCase
 
     private function deliver(CloudTaskEvent $event)
     {
-        return $this->postJson('/api/internal/cloud-events',['id'=>$event->id,'delivery'=>$event->delivery],[
-            'X-Aqer-Event-Signature'=>app(CloudTaskTransport::class)->signature($event->id,$event->delivery),
-        ]);
+        config(['cloud_events.worker_only'=>true]);
+        try {
+            return $this->postJson('/api/internal/cloud-events',['id'=>$event->id,'delivery'=>$event->delivery],[
+                'X-Aqer-Event-Signature'=>app(CloudTaskTransport::class)->signature($event->id,$event->delivery),
+            ]);
+        } finally {
+            config(['cloud_events.worker_only'=>false]);
+        }
     }
 
     private function actor(): array

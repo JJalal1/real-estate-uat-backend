@@ -15,4 +15,5 @@ return [
     'worker_origin' => env('AQER_CLOUD_TASKS_WORKER_ORIGIN'),
     'invoker' => env('AQER_CLOUD_TASKS_INVOKER'),
     'signing_key' => env('AQER_CLOUD_TASKS_SIGNING_KEY'),
+    'max_attempts' => max(1, (int) env('AQER_CLOUD_TASKS_MAX_ATTEMPTS', 5)),
 ];

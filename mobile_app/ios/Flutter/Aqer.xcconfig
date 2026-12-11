@@ -1,6 +1,6 @@
 AQER_IOS_BUNDLE_ID = com.aqer.yemen.ios.uat
 AQER_IOS_APP_NAME = عقاري
-AQER_IOS_ASSOCIATED_DOMAIN = aqer-ios-uat-api-0f8y.onrender.com
+AQER_IOS_ASSOCIATED_DOMAIN = aqari.invalid
 AQER_IOS_MAPS_API_KEY =
 AQER_IOS_FIREBASE_PLIST =
 #include? "Aqer.local.xcconfig"

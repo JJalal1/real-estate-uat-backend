@@ -29,10 +29,10 @@ return new class extends Migration
         Schema::create('ai_answer_receipts', function (Blueprint $table): void {
             $table->id();
             $table->uuid('reference')->unique();
-            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('user_id')->index()->constrained()->cascadeOnDelete();
             $table->string('surface', 30);
             $table->foreignId('support_case_message_id')->nullable()->unique()->constrained()->nullOnDelete();
-            $table->foreignId('support_case_id')->nullable()->constrained()->nullOnDelete();
+            $table->foreignId('support_case_id')->nullable()->index()->constrained()->nullOnDelete();
             $table->timestampTz('created_at');
         });
 

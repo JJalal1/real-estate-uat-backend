@@ -43,7 +43,7 @@ class FinancialDisclosureLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TextButton(
-    onPressed: () => PublicPolicyLinks.open(context, '/legal#financial'),
-    child: const Text('الإفصاحات المالية'),
-  );
+        onPressed: () => PublicPolicyLinks.open(context, '/legal#financial'),
+        child: const Text('الإفصاحات المالية'),
+      );
 }
