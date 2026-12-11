@@ -47,8 +47,8 @@ flutter:
     - assets/ebroker/svg/agent/
     - assets/ebroker/svg/MultiColorSvg/
     - assets/ebroker/svg/Fallback/
-    - assets/ebroker/chat_background/
-    - assets/ebroker/images/
+    - assets/ebroker/chat_background/doodle.png
+    - assets/ebroker_optimized/
     - assets/fonts/OFL-Manrope.txt
     - assets/fonts/OFL-Cairo.txt
   fonts:

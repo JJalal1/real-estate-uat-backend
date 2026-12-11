@@ -6,7 +6,7 @@ import '../theme/ebroker_design.dart';
 import 'ebroker_widgets.dart';
 import 'viewport_media.dart';
 
-const ebrokerBannerAsset = 'assets/ebroker/images/fallback_agent_banner.png';
+const ebrokerBannerAsset = 'assets/ebroker_optimized/fallback_agent_banner.webp';
 
 // home/widgets/sections/slider_section.dart: 15px gap, 170 responsive height,
 // full viewport, 18px side padding and the source's 8px image corners.
