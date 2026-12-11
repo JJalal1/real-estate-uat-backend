@@ -17,7 +17,7 @@
   let active;
 
   function dialog(title, scope) {
-    if (!window.AqerAuth.signedIn() || scope !== window.AqerAuth.scope() || active) return null;
+    if (!window.AqerAuth.signedIn() || scope !== window.AqerAuth.scope() || active?.open) return null;
     const node = element('dialog', '');
     node.className = 'web-ugc-policy-dialog';
     node.setAttribute('aria-label', title);

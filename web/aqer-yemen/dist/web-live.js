@@ -751,7 +751,7 @@
     feedback.replaceChildren();
     try {
       const result = await window.AqerAuth.request('/properties/'+property+'/ask',{
-        method:'POST',authorized:window.AqerAuth.signedIn(),scope,body:{question},
+        method:'POST',authorized:window.AqerAuth.signedIn(),scope:window.AqerAuth.scope(),body:{question},
       });
       if (!current()) return;
       if (typeof result?.data?.answer !== 'string') throw new Error('Missing answer');
