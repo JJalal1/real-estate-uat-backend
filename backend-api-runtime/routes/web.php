@@ -2,12 +2,17 @@
 
 use App\Models\Property;
 use App\Http\Controllers\AccountDeletionWebController;
+use App\Http\Controllers\LegalDocumentsController;
 use App\Services\AppleAppLinkAssociation;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     return view('welcome');
 });
+
+Route::get('/legal', [LegalDocumentsController::class, 'index']);
+Route::get('/legal/{key}/{version}', [LegalDocumentsController::class, 'show'])
+    ->where(['key' => '[a-z-]+', 'version' => '[A-Za-z0-9][A-Za-z0-9._-]{0,79}']);
 
 Route::get('/l/properties/{property}', function (Property $property) {
     abort_unless(

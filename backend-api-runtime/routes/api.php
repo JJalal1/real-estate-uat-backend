@@ -55,6 +55,7 @@ Route::get('/health', function () {
 
 Route::get('/release', [ReleaseController::class, 'show']);
 Route::get('/ugc-policy', [UgcPolicyController::class, 'show'])->middleware('throttle:60,1');
+Route::get('/legal-documents', [\App\Http\Controllers\LegalDocumentsController::class, 'links'])->middleware('throttle:60,1');
 Route::get('/content-moderation/submissions/{event}', [\App\Http\Controllers\Api\ContentModerationSubmissionController::class, 'show'])
     ->whereNumber('event')->middleware(['auth.api', 'throttle:60,1']);
 
