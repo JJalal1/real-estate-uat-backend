@@ -54,29 +54,67 @@ class _ReadyGoogleMaps extends MethodChannelGoogleMapsFlutter {
   }
 }
 
+const _mapsChannel = MethodChannel('real_estate/maps');
+
+bool get _androidGoogleRequested => ApiEnvironmentConfig.isUat
+    ? const bool.fromEnvironment('AQER_GOOGLE_MAPS_UAT')
+    : ApiEnvironmentConfig.environment == 'production';
+
+void _mockAvailability(Future<bool> Function() result) {
+  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(_mapsChannel, (call) {
+    expect(call.method, 'isGoogleMapsConfigured');
+    return result();
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(_mapsChannel, null));
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('iOS requires a configured native Google Maps SDK', () async {
-    const channel = MethodChannel('real_estate/maps');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  test('iOS defers Google Maps until use and shares one availability check', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    addTearDown(() {
-      messenger.setMockMethodCallHandler(channel, null);
-      debugDefaultTargetPlatformOverride = null;
-    });
-
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      expect(call.method, 'isGoogleMapsConfigured');
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    var checks = 0;
+    _mockAvailability(() async {
+      checks++;
       return true;
     });
-    await AqerMap.initializeIosGoogleMaps();
-    expect(AqerMap.supportsGoogle, AqerMap.iosGoogleMapsRequested);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    expect(checks, 0);
+    final available = await Future.wait([
+      container.read(googleMapsAvailableProvider.future),
+      container.read(googleMapsAvailableProvider.future),
+    ]);
+    const requested = bool.fromEnvironment('AQER_GOOGLE_MAPS_IOS');
+    expect(available, [requested, requested]);
+    expect(checks, requested ? 1 : 0);
 
-    messenger.setMockMethodCallHandler(channel, (call) async => false);
-    await AqerMap.initializeIosGoogleMaps();
-    expect(AqerMap.supportsGoogle, isFalse);
+    _mockAvailability(() async => false);
+    container.invalidate(googleMapsAvailableProvider);
+    expect(await container.read(googleMapsAvailableProvider.future), isFalse);
+  });
+
+  testWidgets('Android mounts MapLibre when the native probe rejects Google', (tester) async {
+    var checks = 0;
+    _mockAvailability(() async {
+      checks++;
+      return false;
+    });
+    await tester.pumpWidget(ProviderScope(
+      child: MaterialApp(home: Scaffold(body: AqerMap(
+        initialCameraPosition: const maplibre.CameraPosition(
+          target: maplibre.LatLng(15.35, 44.18),
+        ),
+        onMapCreated: (_) {},
+        onStyleLoadedCallback: () {},
+      ))),
+    ));
+    await tester.pump();
+    expect(checks, _androidGoogleRequested ? 1 : 0);
+    expect(find.byType(google.GoogleMap), findsNothing);
+    expect(find.byType(maplibre.MapLibreMap), findsOneWidget);
   });
 
   testWidgets('map layers switch on the same Google map at the same point', (
@@ -85,6 +123,7 @@ void main() {
     final original = GoogleMapsFlutterPlatform.instance;
     GoogleMapsFlutterPlatform.instance = _TestGoogleMaps();
     addTearDown(() => GoogleMapsFlutterPlatform.instance = original);
+    _mockAvailability(() async => true);
 
     const point = maplibre.LatLng(15.35, 44.18);
     await tester.pumpWidget(ProviderScope(
@@ -105,6 +144,7 @@ void main() {
         ),
       ),
     ));
+    await tester.pump();
 
     final map = find.byType(google.GoogleMap);
     final originalElement = tester.element(map);
@@ -130,14 +170,13 @@ void main() {
           currentMap.initialCameraPosition, initialMap.initialCameraPosition);
       expect(tester.element(map), same(originalElement));
     }
-  },
-      skip: !const bool.fromEnvironment('AQER_GOOGLE_MAPS_UAT') ||
-          !ApiEnvironmentConfig.isUat);
+  }, skip: !_androidGoogleRequested);
 
   testWidgets('property picker and saved location offer the three map layers', (tester) async {
     final original = GoogleMapsFlutterPlatform.instance;
     GoogleMapsFlutterPlatform.instance = _ReadyGoogleMaps(tester);
     addTearDown(() => GoogleMapsFlutterPlatform.instance = original);
+    _mockAvailability(() async => true);
 
     for (final page in const <Widget>[
       PropertyLocationPickerScreen(initialLatitude: 14.54, initialLongitude: 44.4),
@@ -148,12 +187,15 @@ void main() {
       )));
       await tester.pump();
       await tester.pump();
+      await tester.pump();
       if (page is PropertyLocationScreen) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
         await tester.pump();
       }
 
       final layers = find.byTooltip('طبقات الخريطة');
+      expect(tester.widget<AqerMapLayerButton>(find.byType(AqerMapLayerButton)).enabled,
+          isTrue, reason: '${page.runtimeType} map is ready');
       expect(tester.getCenter(layers).dx, lessThan(tester.getSize(find.byType(Scaffold)).width / 2));
       await tester.tap(layers);
       await tester.pumpAndSettle();
@@ -171,5 +213,5 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
     }
-  }, skip: !const bool.fromEnvironment('AQER_GOOGLE_MAPS_UAT') || !ApiEnvironmentConfig.isUat);
+  }, skip: !_androidGoogleRequested);
 }

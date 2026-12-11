@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as google;
-import 'package:google_maps_flutter_android/google_maps_flutter_android.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../../core/network/api_client.dart';
@@ -16,6 +15,35 @@ import '../../../core/offline/offline_connection.dart';
 final _mapLayerProvider = StateProvider<google.MapType>(
   (ref) => google.MapType.normal,
 );
+
+/// Ask the native app once, on demand, before mounting a Google platform view.
+/// A missing key, missing bridge or unavailable Play Services leaves MapLibre
+/// as the renderer. An offline map can skip the probe altogether.
+final googleMapsAvailableProvider = FutureProvider<bool>((ref) {
+  if (kIsWeb) return false;
+  final requested = switch (defaultTargetPlatform) {
+    TargetPlatform.iOS => const bool.fromEnvironment('AQER_GOOGLE_MAPS_IOS'),
+    TargetPlatform.android => ApiEnvironmentConfig.isUat
+        ? const bool.fromEnvironment('AQER_GOOGLE_MAPS_UAT')
+        : ApiEnvironmentConfig.environment.trim().toLowerCase() == 'production',
+    _ => false,
+  };
+  return requested ? _nativeGoogleMapsAvailable() : false;
+});
+
+Future<bool> _nativeGoogleMapsAvailable() async {
+  const channel = MethodChannel('real_estate/maps');
+  try {
+    return await channel.invokeMethod<bool>('isGoogleMapsConfigured').timeout(
+      const Duration(seconds: 1),
+      onTimeout: () => false,
+    ) == true;
+  } on MissingPluginException {
+    return false;
+  } on PlatformException {
+    return false;
+  }
+}
 
 class AqerMapControlSurface extends StatelessWidget {
   const AqerMapControlSurface({required this.child, super.key});
@@ -110,46 +138,6 @@ class AqerMap extends ConsumerStatefulWidget {
 
   @override
   ConsumerState<AqerMap> createState() => _AqerMapState();
-
-  static bool _iosGoogleMapsConfigured = false;
-
-  static bool get iosGoogleMapsRequested =>
-      const bool.fromEnvironment('AQER_GOOGLE_MAPS_IOS') &&
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.iOS;
-
-  static Future<void> initializeIosGoogleMaps() async {
-    const channel = MethodChannel('real_estate/maps');
-    try {
-      _iosGoogleMapsConfigured = await channel
-              .invokeMethod<bool>('isGoogleMapsConfigured')
-              .timeout(const Duration(seconds: 1), onTimeout: () => false) ==
-          true;
-    } on MissingPluginException {
-      _iosGoogleMapsConfigured = false;
-    } on PlatformException {
-      _iosGoogleMapsConfigured = false;
-    }
-  }
-
-  static bool get supportsGoogle =>
-      (iosGoogleMapsRequested && _iosGoogleMapsConfigured) ||
-      (const bool.fromEnvironment('AQER_GOOGLE_MAPS_UAT') &&
-          ApiEnvironmentConfig.isUat &&
-          !kIsWeb &&
-          defaultTargetPlatform == TargetPlatform.android);
-
-  static Future<void>? _warmup;
-
-  static void warmUpGoogle() {
-    if (!supportsGoogle || defaultTargetPlatform != TargetPlatform.android) {
-      return;
-    }
-    _warmup ??= GoogleMapsFlutterAndroid().warmup().then<void>(
-      (_) {},
-      onError: (Object error, StackTrace stackTrace) { _warmup = null; },
-    );
-  }
 }
 
 class _AqerMapState extends ConsumerState<AqerMap> {
@@ -175,13 +163,17 @@ class _AqerMapState extends ConsumerState<AqerMap> {
     final initialPosition =
         (widget.rememberCameraAcrossRenderers ? _lastPosition : null) ??
             widget.initialCameraPosition;
-    if (AqerMap.supportsGoogle && online && !widget.useAlternateRenderer) {
-      return _GoogleCanvas(
-        options: widget,
-        position: initialPosition,
-        onCreated: _onCreated,
-        onIdle: _onIdle,
-      );
+    if (online && !widget.useAlternateRenderer) {
+      final availability = ref.watch(googleMapsAvailableProvider);
+      if (availability.isLoading) return const SizedBox.expand();
+      if (availability.valueOrNull == true) {
+        return _GoogleCanvas(
+          options: widget,
+          position: initialPosition,
+          onCreated: _onCreated,
+          onIdle: _onIdle,
+        );
+      }
     }
     return Stack(fit: StackFit.expand, children: [
       MapLibreMap(
