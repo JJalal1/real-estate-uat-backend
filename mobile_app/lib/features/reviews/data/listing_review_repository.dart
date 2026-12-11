@@ -163,13 +163,15 @@ class ListingReviewRepository {
     return Uint8List.fromList(bytes);
   }
 
-  Future<void> reviewMedia(int listingId, int imageId, String imageToken, String decision, String reason) async {
+  Future<void> reviewMedia(int listingId, int imageId, String imageToken, String decision, String reason, {String? safety}) async {
     final response = await _dio.post<Map<String, dynamic>>('/admin/listing-review/listings/$listingId/media-review',
-      data: {'image_id': imageId, 'image_token': imageToken, 'decision': decision, 'reason': reason.trim()},
+      data: {'image_id': imageId, 'image_token': imageToken, 'decision': decision, 'reason': reason.trim(),
+        if (safety != null) 'safety': safety},
       options: await _sessionOptions());
     _requestScope?.verify();
     final data = response.data?['data'];
     if (data is! Map || data['checker'] != 'human_review' || data['decision'] != decision || data['review_id'] == null) throw StateError('Invalid media review receipt');
+    if (safety != null && data['safety'] != safety) throw StateError('Invalid image safety receipt');
   }
 
   Future<void> start(int id) => _action(id, 'start');

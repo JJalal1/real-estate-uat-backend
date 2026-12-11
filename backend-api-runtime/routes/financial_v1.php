@@ -14,9 +14,9 @@ Route::get('/properties/{property}', [FinancialPropertyController::class, 'show'
 
 Route::middleware(['auth.api', 'account.active'])->group(function (): void {
     Route::get('/properties/mine/list', [FinancialPropertyController::class, 'mine']);
-    Route::post('/properties', [FinancialPropertyController::class, 'store']);
-    Route::post('/properties/{property}', [FinancialPropertyController::class, 'update']);
-    Route::post('/properties/{property}/submit', [FinancialPropertyController::class, 'submit']);
+    Route::post('/properties', [FinancialPropertyController::class, 'store'])->middleware('ugc.accepted');
+    Route::post('/properties/{property}', [FinancialPropertyController::class, 'update'])->middleware('ugc.accepted');
+    Route::post('/properties/{property}/submit', [FinancialPropertyController::class, 'submit'])->middleware('ugc.accepted');
     Route::patch('/properties/{property}/financial-config', [PropertyFinancialController::class, 'configureListing']);
 
     Route::get('/finance/payments/mine', [PropertyFinancialController::class, 'paymentsMine']);

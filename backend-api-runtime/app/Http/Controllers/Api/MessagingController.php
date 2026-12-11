@@ -330,13 +330,14 @@ class MessagingController extends Controller
         $user = $request->user();
         $this->participant($thread, $user);
         $v = $request->validate([
-            'reason' => ['required', Rule::in(['abuse','fraud','privacy','harassment','spam','other'])],
+            'reason' => ['required', Rule::in(['abuse','fraud','privacy','harassment','spam','impersonation',
+                'dangerous_content','child_safety','intellectual_property','other'])],
             'details' => ['required','string','min:5','max:5000'],
             'message_id' => ['nullable', 'integer', 'min:1'],
             'attachment' => SupportCaseFiles::RULES,
         ]);
         $files = app(SupportCaseFiles::class);
-        $files->withUpload($request->file('attachment'), function () use ($files, $thread, $user, $v, $request): array {
+        $case = $files->withUpload($request->file('attachment'), function () use ($files, $thread, $user, $v, $request): array {
             $targetId = $thread->participants()->where('user_id', '<>', $user->id)->value('user_id');
             $target = User::query()->lockForUpdate()->findOrFail($targetId);
             $message = null;
@@ -376,13 +377,18 @@ class MessagingController extends Controller
 
             return [$case, $files->lastMessage($case)];
         });
-        return response()->json(['message' => 'تم إرسال البلاغ.'], 201);
+        return response()->json(['message' => 'تم إرسال البلاغ.', 'reference' => $case->reference], 201)
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function adminOpenReportedContent(Request $request, ConversationReport $report): JsonResponse
     {
         $actor = $request->user();
-        $data = DB::transaction(function () use ($actor, $report, $request): ?array {
+        $input = $request->validate(['purpose' => [
+            Rule::requiredIf(config('ugc_policy.require_private_evidence_purpose')),
+            'nullable', Rule::in(['report_review']),
+        ]]);
+        $data = DB::transaction(function () use ($actor, $report, $request, $input): ?array {
             $case = SupportCase::query()->findOrFail($report->support_case_id);
             abort_unless($case->kind === 'report' && $case->target_type === 'conversation_thread' && $case->report_group_id, 404);
 
@@ -416,6 +422,7 @@ class MessagingController extends Controller
                 'thread_id' => $thread->id,
                 'support_case_id' => $case->id,
                 'workflow' => 'conversation_complaint',
+                'purpose' => $input['purpose'] ?? 'report_review',
                 'message_id' => $content['evidence']['message_id'],
             ], $request, $lockedReport->reporter_user_id);
 

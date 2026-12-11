@@ -17,6 +17,7 @@ import '../../../core/theme/app_tokens.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../account/data/account_request_scope.dart';
+import '../../account/presentation/actor_scoped_page.dart';
 import '../../account/presentation/suspension_date.dart';
 import '../../messages/presentation/conversation_widgets.dart';
 import '../../properties/data/property_repository.dart';
@@ -931,6 +932,28 @@ class _SupportDecisionScreenState extends ConsumerState<SupportDecisionScreen> {
         ));
       });
 
+  Future<void> _appealModeration() => _perform(() async {
+    final repository = ref.read(supportRepositoryProvider);
+    var reason = '';
+    final body = await showActorDialog<String>(context: context, ref: ref,
+      builder: (dialog) => StatefulBuilder(builder: (_, refresh) => AlertDialog(
+        scrollable: true,
+        title: const Text('اعتراض على قرار الدعم'),
+        content: TextField(onChanged: (value) => refresh(() => reason = value.trim()),
+          maxLength: 5000, minLines: 2, maxLines: 5,
+          decoration: const InputDecoration(labelText: 'سبب الاعتراض')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+          FilledButton(onPressed: reason.length < 5 ? null : () => Navigator.pop(dialog, reason),
+            child: const Text('أرسل الاعتراض')),
+        ],
+      )),
+    );
+    if (body != null && mounted && _scope.isCurrent) {
+      await repository.appealModeration(widget.id, body);
+    }
+  });
+
   Future<void> _perform(Future<void> Function() action) async {
     if (_busy || !_scope.isCurrent) return;
     setState(() => _busy = true);
@@ -970,7 +993,9 @@ class _SupportDecisionScreenState extends ConsumerState<SupportDecisionScreen> {
           if (data == null) {
             return const AppLoadingState(label: 'جارٍ تحميل القرار…');
           }
-          if (widget.moderation) return _ModerationDecision(data: data);
+          if (widget.moderation) {
+            return _ModerationDecision(data: data, onAppeal: _busy ? null : _appealModeration);
+          }
 
           final candidate = data['previous_property_id'];
           final status = data['status'];
@@ -1024,9 +1049,28 @@ class _SupportDecisionScreenState extends ConsumerState<SupportDecisionScreen> {
 }
 
 class _ModerationDecision extends StatelessWidget {
-  const _ModerationDecision({required this.data});
+  const _ModerationDecision({required this.data, this.onAppeal});
 
   final Map<String, dynamic> data;
+  final VoidCallback? onAppeal;
+
+  List<Widget> _appeal() {
+    final receipt = data['appeal'];
+    return [
+      if (receipt is Map)
+        Card(child: ListTile(
+          title: Text(switch (receipt['decision']) {
+            'lift' => 'رُفع الإجراء بعد الاعتراض',
+            'uphold' => 'أُبقي القرار بعد الاعتراض',
+            _ => 'الاعتراض قيد المراجعة',
+          }),
+          subtitle: Text(['المرجع ${receipt['reference']}',
+            if (receipt['reason'] case final String reason) reason].join('\n')),
+        )),
+      if (data['can_request_review'] == true)
+        TextButton(onPressed: onAppeal, child: const Text('اعترض على القرار')),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1080,13 +1124,14 @@ class _ModerationDecision extends StatelessWidget {
               ),
             ],
           )),
+          ..._appeal(),
         ],
       );
     }
     final propertyId = data['property_id'];
     final propertyTitle = data['property_title'] as String?;
     final scope = switch (data['scope']) {
-      'listing' => propertyTitle?.trim().isNotEmpty == true
+      'listing' || 'image' => propertyTitle?.trim().isNotEmpty == true
           ? propertyTitle
           : propertyId is int
               ? 'إعلان رقم $propertyId'
@@ -1126,6 +1171,7 @@ class _ModerationDecision extends StatelessWidget {
               subtitle: Text(reason),
             ),
           ),
+        ..._appeal(),
       ],
     );
   }

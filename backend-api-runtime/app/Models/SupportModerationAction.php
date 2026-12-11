@@ -11,7 +11,7 @@ class SupportModerationAction extends Model
     public const LIFT_NOTICE_TITLE = 'رُفع الإجراء';
 
     protected $fillable = [
-        'task_id', 'actor_user_id', 'user_id', 'property_id', 'scope', 'reason',
+        'task_id', 'actor_user_id', 'user_id', 'property_id', 'property_image_id', 'scope', 'reason',
         'expires_at', 'lifted_at', 'lifted_by_user_id',
         'restriction_kind', 'financial_receivable_id', 'lift_reason',
     ];

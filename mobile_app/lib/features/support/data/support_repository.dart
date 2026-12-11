@@ -120,6 +120,30 @@ class SupportRepository {
   Future<Map<String, dynamic>> moderationNotice(int id) =>
       _interactionData('/support/moderation/$id');
 
+  Future<void> appealModeration(int id, String body) async {
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    final options = await _sessionOptions();
+    _verifySession(epoch);
+    final response = await _dio.post<Map<String, dynamic>>('/support/moderation/$id/appeal',
+      data: {'body': body.trim()}, options: options);
+    _verifySession(epoch);
+    if (response.data?['data'] case {'reference': final String ref} when ref.isNotEmpty) {
+      return;
+    }
+    throw const FormatException('Invalid moderation appeal receipt.');
+  }
+
+  Future<void> decideModerationAppeal(int caseId, String decision, String reason, String clientKey) async {
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    final options = await _sessionOptions();
+    _verifySession(epoch);
+    final response = await _dio.post<Map<String, dynamic>>('/admin/support/cases/$caseId/moderation-appeal',
+      data: {'decision': decision, 'reason': reason.trim(), 'client_key': clientKey}, options: options);
+    _verifySession(epoch);
+    if (response.data?['data'] case {'saved': true}) return;
+    throw const FormatException('Invalid appeal decision receipt.');
+  }
+
   Future<void> restorePublication(int caseId, String reason) async {
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final options = await _sessionOptions();
@@ -336,6 +360,9 @@ class SupportRepository {
   Future<void> hideRating(int ratingId, String reason) =>
       _moderate('/admin/community/ratings/$ratingId/hide', reason);
 
+  Future<void> restoreComment(int id) => _moderate('/admin/community/comments/$id/unhide');
+  Future<void> restoreRating(int id) => _moderate('/admin/community/ratings/$id/unhide');
+
   Future<int> escalateOverdue() async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/admin/support/escalate-overdue',
@@ -363,12 +390,16 @@ class SupportRepository {
     return _details(response.data);
   }
 
-  Future<void> _moderate(String path, String reason) async {
+  Future<void> _moderate(String path, [String? reason]) async {
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    final options = await _sessionOptions();
+    _verifySession(epoch);
     await _dio.post<void>(
       path,
-      data: {'reason': reason.trim()},
-      options: await _sessionOptions(),
+      data: reason == null ? null : {'reason': reason.trim()},
+      options: options,
     );
+    _verifySession(epoch);
   }
 
   SupportCaseDetails _details(Map<String, dynamic>? body) {

@@ -283,6 +283,17 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
             index: _imageIndex,
             onChanged: (index) => setState(() => _imageIndex = index),
           ),
+          if (published && !property.isOwner && property.images.isNotEmpty)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton.icon(
+                key: const ValueKey('property-report-photo'),
+                icon: const Icon(Icons.flag_outlined, size: 18),
+                label: const Text('الإبلاغ عن الصورة المعروضة'),
+                onPressed: _reporting ? null : () => _reportListing(property,
+                  image: property.images[_imageIndex < property.images.length ? _imageIndex : 0]),
+              ),
+            ),
           EbrokerPropertyHeading(
             category: _typeLabel(property.type), title: property.title,
             purpose: _purposeLabel(property.purpose),
@@ -463,16 +474,18 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
     finally { if (mounted) setState(() => _calling = false); }
   }
 
-  Future<void> _reportListing(PropertyDetails property) async {
+  Future<void> _reportListing(PropertyDetails property, {PropertyImageItem? image}) async {
     if (_reporting || !await _requireContactAccount() || !mounted) return;
     final scope = ref.read(accountRequestScopeProvider);
     final repository = ref.read(communityRepositoryProvider);
-    final result = await showCommunityReportDialog(context, ref: ref, label: 'الإعلان', target: property.title);
+    final result = await showCommunityReportDialog(context, ref: ref,
+      label: image == null ? 'الإعلان' : 'صورة الإعلان', target: property.title);
     if (result == null) return;
     try {
       if (!mounted || !scope.isCurrent) return;
       setState(() => _reporting = true);
-      final receipt = await repository.report(targetType: 'listing', targetId: property.id,
+      final receipt = await repository.report(targetType: image == null ? 'listing' : 'listing_image',
+        targetId: image?.id ?? property.id, propertyId: image == null ? null : property.id,
         reason: result.reason, details: result.details, attachment: result.attachment);
       if (mounted && scope.isCurrent) {
         showReportReceipt(context, alreadyReceived: receipt);

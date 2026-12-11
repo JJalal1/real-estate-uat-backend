@@ -29,25 +29,31 @@ class ListingWorkflowService
         private readonly ListingDuplicateAssessment $duplicates,
     ) {}
 
-    /** Human fallback only: no external provider, guessed rejection or automatic image deletion. */
-    public function reviewMedia(User $actor, Property $listing, int $imageId, string $imageToken, string $decision, string $reason, Request $request): array
+    public function reviewMedia(User $actor, Property $listing, int $imageId, string $imageToken, string $decision, string $reason, Request $request, ?string $safety = null): array
     {
         abort_unless($actor->hasPermission('listings.moderate'),403);
-        return DB::transaction(function()use($actor,$listing,$imageId,$imageToken,$decision,$reason,$request):array {
+        $revision = trim((string) config('listing_media.safety_revision'));
+        if ($safety !== null && (!config('listing_media.safety_required') || $revision === '')) {
+            throw new ConflictHttpException('لم يُعتمد إصدار مراجعة سلامة الصور بعد.');
+        }
+        return DB::transaction(function()use($actor,$listing,$imageId,$imageToken,$decision,$reason,$request,$safety,$revision):array {
             $locked=Property::query()->lockForUpdate()->findOrFail($listing->id);
             $this->assertReviewable($locked,$actor);
             $image=$locked->images()->whereKey($imageId)->lockForUpdate()->firstOrFail();
             $fingerprint=$this->mediaFingerprint($image);
             if (!hash_equals($fingerprint,$imageToken)) throw new ConflictHttpException('تغير ملف الصورة. حدّث الإعلان وراجع الصورة الجديدة.');
             $previous=$this->mediaReviewStates($locked)[$imageId] ?? null;
-            if ($previous && $previous['decision']===$decision && $previous['reason']===$reason) return $previous;
+            if ($previous && $previous['decision']===$decision && $previous['reason']===$reason
+                && $previous['safety'] === ($safety ?? 'pending')) return $previous;
             $review=$this->review($actor,$locked,'media_relevance_review',$locked->review_status,$locked->review_status,$reason,[
                 'image_id'=>$imageId,'image_fingerprint'=>$fingerprint,'decision'=>$decision,'checker'=>'human_review',
+                'safety'=>$safety,'safety_revision'=>$safety !== null ? $revision : null,
             ]);
             $this->audit->record($actor,'listing.media_relevance_reviewed',$locked,[
                 'image_id'=>$imageId,'decision'=>$decision,'review_id'=>$review->id,'checker'=>'human_review',
+                'safety'=>$safety,'safety_revision'=>$safety !== null ? $revision : null,
             ],$request,$locked->user_id);
-            return ['decision'=>$decision,'reason'=>$reason,'checker'=>'human_review','review_id'=>$review->id];
+            return ['decision'=>$decision,'reason'=>$reason,'checker'=>'human_review','review_id'=>$review->id,'safety'=>$safety ?? 'pending'];
         });
     }
 
@@ -56,10 +62,13 @@ class ListingWorkflowService
         $listing->loadMissing(['images','reviews']);
         $fingerprints=$listing->images->mapWithKeys(fn($image)=>[$image->id=>$this->mediaFingerprint($image)]);
         $states=[];
+        $revision = trim((string) config('listing_media.safety_revision'));
         foreach($listing->reviews->where('action','media_relevance_review')->sortByDesc('id') as $review) {
             $meta=$review->metadata ?? []; $id=(int)($meta['image_id'] ?? 0);
             if(isset($states[$id]) || !isset($fingerprints[$id]) || !hash_equals($fingerprints[$id],(string)($meta['image_fingerprint'] ?? ''))) continue;
-            $states[$id]=['decision'=>$meta['decision'],'reason'=>$review->reason,'checker'=>'human_review','review_id'=>$review->id];
+            $safety = $revision !== '' && ($meta['safety_revision'] ?? null) === $revision
+                ? ($meta['safety'] ?? 'pending') : 'pending';
+            $states[$id]=['decision'=>$meta['decision'],'reason'=>$review->reason,'checker'=>'human_review','review_id'=>$review->id,'safety'=>$safety];
         }
         return $states;
     }
@@ -428,6 +437,11 @@ class ListingWorkflowService
             );
             if ($unrelatedImageIds->isNotEmpty()) {
                 throw new ConflictHttpException('لا يمكن اعتماد الإعلان قبل استبدال أو معالجة الصور المصنفة غير مرتبطة بالعقار.');
+            }
+            if (config('listing_media.safety_required') && $images->contains(static fn ($image): bool =>
+                $image->cdn_url || ($mediaStates[$image->id]['safety'] ?? 'pending') !== 'approved'
+            )) {
+                throw new ConflictHttpException('راجع سلامة كل صورة وفق الإصدار الساري واستبدل الصور التي تعذّر اعتمادها قبل النشر.');
             }
             $owner = $locked->user()->firstOrFail();
             abort_unless($owner->canCreateListings(), 403);

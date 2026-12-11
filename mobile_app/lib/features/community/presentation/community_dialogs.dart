@@ -380,6 +380,11 @@ class _CommunityReportDialogState extends State<_CommunityReportDialog> {
     'misleading': 'معلومات مضللة',
     'duplicate': 'مكرر',
     'privacy': 'خصوصية',
+    'impersonation': 'انتحال الصفة',
+    'dangerous_content': 'تهديد أو محتوى خطر',
+    'child_safety': 'سلامة القاصرين',
+    'intellectual_property': 'انتهاك حقوق المحتوى',
+    'harassment': 'مضايقة',
     'other': 'سبب آخر',
   };
 
@@ -441,7 +446,6 @@ class _CommunityReportDialogState extends State<_CommunityReportDialog> {
     if (widget.conversation) {
       reasons.remove('duplicate');
       reasons.remove('misleading');
-      reasons['harassment'] = 'مضايقة';
     }
     return AlertDialog(
       scrollable: true,

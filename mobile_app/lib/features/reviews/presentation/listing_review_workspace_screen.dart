@@ -486,6 +486,15 @@ class _ListingReviewCaseScreenState
                     ),
                   ),
                 ],
+                for (final (index, photo) in item.images.indexed)
+                  if (photo.safetyRequired && isClaimed && photo.relevanceToken != null)
+                    TextButton.icon(
+                      onPressed: _busy ? null : () => _reviewPhotoSafety(photo),
+                      icon: const Icon(Icons.fact_check_outlined),
+                      label: Text('سلامة الصورة ${index + 1} · ${switch (photo.safety) {
+                        'approved' => 'مقبولة', 'rejected' => 'مرفوضة', _ => 'بانتظار المراجعة',
+                      }}'),
+                    ),
               ],
               if (rejectedPhotos > 0) ...[
                 const SizedBox(height: AppSpacing.s8),
@@ -1021,6 +1030,59 @@ class _ListingReviewCaseScreenState
       }
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _reviewPhotoSafety(ReviewMediaItem image) async {
+    final token = image.relevanceToken;
+    if (_busy || token == null) return;
+    final scope = ref.read(accountRequestScopeProvider);
+    final repository = ref.read(listingReviewRepositoryProvider);
+    const relevanceOptions = {'relevant': 'مطابقة', 'uncertain': 'غير واضحة', 'unrelated': 'غير مرتبطة'};
+    const safetyOptions = {'approved': 'مقبولة وفق قواعد النشر', 'rejected': 'مخالفة لقواعد النشر'};
+    String? relevance, safety;
+    String reason = '';
+    final result = await showActorDialog<(String, String, String)>(
+      context: context, ref: ref,
+      builder: (dialog) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
+        scrollable: true,
+        title: const Text('مراجعة سلامة الصورة'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          SizedBox(height: 150, width: 250, child: ReviewProtectedPhoto(url: image.url)),
+          DropdownButtonFormField<String>(
+            decoration: const InputDecoration(labelText: 'صلة الصورة بالإعلان'),
+            items: relevanceOptions.entries.map((entry) => DropdownMenuItem(
+              value: entry.key, child: Text(entry.value))).toList(),
+            onChanged: (value) => refresh(() => relevance = value),
+          ),
+          DropdownButtonFormField<String>(
+            decoration: const InputDecoration(labelText: 'سلامة الصورة'),
+            items: safetyOptions.entries.map((entry) => DropdownMenuItem(
+              value: entry.key, child: Text(entry.value))).toList(),
+            onChanged: (value) => refresh(() => safety = value),
+          ),
+          TextField(decoration: const InputDecoration(labelText: 'سبب القرار'),
+            maxLength: 2000, onChanged: (value) => refresh(() => reason = value.trim())),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+          FilledButton(onPressed: relevance == null || safety == null || reason.length < 5
+              ? null : () => Navigator.pop(dialog, (relevance!, safety!, reason)),
+            child: const Text('حفظ القرار')),
+        ],
+      )),
+    );
+    if (result == null || !mounted || !scope.isCurrent) return;
+    setState(() => _busy = true);
+    try {
+      await repository.reviewMedia(widget.listingId, image.id, token, result.$1, result.$3, safety: result.$2);
+      if (mounted && scope.isCurrent) _reload();
+    } catch (error) {
+      if (mounted && scope.isCurrent) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

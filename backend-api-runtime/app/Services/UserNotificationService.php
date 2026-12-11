@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Jobs\SendUserPushNotification;
+use App\Models\PrivateMessage;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Models\UserNotificationPreference;
@@ -74,6 +75,14 @@ class UserNotificationService
         if ($restriction && TemporaryAccountSuspension::appliesTo($user, $restriction)
             && !TemporaryAccountSuspension::onlyNotice(UserNotification::query(), $restriction)
                 ->whereKey($notification->id)->exists()) return false;
+        if ($notification->type === 'message_received' && $notification->entity_type === 'message_thread'
+            && isset($notification->data['message_id'])) {
+            $sender = PrivateMessage::query()->whereKey($notification->data['message_id'])
+                ->where('thread_id', $notification->entity_id)->value('sender_user_id');
+            if (!$sender || !app(UserMessagingBlockService::class)->canSend((int) $sender, (int) $user->id)) {
+                return false;
+            }
+        }
         if ($notification->type === 'platform_receivable_reminder') {
             return \App\Models\PropertyPlatformReceivable::query()->whereKey($notification->entity_id)
                 ->owedBy($notification->user_id)->outstanding()->exists();

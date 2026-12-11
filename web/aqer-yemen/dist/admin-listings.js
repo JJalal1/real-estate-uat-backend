@@ -21,6 +21,7 @@
     return lat >= 11 && lat <= 20.5 && lng >= 40 && lng <= 56 ? 'الموقع مسجل' : 'الموقع غير متاح';
   };
   const mediaType = [['relevant','مطابقة'],['uncertain','غير واضحة'],['unrelated','خارج موضوع الإعلان']];
+  const safetyType = [['approved','مقبولة وفق قواعد النشر'],['rejected','مخالفة لقواعد النشر']];
   const compareFields = [
     ['الإعلان','title'],['الغرض','purpose'],['السعر','price'],['الحالة','review_status'],['اسم المعلن',item=>item.owner?.name],
   ];
@@ -52,9 +53,13 @@
       const canModerate = a.has('listings.moderate');
       const mediaForms = images.map((img,i)=>section('صورة ' + (i+1),
         actions(button('image/' + id(img.id), 'افتح الصورة'))
-        + p.details([['ملاءمة الصورة',text(img.relevance_review?.decision,'بانتظار الفحص')],['ملاحظة المراجع',img.relevance_review?.reason]])
+        + p.details([['ملاءمة الصورة',text(img.relevance_review?.decision,'بانتظار الفحص')],
+          ...(img.safety_required ? [['سلامة الصورة',safetyType.find(([key])=>key===img.relevance_review?.safety)?.[1] ?? 'بانتظار الفحص']] : []),
+          ['ملاحظة المراجع',img.relevance_review?.reason]])
         + (active && img.relevance_token && canModerate ? actionForm('media/' + id(img.id),'راجع الصورة',
-          select('القرار','decision',mediaType,img.relevance_review?.decision) + note('سبب القرار')) : ''))).join('');
+          select('القرار','decision',mediaType,img.relevance_review?.decision)
+          + (img.safety_required ? select('سلامة الصورة','safety',[['','اختر نتيجة مراجعة السلامة'],...safetyType],img.relevance_review?.safety) : '')
+          + note('سبب القرار')) : ''))).join('');
       return section(item.title,facts(item,[...compareFields,['العملة','currency'],['الموقع',row=>coordinates(row.property_asset)],
         ['المرجع العقاري',row=>row.property_asset?.id],['آخر سبب للمراجعة','last_review_reason']])
         + actions(id(owner.id) && a.has('users.view') ? routeLink('platform/admin-person/' + id(owner.id),'ملف حساب المعلن') : ''))
@@ -106,6 +111,7 @@
         const image = mediaList(item).find(row=>id(row.id)===media);
         if (!image || !/^[a-f0-9]{64}$/i.test(image.relevance_token ?? '')) throw valueError('أعد تحميل الصورة قبل مراجعتها.');
         return a.change(ctx,input,path + 'media-review','POST',{image_id:Number(media),image_token:image.relevance_token,
+          ...(image.safety_required ? {safety:a.member(input,'safety',safetyType.map(([key])=>key))} : {}),
           decision:a.member(input,'decision',mediaType.map(([key])=>key)),reason:a.required(input,'reason','أدخل سبب القرار من خمسة أحرف.',5)},'حُفظت نتيجة فحص الصورة.');
       }
       if (op === 'start' && item.review_status === 'submitted') return a.change(ctx,input,path + 'start','POST',{},'بدأت المراجعة.');

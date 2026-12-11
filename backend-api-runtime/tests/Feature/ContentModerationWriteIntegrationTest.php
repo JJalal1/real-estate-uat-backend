@@ -71,6 +71,11 @@ class ContentModerationWriteIntegrationTest extends TestCase
         [$owner] = $this->actor('review-listing'); [$author, $headers] = $this->actor('review-author');
         [, $other] = $this->actor('review-other'); [, $admin] = $this->actor('review-admin', true);
         $property = $this->listing($owner); $url = "/api/properties/{$property->id}/comments";
+        $legacy = array_diff_key($headers, ['X-Aqari-UGC' => true]);
+        $this->postJson($url, ['body' => 'reviewtoken في سياق صحيح'], $legacy)->assertUnprocessable()
+            ->assertJsonPath('code', 'content_moderation_client_upgrade_required')->assertJsonMissingPath('moderation');
+        $this->assertDatabaseCount('content_moderation_events', 0);
+        $this->assertDatabaseCount('listing_comments', 0);
         $eventId = $this->withHeaders($headers)->postJson($url, ['body' => 'reviewtoken في سياق صحيح'])
             ->assertStatus(202)->assertJsonPath('code', 'content_moderation_review_required')->json('moderation.event_id');
         $this->postJson($url, ['body' => 'reviewtoken في سياق صحيح'])->assertStatus(202)->assertJsonPath('moderation.event_id', $eventId);
@@ -295,7 +300,7 @@ class ContentModerationWriteIntegrationTest extends TestCase
             'details' => ['governorate' => 'صنعاء', 'work_areas' => ['صنعاء']], 'reviewed_at' => now()]);
         $plain = 'cm-write-'.hash('sha256', $key);
         $user->apiTokens()->create(['name' => 'local-cm', 'token_hash' => hash('sha256', $plain), 'token_prefix' => substr($plain, 0, 12), 'expires_at' => now()->addDay()]);
-        return [$user, ['Authorization' => 'Bearer '.$plain, 'Accept' => 'application/json']];
+        return [$user, ['Authorization' => 'Bearer '.$plain, 'Accept' => 'application/json', 'X-Aqari-UGC' => '1']];
     }
 
     private function listing(User $owner): Property

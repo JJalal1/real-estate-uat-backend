@@ -38,6 +38,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'auth.api' => AuthenticateApiToken::class,
             'account.active' => EnsureAccountActive::class,
             'permission' => EnsurePermission::class,
+            'ugc.accepted' => \App\Http\Middleware\RequireUgcPolicy::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
