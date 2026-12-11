@@ -6,6 +6,7 @@ use App\Models\Property;
 use App\Models\PropertyPublicationBlock;
 use App\Models\User;
 use App\Models\UserNotification;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -57,6 +58,9 @@ class BrokerAvailabilityService
                     'availability_due_at'=>$state === 'available' ? now()->addDays($this->period($property)) : null,
                     'availability_notified_at'=>null,
                 ])->saveQuietly();
+                if (AvailabilityReminderSchedule::enabled()) {
+                    app(AvailabilityReminderSchedule::class)->sync((int)$property->id);
+                }
                 $this->audit->record($auditActor ?? $actor, 'broker.availability_updated', $property, ['state'=>$state], $request, $actor->id);
             }
             if ($visibilityChanged) {
@@ -86,6 +90,10 @@ class BrokerAvailabilityService
 
     public function requestSweep(int $limit = 100): void
     {
+        if (AvailabilityReminderSchedule::enabled()) {
+            app(AvailabilityReminderSchedule::class)->reconcile($limit);
+            return;
+        }
         if (!config('cloud_events.dispatch') || !config('cloud_events.availability') || !config('background.reminders_via_scheduler')) {
             $this->sweep($limit);
             return;
@@ -94,42 +102,62 @@ class BrokerAvailabilityService
         DB::transaction(fn () => app(CloudEventOutbox::class)->record('availability.sweep', $slot, []));
     }
 
-    public function sweep(int $limit = 100): void
+    public function requestLegacyDelivery(int $limit): void
+    {
+        if (!AvailabilityReminderSchedule::enabled()) $this->sweep($limit);
+    }
+
+    public function sweep(int $limit = 100, ?CarbonInterface $cutoff = null): void
     {
         $this->restorePreviousConfirmationPauses($limit);
 
         // A listing receives one reminder per confirmation period. Already
         // notified listings stay visible and do not consume subsequent batches.
-        DB::transaction(function () use ($limit): void {
+        $cutoff ??= now();
+        DB::transaction(function () use ($limit,$cutoff): void {
             $rows = Property::query()->withoutGlobalScopes()->publiclyVisible()
                 ->whereNull('availability_notified_at')
-                ->where(function ($query): void { $query->whereNull('availability_due_at')->orWhere('availability_due_at','<=',now()); })
+                ->where(fn ($query) => $query->whereNull('availability_due_at')->orWhere('availability_due_at','<=',$cutoff))
                 ->orderBy('id')->limit($limit)->lockForUpdate()->get();
-            $reminders = [];
-            foreach ($rows as $property) {
-                if ($property->availability_due_at === null) {
-                    $confirmed = $property->availability_confirmed_at ?? $property->published_at ?? $property->created_at ?? now();
-                    $property->availability_confirmed_at = $confirmed;
-                    $property->availability_due_at = $confirmed->copy()->addDays($this->period($property));
-                }
-                if ($property->availability_due_at->isFuture()) { $property->saveQuietly(); continue; }
-                $property->availability_notified_at = now();
-                $reminders[(int) $property->user_id][] = (int) $property->id;
-                $property->saveQuietly();
-            }
-            foreach ($reminders as $userId=>$ids) {
-                $notice=UserNotification::query()->where('user_id',$userId)->where('type','broker_availability_due')->whereNull('read_at')->latest('id')->lockForUpdate()->first();
-                if ($notice) {
-                    $ids=array_values(array_unique(array_merge($notice->data['property_ids'] ?? [],$ids)));
-                    $notice->forceFill($this->reminderContent($ids))->save();
-                    continue;
-                }
-                // Listing updates are essential reminders outside optional activity preferences.
-                $content = $this->reminderContent($ids);
-                $this->notifications->create($userId, 'broker_availability_due', $content['title'],
-                    $content['body'], 'broker_availability', null, $content['data']);
-            }
+            foreach ($rows as $property) $this->initializeDue($property);
+            $this->recordDue($rows->filter(fn (Property $property) => $property->availability_due_at->lte($cutoff)));
         });
+    }
+
+    public function initializeDue(Property $property): void
+    {
+        if ($property->availability_due_at !== null) return;
+        $confirmed = $property->availability_confirmed_at ?? $property->published_at ?? $property->created_at ?? now();
+        $property->availability_confirmed_at = $confirmed;
+        $property->availability_due_at = $confirmed->copy()->addDays($this->period($property));
+        $property->saveQuietly();
+    }
+
+    /** Runs with the selected listing rows locked. Shared by the legacy and per-listing paths. */
+    public function recordDue(iterable $rows): void
+    {
+        $reminders = [];
+        foreach ($rows as $property) {
+            $property->availability_notified_at = now();
+            $property->saveQuietly();
+            $reminders[(int)$property->user_id][] = (int)$property->id;
+        }
+        ksort($reminders);
+        foreach ($reminders as $userId=>$ids) {
+            if (DB::getDriverName() === 'pgsql') {
+                DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?,0))', ['aqer:availability-notice:'.$userId]);
+            }
+            $notice=UserNotification::query()->where('user_id',$userId)->where('type','broker_availability_due')
+                ->whereNull('read_at')->latest('id')->lockForUpdate()->first();
+            if ($notice) {
+                $ids=array_values(array_unique(array_merge($notice->data['property_ids'] ?? [],$ids)));
+                $notice->forceFill($this->reminderContent($ids))->save();
+                continue;
+            }
+            $content=$this->reminderContent($ids);
+            $this->notifications->create($userId,'broker_availability_due',$content['title'],
+                $content['body'],'broker_availability',null,$content['data']);
+        }
     }
 
     private function restorePreviousConfirmationPauses(int $limit): void

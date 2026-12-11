@@ -322,8 +322,9 @@ void main() {
     await tester.tap(receipt);
     await uxFrames(tester);
     expect(find.byType(InteractiveViewer), findsOneWidget);
-    await tester.pageBack();
-    await uxFrames(tester);
+    await tester.tap(find.byKey(const ValueKey('receipt-preview-back')));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsNothing);
     expect(payments.proofLoads, 1);
     await tester.tap(find.text('طلب تصحيح الإيصال'));
     await uxFrames(tester);

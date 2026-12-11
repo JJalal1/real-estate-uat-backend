@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../platform/uat_network_trace.dart';
+import '../firebase/firebase_signals.dart';
 import '../offline/offline_http.dart';
 import '../offline/offline_store.dart';
 import '../offline/offline_connection.dart';
@@ -82,6 +83,9 @@ final dioProvider = Provider<Dio>((ref) {
   }, onReview: (notice) {
     ref.read(contentModerationReviewNoticeProvider.notifier).state = notice;
   }));
+  if (FirebaseSignals.telemetry || FirebaseSignals.appCheck) {
+    dio.interceptors.add(FirebaseSignalsInterceptor(Uri.parse(dio.options.baseUrl)));
+  }
   dio.interceptors.add(_RequestTimingInterceptor());
   if (UatNetworkTrace.enabled) {
     dio.interceptors.add(PublicNetworkTraceInterceptor(Uri.parse(dio.options.baseUrl)));

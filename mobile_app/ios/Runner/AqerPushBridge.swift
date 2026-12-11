@@ -4,6 +4,18 @@ import FirebaseMessaging
 import Flutter
 import UIKit
 import UserNotifications
+#if canImport(FirebaseAppCheck)
+import FirebaseAppCheck
+#endif
+#if canImport(FirebaseAnalytics)
+import FirebaseAnalytics
+#endif
+#if canImport(FirebaseCrashlytics)
+import FirebaseCrashlytics
+#endif
+#if canImport(FirebasePerformance)
+import FirebasePerformance
+#endif
 
 /// Data-only APNs notifications become generic local alerts after the active
 /// account and the server-confirmed registration have both been checked.
@@ -98,6 +110,11 @@ final class AqerPushBridge: NSObject, MessagingDelegate, UNUserNotificationCente
     channel?.setMethodCallHandler(nil)
     let channel = FlutterMethodChannel(name: "real_estate/push", binaryMessenger: controller.binaryMessenger)
     self.channel = channel
+    let signals = FlutterMethodChannel(name: "real_estate/firebase_signals", binaryMessenger: controller.binaryMessenger)
+    signals.setMethodCallHandler { [weak self] call, result in
+      guard let self else { result(nil); return }
+      self.firebaseSignal(call, result: result)
+    }
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else {
         result(FlutterError(code: "PUSH_UNAVAILABLE", message: "Push is unavailable.", details: nil))
@@ -120,12 +137,66 @@ final class AqerPushBridge: NSObject, MessagingDelegate, UNUserNotificationCente
     return FirebaseOptions(contentsOfFile: url.path)
   }
 
+  private func firebaseSignal(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    if call.method == "appCheckToken" {
+      #if canImport(FirebaseAppCheck)
+      if Bundle.main.object(forInfoDictionaryKey: "AqerFirebaseAppCheck") as? Bool == true,
+         messaging() != nil {
+        AppCheck.appCheck().token(forcingRefresh: false) { token, _ in result(token?.token) }
+        return
+      }
+      #endif
+      result(nil)
+      return
+    }
+    guard Bundle.main.object(forInfoDictionaryKey: "AqerFirebaseDiagnostics") as? Bool == true,
+          messaging() != nil else { result(nil); return }
+    let args = call.arguments as? [String: Any] ?? [:]
+    let name = args["signal"] as? String ?? ""
+    switch call.method {
+    case "event":
+      #if canImport(FirebaseAnalytics)
+      if name == "aqer_notification_opened" {
+        Analytics.setAnalyticsCollectionEnabled(true)
+        Analytics.logEvent(name, parameters: nil)
+      }
+      #endif
+    case "trace":
+      #if canImport(FirebasePerformance)
+      let allowed = ["aqer_startup", "aqer_notification_inbox", "aqer_notification_opened", "aqer_availability_update"]
+      if allowed.contains(name), let elapsed = args["milliseconds"] as? Int, (0...120000).contains(elapsed) {
+        Performance.sharedInstance().isDataCollectionEnabled = true
+        Performance.sharedInstance().isInstrumentationEnabled = false
+        let trace = Performance.startTrace(name: name)
+        trace?.setValue(Int64(elapsed), forMetric: "elapsed_ms")
+        trace?.stop()
+      }
+      #endif
+    case "error":
+      #if canImport(FirebaseCrashlytics)
+      if ["aqer_framework_failure", "aqer_platform_failure"].contains(name) {
+        Crashlytics.crashlytics().setCrashlyticsCollectionEnabled(true)
+        Crashlytics.crashlytics().record(error: NSError(domain: name, code: 1, userInfo: nil))
+      }
+      #endif
+    default:
+      result(FlutterMethodNotImplemented)
+      return
+    }
+    result(nil)
+  }
+
   private func messaging() -> Messaging? {
     if let activeMessaging { return activeMessaging }
     guard let options else { return nil }
     if let defaultApp = FirebaseApp.app() {
       guard defaultApp.options.googleAppID == options.googleAppID else { return nil }
     } else {
+      #if canImport(FirebaseAppCheck)
+      if Bundle.main.object(forInfoDictionaryKey: "AqerFirebaseAppCheck") as? Bool == true {
+        AppCheck.setAppCheckProviderFactory(AqerAttestationFactory())
+      }
+      #endif
       FirebaseApp.configure(options: options)
     }
     let instance = Messaging.messaging()
@@ -147,12 +218,12 @@ final class AqerPushBridge: NSObject, MessagingDelegate, UNUserNotificationCente
     case "deleteToken":
       revoke()
       result(status(granted: false))
-    case "consumeRoute":
+    case "consumeRoute", "consumeNotification":
       let envelope = pendingRoute
       pendingRoute = nil
       authorization { [weak self] granted in
         guard let self, let envelope, granted, self.allows(envelope) else { result(nil); return }
-        result(envelope.route)
+        result(call.method == "consumeNotification" ? envelope.id : envelope.route)
       }
     default: result(FlutterMethodNotImplemented)
     }
@@ -434,3 +505,13 @@ final class AqerPushBridge: NSObject, MessagingDelegate, UNUserNotificationCente
     }
   }
 }
+
+
+#if canImport(FirebaseAppCheck)
+private final class AqerAttestationFactory: NSObject, AppCheckProviderFactory {
+  func createProvider(with app: FirebaseApp) -> AppCheckProvider? {
+    let preferred: AppCheckProvider? = AppAttestProvider(app: app)
+    return preferred ?? DeviceCheckProvider(app: app)
+  }
+}
+#endif

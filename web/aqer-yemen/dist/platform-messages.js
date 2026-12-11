@@ -90,6 +90,35 @@
     },
   });
 
+  function notificationTarget(notice) {
+    if (notice?.type === 'broker_availability_due') return 'broker-stock-due';
+    const key = id(notice?.entity_id);
+    if (!key) return null;
+    const targets = {
+      message_thread:'message', support_case:'help-case', support_task:'staff-task',
+      support_staff_thread:'staff-thread', executive_support_task:'manager-decision',
+      property_platform_receivable:'receivable', broker_deal_outcome:'broker-deal',
+      property_agreement:'agreement', rental_contract:'rental',
+    };
+    if (targets[notice.entity_type]) return 'platform/'+targets[notice.entity_type]+'/'+key;
+    if (['property','listing'].includes(notice.entity_type)) return 'live-property/'+key;
+    return null;
+  }
+
+  register('push-notice',{
+    title:'فتح الإشعار',parent:'account-alerts',detail:true,
+    async show(ctx) {
+      const notice = await ctx.api('/notifications/'+ctx.id+'/open',{method:'POST'});
+      const target = notificationTarget(notice);
+      return surface(text(notice?.title,'إشعار الحساب'),web.notice(text(notice?.body)) +
+        (target ? '<span hidden data-push-target="'+esc(target)+'"></span>' : '') + links(['account-alerts','سجل الإشعارات']));
+    },
+    after(ctx, root) {
+      const target = root.querySelector('[data-push-target]')?.dataset.pushTarget;
+      if (target && ctx.active()) window.aqUI.openWebRoute(target);
+    },
+  });
+
   const alertHistory=new WeakSet();
   register('account-alerts', {
     title:'إشعارات الحساب',parent:'notifications',
@@ -101,7 +130,8 @@
       ]);
       const alertRows = list(response?.data,['notifications','items']).map(notice => `<div class="web-row"><span>
         <strong>${esc(text(notice.title,'إشعار'))}</strong><small>${esc(text(notice.body,notice.message,notice.created_at))}</small></span>
-        ${notice.entity_type === 'property_platform_receivable' && id(notice.entity_id) ? p.documentLink('platform/receivable/'+id(notice.entity_id),'افتح المستحق','secondary') : ''}
+        ${notificationTarget(notice) ? p.documentLink(notificationTarget(notice),
+          notice.entity_type === 'property_platform_receivable' ? 'افتح المستحق' : 'افتح التفاصيل','secondary') : ''}
         ${!notice.read_at && id(notice.id) ? button('read/' + id(notice.id),'علّم كمقروء') : ''}</div>`);
       const unread=history?response?.meta?.unread_count:badge?.count;
       return surface('الإشعارات من الخادم', '<div class="web-actions">' + button('read-all','علّم الكل كمقروء') + button('reload','حدّث الإشعارات') + '</div>'

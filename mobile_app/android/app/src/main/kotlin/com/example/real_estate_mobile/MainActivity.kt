@@ -117,6 +117,7 @@ class MainActivity : FlutterActivity() {
 
         pushBridge?.dispose()
         pushBridge = PushBridge(this, flutterEngine.dartExecutor.binaryMessenger, ::readSecureToken)
+        FirebaseSignalsBridge.attach(this, flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MEDIA_CHANNEL)
             .setMethodCallHandler { call, result ->

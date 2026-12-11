@@ -65,7 +65,9 @@ void main() {
     addTearDown(() => directory.delete(recursive: true));
     final account = _Account();
     final container = ProviderContainer(overrides: [authControllerProvider.overrideWith(() => account),
-      recentHistoryDirectoryProvider.overrideWithValue(() async => directory)]);
+      recentHistoryDirectoryProvider.overrideWithValue(() async => directory),
+      propertyRepositoryProvider.overrideWithValue(_PublicProperties()..visible = {11, 20, 22, 33}),
+    ]);
     addTearDown(container.dispose);
     await container.read(authControllerProvider.future);
     await container.read(recentPropertiesStoreProvider).record(_property(11));
@@ -112,7 +114,9 @@ void main() {
     await guest.record(_property(33));
     final account = _Account();
     final container = ProviderContainer(overrides: [authControllerProvider.overrideWith(() => account),
-      recentHistoryDirectoryProvider.overrideWithValue(() async => directory)]);
+      recentHistoryDirectoryProvider.overrideWithValue(() async => directory),
+      propertyRepositoryProvider.overrideWithValue(_PublicProperties()..visible = {11, 20, 22, 33}),
+    ]);
     addTearDown(container.dispose);
     await container.read(authControllerProvider.future);
     account.pending();
@@ -144,7 +148,9 @@ void main() {
     final gate = Completer<Directory>();
     final account = _Account();
     final container = ProviderContainer(overrides: [authControllerProvider.overrideWith(() => account),
-      recentHistoryDirectoryProvider.overrideWithValue(() => gate.future)]);
+      recentHistoryDirectoryProvider.overrideWithValue(() => gate.future),
+      propertyRepositoryProvider.overrideWithValue(_PublicProperties()),
+    ]);
     addTearDown(container.dispose);
     await container.read(authControllerProvider.future);
     final old = container.read(recentPropertiesStoreProvider).record(_property(11));
@@ -161,7 +167,9 @@ void main() {
     final directory = await Directory.systemTemp.createTemp('aqer-recent-test-');
     addTearDown(() => directory.delete(recursive: true));
     final container = ProviderContainer(overrides: [authControllerProvider.overrideWith(_Account.new),
-      recentHistoryDirectoryProvider.overrideWithValue(() async => directory)]);
+      recentHistoryDirectoryProvider.overrideWithValue(() async => directory),
+      propertyRepositoryProvider.overrideWithValue(_PublicProperties()..visible = {11, 20, 22, 33}),
+    ]);
     addTearDown(container.dispose);
     await container.read(authControllerProvider.future);
     expect(await container.read(recentPropertiesProvider.future), isEmpty);

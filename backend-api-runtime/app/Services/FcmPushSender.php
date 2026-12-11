@@ -14,9 +14,10 @@ class FcmPushSender
 {
     public function validateConfiguration(): void
     {
-        if (! $this->supportsIos() || filled(config('push.fcm.android_package'))) {
+        if ((!$this->supportsIos() && !$this->webConfiguration()) || filled(config('push.fcm.android_package'))) {
             $this->androidPackage();
         }
+        if (config('push.fcm.metadata_identity')) { $this->projectId(); return; }
         $credentials=$this->credentials();
         if (! str_ends_with($credentials['client_email'],'.iam.gserviceaccount.com') ||
             ! @openssl_pkey_get_private($credentials['private_key'])) {
@@ -34,6 +35,27 @@ class FcmPushSender
         return $this->allowsAppIdentity($bundle);
     }
 
+    public function webConfiguration(?string $origin = null): ?array
+    {
+        if (!config('push.enabled') || !config('background.registration') || !config('push.web.enabled')) return null;
+        $site=rtrim((string)config('push.web.origin'),'/');
+        $appId=(string)config('push.web.app_id');
+        $apiKey=(string)config('push.web.api_key');
+        $vapid=(string)config('push.web.vapid_public_key');
+        $project=(string)config('push.fcm.project_id');
+        if (!preg_match('#^https://[a-z0-9-]+(?:\.[a-z0-9-]+)+$#D',$site) || ($origin !== null && $site !== $origin)
+            || !preg_match('/^1:([0-9]+):web:[a-f0-9]+$/D',$appId,$parts)
+            || !preg_match('/^[A-Za-z0-9_-]{25,90}$/D',$apiKey) || !preg_match('/^[A-Za-z0-9_-]{80,100}$/D',$vapid)
+            || !preg_match('/^[a-z][a-z0-9-]{4,40}$/D',$project) || !$this->allowsAppIdentity('web')) return null;
+        $siteKey=(string)config('push.web.app_check_site_key');
+        $measurement=(string)config('push.web.analytics_measurement_id');
+        return ['origin'=>$site,'projectId'=>$project,'appId'=>$appId,'apiKey'=>$apiKey,
+            'messagingSenderId'=>$parts[1],'vapidKey'=>$vapid,
+            'appCheckSiteKey'=>preg_match('/^[A-Za-z0-9_-]{20,120}$/D',$siteKey) ? $siteKey : null,
+            'manualPerformance'=>(bool)config('push.web.manual_performance'),
+            'measurementId'=>preg_match('/^G-[A-Z0-9]{4,20}$/D',$measurement) ? $measurement : null];
+    }
+
     public function send(UserNotification $notification, UserPushDevice $device): void
     {
         if (! config('push.enabled',false)) return;
@@ -42,24 +64,32 @@ class FcmPushSender
         }
         $isIos = $device->platform === 'ios';
         if ($isIos && ! $this->supportsIos()) return;
-        if (! $isIos) $this->androidPackage();
+        $isWeb=$device->platform==='web';
+        if ($isWeb && !$this->webConfiguration()) return;
+        if (!$isIos && !$isWeb) $this->androidPackage();
         if ((int)$device->user_id !== (int)$notification->user_id || $device->disabled_at) {
             return;
         }
         if (! app(UserNotificationService::class)->mayDeliver($notification)) return;
 
-        $accessToken=$this->accessToken();
         // OAuth may take time. Do not send through a registration revoked or
         // transferred while it was obtained, nor through revoked preferences.
         $registration=fn () => UserPushDevice::query()->whereKey($device->id)
-            ->where('user_id',$notification->user_id)->where('token_hash',$device->token_hash)->whereNull('disabled_at');
-        if (! $registration()->exists() || ! app(UserNotificationService::class)->mayDeliver($notification)) return;
+            ->where('user_id',$notification->user_id)->where('token_hash',$device->token_hash)->whereNull('disabled_at')
+            ->where(fn ($query) => $query->whereNull('api_token_id')->orWhereExists(function ($session): void {
+                $session->selectRaw('1')->from('api_tokens')->whereColumn('api_tokens.id','user_push_devices.api_token_id')
+                    ->whereColumn('api_tokens.user_id','user_push_devices.user_id')
+                    ->where(fn ($lifetime) => $lifetime->whereNull('expires_at')->orWhere('expires_at','>',now()));
+            }));
+        if (!$registration()->exists()) return;
+        $accessToken=$this->accessToken();
+        if (!$registration()->exists() || !app(UserNotificationService::class)->mayDeliver($notification)) return;
 
         $response=$this->client()
             ->withToken($accessToken)
             ->post(
                 'https://fcm.googleapis.com/v1/projects/'.rawurlencode($this->projectId()).'/messages:send',
-                ['message'=>$this->message($notification,(string)$device->token,$isIos)],
+                ['message'=>$this->message($notification,$device)],
             );
 
         if ($response->successful()) {
@@ -88,8 +118,9 @@ class FcmPushSender
         throw new PushDeliveryException($response->status(),$retryable,max(60,min(3600,$delay)));
     }
 
-    private function message(UserNotification $notification,string $token,bool $isIos): array
+    private function message(UserNotification $notification, UserPushDevice $device): array
     {
+        $token=(string)$device->token;
         // Each client verifies local consent and the bound account before
         // showing a generic alert. Private content stays behind the API.
         $message = [
@@ -98,11 +129,14 @@ class FcmPushSender
                 'notification_id'=>(string)$notification->id,
                 'recipient_id'=>(string)$notification->user_id,
                 'registration_hash'=>hash('sha256',$token),
-                'route'=>$this->routeFor($notification),
+                'route'=>$device->protocol_version>=2 ? '/notifications' : $this->routeFor($notification),
             ],
         ];
 
-        if ($isIos) {
+        if ($device->platform==='web') {
+            $message['webpush']=['headers'=>['TTL'=>'300','Urgency'=>'normal',
+                'Topic'=>'aqer-'.substr(hash('sha256',(string)$notification->id),0,24)]];
+        } elseif ($device->platform==='ios') {
             $message['apns'] = [
                 'headers' => [
                     'apns-topic' => $this->iosBundleId(),
@@ -153,6 +187,7 @@ class FcmPushSender
 
     private function accessToken(): string
     {
+        if (config('push.fcm.metadata_identity')) return app(GoogleCloudServiceAccount::class)->token();
         $credentials=$this->credentials();
         $cacheKey=$this->cacheKey($credentials);
         $cached=Cache::store('file')->get($cacheKey);
@@ -264,7 +299,7 @@ class FcmPushSender
     {
         return Http::connectTimeout(max(1,(int)config('push.fcm.connect_timeout_seconds',5)))
             ->timeout(max(2,(int)config('push.fcm.timeout_seconds',10)))
-            ->acceptJson();
+            ->withoutRedirecting()->acceptJson();
     }
 
     private function base64Url(string $value): string
