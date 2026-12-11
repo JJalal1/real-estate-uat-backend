@@ -101,9 +101,12 @@ void main() {
             child: PropertyMapResultCard(property: PropertyMarker(id: 11, title: 'عقار اختبار', price: 100000,
               currency: 'YER', latitude: 15.37, longitude: 44.19, distanceKm: 0, type: 'apartment', purpose: purpose),
               favorite: false, onFavorite: () {}, onMap: () {}, onDetails: () {})))), dark: dark, size: Size(width, 820));
-          final label = find.textContaining(purpose == 'rent' ? 'للإيجار' : 'للبيع');
+          final badge = find.byKey(const ValueKey('property-price-purpose'));
+          final label = find.descendant(of: badge, matching: find.text(purpose == 'rent' ? 'إيجار' : 'بيع'));
+          expect(label, findsOneWidget);
           final foreground = tester.widget<Text>(label).style!.color!;
-          final background = Theme.of(tester.element(label)).colorScheme.surface;
+          final fill = find.descendant(of: badge, matching: find.byType(Container));
+          final background = (tester.widget<Container>(fill).decoration! as BoxDecoration).color!;
           final a = foreground.computeLuminance(), b = background.computeLuminance();
           final ratio = ((a > b ? a : b) + .05) / ((a > b ? b : a) + .05);
           expect(ratio, greaterThanOrEqualTo(4.5));
@@ -345,7 +348,8 @@ void main() {
         final boundary = GlobalKey();
         await pumpUx(tester, scope, const AccountVerificationScreen(), dark: dark, scale: scale, size: const Size(320, 700), boundary: boundary);
         await tester.pumpAndSettle();
-        await tester.scrollUntilVisible(find.text('مكتب عقارات'), 180);
+        final formScroll = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+        await tester.scrollUntilVisible(find.text('مكتب عقارات'), 180, scrollable: formScroll);
         await tester.ensureVisible(find.byType(EbrokerSegmentedButton<String>)); await tester.pumpAndSettle();
         expect(find.text('مالك'), findsNothing);
         for (final label in ['دلال', 'مكتب عقارات']) {

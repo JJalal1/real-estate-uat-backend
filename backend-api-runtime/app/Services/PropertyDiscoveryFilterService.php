@@ -295,6 +295,19 @@ class PropertyDiscoveryFilterService
         $north = (float) $validated['north'];
         $east = (float) $validated['east'];
 
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            // Match the indexed coordinate expression. The scalar filters
+            // below remain the authority for inclusive, decimal bounds.
+            $overlap = 'ST_SetSRID(ST_MakePoint(properties.longitude, properties.latitude), 4326) && ST_MakeEnvelope(?, ?, ?, ?, 4326)';
+            if ($west <= $east) {
+                $query->whereRaw($overlap, [$west, $south, $east, $north]);
+            } else {
+                $query->where(fn (Builder $wrapped) => $wrapped
+                    ->whereRaw($overlap, [$west, $south, 180, $north])
+                    ->orWhereRaw($overlap, [-180, $south, $east, $north]));
+            }
+        }
+
         $query->whereBetween('latitude', [$south, $north]);
 
         if ($west <= $east) {
@@ -355,8 +368,10 @@ class PropertyDiscoveryFilterService
     {
         if (!isset($filters['area_polygon'])) return;
         $ring = $this->polygon($filters['area_polygon']);
-        $query->whereBetween('latitude', [min(array_column($ring, 1)), max(array_column($ring, 1))])
-            ->whereBetween('longitude', [min(array_column($ring, 0)), max(array_column($ring, 0))]);
+        $this->applyBounds($query, [
+            'south' => min(array_column($ring, 1)), 'west' => min(array_column($ring, 0)),
+            'north' => max(array_column($ring, 1)), 'east' => max(array_column($ring, 0)),
+        ]);
         if (DB::connection()->getDriverName() === 'pgsql') {
             $json = json_encode(['type' => 'Polygon', 'coordinates' => [$ring]], JSON_THROW_ON_ERROR);
             $query->whereNotNull('location')->whereRaw('ST_Covers(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(?), 4326)), location::geometry)', [$json]);

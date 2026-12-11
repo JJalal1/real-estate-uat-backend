@@ -183,24 +183,40 @@ class _AqerMapState extends ConsumerState<AqerMap> {
         onIdle: _onIdle,
       );
     }
-    return MapLibreMap(
-      styleString: 'https://tiles.openfreemap.org/styles/liberty',
-      initialCameraPosition: initialPosition,
-      onMapCreated: (controller) =>
-          _onCreated(AqerMapController._mapLibre(controller)),
-      onStyleLoadedCallback: widget.onStyleLoadedCallback,
-      onCameraIdle: _onIdle,
-      onMapClick: (_, point) => widget.onMapClick?.call(point),
-      trackCameraPosition: true,
-      myLocationEnabled: widget.myLocationEnabled,
-      myLocationTrackingMode: MyLocationTrackingMode.none,
-      minMaxZoomPreference: widget.minMaxZoomPreference,
-      rotateGesturesEnabled: widget.rotateGesturesEnabled,
-      tiltGesturesEnabled: widget.tiltGesturesEnabled,
-      scrollGesturesEnabled: widget.scrollGesturesEnabled,
-      zoomGesturesEnabled: widget.zoomGesturesEnabled,
-      doubleClickZoomEnabled: widget.doubleClickZoomEnabled,
-    );
+    return Stack(fit: StackFit.expand, children: [
+      MapLibreMap(
+        styleString: 'https://tiles.openfreemap.org/styles/liberty',
+        initialCameraPosition: initialPosition,
+        onMapCreated: (controller) =>
+            _onCreated(AqerMapController._mapLibre(controller)),
+        onStyleLoadedCallback: widget.onStyleLoadedCallback,
+        onCameraIdle: _onIdle,
+        onMapClick: (_, point) => widget.onMapClick?.call(point),
+        trackCameraPosition: true,
+        attributionButtonPosition: AttributionButtonPosition.topRight,
+        myLocationEnabled: widget.myLocationEnabled,
+        myLocationTrackingMode: MyLocationTrackingMode.none,
+        minMaxZoomPreference: widget.minMaxZoomPreference,
+        rotateGesturesEnabled: widget.rotateGesturesEnabled,
+        tiltGesturesEnabled: widget.tiltGesturesEnabled,
+        scrollGesturesEnabled: widget.scrollGesturesEnabled,
+        zoomGesturesEnabled: widget.zoomGesturesEnabled,
+        doubleClickZoomEnabled: widget.doubleClickZoomEnabled,
+      ),
+      const Positioned(
+        right: 46,
+        top: 8,
+        child: IgnorePointer(child: DecoratedBox(
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.all(Radius.circular(4))),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Text('OpenFreeMap · © OpenMapTiles · © OpenStreetMap',
+              textDirection: TextDirection.ltr,
+              style: TextStyle(color: Colors.black87, fontSize: 9)),
+          ),
+        )),
+      ),
+    ]);
   }
 }
 

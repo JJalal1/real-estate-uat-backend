@@ -6,7 +6,7 @@ import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
 import 'package:real_estate_mobile/features/properties/data/property_repository.dart';
 
 void main() {
-  test('cancelled nearby request never returns cached results', () async {
+  test('cancelled nearby request is skipped and the next visit fetches fresh results', () async {
     var hits = 0;
     final dio = Dio()..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
       hits++;
@@ -14,7 +14,7 @@ void main() {
         requestOptions: options,
         statusCode: 200,
         data: <String, dynamic>{'data': <Map<String, dynamic>>[
-          {'id': 7, 'title': 'عقار اختباري', 'price': 1500, 'currency': 'YER',
+          {'id': hits + 6, 'title': 'عقار اختباري', 'price': 1500, 'currency': 'YER',
             'latitude': 15.36, 'longitude': 44.19, 'distance_km': 1},
         ]},
       ));
@@ -32,8 +32,8 @@ void main() {
     );
     expect(hits, 1);
     final reuse = await repo.nearby(latitude: 15.36, longitude: 44.19);
-    expect(reuse.single.id, 7);
-    expect(hits, 1);
+    expect(reuse.single.id, 8);
+    expect(hits, 2);
   });
 
   test('cancelled search page cannot use cached page while a new page succeeds', () async {

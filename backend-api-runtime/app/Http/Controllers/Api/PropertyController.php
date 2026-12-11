@@ -69,23 +69,46 @@ class PropertyController extends Controller
 
     public function index(Request $request): JsonResponse
     {
+        $map = $request->validate([
+            'representation' => ['sometimes', Rule::in(['markers'])],
+            'viewport' => ['sometimes', 'boolean'],
+            'view_south' => ['sometimes', 'required', 'numeric', 'between:-90,90'],
+            'view_west' => ['sometimes', 'required', 'numeric', 'between:-180,180'],
+            'view_north' => ['sometimes', 'required', 'numeric', 'between:-90,90'],
+            'view_east' => ['sometimes', 'required', 'numeric', 'between:-180,180'],
+        ]);
         $validated = $request->validate($this->filterRules());
+        $markers = isset($map['representation']);
+        $viewport = $markers && $request->boolean('viewport');
+        $viewBounds = [];
+        foreach (['south', 'west', 'north', 'east'] as $edge) {
+            if (isset($map['view_'.$edge])) $viewBounds[$edge] = $map['view_'.$edge];
+        }
+        if (($viewBounds !== [] && (! $markers || count($viewBounds) !== 4))
+            || ($viewport && ! isset($validated['south'], $validated['west'], $validated['north'], $validated['east']))) {
+            throw ValidationException::withMessages(['bounds' => ['Viewport discovery requires all four bounds.']]);
+        }
+        $this->validateBounds($viewBounds);
         $perPage = max(1, min((int) ($request->input('per_page', 20)), 50));
+        $serialize = fn (Property $property) => $this->summaryData($property, $request, knownPublic: true, mapMarkers: $markers);
 
         if ($request->boolean('ranked_search')) {
             $version = (int) ($request->validate(['ranking_version' => ['sometimes', 'integer', 'in:1,2']])['ranking_version'] ?? 1);
             $page = app(\App\Services\RankedPropertyDiscoveryService::class)->page($validated,
-                max(1, (int) $request->input('page', 1)), $perPage, (string) $request->input('sort', 'latest'), $version);
-            return response()->json(['data' => array_map(fn ($row) => array_merge(
-                $this->summaryData($row['property'], $request, knownPublic: true), ['discovery_match' => $row['match']]), $page['rows']),
-                'meta' => $page['meta']])->header('X-Aqer-Filter-Contract', '2')->header('X-Aqer-Ranked-Contract', (string) $version)
-                    ->header('X-Aqer-Category-Filters', '1');
+                max(1, (int) $request->input('page', 1)), $perPage, (string) $request->input('sort', 'latest'), $version,
+                markers: $markers, viewBounds: $viewBounds, strictViewport: $viewport);
+            return $this->discoveryResponse(array_map(fn ($row) => array_merge(
+                $serialize($row['property']), ['discovery_match' => $row['match']]), $page['rows']), $page['meta'], $markers)
+                ->header('X-Aqer-Ranked-Contract', (string) $version);
         }
 
-        $query = $this->publicQuery();
+        $query = app(\App\Services\PropertyDiscoveryFilterService::class)->publicQuery();
+        $query->with($markers ? ['images' => fn ($relation) => $relation->limit(1)] : ['images']);
         $this->applyFilters($query, $validated);
         $this->validateBounds($validated);
-        app(\App\Services\PropertyDiscoveryFilterService::class)->applyGeometry($query, $validated);
+        $geometry = app(\App\Services\PropertyDiscoveryFilterService::class);
+        $geometry->applyGeometry($query, $validated);
+        $geometry->applyBounds($query, $viewBounds);
 
         $sort = (string) $request->input('sort', 'latest');
         app(\App\Services\PropertyDiscoveryFilterService::class)->applySearchOrdering($query, $validated, $sort);
@@ -97,7 +120,7 @@ class PropertyController extends Controller
 
         $store = config('background.discovery_search_cache');
         $cacheCatalog = config('background.discovery_cache_public_feeds') && $validated === [];
-        if ($store && (! empty($validated['search']) || $cacheCatalog)) {
+        if (! $markers && $store && (! empty($validated['search']) || $cacheCatalog)) {
             ksort($validated);
             $generation = \App\Services\PropertyDiscoveryFilterService::nearbyVisibilityGeneration();
             $pageNumber = max(1, (int) $request->query('page', 1));
@@ -129,10 +152,19 @@ class PropertyController extends Controller
             $result = $this->searchPageSnapshot($page);
             if (isset($cache)) $this->putDiscoverySnapshot($cache, $key, $ttl, $result);
         }
-        return response()->json([
-            'data' => $items->map(fn (Property $property) => $this->summaryData($property, $request, knownPublic: true))->values(),
-            'meta' => $result['meta'],
-        ])->header('X-Aqer-Filter-Contract', '2')->header('X-Aqer-Category-Filters', '1');
+        return $this->discoveryResponse($items->map($serialize)->values()->all(), $result['meta'], $markers);
+    }
+
+    private function discoveryResponse(array $rows, array $meta, bool $markers): JsonResponse
+    {
+        if ($markers) $meta['map_contract'] = 1;
+        $response = response()->json(['data' => $rows, 'meta' => $meta])
+            ->header('X-Aqer-Filter-Contract', '2')->header('X-Aqer-Category-Filters', '1');
+        if ($markers) {
+            $response->header('X-Aqer-Map-Contract', '1')->header('Cache-Control', 'private, no-store');
+        }
+
+        return $response;
     }
 
     private function cachedDiscoveryIds(\Illuminate\Cache\Repository $cache, string $key, int $ttl, \Closure $load): ?array
@@ -264,24 +296,10 @@ class PropertyController extends Controller
         if ($viewport && ! isset($validated['south'], $validated['west'], $validated['north'], $validated['east'])) {
             throw ValidationException::withMessages(['bounds' => ['Viewport discovery requires all four bounds.']]);
         }
-        // A conservative circle contains the complete rectangle, including a
-        // wrapped longitude interval. Keep ST_DWithin and its GiST index before
-        // the exact bounds filter and distance sort; the caller's old radius
-        // must not silently clip the visible viewport.
-        $candidateMeters = $radiusKm * 1000;
-        if ($viewport) {
-            $width = fmod((float) $validated['east'] - (float) $validated['west'] + 360, 360);
-            if ((float) $validated['east'] - (float) $validated['west'] >= 360) $width = 360;
-            $midpoint = (float) $validated['west'] + $width / 2;
-            $longitudeDelta = abs(fmod($longitude - $midpoint + 540, 360) - 180);
-            $latitudeDelta = max(abs($latitude - (float) $validated['south']), abs($latitude - (float) $validated['north']));
-            $candidateMeters = min(20100000, 112000 * ($latitudeDelta + min(180, $longitudeDelta + $width / 2)));
-        }
-
         if (DB::connection()->getDriverName() === 'pgsql') {
             $cacheFacts = $validated;
             ksort($cacheFacts);
-            $cacheKey = 'public-nearby-v2:'.hash(
+            $cacheKey = 'public-nearby-v3:'.hash(
                 'sha256',
                 \App\Services\PropertyDiscoveryFilterService::nearbyVisibilityGeneration().':'
                     .json_encode($cacheFacts, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
@@ -300,7 +318,7 @@ class PropertyController extends Controller
                 ]);
             }
 
-            $load = function () use ($validated, $longitude, $latitude, $candidateMeters, $request): array {
+            $load = function () use ($validated, $longitude, $latitude, $radiusKm, $viewport, $request): array {
                 $query = app(\App\Services\PropertyDiscoveryFilterService::class)
                     ->publicQuery()
                     ->with('primaryImage');
@@ -314,10 +332,9 @@ class PropertyController extends Controller
                     ->select('properties.*')
                     ->selectRaw("{$distanceSql} AS distance_m", [$longitude, $latitude])
                     ->whereNotNull('location')
-                    ->whereRaw(
-                        "ST_DWithin(location, {$pointSql}, ?)",
-                        [$longitude, $latitude, $candidateMeters],
-                    )
+                    ->when(! $viewport, fn (Builder $nearby) => $nearby->whereRaw(
+                        "ST_DWithin(location, {$pointSql}, ?)", [$longitude, $latitude, $radiusKm * 1000],
+                    ))
                     ->orderBy('distance_m')
                     ->orderByDesc('id')
                     ->limit(250)

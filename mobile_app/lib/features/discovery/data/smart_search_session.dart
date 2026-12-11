@@ -44,7 +44,7 @@ class SmartSearchState {
 class SmartSearchSession extends StateNotifier<SmartSearchState> {
   SmartSearchSession(this._ai, this._properties, {this.defaultLocation, this.refreshLocation,
     String? lockedGovernorateCode,
-    this.traceMapResults = false, this.retainMapRowsOnUnknownFailure = false})
+    this.mapResults = false, this.traceMapResults = false, this.retainMapRowsOnUnknownFailure = false})
     : lockedGovernorateCode = SanaaRegion.code(lockedGovernorateCode),
       super(const SmartSearchState());
   final AiRepository _ai;
@@ -52,6 +52,7 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
   SmartSearchState get snapshot => state;
   final SmartSearchFilters Function()? defaultLocation;
   final Future<HomeLocation>? Function()? refreshLocation;
+  final bool mapResults;
   final bool traceMapResults;
   final bool retainMapRowsOnUnknownFailure;
   final String? lockedGovernorateCode;
@@ -62,6 +63,8 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
   };
   Map<String, dynamic>? _locationBeforeDrawing;
   bool _usingDefaultLocation = false;
+  bool _cameraViewport = false;
+  bool _resumeViewportSearch = false;
   int _inference = 0, _results = 0;
   CancelToken? _resultTransfer;
   UatMapRequestTiming? get resultTiming => UatMapRequestTiming.of(_resultTransfer);
@@ -167,17 +170,40 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     return replaceManually(SmartSearchFilters.fromMap(values));
   }
 
+  void pauseForCameraMovement() {
+    if (!state.loading) return;
+    _results++;
+    _resultTransfer?.cancel('Map camera moved');
+    _resumeViewportSearch = true;
+    state = state.copyWith(loading: false);
+  }
+
+  void resumeAfterCameraMovement() {
+    if (_resumeViewportSearch) unawaited(search(more: _failedMore));
+  }
+
   void updateViewport({required double south, required double west, required double north, required double east}) {
-    if (![south, west, north, east].every((value) => value.isFinite) || south >= north ||
-      south < -90 || north > 90 || west < -180 || east > 180) { return; }
-    final values = Map<String,dynamic>.from(state.filters.values)..remove('latitude')..remove('longitude')..remove('radius_km')..remove('governorate')..remove('governorate_code');
-    values.addAll({'south':south,'west':west,'north':north,'east':east});
+    if (![south, west, north, east].every((value) => value.isFinite) ||
+        south >= north || south < -90 || north > 90 ||
+        west < -180 || west > 180 || east < -180 || east > 180) {
+      resumeAfterCameraMovement();
+      return;
+    }
+    final values = Map<String, dynamic>.of(state.filters.values)
+      ..removeWhere((key, _) => const {
+        'latitude', 'longitude', 'radius_km', 'governorate', 'governorate_code',
+      }.contains(key))
+      ..addAll({'south': south, 'west': west, 'north': north, 'east': east});
     final next = constrainFilters(SmartSearchFilters.fromMap(values));
-    if (next.sameAs(state.filters)) return;
+    if (next.sameAs(state.filters) && _cameraViewport) {
+      resumeAfterCameraMovement();
+      return;
+    }
     final retained = state.rows.where((row) => row.latitude >= south && row.latitude <= north &&
-      (west <= east ? row.longitude >= west && row.longitude <= east : row.longitude >= west || row.longitude <= east)).toList(growable: false);
+      (west <= east ? row.longitude >= west && row.longitude <= east :
+        row.longitude >= west || row.longitude <= east)).toList(growable: false);
     _usingDefaultLocation = false;
-    _replace(next, retainedRows: retained);
+    _replace(next, retainedRows: retained, cameraViewport: true);
     unawaited(search());
   }
 
@@ -258,7 +284,10 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
   }
 
   void _replace(SmartSearchFilters filters, {String message = 'حدّثنا شروطك. النتائج حسب الاختيارات الحالية.', String? draftText,
-    List<PropertySummary> retainedRows = const []}) {
+    List<PropertySummary> retainedRows = const [], bool cameraViewport = false}) {
+    _cameraViewport = cameraViewport || (_cameraViewport && _mapViewportFields.every((key) =>
+        filters.values[key] != null && filters.values[key] == state.filters.values[key]));
+    _resumeViewportSearch = false;
     _inference++; _results++;
     _resultTransfer?.cancel('Search criteria changed');
     if (!filters.values.containsKey('area_polygon')) _locationBeforeDrawing = null;
@@ -279,6 +308,8 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     _inference++; _results++;
     _resultTransfer?.cancel('Search journey ended');
     _resultTransfer = null;
+    _cameraViewport = false;
+    _resumeViewportSearch = false;
     _locationBeforeDrawing = null;
     _defaultContext = useLocation ? Map.of(defaultLocation?.call().values ?? const <String,dynamic>{}) : {};
     _usingDefaultLocation = useLocation && defaultLocation != null;
@@ -288,10 +319,13 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
   Future<void> search({bool more = false, bool revalidate = false}) async {
     if (!mounted) return;
     if (more && (state.loading || !state.more)) return;
+    _resumeViewportSearch = false;
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final request = ++_results, revision = state.revision;
     final page = more ? state.page + 1 : 1;
     final filters = constrainFilters(state.filters);
+    final markers = mapResults || _cameraViewport;
+    final bounded = _mapViewportFields.every((key) => filters.values[key] is num);
     _resultTransfer?.cancel('Search superseded');
     final transfer = _resultTransfer = CancelToken();
     final timing = traceMapResults ? UatMapRequestTiming.start(transfer, page) : null;
@@ -299,7 +333,11 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     state = state.copyWith(loading: true, started: true, clearResultsError: true,
         rows: revalidate ? const [] : null, page: revalidate ? 0 : null, total: revalidate ? 0 : null, more: revalidate ? false : null);
     try {
-      final result = await _properties.searchListings(filters.apiFilters, page: page, cancelToken: transfer, refresh: !more && state.page > 0);
+      final result = await _properties.searchListings({
+        ...filters.apiFilters,
+        if (markers) 'representation': 'markers',
+        if (markers && bounded) 'viewport': 1,
+      }, page: page, cancelToken: transfer, refresh: !more && state.page > 0);
       if (!_acceptResultsDelivery(request, revision, epoch)) return;
       final rows = more ? List<PropertySummary>.of(state.rows) : <PropertySummary>[];
       // Keep the server's order across pages regardless of classification.

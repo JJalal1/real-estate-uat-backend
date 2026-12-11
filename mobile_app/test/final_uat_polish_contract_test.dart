@@ -1,6 +1,9 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_estate_mobile/features/map/presentation/property_map_results_sheet.dart';
+import 'package:real_estate_mobile/features/properties/domain/property_marker.dart';
 
 void main() {
   test('property gallery and trust UI expose only real product capabilities', () {
@@ -32,7 +35,7 @@ void main() {
     expect(source, isNot(contains('activeAgreements')));
   });
 
-  test('discovery remembers recent searches and reports result count clearly', () {
+  testWidgets('discovery remembers recent searches and reports result count clearly', (tester) async {
     final mapSource = File(
       'lib/features/map/presentation/map_screen.dart',
     ).readAsStringSync();
@@ -42,10 +45,18 @@ void main() {
 
     expect(mapSource, contains('بحثت مؤخراً'));
     expect(mapSource, contains('_restoreDiscoveryHistory'));
-    expect(mapSource, contains(r"'${items.length} نتيجة'"));
     expect(historySource, contains('property_discovery_history_v1.json'));
     expect(historySource, contains('recent_searches'));
     expect(historySource, contains('last_filters'));
+
+    const listing = PropertyMarker(id: 1, title: 'عقار اصطناعي', price: 100,
+      currency: 'YER', latitude: 15.33, longitude: 44.22, distanceKm: 0);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: PropertyMapResultsSheet(
+      items: const [listing], total: 3, more: true, collapsed: true,
+      itemBuilder: (_) => const Text('عقار اصطناعي'),
+    ))));
+    final count = find.byKey(const ValueKey('map-results-count'));
+    expect(tester.widget<Text>(count).data, '٣ نتيجة');
   });
 
   test('UAT network observability correlates slow calls without request payloads', () {

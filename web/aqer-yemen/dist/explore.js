@@ -44,11 +44,14 @@
     </section>`;
   }
 
-  function disposeMap() {
-    if (!activeMap) return;
-    savedCamera = { key: activeMap.key, center: activeMap.map.getCenter(), zoom: activeMap.map.getZoom() };
-    activeMap.map.remove();
-    activeMap = undefined;
+  function disposeMap(forgetCamera = false) {
+    if (activeMap) {
+      savedCamera = { key: activeMap.key, center: activeMap.map.getCenter(), zoom: activeMap.map.getZoom() };
+      activeMap.cleanup?.();
+      activeMap.map.remove();
+      activeMap = undefined;
+    }
+    if (forgetCamera) savedCamera = undefined;
   }
 
   function loadLeaflet() {
@@ -126,8 +129,10 @@
 
   function mountMap(rows, options = {}) {
     const element = document.getElementById('property-map');
-    if (!element || !rows.length || activeMap?.element === element || element.dataset.mapLoading) return;
-    if (window.L) { drawMap(element, rows, options, window.L); return; }
+    if (!element || (!rows.length && !options.loadViewport) || activeMap?.element === element || element.dataset.mapLoading) return;
+    const draw = leaflet => options.loadViewport
+      ? drawViewportMap(element, options, leaflet) : drawMap(element, rows, options, leaflet);
+    if (window.L) { draw(window.L); return; }
     element.dataset.mapLoading = 'true';
     element.replaceChildren();
     const announce = mapFeedback(element, () => mountMap(rows, options), options.showList);
@@ -135,9 +140,12 @@
     loadLeaflet().then(leaflet => {
       if (!element.isConnected) return;
       element.replaceChildren();
-      drawMap(element, rows, options, leaflet);
+      draw(leaflet);
     }).catch(() => {
-      if (element.isConnected) announce('تعذّر تحميل الخريطة الآن.', true);
+      if (element.isConnected) {
+        announce('تعذّر تحميل الخريطة الآن.', true);
+        options.onUnavailable?.();
+      }
     }).finally(() => { delete element.dataset.mapLoading; });
   }
 
@@ -181,6 +189,169 @@
     mountBackground(map, { showList: options.showList });
   }
 
+  function viewportBounds(bounds) {
+    const west = bounds.getWest(), east = bounds.getEast();
+    const wrap = longitude => ((longitude + 180) % 360 + 360) % 360 - 180;
+    // Round outwards to avoid clipping a listing on a visible edge.
+    const floor = value => Math.floor(value * 1e5) / 1e5;
+    const ceil = value => Math.ceil(value * 1e5) / 1e5;
+    return {
+      south: floor(Math.max(-90, bounds.getSouth())), north: ceil(Math.min(90, bounds.getNorth())),
+      west: east - west >= 360 ? -180 : floor(wrap(west)), east: east - west >= 360 ? 180 : ceil(wrap(east)),
+    };
+  }
+
+  function viewportLoader(load, { loading, loaded, failed }, delay = 250) {
+    let current, timer, appliedBounds;
+    function cancel() {
+      clearTimeout(timer);
+      current?.controller.abort();
+      current = undefined;
+    }
+    function schedule(bounds, page = 1, force = false) {
+      const boundsKey = JSON.stringify(bounds);
+      const key = JSON.stringify([boundsKey, page]);
+      if (!force && ((page === 1 && boundsKey === appliedBounds) || key === current?.key)) return false;
+      cancel();
+      const task = current = { key, controller: new AbortController() };
+      timer = setTimeout(async () => {
+        if (page === 1) appliedBounds = undefined;
+        loading(page);
+        try {
+          const result = await load(bounds, page, task.controller.signal);
+          if (current !== task) return;
+          appliedBounds = boundsKey;
+          loaded(result, page);
+        } catch (error) {
+          if (current === task) failed(error, page);
+        } finally {
+          if (current === task) current = undefined;
+        }
+      }, delay);
+      return true;
+    }
+    return { schedule, cancel };
+  }
+
+  function clusterViewport(items, project, centerLongitude, zoom) {
+    const grouped = new Map();
+    for (const item of items) {
+      if (!item.location) continue;
+      const [lat, lon] = item.location;
+      const point = [lat, lon + 360 * Math.round((centerLongitude - lon) / 360)];
+      const pixel = project(point);
+      const key = zoom >= 18 ? point.join(',') : Math.floor(pixel.x / 58) + ':' + Math.floor(pixel.y / 58);
+      if (!grouped.has(key)) grouped.set(key, { points: [], items: [] });
+      const cluster = grouped.get(key);
+      cluster.items.push(item);
+      cluster.points.push(point);
+    }
+    return grouped.values();
+  }
+
+  function drawViewportMap(element, options, leaflet) {
+    const map = leaflet.map(element, { scrollWheelZoom: false, minZoom: 5, maxZoom: 18 });
+    if (savedCamera?.key === options.catalog) {
+      map.setView(savedCamera.center, savedCamera.zoom);
+    } else if (options.initialBounds) {
+      const [south, west, north, east] = options.initialBounds;
+      map.fitBounds([[south, west], [north, east < west ? east + 360 : east]], { maxZoom: 14, padding: [22, 22] });
+    } else {
+      map.fitBounds([[12.1, 42.4], [19.1, 54.7]], { maxZoom: 7 });
+    }
+    mountBackground(map, { showList: options.showList });
+    const pins = leaflet.layerGroup().addTo(map);
+    let rows = [], visibleBounds, total, nextPage = 0, retryPage = 1, locationMarker, locating = false;
+    let live = true;
+
+    function drawPins() {
+      pins.clearLayers();
+      for (const { points, items } of clusterViewport(rows, point => map.project(point), map.getCenter().lng, map.getZoom())) {
+        const bounds = leaflet.latLngBounds(points);
+        const caption = options.caption(items[0]);
+        const label = items.length === 1 ? items[0].title : `${number.format(items.length)} عقار`;
+        const labelIcon = leaflet.divIcon({
+          className: 'aq-map-marker', html: number.format(items.length), iconSize: [38, 38],
+        });
+        const marker = leaflet.marker(bounds.getCenter(), { icon: labelIcon, title: label, alt: label }).addTo(pins);
+        if (items.length > 1 && map.getZoom() < 18 && !bounds.getNorthWest().equals(bounds.getSouthEast())) {
+          marker.on('click', () => map.fitBounds(bounds, { maxZoom: 18, padding: [42, 42] }));
+        } else {
+          marker.bindPopup(`<div dir="rtl" class="map-popup"><strong>${esc(caption)}</strong>${items.map(options.link).join('')}</div>`,
+            { maxWidth: 310, autoPan: false });
+        }
+      }
+    }
+
+    const loader = viewportLoader(options.loadViewport, {
+      loading(page) {
+        retryPage = page;
+        if (page === 1) { rows = []; nextPage = 0; pins.clearLayers(); }
+        options.onRows({ rows, loading: true });
+      },
+      loaded(data, page) {
+        rows = page === 1 ? data.rows : [...new Map([...rows, ...data.rows].map(item => [item.id, item])).values()];
+        nextPage = page < data.lastPage ? page + 1 : 0;
+        total = data.total;
+        drawPins();
+        options.onRows({ rows, total, more: nextPage > 0 });
+      },
+      failed() {
+        options.onRows({ rows, failed: true });
+      },
+    });
+    function moveEnded() {
+      visibleBounds = viewportBounds(map.getBounds());
+      if (!loader.schedule(visibleBounds) && nextPage) options.onRows({ rows, total, more: true });
+    }
+    const more = () => { if (nextPage) loader.schedule(visibleBounds, nextPage); };
+    const retry = () => loader.schedule(visibleBounds, retryPage, true);
+    function locate() {
+      if (!window.isSecureContext || !navigator.geolocation) {
+        options.onLocation('تحديد الموقع يحتاج متصفحًا واتصالًا آمنًا يدعمان هذه الميزة.');
+        return;
+      }
+      if (locating) return;
+      locating = true;
+      options.onLocation('جارٍ تحديد موقعك…');
+      navigator.geolocation.getCurrentPosition(({ coords }) => {
+        if (!live) return;
+        locating = false;
+        const point = [coords.latitude, coords.longitude];
+        if (!point.every(Number.isFinite)) {
+          options.onLocation('تعذّر تحديد موقعك. يمكنك تحريك الخريطة يدويًا.');
+          return;
+        }
+        locationMarker?.remove();
+        locationMarker = leaflet.circleMarker(point, { radius: 7, weight: 2, color: '#fff',
+          fillColor: '#1565c0', fillOpacity: 1, interactive: false }).addTo(map);
+        // The exact location stays on the device. Inventory receives a
+        // viewport centred on a rounded position, never a GPS point.
+        map.setView(point.map(value => Number(value.toFixed(2))), 13);
+        options.onLocation('');
+      }, error => {
+        if (!live) return;
+        locating = false;
+        options.onLocation(error.code === 1 ? 'لم تسمح بتحديد الموقع. يمكنك تحريك الخريطة يدويًا.'
+          : 'تعذّر تحديد موقعك. يمكنك تحريك الخريطة يدويًا.');
+      }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 });
+    }
+
+    options.controls.more.addEventListener('click', more);
+    options.controls.retry.addEventListener('click', retry);
+    options.controls.location.addEventListener('click', locate);
+    map.on('movestart', loader.cancel);
+    map.on('moveend', moveEnded);
+    activeMap = { map, key: options.catalog, element, cleanup() {
+      live = false;
+      loader.cancel();
+      options.controls.more.removeEventListener('click', more);
+      options.controls.retry.removeEventListener('click', retry);
+      options.controls.location.removeEventListener('click', locate);
+    } };
+    moveEnded();
+  }
+
   function projectList(city, stage, fields) {
     const cards = projects.filter(project => (!city || project.city === city) && (!stage || project.stage === stage))
       .map(project => `<a class="project-card" href="#project/${project.id}" data-project="${project.id}">
@@ -205,6 +376,7 @@
 
   window.AqerExplore = {
     mapScreen, mountMap, disposeMap, loadLeaflet, mountBackground, listingLink, projectList, showProject,
+    viewportBounds, viewportLoader, clusterViewport,
     hasProject: id => projects.some(item => item.id === id),
   };
 })();

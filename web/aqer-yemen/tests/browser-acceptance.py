@@ -193,7 +193,10 @@ class SyntheticApi:
             if term == "limited":
                 return reply({}, 429, {"Retry-After": "50"})
             rows = [] if term == "empty" else [self.listing()]
-            return reply({"data": rows, "meta": {"total": len(rows), "current_page": 1, "last_page": 1}})
+            meta = {"total": len(rows), "current_page": 1, "last_page": 1}
+            if query.get("representation") == ["markers"]:
+                meta["map_contract"] = 1
+            return reply({"data": rows, "meta": meta})
         if path == "/properties/99":
             return reply({}, 404)
         if path == "/properties/42":

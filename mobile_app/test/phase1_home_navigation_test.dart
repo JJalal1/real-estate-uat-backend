@@ -63,7 +63,7 @@ void main() {
       debugPrint('AQER_PHASE1_RETAINED_HOME_VERIFIED');
       navigation.pop();
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('home-map')));
+      await tester.tap(find.byKey(const ValueKey('floating-map-search')));
       await tester.pumpAndSettle();
       if (navigation.state.uri.path == '/') {
         debugPrint('AQER_PHASE1_MAP_AFTER_DEEP_LINK_NOT_OPEN');
@@ -100,7 +100,7 @@ void main() {
       navigation.pop();
       await tester.pumpAndSettle();
       expect(navigation.completedPops, hasLength(1));
-      final map = find.byKey(const ValueKey('home-map'));
+      final map = find.byKey(const ValueKey('floating-map-search'));
       await tester.tap(map);
       navigation.completedPops.removeAt(0)();
       await tester.idle(); // Flush the old finally without pumping the new frame.

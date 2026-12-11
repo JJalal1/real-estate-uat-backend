@@ -970,6 +970,7 @@
   window.addEventListener('hashchange', route);
   workspace.init();
   auth.onChange?.(() => {
+    explore.disposeMap(true);
     live.clearAccount();
     dismissPanel(false);
     render();
