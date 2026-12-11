@@ -24,14 +24,16 @@ void main() {
       'lib/features/broker/presentation/broker_workspaces.dart',
     ).readAsStringSync();
 
-    expect(source, contains('يحتاج إجراء منك'));
+    expect(source, contains('أدوات عملك'));
     expect(source, contains('brokerWorkspaceProvider'));
-    expect(source, contains('unread_conversations'));
+    expect(source, contains("brokerMap(data['needs_attention'])"));
     expect(source, isNot(contains('active_viewings')));
-    expect(source, contains('customer_followups_due'));
-    expect(source, contains('correction_listings'));
-    expect(source, contains('availability_count'));
-    expect(source, contains('pending_deal_count'));
+    expect(source, contains("badge: availability"));
+    expect(source, contains("attention['availability_count']"));
+    expect(source, contains("badge: unseenDeals"));
+    expect(source, contains("attention['unseen_deal_count']"));
+    expect(source, contains("badge: receivables"));
+    expect(source, contains("attention['outstanding_receivables_count']"));
     expect(source, isNot(contains('activeAgreements')));
   });
 

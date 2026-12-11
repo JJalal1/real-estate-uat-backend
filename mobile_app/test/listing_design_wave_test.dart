@@ -179,7 +179,13 @@ void main() {
     await _capture(tester,key,'work-overview');
     expect(find.byKey(const ValueKey('broker-tool-إضافة عقار')),findsNothing);
     expect(find.byKey(const ValueKey('broker-tool-العملاء')),findsNothing);
-    await tester.scrollUntilVisible(find.byKey(const ValueKey('broker-tool-المستحقات')),200);
+    final workspaceScroll = find.descendant(
+      of: find.byType(BrokerDashboardScreen),
+      matching: find.byWidgetPredicate((widget) => widget is Scrollable &&
+          widget.axisDirection == AxisDirection.down),
+    );
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('broker-tool-المستحقات')), 200,
+        scrollable: workspaceScroll);
     expect(find.byKey(const ValueKey('broker-tool-الصفقات')),findsOneWidget);
     expect(find.byKey(const ValueKey('broker-tool-المستحقات')),findsOneWidget); expect(tester.takeException(),isNull);
   });

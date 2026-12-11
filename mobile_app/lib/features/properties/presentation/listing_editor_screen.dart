@@ -2673,7 +2673,13 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       return;
     }
     if (!_offline && !await _resolveRecoveredDraft()) return;
-    if (!mounted || !_sessionValid || _rejectInvalidEnteredSai(requireChoice: submit)) return;
+    if (!mounted || !_sessionValid) return;
+    if (submit && _purpose == 'rent' && _effectivePrice == null) {
+      if (_completionOnly || _step != 3) _showFullStep(3);
+      setState(() { _stepError = 'أدخل الإيجار الشهري بشكل صحيح.'; _showSaiError = false; });
+      return;
+    }
+    if (_rejectInvalidEnteredSai(requireChoice: submit)) return;
     if (!submit) _draftSavedExplicitly = true;
     if (_offline) {
       _offlinePrepared = true;
