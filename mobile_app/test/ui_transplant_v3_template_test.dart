@@ -41,6 +41,7 @@ import 'package:real_estate_mobile/features/agreements/data/agreement_repository
 import 'package:real_estate_mobile/features/agreements/domain/agreement_models.dart';
 import 'package:real_estate_mobile/features/app_shell/presentation/app_shell_screen.dart';
 import 'package:real_estate_mobile/features/broker/data/broker_repository.dart';
+import 'package:real_estate_mobile/features/broker/presentation/broker_workspaces.dart';
 import 'package:real_estate_mobile/features/bookings/data/booking_repository.dart';
 import 'package:real_estate_mobile/features/bookings/domain/booking_models.dart';
 import 'package:real_estate_mobile/features/discovery/presentation/marketplace_home_screen.dart';
@@ -143,12 +144,14 @@ class _MessagesFixture implements MessageRepository {
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
 }
 
-PropertyDetails _details(int id, {int advertiserId = 2, String status = 'published'}) => PropertyDetails.fromJson({
+PropertyDetails _details(int id, {int advertiserId = 2, String status = 'published', bool returned = false}) => PropertyDetails.fromJson({
   'id': id, 'title': 'منزل للعائلة في حدة', 'description': 'عقار عرض تجريبي لاختبار التصميم، ببيانات مصطنعة.',
   'purpose': 'sale', 'type': 'house', 'status': status, 'display_price': 102000000,
   'price': 100000000, 'currency': 'YER', 'address': 'صنعاء، حدة',
   'latitude': 15.3694, 'longitude': 44.1910, 'area_m2': 240,
   'bedrooms': 4, 'bathrooms': 3, 'has_parking': true,
+  if (returned) ...{'status': 'draft', 'review_status': 'returned_for_correction',
+    'last_review_reason': 'أعد تصوير المدخل بوضوح', 'can_edit': true, 'can_delete': true, 'can_submit': true},
   'advertiser': {'id': advertiserId, 'name': 'معلن تجريبي', 'rating_average': 4.5,
     'rating_count': 8, 'verification_type': 'owner', 'verification_label': 'مالك موثق',
     'verification_status': 'approved', 'verification_flags': {'identity_verified': true}},
@@ -197,7 +200,7 @@ class _AgreementsFixture implements AgreementRepository {
 
 Future<GoRouter> _pump(WidgetTester tester, {AuthUser? user, double scale = 1,
   GlobalKey? boundary, String initial = '/', _MessagesFixture? messages,
-  _PropertiesFixture? properties, _BookingsFixture? bookings}) async {
+  _PropertiesFixture? properties, _BookingsFixture? bookings, bool returnedListing = false}) async {
   final router = GoRouter(initialLocation: initial, routes: [
     GoRoute(path: '/', builder: (_, __) => const AppShellScreen()),
     GoRoute(path: '/auth', builder: (_, __) => const AuthScreen()),
@@ -225,8 +228,8 @@ Future<GoRouter> _pump(WidgetTester tester, {AuthUser? user, double scale = 1,
     nearbyPropertiesProvider.overrideWith((ref, query) async => [_property]),
     homeLocationAttemptedProvider.overrideWith((_) => true),
     marketplaceRepositoryProvider.overrideWithValue(Wave3MarketplaceFake()),
-    myListingsProvider.overrideWith((ref) async => [_details(37)]),
-    myListingsPagesProvider.overrideWith((ref) => fixedMyListings([_details(37)])),
+    myListingsProvider.overrideWith((ref) async => [_details(37, returned: returnedListing)]),
+    myListingsPagesProvider.overrideWith((ref) => fixedMyListings([_details(37, returned: returnedListing)])),
     messageRepositoryProvider.overrideWithValue(messages ?? _MessagesFixture()),
     offlineStoreProvider.overrideWithValue(_TemplateTestStore()),
     offlineConnectionProvider.overrideWith((_) => OfflineConnectionController()..online()),
@@ -475,17 +478,13 @@ void main() {
 
   testWidgets('own listing source card supports enlarged Arabic without losing review controls', (tester) async {
     _viewport(tester, const Size(320, 640));
-    await _pump(tester, scale: 2.4, user: _user(verified: true, type: 'broker'));
-    await tester.tap(find.byTooltip('حسابي'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('عقاراتي'), 250, scrollable: find.byType(Scrollable).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('عقاراتي'));
-    await tester.pumpAndSettle();
+    await _pump(tester, scale: 2.4, user: _user(verified: true, type: 'broker'), returnedListing: true);
+    await _openBrokerListings(tester);
     final ownerCard = find.byKey(const ValueKey('owner-listing-37'));
     await tester.scrollUntilVisible(ownerCard, 300, scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     expect(ownerCard, findsOneWidget);
+    expect(find.descendant(of: ownerCard, matching: find.byKey(const ValueKey('listing-review-row'))), findsOneWidget);
     final listingScroll = find.ancestor(of: ownerCard, matching: find.byType(Scrollable)).last;
     final options = find.descendant(of: ownerCard, matching: find.byTooltip('خيارات البطاقة'));
     await tester.scrollUntilVisible(options.hitTestable(), 180, scrollable: listingScroll);
@@ -570,12 +569,8 @@ void main() {
       await tester.drag(find.byType(Scrollable).first, const Offset(0, -260));
       await tester.pumpAndSettle();
       await _capture(tester, key, 'template-home-advertisers');
-      await tester.tap(find.byTooltip('حسابي'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('عقاراتي'), 250, scrollable: find.byType(Scrollable).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('عقاراتي'));
-      await tester.pumpAndSettle();
+      await _openBrokerListings(tester);
+      expect(find.byKey(const ValueKey('owner-listing-37')), findsOneWidget);
       await _capture(tester, key, 'template-my-listings');
       router.pop();
       await tester.pumpAndSettle();
@@ -613,4 +608,17 @@ void main() {
       debugDisableShadows = previousShadows;
     }
   });
+}
+
+Future<void> _openBrokerListings(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('إعلاناتي'));
+  await tester.pumpAndSettle();
+  final workScroll = find.descendant(of: find.byType(BrokerDashboardScreen),
+    matching: find.byWidgetPredicate((widget) => widget is Scrollable &&
+      widget.axisDirection == AxisDirection.down));
+  final listings = find.byKey(const ValueKey('broker-tool-عقاراتي'));
+  await tester.scrollUntilVisible(listings, 200, scrollable: workScroll);
+  await tester.tap(listings);
+  await tester.pumpAndSettle();
+  expect(find.byType(MyListingsScreen), findsOneWidget);
 }

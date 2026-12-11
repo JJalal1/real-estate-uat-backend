@@ -8,6 +8,7 @@ use App\Services\AvailabilityReminderSchedule;
 use App\Services\BackgroundQueue;
 use App\Services\PropertyPriceChangeAlertService;
 use App\Services\PropertyDiscoveryFilterService;
+use App\Services\PropertySemanticIndex;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -15,6 +16,9 @@ class PropertyExperienceObserver
 {
     public function created(Property $property): void
     {
+        if ($property->status === 'published' && config('ai_semantic.enabled')) {
+            app(PropertySemanticIndex::class)->queue((int) $property->id);
+        }
         if ($property->status === 'published' && AvailabilityReminderSchedule::enabled()) {
             app(AvailabilityReminderSchedule::class)->sync((int)$property->id);
         }
@@ -36,6 +40,9 @@ class PropertyExperienceObserver
     public function updated(Property $property): void
     {
         $id = (int) $property->id;
+        if (config('ai_semantic.enabled') && $property->wasChanged(['status', 'availability_status', 'title', 'description', 'user_id'])) {
+            app(PropertySemanticIndex::class)->queue($id);
+        }
         if (AvailabilityReminderSchedule::enabled() && $property->wasChanged([
             'status','user_id','purpose','availability_status','availability_due_at','availability_confirmed_at','availability_notified_at',
         ])) app(AvailabilityReminderSchedule::class)->sync($id);

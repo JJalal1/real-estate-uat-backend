@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -125,5 +127,40 @@ class GeneralManagerRepository {
               item.map((key, value) => MapEntry(key.toString(), value)),
             ))
         .toList(growable: false);
+  }
+
+  Stream<Map<String, dynamic>> assistant({
+    required String question,
+    String? period,
+    required bool compare,
+    required CancelToken cancelToken,
+  }) async* {
+    final options = await (_requestScope?.options() ?? _auth.requiredAuthOptions());
+    final response = await _dio.post<ResponseBody>('$_path/assistant',
+      data: {'question': question, if (period != null) 'period': period, 'compare': compare},
+      cancelToken: cancelToken,
+      options: options.copyWith(responseType: ResponseType.stream,
+        headers: {...?options.headers, 'Accept': 'application/x-ndjson'},
+        receiveTimeout: const Duration(seconds: 20)));
+    final body = response.data;
+    if (body == null || !(response.headers.value('content-type')?.contains('application/x-ndjson') ?? false)) {
+      throw const FormatException('Invalid assistant stream.');
+    }
+    var expected = 'ready';
+    await for (final line in utf8.decoder.bind(body.stream).transform(const LineSplitter())) {
+      _requestScope?.verify();
+      if (cancelToken.isCancelled) return;
+      if (line.trim().isEmpty) continue;
+      if (line.length > 32000) throw const FormatException('Invalid assistant stream.');
+      final frame = _map(jsonDecode(line));
+      final event = frame['event'];
+      if ((event != expected && !(event == 'error' && expected != 'ready')) || frame['data'] is! Map) {
+        throw const FormatException('Invalid assistant frame.');
+      }
+      yield frame;
+      if (event == 'complete' || event == 'error') return;
+      expected = event == 'ready' ? 'facts' : 'complete';
+    }
+    if (!cancelToken.isCancelled) throw const FormatException('Incomplete assistant stream.');
   }
 }

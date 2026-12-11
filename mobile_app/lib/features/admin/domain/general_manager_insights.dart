@@ -7,6 +7,7 @@ class GeneralManagerOperations {
     this.governorates = const [],
     this.marketReport = const {},
     this.financeFollowUp = const {},
+    this.assistantAvailable = false,
   });
 
   final Map<String, dynamic> totals;
@@ -16,6 +17,7 @@ class GeneralManagerOperations {
   final List<Map<String, dynamic>> governorates;
   final Map<String, dynamic> marketReport;
   final Map<String, dynamic> financeFollowUp;
+  final bool assistantAvailable;
 
   List<Map<String, dynamic>> get regionalReport =>
       _listOfMaps(marketReport['by_governorate']);
@@ -41,6 +43,7 @@ class GeneralManagerOperations {
     governorates: _listOfMaps(json['governorates']),
     marketReport: _mapOrEmpty(json['market_report']),
     financeFollowUp: _mapOrEmpty(json['finance_follow_up']),
+    assistantAvailable: json['assistant_available'] == true,
   );
 }
 

@@ -17,6 +17,8 @@ class _RentalWorkspace extends Wave6Properties {
   final PropertyDetails listing;
   @override
   Future<List<PropertyDetails>> myListings() async => [listing];
+  @override
+  Future<PropertyDetails> details(int id) async => listing;
 }
 
 Future<void> _enter(WidgetTester tester, String key, String value) async {
@@ -67,33 +69,36 @@ void main() {
         100000);
   });
 
-  testWidgets(
-      'My Listings asks for monthly rent before resubmitting a three-month advance with no monthly amount',
-      (tester) async {
+  testWidgets('old returned rental opens the same listing for correction before resubmission', (tester) async {
     final listing = PropertyDetails.fromJson({
-      'id': 44,
-      'title': 'عقار للإيجار',
-      'type': 'house',
-      'purpose': 'rent',
-      'price': 120000,
-      'currency': 'YER',
-      'advance_months': 3,
-      'listing_input_version': 5,
-      'review_status': 'returned_for_correction',
-      'status': 'draft',
-      'can_submit': true,
-      'can_edit': true,
+      'id': 44, 'title': 'عقار للإيجار', 'type': 'house', 'purpose': 'rent',
+      'price': 120000, 'currency': 'YER', 'advance_months': 3, 'listing_input_version': 5,
+      'review_status': 'returned_for_correction', 'status': 'draft',
+      'last_review_reason': 'أضف مبلغ الإيجار الشهري', 'can_submit': true, 'can_edit': true, 'can_delete': true,
+      'address': 'صنعاء، حدة', 'latitude': 15.37, 'longitude': 44.19, 'area_m2': 160,
+      'bedrooms': 2, 'bathrooms': 2, 'has_parking': false, 'building_facade': 'north',
+      'floors_count': 1, 'units_per_floor': [1], 'contact_phone': '771234567',
+      'images': [{'id': 21, 'url': 'https://example.invalid/rental.jpg', 'is_primary': true}],
     });
-    await pumpWave6(tester, const MyListingsScreen(),
-        properties: _RentalWorkspace(listing));
+    await pumpWave6(tester, const MyListingsScreen(), properties: _RentalWorkspace(listing));
     await tester.tap(find.byTooltip('خيارات البطاقة'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('إعادة الإرسال'));
+    expect(find.text('إعادة الإرسال'), findsNothing);
+    expect(find.text('حذف'), findsOneWidget);
+    await tester.tap(find.text('تعديل'));
     await tester.pumpAndSettle();
-    expect(find.text('أكمل الإيجار الشهري في الإعلان قبل تأكيد السعي.'),
-        findsOneWidget);
+    final editor = tester.widget<ListingEditorScreen>(find.byType(ListingEditorScreen));
+    expect(editor.existingProperty?.id, listing.id);
+    expect(editor.existingProperty?.lastReviewReason, 'أضف مبلغ الإيجار الشهري');
+    expect(editor.existingProperty?.saiCalculationBasis, isNull);
+    for (var step = 0; step < 3; step++) {
+      await tester.tap(find.text('التالي').hitTestable());
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('إعادة الإرسال للمراجعة'));
+    await tester.pumpAndSettle();
+    expect(find.text('أدخل الإيجار الشهري بشكل صحيح.'), findsOneWidget);
     expect(find.text('إعادة إرسال الإعلان؟'), findsNothing);
-    expect(find.widgetWithText(SnackBarAction, 'تعديل'), findsOneWidget);
     await finishWave6(tester);
   });
 

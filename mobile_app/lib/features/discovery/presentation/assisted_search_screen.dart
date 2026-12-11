@@ -19,6 +19,8 @@ import '../../map/presentation/map_discovery_toolbar.dart';
 import '../../map/presentation/map_screen.dart';
 import '../../properties/domain/saved_property_search.dart';
 
+import 'semantic_suggestions.dart';
+
 class AssistedSearchScreen extends ConsumerStatefulWidget {
   const AssistedSearchScreen({
     this.savedSearch,
@@ -291,6 +293,8 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
         onChanged:_session.setDraftText,onSubmitted:(_)=>_send(),
          decoration:InputDecoration(hintText:_capture.active ? null : state.started ? 'أكمل بحثك…' : _initialHint,isDense:true,border:InputBorder.none))),
          _voiceButton(state, compact: true),
+         if (state.interpreting) IconButton(tooltip: 'إلغاء البحث الذكي', icon: const Icon(Icons.close),
+           onPressed: _journeySession.cancelInterpretation),
          IconButton(key:const ValueKey('smart-search-send'),tooltip:'بحث',onPressed:state.interpreting || _capture.active ? null : _send,
           icon:state.interpreting?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.search)),
         IconButton(tooltip: 'إغلاق البحث', onPressed: _closeMapEditor, icon: const Icon(Icons.close)),
@@ -397,6 +401,7 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
             _voiceButton(state),
           ]),
           _voiceFeedback(),
+          if (state.interpreting) TextButton(onPressed: _journeySession.cancelInterpretation, child: const Text('إلغاء البحث الذكي')),
           if (state.interpreting) Padding(
             key: const ValueKey('smart-search-query-pending'),
             padding: const EdgeInsets.only(top: 8),
@@ -410,6 +415,10 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
         ])),
         if (state.started) ...[
           const SizedBox(height: 28),
+          if (state.semanticEnabled && state.lastRequest.isNotEmpty) SemanticSuggestions(
+            key: ValueKey((state.revision, _visibleEpoch)), query: state.lastRequest,
+            filters: state.filters.apiFilters, exclude: state.rows.take(100).map((row) => row.id).toList(),
+          ),
           Row(children: [Expanded(child: Text('عقارات تناسب بحثك', style: theme.textTheme.titleMedium)),
             if (state.loading) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))]),
           const SizedBox(height: 12),

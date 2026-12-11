@@ -199,15 +199,51 @@
     return {cookie:true,csrf:['GET','HEAD','OPTIONS'].includes(method) ? undefined : snapshot.csrf};
   }
 
-  async function apiRequest(path, body, credential, method = 'POST', scoped = false) {
+  async function streamFrames(response, onFrame, signal) {
+    const reader = response.body?.getReader();
+    if (!reader || !response.headers.get('Content-Type')?.includes('application/x-ndjson')) {
+      throw new Error('Invalid assistant stream');
+    }
+    const decoder = new TextDecoder();
+    let buffer = '', expected = 'ready';
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+        buffer += decoder.decode(value, { stream: !done });
+        if (buffer.length > 65536) throw new Error('Assistant stream exceeded limits');
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const frame = JSON.parse(line);
+          if (!frame?.data || typeof frame.data !== 'object' || Array.isArray(frame.data)
+              || (frame.event !== expected && !(frame.event === 'error' && expected !== 'ready'))) {
+            throw new Error('Invalid assistant frame');
+          }
+          onFrame(frame);
+          if (frame.event === 'complete' || frame.event === 'error') return { data: {} };
+          expected = frame.event === 'ready' ? 'facts' : 'complete';
+        }
+        if (done) throw new Error('Assistant stream ended early');
+      }
+    } finally {
+      try { await reader.cancel(); } catch { /* The request may already be closed. */ }
+    }
+  }
+
+  async function apiRequest(path, body, credential, method = 'POST', scoped = false, signal, onFrame) {
     if (!/^\/(?!\/)[\w/-]+(?:\?[^#]*)?$/.test(path)) throw new Error('Invalid API path');
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    signal?.addEventListener('abort', abort, { once: true });
     if (scoped) requests.add(controller);
     const timeout = setTimeout(() => controller.abort(), 20000);
     try {
       const multipart = body instanceof FormData;
       const options = accessOptions(credential);
-      const headers = {Accept:'application/json',...options.headers};
+      const headers = {Accept: onFrame ? 'application/x-ndjson' : 'application/json',...options.headers};
       if (body && !multipart) headers['Content-Type'] = 'application/json';
       if (scoped && method === 'POST' && window.AqerWebPush?.proof) {
         const attestation = await Promise.race([window.AqerWebPush.proof(path),new Promise(resolve => setTimeout(() => resolve(null),2400))]);
@@ -221,6 +257,7 @@
       if (started !== null && !controller.signal.aborted) {
         void window.AqerWebPush.metric(method,path,performance.now()-started,response.ok);
       }
+      if (onFrame && response.ok) return await streamFrames(response, onFrame, controller.signal);
       let payload;
       try { payload = await response.json(); }
       catch {
@@ -233,6 +270,7 @@
       return payload;
     } finally {
       clearTimeout(timeout);
+      signal?.removeEventListener('abort', abort);
       requests.delete(controller);
     }
   }
@@ -242,7 +280,7 @@
     return result?.data;
   }
 
-  async function request(path, { method = 'GET', body, authorized = false, scope } = {}) {
+  async function request(path, { method = 'GET', body, authorized = false, scope, signal, onFrame } = {}) {
     const snapshot = authorized && signedIn() ? session : null;
     const captured = epoch;
     if (authorized && scope !== undefined && scope !== captured) throw sessionChanged();
@@ -250,7 +288,11 @@
     const credential = sessionAccess(snapshot,method);
     if (snapshot?.recheck && credential.csrf) throw Object.assign(new Error('Revalidate cookie session'),{status:419,code:'WEB_SESSION_CSRF_INVALID'});
     try {
-      const result = await withAccountScope(snapshot,captured,()=>apiRequest(path,body,credential,method,authorized));
+      const frame = onFrame && (event => {
+        if (captured !== epoch || signal?.aborted || authorized && session !== snapshot) throw sessionChanged();
+        onFrame(event);
+      });
+      const result = await withAccountScope(snapshot,captured,()=>apiRequest(path,body,credential,method,authorized,signal,frame));
       if (authorized && (!signedIn() || session !== snapshot || captured !== epoch)) throw sessionChanged();
       return result;
     } catch (error) {

@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/dashboard', [SupportWorkspaceController::class, 'dashboard']);
 Route::get('/general-manager/insights', GeneralManagerDashboardController::class);
+Route::post('/general-manager/assistant', \App\Http\Controllers\Api\GeneralManagerAssistantController::class)
+    ->middleware('throttle:8,1,manager-assistant');
 Route::get('/general-manager/records', [GeneralManagerOperationsController::class, 'records']);
 Route::get('/general-manager/operations', [GeneralManagerOperationsController::class, 'overview']);
 Route::get('/general-manager/market', [GeneralManagerOperationsController::class, 'market']);

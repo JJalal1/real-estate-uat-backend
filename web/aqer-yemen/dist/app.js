@@ -71,7 +71,7 @@
   };
   const menu = ['home', 'categories', 'messages', 'account'];
   const dialog = byId('panel');
-  let focusBefore, panelBack, toastTimer;
+  let focusBefore, panelBack, toastTimer, smartTransfer;
 
   function toast(text) {
     byId('toast').textContent = text;
@@ -81,6 +81,7 @@
   }
 
   function open(title, html, options = {}) {
+    smartTransfer?.abort();
     panelBack = options.onBack;
     byId('close-panel').setAttribute('aria-label', options.backLabel || 'إغلاق اللوحة');
     byId('dialog-title').textContent = title;
@@ -107,6 +108,7 @@
   }
 
   function dismissPanel(restoreFocus) {
+    smartTransfer?.abort();
     if (!dialog.open) return;
     const previous = focusBefore;
     focusBefore = panelBack = null;
@@ -452,6 +454,7 @@
   }
 
   function render() {
+    live.cancelSemantic();
     explore.disposeMap();
     window.AqerDisposeListingMap?.();
     const home = currentView === 'home';
@@ -644,7 +647,7 @@
       + '<input id="smart-text" required placeholder="مثال، شقة للبيع في صنعاء"></label><div class="suggestions">'
       + hints.map((hint,i) => '<button class="chip" type="button" data-hint="' + i + '">' + hint + '</button>').join('')
       + '</div><p class="web-status" data-smart-status role="status" aria-live="polite"></p>'
-      + '<button class="primary" type="submit">تنفيذ</button></form>', {screen:true});
+      + '<button class="primary" type="submit">تنفيذ</button><button type="button" class="secondary" data-smart-cancel hidden>إلغاء الطلب</button></form>', {screen:true});
     const form = byId('smart-form');
     form.onclick = e => {
       const button = e.target.closest('[data-hint]');
@@ -652,6 +655,8 @@
     };
     if (!previewEnabled()) {
       let revision = 0, pending = false;
+      const cancel = form.querySelector('[data-smart-cancel]');
+      cancel.addEventListener('click', () => smartTransfer?.abort());
       form.onsubmit = async e => {
         e.preventDefault();
         if (pending) return;
@@ -661,20 +666,23 @@
         const status = form.querySelector('[data-smart-status]');
         const submit = form.querySelector('[type=submit]');
         const requestRevision = ++revision;
-        pending = true; submit.disabled = true; input.readOnly = true;
+        const transfer = smartTransfer = new AbortController();
+        pending = true; submit.disabled = true; input.readOnly = true; cancel.hidden = false;
         status.textContent = 'جارٍ فهم شروط البحث…';
         try {
-          const filters = await live.refineSearch(text,requestRevision,currentFilters);
-          if (!form.isConnected || !dialog.open || byId('smart-form') !== form) return;
-          live.applyFilters(filters); live.applyMode('grid'); go('server-catalog');
+          const filters = await live.refineSearch(text,requestRevision,currentFilters,transfer.signal);
+          if (transfer.signal.aborted || !form.isConnected || !dialog.open || byId('smart-form') !== form) return;
+          live.applyFilters(filters); live.useSemanticQuery(text); live.applyMode('grid'); go('server-catalog');
         } catch (error) {
           if (!form.isConnected || !dialog.open || byId('smart-form') !== form) return;
+          if (transfer.signal.aborted) { status.textContent = 'أُلغي الطلب. يمكنك تعديل وصف البحث.'; return; }
           status.textContent = error.inputMessage || (error.status === 429 ? window.AqerApi.retryMessage(error)
             : error.status === 422 ? window.AqerApi.validationText(error) || 'راجع وصف العقار وحاول مرة أخرى.'
             : 'تعذّر إكمال البحث الذكي الآن. احتفظنا بوصفك؛ أعد المحاولة أو استخدم البحث والفلاتر.');
         } finally {
+          if (smartTransfer === transfer) smartTransfer = null;
           pending = false;
-          if (form.isConnected) { submit.disabled = false; input.readOnly = false; }
+          if (form.isConnected) { submit.disabled = false; input.readOnly = false; cancel.hidden = true; }
         }
       };
       return;
@@ -970,6 +978,7 @@
   window.addEventListener('hashchange', route);
   workspace.init();
   auth.onChange?.(() => {
+    live.cancelSemantic(true);
     explore.disposeMap(true);
     live.clearAccount();
     dismissPanel(false);

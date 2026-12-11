@@ -99,7 +99,7 @@ class ListingAiService
         $properties['rental_conditions']=['type'=>'array','maxItems'=>8,'items'=>['type'=>'object','additionalProperties'=>false,'properties'=>['kind'=>['type'=>'string','enum'=>RentalConditionService::KINDS],'months'=>['type'=>'integer','minimum'=>1,'maximum'=>24],'text'=>['type'=>'string','maxLength'=>300]],'required'=>['kind']]];
         $schema = ['type' => 'object', 'additionalProperties' => false, 'properties' => [
             'fields' => ['type' => 'object', 'additionalProperties' => false, 'properties' => $properties]], 'required' => ['fields']];
-        $result = $this->gemini->object(
+        $result = $this->gemini->forTask('listing_extract', fn () => $this->gemini->object(
             'Read the ENTIRE Arabic listing brief and extract EVERY explicitly supplied fact, not just the property type. '
             .'Use current_facts only for resolving references. Do not repeat unmentioned values. Never invent specifications, identity, ownership, coordinates or approvals. '
             .'Do not add description. Commission fields may contain ONLY explicitly stated percentage or fixed amount, never calculate fees, splits, payer, financial terms or acceptance. Extract rental_conditions only when explicitly stated: advance/duration need months, guarantor/deposit have kind only, special has exact text. A whole floor is apartment + unit_occupies_entire_floor true. '
@@ -111,8 +111,9 @@ class ListingAiService
             .'Arabic number words are amounts: ثلاث غرف = bedrooms 3; اثنين حمامات = bathrooms 2; السعر مئة ألف ريال with rent = monthly_rent 100000 and currency YER. '
             .'مقدم ثلاثة أشهر = rental_conditions advance months 3; ضمانة تجارية = guarantor. Do not turn advance rent into the monthly amount. '
             .'String fields contain text, numeric fields actual JSON numbers, boolean fields actual JSON booleans. Omit only unmentioned or unclear facts.',
-            ['message' => $message, 'current_facts' => (object) $current, 'property_schema'=>app(DynamicPropertySchema::class)->definition()], $schema,
-        );
+            ['message' => $message, 'current_facts' => (object) $current,
+                ...(config('gemini.efficient_prompts') ? [] : ['property_schema' => app(DynamicPropertySchema::class)->definition()])], $schema,
+        ));
         try {
             Validator::make($result, ['fields' => ['present', 'array:'.implode(',', array_keys($this->rules()))]])->validate();
             if (array_diff(array_keys($result), ['fields']) !== []) $this->gemini->unavailable();
@@ -158,7 +159,7 @@ class ListingAiService
         if ($sentences === []) throw ValidationException::withMessages(['facts' => ['أدخل مواصفات العقار أولًا.']]);
         // Gemini chooses a readable order; every rendered sentence is bound to
         // a verified input fact. Free generated claims never enter the result.
-        $result = $this->gemini->object(
+        $result = $this->gemini->forTask('listing_description', fn () => $this->gemini->object(
             'Arrange the supplied Arabic property facts into a professional, clear listing description. '
             .'Return fact_order with each useful fact key once, beginning with title/type/purpose/address as available. '
             .'The server writes one natural Arabic paragraph of up to four connected sentences, never field labels or repeated type/purpose. '
@@ -167,7 +168,7 @@ class ListingAiService
                 'fact_order' => ['type' => 'array', 'minItems' => 1, 'maxItems' => count($sentences), 'items' => ['type' => 'string', 'enum' => array_keys($sentences)]],
                 'tone' => ['type' => 'string', 'enum' => ['direct', 'invitation']],
             ], 'required' => ['fact_order', 'tone']],
-        );
+        ));
         try {
             Validator::make($result, ['fact_order' => ['required', 'array', 'min:1', 'max:'.count($sentences)],
                 'fact_order.*' => [Rule::in(array_keys($sentences)), 'distinct'], 'tone' => ['required', Rule::in(['direct', 'invitation'])]])->validate();
@@ -187,13 +188,13 @@ class ListingAiService
             $seen[$part] = true; $details[] = $part;
         }
         if ($details === []) throw ValidationException::withMessages(['description'=>['اكتب التفاصيل الحقيقية التي تريد تحسينها.']]);
-        $result = $this->gemini->object(
+        $result = $this->gemini->forTask('listing_description', fn () => $this->gemini->object(
             'Order these user-written Arabic property details into a natural, attractive paragraph. '
             .'Return EVERY detail index exactly once, leading with the most useful actual feature. '
             .'The server preserves the literal details and removes exact repetition. Do not invent or rewrite text, facts, amenities or assurances.',
             ['user_details'=>$details], ['type'=>'object','additionalProperties'=>false,'properties'=>[
                 'detail_order'=>['type'=>'array','minItems'=>count($details),'maxItems'=>count($details),
-                    'items'=>['type'=>'integer','minimum'=>0,'maximum'=>count($details)-1]]], 'required'=>['detail_order']]);
+                    'items'=>['type'=>'integer','minimum'=>0,'maximum'=>count($details)-1]]], 'required'=>['detail_order']]));
         $order = $result['detail_order'] ?? null;
         if (array_keys($result) !== ['detail_order'] || !is_array($order) || !array_is_list($order)) $this->gemini->unavailable();
         $sorted = $order; sort($sorted);
@@ -210,8 +211,9 @@ class ListingAiService
         $facts['area_unit'] = $property->area_unit ?? 'sqm';
         if ($property->type === 'floor') { $facts['type'] = 'apartment'; $facts['unit_occupies_entire_floor'] = true; }
         $sentences = $this->sentences($facts);
-        $description = trim((string) $property->description);
-        $result = $this->gemini->object(
+        $description = AiInputPrivacy::publicText((string) $property->description, 5000);
+        $question = AiInputPrivacy::publicText($question, 800);
+        $result = $this->gemini->forTask('property_question', fn () => $this->gemini->object(
             'Select the supplied property fact keys that answer the Arabic question. Never answer from world knowledge. '
             .'If a needed fact is absent, return no keys. Optionally extract an EXACT, contiguous quote from listing_description (up to 400 characters) only when it directly answers the question. '
             .'Do not make guesses, calculate fees or payments, give legal advice or claim anything absent from the listing. '
@@ -221,7 +223,7 @@ class ListingAiService
                 'keys' => ['type' => 'array', 'maxItems' => 5, 'items' => ['type' => 'string', 'enum' => array_keys(self::LABELS)]],
                 'quote' => ['type' => 'string', 'maxLength' => 400],
             ], 'required' => ['keys', 'quote']],
-        );
+        ));
         try {
             Validator::make($result, ['keys' => ['present', 'array', 'max:5'], 'keys.*' => [Rule::in(array_keys(self::LABELS)), 'distinct'],
                 'quote' => ['present', 'string', 'max:400']])->validate();

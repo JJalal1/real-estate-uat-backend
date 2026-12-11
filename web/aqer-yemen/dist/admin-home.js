@@ -68,14 +68,90 @@
       .map(([currency,amount])=>new Intl.NumberFormat('ar-YE').format(Number(amount)) + ' ' + currency).join(' · ') || undefined;
   }
 
+  function managerAssistant() {
+    return section('مساعد المدير العام', `
+      <form class="form-stack" data-manager-assistant>
+        <label>اسأل عن التقارير<textarea required maxlength="480" rows="2" placeholder="كم الصفقات المؤكدة آخر أسبوع؟"></textarea></label>
+        <label>الفترة<select><option value="">حسب السؤال</option><option value="day">اليوم</option>
+          <option value="7d">آخر 7 أيام</option><option value="30d">آخر 30 يومًا</option></select></label>
+        <label><input type="checkbox"> قارن بالفترة السابقة</label>
+        <div class="web-actions"><button type="submit" class="primary">اعرض الإجابة</button>
+          <button type="button" class="secondary" data-cancel-manager hidden>إلغاء الطلب</button></div>
+      </form>
+      <p role="status" data-manager-assistant-status></p>
+      <div data-manager-assistant-facts></div><div data-manager-assistant-notes></div>`);
+  }
+
+  function connectManagerAssistant(ctx, slot) {
+    const form = slot.querySelector('[data-manager-assistant]');
+    if (!form) return;
+    const status = slot.querySelector('[data-manager-assistant-status]');
+    const facts = slot.querySelector('[data-manager-assistant-facts]');
+    const notes = slot.querySelector('[data-manager-assistant-notes]');
+    const submit = form.querySelector('[type=submit]');
+    const cancel = form.querySelector('[data-cancel-manager]');
+    let transfer;
+    const range = period => period ? esc(`من ${period.from} إلى ${period.to} · ${period.timezone}`) : '';
+    const number = (value, unit) => esc(Number.isFinite(value) ? value.toLocaleString('ar-YE') + (unit ? ' ' + unit : '') : '—');
+    cancel.onclick = () => transfer?.abort();
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (transfer) return;
+      const question = form.querySelector('textarea').value.trim();
+      if (!question) return;
+      const period = form.querySelector('select').value;
+      const request = new AbortController();
+      transfer = request;
+      const watcher = new MutationObserver(() => {
+        if (!ctx.active() || !form.isConnected) request.abort();
+      });
+      watcher.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+      submit.disabled = true;
+      cancel.hidden = false;
+      status.textContent = 'جارٍ قراءة التقارير…';
+      facts.innerHTML = notes.innerHTML = '';
+      try {
+        await ctx.raw(exec + '/assistant', {
+          method: 'POST', signal: request.signal,
+          body: { question, ...(period ? { period } : {}), compare: form.querySelector('[type=checkbox]').checked },
+          onFrame: frame => {
+            if (!ctx.active() || request.signal.aborted) return;
+            const data = frame.data;
+            if (frame.event === 'facts') {
+              const rows = (data.facts || []).map(fact => `<li><strong>${esc(fact.label)} · ${number(fact.value, fact.unit)}</strong>
+                <small>${esc(fact.source)}${fact.scope === 'snapshot' ? ' · الآن' : ''}</small></li>`).join('');
+              const comparison = (data.comparison || []).map(row => `<li>${esc(row.label)} · سابقًا
+                ${number(row.previous,row.unit)} · حاليًا ${number(row.current,row.unit)} · التغيّر ${number(row.difference,row.unit)}</li>`).join('');
+              facts.innerHTML = `<h3>الحقائق</h3><p>${range(data.period)}</p><ul>${rows}</ul>`
+                + (comparison ? `<h3>الفترة السابقة</h3><p>${range(data.previous_period)}</p><ul>${comparison}</ul>` : '');
+            } else if (frame.event === 'complete') {
+              status.textContent = '';
+              notes.innerHTML = ['observations','proposals'].map((key, index) => data[key]?.length
+                ? '<h3>' + (index ? 'مقترحات' : 'ملاحظات') + '</h3>' + data[key].map(value => `<p>${esc(value)}</p>`).join('') : '').join('');
+            } else if (frame.event === 'error') status.textContent = data.message || 'تعذّر إعداد الإجابة.';
+          },
+        });
+      } catch (error) {
+        if (ctx.active() && form.isConnected) status.textContent = request.signal.aborted ? 'أُلغي الطلب.'
+          : 'تعذّر إعداد الإجابة. يمكنك الرجوع إلى التقارير.';
+      } finally {
+        watcher.disconnect();
+        transfer = undefined;
+        submit.disabled = false;
+        cancel.hidden = true;
+      }
+    };
+  }
+
   register('admin-home',{
-    title:'الرئيسية',group:'admin-home',requires:['@manager'],
+    title:'الرئيسية',group:'admin-home',requires:['@manager'],after:connectManagerAssistant,
     async show(ctx) {
       const current = getPeriod(ctx);
       const data = await ctx.api(exec + '/operations?' + periodQuery(current));
       const follow = data?.finance_follow_up ?? {};
       const market = data?.market_report ?? {};
-      return section('نظرة عامة',periodsForm(current,list(data,'governorates'))
+      return (data?.assistant_available === true ? managerAssistant() : '')
+        + section('نظرة عامة',periodsForm(current,list(data,'governorates'))
         + stats([['حالات تحتاج قرارك',data?.decisions,'admin-decisions'],['رسائل الفريق غير المقروءة',data?.unread_messages,'admin-support-messages'],
           ['الصفقات المكتملة',text(market.completed_deals,market.deals_count,follow.completed_deals),'admin-cash'],
           ['المقبوض المؤكد',financeTotals(follow.confirmed_amounts ?? follow.confirmed_received),'admin-cash'],

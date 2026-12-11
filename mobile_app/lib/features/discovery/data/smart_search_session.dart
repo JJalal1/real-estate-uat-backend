@@ -19,23 +19,23 @@ import 'marketplace_repository.dart';
 
 class SmartSearchState {
   const SmartSearchState({this.filters = const SmartSearchFilters(), this.rows = const [], this.revision = 0,
-    this.page = 0, this.total, this.more = false, this.interpreting = false, this.loading = false, this.started = false,
+    this.page = 0, this.total, this.semanticEnabled = false, this.more = false, this.interpreting = false, this.loading = false, this.started = false,
     this.message = '', this.lastRequest = '', this.draftText = '', this.aiError, this.resultsError});
   final SmartSearchFilters filters;
   final List<PropertySummary> rows;
   final int revision, page;
   final int? total;
-  final bool more, interpreting, loading, started;
+  final bool more, interpreting, loading, started, semanticEnabled;
   final String message, lastRequest, draftText;
   final String? aiError, resultsError;
   bool get canLoadMore => more && !loading && resultsError == null;
   bool get hasRankedResults => rows.isNotEmpty && rows.first.discoveryMatch != null;
 
   SmartSearchState copyWith({SmartSearchFilters? filters, List<PropertySummary>? rows, int? revision, int? page, int? total,
-    bool? more, bool? interpreting, bool? loading, bool? started, String? message, String? lastRequest, String? draftText, String? aiError,
+    bool? semanticEnabled, bool? more, bool? interpreting, bool? loading, bool? started, String? message, String? lastRequest, String? draftText, String? aiError,
     String? resultsError, bool clearAiError = false, bool clearResultsError = false}) => SmartSearchState(
       filters: filters ?? this.filters, rows: rows ?? this.rows, revision: revision ?? this.revision,
-      page: page ?? this.page, total: total ?? this.total, more: more ?? this.more, interpreting: interpreting ?? this.interpreting,
+      page: page ?? this.page, total: total ?? this.total, semanticEnabled: semanticEnabled ?? this.semanticEnabled, more: more ?? this.more, interpreting: interpreting ?? this.interpreting,
       loading: loading ?? this.loading, started: started ?? this.started, message: message ?? this.message, lastRequest: lastRequest ?? this.lastRequest, draftText: draftText ?? this.draftText,
       aiError: clearAiError ? null : aiError ?? this.aiError,
       resultsError: clearResultsError ? null : resultsError ?? this.resultsError);
@@ -66,7 +66,19 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
   bool _cameraViewport = false;
   bool _resumeViewportSearch = false;
   int _inference = 0, _results = 0;
-  CancelToken? _resultTransfer;
+  CancelToken? _resultTransfer, _inferenceTransfer;
+
+  void _cancelInferenceTransfer() {
+    _inference++;
+    _inferenceTransfer?.cancel('Search interpretation ended');
+    _inferenceTransfer = null;
+  }
+
+  void cancelInterpretation() {
+    if (!state.interpreting) return;
+    _cancelInferenceTransfer();
+    state = state.copyWith(interpreting: false, clearAiError: true);
+  }
   UatMapRequestTiming? get resultTiming => UatMapRequestTiming.of(_resultTransfer);
   bool _failedMore = false;
   bool get isLoadingMore => _failedMore;
@@ -128,13 +140,13 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     _journeyActive = false;
     // Route pop precedes Widget disposal and its transition animation. Reject
     // deliveries now; defer only the observable state reset to a safe frame.
-    _inference++; _results++;
+    _cancelInferenceTransfer(); _results++;
     _resultTransfer?.cancel('Search journey ended');
     scheduleMicrotask(() { if (mounted && token == _journey) reset(); });
   }
   void setDraftText(String value) {
     if (value == state.draftText) return;
-    if (state.interpreting) _inference++;
+    if (state.interpreting) _cancelInferenceTransfer();
     state = state.copyWith(draftText: value, interpreting: false);
   }
   void startFromHome({required String location, String? type}) => reset();
@@ -212,7 +224,9 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     final text = message.trim();
     if (text.isEmpty || text.length > 5000) return;
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
-    final request = ++_inference, revision = state.revision;
+    _cancelInferenceTransfer();
+    final transfer = _inferenceTransfer = CancelToken();
+    final request = _inference, revision = state.revision;
     final filters = state.filters;
     state = state.copyWith(interpreting: true, clearAiError: true, lastRequest: text);
     try {
@@ -233,7 +247,7 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
       if (lockedGovernorateCode != null) {
         input = Map.of(constrainFilters(SmartSearchFilters.fromMap(input)).values);
       }
-      final result = await _ai.refine(text, input, revision);
+      final result = await AiRepository.withCancellation(transfer, () => _ai.refine(text, input, revision));
       if (!_acceptInferenceDelivery(request, revision, epoch)) return;
       if (result['revision'] != revision || result['filters'] is! Map) throw StateError('Invalid search session response.');
       final values = Map<String, dynamic>.from(result['filters'] as Map);
@@ -255,10 +269,12 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
       if (explicitLocation) _usingDefaultLocation = false;
       final next = SmartSearchFilters.fromMap(values);
       _replace(next, message: result['message']?.toString() ?? 'حدّثنا شروط بحثك.',
-        draftText: state.draftText.trim() == text ? '' : null);
+        draftText: state.draftText.trim() == text ? '' : null, semanticEnabled: result['semantic_experiment'] == true);
       await search();
     } catch (error) {
       if (_acceptInferenceDelivery(request, revision, epoch)) state = state.copyWith(interpreting: false, aiError: friendlyApiError(error));
+    } finally {
+      if (identical(_inferenceTransfer, transfer)) _inferenceTransfer = null;
     }
   }
 
@@ -284,16 +300,17 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
   }
 
   void _replace(SmartSearchFilters filters, {String message = 'حدّثنا شروطك. النتائج حسب الاختيارات الحالية.', String? draftText,
-    List<PropertySummary> retainedRows = const [], bool cameraViewport = false}) {
+    List<PropertySummary> retainedRows = const [], bool cameraViewport = false, bool? semanticEnabled}) {
     _cameraViewport = cameraViewport || (_cameraViewport && _mapViewportFields.every((key) =>
         filters.values[key] != null && filters.values[key] == state.filters.values[key]));
     _resumeViewportSearch = false;
-    _inference++; _results++;
+    _cancelInferenceTransfer(); _results++;
     _resultTransfer?.cancel('Search criteria changed');
     if (!filters.values.containsKey('area_polygon')) _locationBeforeDrawing = null;
     final scoped = constrainFilters(filters);
     state = SmartSearchState(filters: scoped, rows: _insideDrawnArea(scoped, retainedRows), revision: state.revision + 1,
-      message: message, lastRequest: state.lastRequest, draftText: draftText ?? state.draftText);
+      message: message, lastRequest: state.lastRequest, draftText: draftText ?? state.draftText,
+      semanticEnabled: semanticEnabled ?? state.semanticEnabled);
   }
 
   Future<void> replaceManually(SmartSearchFilters filters, {List<PropertySummary> retainedRows = const []}) {
@@ -305,7 +322,7 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
   void remove(String key) => replaceManually(state.filters.without(key));
 
   void reset({bool useLocation = false}) {
-    _inference++; _results++;
+    _cancelInferenceTransfer(); _results++;
     _resultTransfer?.cancel('Search journey ended');
     _resultTransfer = null;
     _cameraViewport = false;
@@ -380,7 +397,7 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
   Future<void> retryResults() => state.loading ? Future.value() : search(more: _failedMore);
 
   @override
-  void dispose() { _inference++; _results++; _resultTransfer?.cancel('Search disposed'); super.dispose(); }
+  void dispose() { _cancelInferenceTransfer(); _results++; _resultTransfer?.cancel('Search disposed'); super.dispose(); }
 }
 
 // One owner route controls a journey. List/map share it; full exit invalidates it.

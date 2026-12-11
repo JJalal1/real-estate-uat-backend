@@ -92,7 +92,11 @@ class SmartSearchService
 
         [, $spokenType, $purpose] = $parts;
         $typeLabels = app(DynamicPropertySchema::class)->definition()['types'];
-        $type = $spokenType === 'بيت' ? 'house' : array_search($spokenType, array_map($normalize, $typeLabels), true);
+        $type = match ($spokenType) {
+            'بيت' => 'house',
+            'دكان' => config('gemini.efficient_prompts') ? 'shop' : false,
+            default => array_search($spokenType, array_map($normalize, $typeLabels), true),
+        };
         if (! in_array($type, self::TYPES, true) && ! in_array($spokenType, ['عقار', 'عقارات'], true)) {
             return null;
         }
@@ -124,12 +128,28 @@ class SmartSearchService
     public function update(string $message, array $current): array
     {
         $current = $this->validate($current);
+        if (AiInputPrivacy::containsSecrets($message)) {
+            throw ValidationException::withMessages(['message' => ['اكتب مواصفات البحث واحذف رموز الدخول والبيانات الخاصة.']]);
+        }
+        $efficient = (bool) config('gemini.efficient_prompts');
         $schema = ['type' => 'object', 'additionalProperties' => false, 'properties' => [
             'set' => ['type' => 'object', 'additionalProperties' => false, 'properties' => $this->modelProperties()],
             'remove' => ['type' => 'array', 'maxItems' => count(self::FIELDS), 'items' => ['type' => 'string', 'enum' => self::FIELDS]],
         ], 'required' => ['set', 'remove']];
+        $explicit = $this->explicitSearchPatch($message);
+        if ($explicit === null && $efficient) {
+            $details = app(ExplicitSearchAmendments::class)->completeDetails($message);
+            if ($details !== null) $explicit = ['set' => $details, 'remove' => []];
+        }
+
+        $providerContext = $efficient ? array_intersect_key($current, array_flip(self::FIELDS)) : $current;
+        // Validate only the new turn with the provider. Coordinates, sponsor ID
+        // and exact boundaries are inherited locally and never needed to parse it.
+        if ($efficient && isset($providerContext['search'])) {
+            $providerContext['search'] = AiInputPrivacy::publicText($providerContext['search'], 120);
+        }
         try {
-            $patch = $this->explicitSearchPatch($message) ?? $this->gemini->object(
+            $patch = $explicit ?? $this->gemini->forTask('search', fn () => $this->gemini->object(
                 'Interpret an Arabic Yemen real-estate search follow-up as a PATCH to current_filters. Return only set and remove. '
                 .'Set ONLY explicitly requested changes and remove ONLY explicitly withdrawn criteria. Preserve every unmentioned filter. '
                 .'Changing type does not reset location, budget or purpose. Extract every explicitly stated criterion in the follow_up, including للبيع=sale and للإيجار=rent. '
@@ -146,8 +166,9 @@ class SmartSearchService
                 .'Elevator availability uses has_section_elevator: true for present, false for explicitly absent. Never emit the retired has_elevator field. '
                 .'Never invent unavailable fields, listings, results or locations. If the request is unclear or outside property search, return empty set and remove. '
                 .'A reset is handled by the app button, not by dropping all filters. Schema names are the only supported filters.',
-                ['current_filters' => $current, 'follow_up' => $message, 'property_schema'=>app(DynamicPropertySchema::class)->definition()], $schema,
-            );
+                ['current_filters' => $providerContext, 'follow_up' => $message,
+                    ...($efficient ? [] : ['property_schema' => app(DynamicPropertySchema::class)->definition()])], $schema,
+            ));
         } catch (HttpResponseException $error) {
             if ($error->getResponse()->getStatusCode() === 503) {
                 Log::notice('Smart search model unavailable', ['reason' => $this->gemini->probeFailure()]);
@@ -172,7 +193,9 @@ class SmartSearchService
             // A successful but sparse/wrong patch must not reverse a clear
             // price ceiling or narrow an unmentioned multi-type selection.
             $this->validate($patch['set']);
-            $patch = app(ExplicitSearchAmendments::class)->reconcile($message, $patch);
+            $amendments = app(ExplicitSearchAmendments::class);
+            if ($efficient && $explicit === null) $patch = $amendments->ground($message, $patch, $current['currency'] ?? null);
+            $patch = $amendments->reconcile($message, $patch);
             foreach ($patch['remove'] as $key) {
                 if (in_array($key, ['type', 'types'], true)) unset($next['type'], $next['types']);
                 else unset($next[$key]);

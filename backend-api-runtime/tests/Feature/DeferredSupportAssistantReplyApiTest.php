@@ -154,6 +154,8 @@ class DeferredSupportAssistantReplyApiTest extends TestCase
     {
         config([
             'gemini.enabled' => true,
+            'gemini.private_support_text' => true,
+            'gemini.private_support_images' => true,
             'gemini.key' => 'test-only-key',
             'gemini.model' => 'gemini-fixture',
             'gemini.daily_limit' => 20,

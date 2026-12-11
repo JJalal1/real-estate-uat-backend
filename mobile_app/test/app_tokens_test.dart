@@ -34,14 +34,14 @@ void main() {
     ], [18, 18, 360, 600, 840, 32, 24, 12, 16, 8, 16, 12, 24]);
   });
 
-  test('shape and elevation match the accepted scale', () {
+  test('shape and elevation match the Android 1868 scale', () {
     expect([
       AppRadii.small,
       AppRadii.control,
       AppRadii.card,
       AppRadii.modal,
       AppRadii.pill,
-    ], [8, 16, 22, 28, 999]);
+    ], [8, 10, 12, 18, 999]);
     expect([AppBorderWidths.standard, AppBorderWidths.emphasized], [1, 2]);
     expect([
       AppElevation.flat,

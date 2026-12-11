@@ -451,12 +451,22 @@ class UnifiedSupportReportsApiTest extends TestCase
     public function test_ai_reads_a_support_screenshot_and_keeps_it_on_handoff(): void
     {
         Storage::fake('local');
-        config(['gemini.enabled' => true, 'gemini.key' => 'test-only-key', 'gemini.model' => 'gemini-fixture', 'gemini.daily_limit' => 20]);
+        config(['gemini.enabled' => true, 'gemini.key' => 'test-only-key', 'gemini.model' => 'gemini-fixture',
+            'gemini.daily_limit' => 20, 'gemini.private_support_text' => true]);
         Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
             'candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => [['text' => json_encode([
                 'state' => 'answer', 'body' => 'اختر المحافظة من أعلى الشاشة.', 'topic' => 'regions',
             ])]]]]],
         ])]);
+        [, $unapproved] = $this->account();
+        $this->post('/api/support/interactions', [
+            'channel' => 'human', 'client_key' => (string) Str::uuid(),
+            'attachment' => UploadedFile::fake()->image('synthetic-private-screen.png', 400, 600),
+        ], $unapproved + ['Accept' => 'application/json'])->assertCreated()
+            ->assertJsonPath('data.channel', 'assistant')->assertJsonCount(1, 'data.messages.0.attachments');
+        Http::assertNothingSent();
+
+        config(['gemini.private_support_images' => true]);
         [, $headers] = $this->account();
         $caseId = $this->post('/api/support/interactions', [
             'channel' => 'human',

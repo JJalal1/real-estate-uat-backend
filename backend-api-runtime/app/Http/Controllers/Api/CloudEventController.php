@@ -8,6 +8,7 @@ use App\Services\BrokerAvailabilityService;
 use App\Services\CloudEventOutbox;
 use App\Services\CloudTaskTransport;
 use App\Services\ListingMediaIntake;
+use App\Services\PropertySemanticIndex;
 use Illuminate\Http\Request;
 use RuntimeException;
 
@@ -28,6 +29,8 @@ class CloudEventController
                 'media.expire' => app(ListingMediaIntake::class)->cleanup($upload,true),
                 'availability.sweep' => app(BrokerAvailabilityService::class)->requestLegacyDelivery(500),
                 'push.deliver' => $this->sendPush($event),
+                PropertySemanticIndex::REFRESH => app(PropertySemanticIndex::class)->refresh($event),
+                PropertySemanticIndex::VISIBILITY => app(PropertySemanticIndex::class)->reconcileVisibility($event),
                 AvailabilityReminderSchedule::EVENT => app(AvailabilityReminderSchedule::class)->deliver($event),
                 default => throw new RuntimeException('Unknown event type.'),
             };
