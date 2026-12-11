@@ -185,7 +185,8 @@ class Api(BaseHTTPRequestHandler):
         if origin == fixture.origin:
             self.send_header("Access-Control-Allow-Origin", fixture.origin)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Aqer-CSRF-Token")
+            self.send_header("Access-Control-Allow-Headers",
+                             "Authorization, Content-Type, X-Aqer-CSRF-Token, X-Aqari-UGC")
             self.send_header("Access-Control-Expose-Headers", "Retry-After, X-Request-ID")
             if fixture.cookies:
                 self.send_header("Access-Control-Allow-Credentials", "true")

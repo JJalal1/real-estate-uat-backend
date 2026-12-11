@@ -178,19 +178,22 @@
     applyFilters(next);
   }
 
+  let searchReceipt;
   async function refineSearch(message, revision, current = {}, signal) {
     // These two explicit ranges belong to the catalog, not the AI contract.
     // Keep them and sorting locally across a successful refinement.
     const {sort,min_monthly_rent,max_monthly_rent,has_elevator,...active} = current;
     const filters = savedFilters(active);
     if (filters.type === 'floor') throw filterFault('شرط الدور التاريخي متاح في البحث اليدوي. يمكنك تغيير النوع قبل استخدام البحث الذكي.');
+    const scope = accountScope();
     const response = await window.AqerAuth.request('/ai/search',{
-      method:'POST',signal,body:{message:message.trim(),filters,revision},
+      method:'POST',signal,...(window.AqerAuth.signedIn?.() ? {authorized:true} : {}),body:{message:message.trim(),filters,revision},
     });
     const result = response?.data;
     if (result?.revision !== revision || !result.filters || typeof result.filters !== 'object' || Array.isArray(result.filters)) {
       throw new Error('Invalid search interpretation');
     }
+    if (!signal?.aborted && scope === accountScope()) searchReceipt = {value:result.ai_receipt,scope};
     return chooseFilters({sort,min_monthly_rent,max_monthly_rent,...result.filters});
   }
 
@@ -373,7 +376,8 @@
     </div>`, 'إعلانات منشورة من خادم عقار اليمن.')
       .replace('<div class="catalog-layout">',(editing?`<p class="web-status">تعديل شروط البحث «${esc(editing)}». اضغط احفظ تغييرات البحث بعد المراجعة.</p><button type="button" class="secondary" data-web-action="live-cancel-saved-edit">إلغاء تعديل البحث المحفوظ</button>`:'')
         +(summary.length?`<div class="criteria-tags" aria-label="شروط البحث الحالية">${summary.map(value=>`<span>${esc(value)}</span>`).join('')}</div>`:'')
-        +(!filterError ? '<div class="web-actions"><button type="button" class="secondary" data-smart>حسّن البحث بالوصف</button></div>' : '')
+        +(!filterError ? '<div class="web-actions"><button type="button" class="secondary" data-smart>حسّن البحث بالوصف</button>'
+          +(searchReceipt?.scope === accountScope() ? window.AqerAiPrivacy?.reportButton(searchReceipt.value) ?? '' : '')+'</div>' : '')
         +'<div class="catalog-layout">');
   }
 
@@ -539,7 +543,7 @@
     slot.innerHTML = '';
     try {
       const result = await window.AqerAuth.request('/ai/property-matches', {
-        method: 'POST', signal: transfer.signal, body: { query, filters, exclude },
+        method: 'POST', signal: transfer.signal, ...(window.AqerAuth.signedIn?.() ? {authorized:true} : {}), body: { query, filters, exclude },
       });
       if (!current() || transfer.signal.aborted) return;
       const rows = (result.data || []).filter(row => row.match === 'semantic').map(normalize).filter(Boolean);
@@ -715,11 +719,49 @@
           ['platform/contact-property/' + item.id, 'تواصل مع المعلن'],
           ['platform/report-property/' + item.id, 'أبلغ عن الإعلان'])}</div>
       </section>
+      <section class="web-surface">
+        <h2>اسأل عن هذا العقار</h2>
+        <form class="form-stack" data-ai-property-question="${item.id}">
+          <label>سؤالك<input name="question" maxlength="800" required></label>
+          <button type="submit" class="secondary">عرض الإجابة</button>
+          <p data-ai-status role="status"></p><div data-ai-feedback></div>
+        </form>
+      </section>
     </article>${related.length ? `<section class="web-page-section"><h2>عقارات مشابهة</h2><div class="live-cards">${related.map(item => card(item)).join('')}</div></section>` : ''}`;
   }
 
   function normalizeRows(payload) {
     return rememberDisplayed((Array.isArray(payload.data) ? payload.data : []).map(normalize).filter(Boolean));
+  }
+
+  async function askProperty(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const property = form.dataset.aiPropertyQuestion;
+    if (!/^\d{1,14}$/.test(property)) return;
+    const question = String(new FormData(form).get('question') || '').trim();
+    const submit = form.querySelector('button');
+    if (!question || submit.disabled) return;
+    const status = form.querySelector('[data-ai-status]');
+    const feedback = form.querySelector('[data-ai-feedback]');
+    const scope = accountScope();
+    const current = () => form.isConnected && scope === accountScope();
+    submit.disabled = true;
+    status.textContent = 'جارٍ قراءة بيانات الإعلان…';
+    feedback.replaceChildren();
+    try {
+      const result = await window.AqerAuth.request('/properties/'+property+'/ask',{
+        method:'POST',authorized:window.AqerAuth.signedIn(),scope,body:{question},
+      });
+      if (!current()) return;
+      if (typeof result?.data?.answer !== 'string') throw new Error('Missing answer');
+      status.textContent = result.data.answer;
+      feedback.innerHTML = window.AqerAiPrivacy?.reportButton(result.data.ai_receipt) ?? '';
+    } catch (error) {
+      if (current()) status.textContent = window.AqerApi.moderationMessage(error) || 'تعذّر عرض الإجابة. يمكنك مراجعة الإعلان أو التواصل مع المعلن.';
+    } finally {
+      if (form.isConnected) submit.disabled = false;
+    }
   }
 
   function request(path) {
@@ -795,7 +837,11 @@
     try {
       const payload = await request(id === 'list' ? '/properties?' + query : '/properties/' + id);
       if (!target.isConnected) return;
-      if (id !== 'list') { target.innerHTML = drawDetail(payload); return; }
+      if (id !== 'list') {
+        target.innerHTML = drawDetail(payload);
+        target.querySelector?.('[data-ai-property-question]')?.addEventListener('submit', askProperty);
+        return;
+      }
       const items = normalizeRows(payload);
       target.innerHTML = drawList(payload, items);
     } catch (error) {

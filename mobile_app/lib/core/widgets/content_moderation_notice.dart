@@ -11,6 +11,8 @@ import '../../features/account/data/auth_controller.dart';
 import '../../features/account/presentation/actor_scoped_page.dart';
 import '../../features/moderation/data/content_moderation_submission_repository.dart';
 import '../network/api_error_message.dart';
+import '../network/ai_privacy.dart';
+import 'ai_privacy_actions.dart';
 
 final contentModerationMessengerKeyProvider =
     Provider<GlobalKey<ScaffoldMessengerState>>(
@@ -86,6 +88,25 @@ class _ContentModerationNoticeHostState
             content: _UgcPolicyNotice(prompt),
           ),
         );
+      });
+    });
+    ref.listen(aiConsentNeededProvider, (_, epoch) {
+      if (epoch == null) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || epoch != Stage6SecureSessionStore.instance.sessionEpoch) return;
+        messenger.currentState?.showSnackBar(const SnackBar(
+          content: AiPrivacyButton(), duration: Duration(seconds: 15),
+        ));
+      });
+    });
+    ref.listen(aiAnswerReceiptProvider, (_, receipt) {
+      if (receipt == null) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || receipt.epoch != Stage6SecureSessionStore.instance.sessionEpoch) return;
+        messenger.currentState?.showSnackBar(SnackBar(
+          content: AiReportButton(receipt.reference, epoch: receipt.epoch),
+          duration: const Duration(seconds: 12),
+        ));
       });
     });
     return widget.child;

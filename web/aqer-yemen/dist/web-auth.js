@@ -311,6 +311,9 @@
       if (snapshot && snapshot === session && error.code === 'ugc_policy_acceptance_required') {
         window.AqerUgc?.prompt(error.policy,captured);
       }
+      if (snapshot && snapshot === session && error.code === 'ai_consent_required') {
+        void window.AqerAiPrivacy?.openPreferences(captured,error.consentPurpose);
+      }
       throw error;
     }
   }

@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error_message.dart';
+import '../../account/data/auth_repository.dart';
+import '../../account/data/auth_controller.dart';
 import '../../properties/domain/property_details.dart';
 
 class SemanticSuggestions extends ConsumerStatefulWidget {
@@ -50,6 +52,10 @@ class _SemanticSuggestionsState extends ConsumerState<SemanticSuggestions> {
         !transfer.isCancelled &&
         epoch == Stage6SecureSessionStore.instance.sessionEpoch;
     try {
+      final authorization = ref.read(authControllerProvider).asData?.value != null
+          ? await ref.read(authRepositoryProvider).optionalAuthOptions()
+          : null;
+      if (!current()) return;
       final response = await ref
           .read(dioProvider)
           .post<Map<String, dynamic>>(
@@ -60,7 +66,7 @@ class _SemanticSuggestionsState extends ConsumerState<SemanticSuggestions> {
               'exclude': widget.exclude,
             },
             cancelToken: transfer,
-            options: Options(receiveTimeout: const Duration(seconds: 16)),
+            options: (authorization ?? Options()).copyWith(receiveTimeout: const Duration(seconds: 16)),
           );
       if (!current()) return;
       final body = response.data!;

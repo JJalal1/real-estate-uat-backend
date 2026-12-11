@@ -6,6 +6,7 @@ import '../../../core/local/stage6_secure_session_store.dart';
 import 'actor_scoped_page.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../../core/widgets/public_policy_links.dart';
+import '../../../core/widgets/ai_privacy_actions.dart';
 import '../data/account_safety_repository.dart';
 import '../data/auth_controller.dart';
 
@@ -169,6 +170,7 @@ class _AccountSafetyBodyState extends ConsumerState<_AccountSafetyBody> {
           child: const Text('أحتاج مراجعة الدعم قبل الحذف'),
         ),
         const PublicPolicyLinks(),
+        const AiPrivacyButton(),
         if (_deletion?.hasRequest == true) ...[
           const SizedBox(height: 8),
           Semantics(liveRegion: true, child: Text('${_deletion!.label} — ${_deletion!.reference}')),

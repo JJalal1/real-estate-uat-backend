@@ -24,7 +24,7 @@ class AiRepository {
   DateTime? descriptionRetryAt;
 
   Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> data, {bool private = false, Options? authOptions}) async {
-    final auth = authOptions ?? (private ? await _auth.requiredAuthOptions() : Options());
+    final auth = authOptions ?? (private ? await _auth.requiredAuthOptions() : await _auth.optionalAuthOptions()) ?? Options();
     final response = await _dio.post<Map<String, dynamic>>(path, data: data,
       cancelToken: Zone.current[_cancelKey] as CancelToken?,
       options: auth.copyWith(receiveTimeout: const Duration(seconds: 40)));

@@ -24,7 +24,8 @@
       const report = thread && id(message.id) && id(message.sender_user_id) && !mine && message.message_type !== 'call_started'
         ? p.documentLink('platform/report-conversation/'+thread+'-'+id(message.id),'أبلغ عن الرسالة','secondary') : '';
       return `<li data-mine="${mine}"><strong>${esc(author)}</strong><p>${esc(text(message.body,message.message))}</p>
-        ${attachments ? `<p class="web-meta">${attachments}</p>` : ''}<small>${esc(text(message.created_at))}</small>${report}</li>`;
+        ${attachments ? `<p class="web-meta">${attachments}</p>` : ''}<small>${esc(text(message.created_at))}</small>${report}
+        ${message.actor_role === 'assistant' ? window.AqerAiPrivacy?.reportButton(message.ai_receipt) ?? '' : ''}</li>`;
     }).join('')}</ol>`;
   }
 

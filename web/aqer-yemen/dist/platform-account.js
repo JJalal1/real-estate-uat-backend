@@ -92,6 +92,7 @@
         ${id(user.id) ? button('unblock/' + id(user.id),'إلغاء الحظر') : ''}</div>`);
       return surface('الحسابات المحظورة',rows(content))
         + surface('حذف الحساب','<div class="web-actions">'+button('erase-account','حذف الحساب نهائيًا','primary destructive')+web.publicPolicyLinks()+'</div>')
+        + '<button type="button" class="secondary" data-ai-privacy>خصوصية المساعد الذكي</button>'
         + surface('طلب مراجعة حذف الحساب', ticket?.case_id
           ? details([['رقم الطلب',ticket.reference],['الحالة',ticket.status]]) + links(['platform/help-case/' + id(ticket.case_id),'تابع الطلب'])
           : form('deletion-review','<label>ملاحظة للدعم<textarea name="note" rows="3" maxlength="1000"></textarea></label>'

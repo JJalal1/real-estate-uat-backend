@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import '../../../core/widgets/ai_privacy_actions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -700,6 +701,7 @@ class _SupportHelpConversationScreenState
                                         onPressed: () => context.push(path),
                                         child: const Text('فتح الصفحة'),
                                       ),
+                                    if (message.aiReceipt case final receipt?) AiReportButton(receipt),
                                     if (message.id == offerId) ...[
                                       const SizedBox(height: AppSpacing.s8),
                                       AppButton(

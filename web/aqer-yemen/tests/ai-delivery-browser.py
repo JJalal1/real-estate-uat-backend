@@ -16,6 +16,8 @@ class Fixture(integration['Fixture']):
     def __init__(self):
         super().__init__()
         self.semantic_unavailable = False
+        self.ai_decision = None
+        self.ai_reported = False
 
     def user(self, actor):
         user = super().user(actor)
@@ -32,6 +34,29 @@ class Fixture(integration['Fixture']):
         if path == '/api/properties':
             row = {**self.property, 'id': 42, 'title': 'دكان مطابق في حدة', 'status': 'published', 'type': 'shop'}
             return 200, {'data': [row], 'meta': {'last_page': 1, 'total': 1, 'semantic_experiment': True}}, {}
+        if path == '/api/properties/42':
+            return 200, {'data': {**self.property, 'id': 42, 'title': 'دكان مطابق في حدة',
+                'status': 'published', 'type': 'shop'}}, {}
+        if path in ('/api/ai/privacy', '/api/ai/privacy/property_question', '/api/properties/42/ask',
+                    '/api/ai/feedback/12345678-1234-1234-1234-123456789abc'):
+            assert request['headers'].get('authorization') == integration['SECRET_HEADER'](2)
+            document = {'url': 'https://fixture.example.test/legal/ai/review', 'version': 'review', 'sha256': 'a' * 64}
+            if path == '/api/ai/privacy/property_question':
+                assert payload['version'] == 'review' and payload['sha256'] == 'a' * 64
+                self.ai_decision = payload['decision']
+            if path.startswith('/api/ai/privacy'):
+                return 200, {'data': {'eligible': True, 'document': document,
+                    'purposes': [{'key': 'property_question', 'label': 'سؤال عن الإعلان',
+                                  'accepted': self.ai_decision == 'accepted', 'decision': self.ai_decision}]}}, {}
+            if path.startswith('/api/ai/feedback'):
+                assert payload == {'reason': 'incorrect'}
+                self.ai_reported = True
+                return 200, {'data': {'reference': 'CASE-TEST'}}, {}
+            if self.ai_decision != 'accepted':
+                return 428, {'code': 'ai_consent_required',
+                    'consent': {'purpose': 'property_question', 'document': document}}, {}
+            return 200, {'data': {'answer': 'الموقع مذكور في الإعلان.',
+                'ai_receipt': '12345678-1234-1234-1234-123456789abc'}}, {}
         if path == '/api/ai/property-matches':
             assert payload['filters']['search'] == 'حدة'
             assert payload['filters']['type'] == 'shop'
@@ -110,8 +135,34 @@ def exercise(browser, fixture, api, width):
     catalog.get_by_text('اقترح عقارات حسب المعنى').click()
     expect(catalog.locator('[data-semantic-status]')).to_contain_text('تعذّرت الاقتراحات')
     expect(catalog).to_contain_text('دكان مطابق في حدة')
+    page.evaluate("location.hash = 'live-property/42'")
+    ask = page.locator('[data-ai-property-question]')
+    ask.locator('input').fill('أين يقع الدكان؟')
+    ask.get_by_role('button', name='عرض الإجابة').click()
+    consent = page.get_by_role('dialog', name='خصوصية المساعد الذكي')
+    expect(consent.get_by_text('سؤال عن الإعلان')).to_be_visible()
+    consent.get_by_role('button', name='أرفض').click()
+    expect(consent.get_by_role('status')).to_contain_text('حُفظ اختيارك')
+    assert fixture.ai_decision == 'declined'
+    consent.get_by_role('button', name='أوافق على الإرسال').click()
+    expect(consent.get_by_role('button', name='اسحب الموافقة')).to_be_visible()
+    consent.get_by_role('button', name='إغلاق').click()
+    expect(ask.locator('input')).to_have_value('أين يقع الدكان؟')
+    ask.get_by_role('button', name='عرض الإجابة').click()
+    expect(ask.locator('[data-ai-status]')).to_contain_text('الموقع مذكور')
+    ask.get_by_role('button', name='أبلغ عن الإجابة').click()
+    report = page.get_by_role('dialog', name='الإبلاغ عن الإجابة')
+    report.get_by_role('button', name='معلومة غير صحيحة').click()
+    expect(report.get_by_role('status')).to_have_text('وصل البلاغ إلى الدعم.')
+    assert fixture.ai_reported
+    report.get_by_role('button', name='إغلاق').click()
+    page.evaluate("AqerAiPrivacy.openPreferences()")
+    consent.get_by_role('button', name='اسحب الموافقة').click()
+    expect(consent.get_by_role('status')).to_contain_text('حُفظ اختيارك')
+    assert fixture.ai_decision == 'revoked'
+    consent.get_by_role('button', name='إغلاق').click()
     context.close()
-    return 3
+    return 4
 
 
 def main():
@@ -127,7 +178,7 @@ def main():
         for width in (390, 1280):
             with integration['local_servers'](Fixture) as (fixture, api):
                 total += exercise(browser, fixture, api, width)
-            print(f'PASS {width} executive stream, cancellation/account boundary, and semantic suggestions', flush=True)
+            print(f'PASS {width} executive stream, cancellation/account boundary, semantic suggestions, and AI consent/report', flush=True)
     summary = {'passed': total, 'failed': 0}
     (args.out / 'results.json').write_text(json.dumps(summary))
     print(json.dumps(summary), flush=True)

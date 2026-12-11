@@ -9,6 +9,7 @@ import '../offline/offline_store.dart';
 import '../offline/offline_connection.dart';
 import 'content_moderation_response.dart';
 import 'ugc_policy.dart';
+import 'ai_privacy.dart';
 
 class ApiEnvironmentConfig {
   const ApiEnvironmentConfig._();
@@ -82,6 +83,15 @@ final dioProvider = Provider<Dio>((ref) {
   dio.interceptors.add(UgcPolicyInterceptor(dio, (prompt) {
     ref.read(ugcPolicyPromptProvider.notifier).state = prompt;
   }));
+  dio.interceptors.add(AiPrivacyInterceptor(
+    Uri.parse(dio.options.baseUrl).origin,
+    (epoch) {
+      ref.read(aiConsentNeededProvider.notifier).state = null;
+      ref.read(aiConsentNeededProvider.notifier).state = epoch;
+    },
+    (reference, epoch) => ref.read(aiAnswerReceiptProvider.notifier).state =
+        (reference: reference, epoch: epoch),
+  ));
   dio.interceptors.add(ContentModerationInterceptor(onMasked: (notice) {
     ref.read(contentModerationNoticeProvider.notifier).state = notice;
   }, onReview: (notice) {
