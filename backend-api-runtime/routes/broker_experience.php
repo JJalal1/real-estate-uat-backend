@@ -22,7 +22,8 @@ Route::middleware(['auth.api','account.active'])->group(function (): void {
     Route::post('/broker/customers/{thread}/completed-deal', [BrokerExperienceController::class,'reportDeal']);
     Route::post('/broker/threads/{thread}/deal-preview', [BrokerExperienceController::class,'previewDeal'])->whereNumber('thread');
     Route::get('/broker/listings/availability', [BrokerExperienceController::class,'listingAvailability']);
-    Route::post('/broker/listings/availability', [BrokerExperienceController::class,'changeAvailability']);
+    Route::post('/broker/listings/availability', [BrokerExperienceController::class,'changeAvailability'])
+        ->middleware(\App\Http\Middleware\ObserveFirebaseAppCheck::class);
     Route::get('/broker/activity', [BrokerExperienceController::class,'activity']);
     Route::get('/broker/deals/{outcome}', [BrokerExperienceController::class,'deal']);
     Route::post('/broker/deals/{outcome}/seen', [BrokerExperienceController::class,'viewDeal']);

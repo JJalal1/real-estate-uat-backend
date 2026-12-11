@@ -14,15 +14,20 @@ class UserPushDevice extends Model
         'token_hash',
         'installation_hash',
         'app_build',
+        'protocol_version',
+        'api_token_id',
         'last_seen_at',
         'disabled_at',
     ];
+
+    protected $hidden = ['token','token_hash','installation_hash','api_token_id'];
 
     protected function casts(): array
     {
         return [
             'token' => 'encrypted',
             'app_build' => 'integer',
+            'protocol_version' => 'integer',
             'last_seen_at' => 'datetime',
             'disabled_at' => 'datetime',
         ];

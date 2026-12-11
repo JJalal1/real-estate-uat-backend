@@ -5,6 +5,8 @@ return [
     'worker_only' => env('AQER_CLOUD_EVENTS_WORKER_ONLY', false),
     'receive' => env('AQER_CLOUD_EVENTS_RECEIVE', false),
     'image_uploads' => env('AQER_GCS_DRAFT_UPLOADS', false),
+    'availability_per_listing' => env('AQER_CLOUD_AVAILABILITY_PER_LISTING', false),
+    'push' => env('AQER_CLOUD_PUSH', false),
     'availability' => env('AQER_CLOUD_AVAILABILITY', false),
     'upload_origins' => env('AQER_GCS_UPLOAD_ORIGINS', ''),
     'project' => env('AQER_CLOUD_TASKS_PROJECT'),

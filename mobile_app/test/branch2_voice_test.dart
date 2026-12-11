@@ -258,9 +258,13 @@ void main() {
     old.emit(const VoiceEvent('partial', text: 'أربع غرف')); await tester.pump();
     final brief = find.byKey(const ValueKey('listing-ai-brief'));
     expect(tester.widget<TextField>(brief).controller!.text, 'كتبت هذا أربع غرف');
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    for (final stage in [AppLifecycleState.inactive,AppLifecycleState.hidden,AppLifecycleState.paused]) {
+      tester.binding.handleAppLifecycleStateChanged(stage);
+    }
     await tester.pump();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    for (final stage in [AppLifecycleState.hidden,AppLifecycleState.inactive,AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(stage);
+    }
     await tester.pump();
     expect(old.cancellations, 1);
     expect(tester.widget<TextField>(brief).controller!.text, 'كتبت هذا');

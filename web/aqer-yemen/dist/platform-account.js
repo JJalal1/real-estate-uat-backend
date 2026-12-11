@@ -139,8 +139,22 @@
       const values = await ctx.api('/notification-preferences');
       const checks = Object.entries(preferenceLabels).map(([name,label]) => `<label class="platform-toggle"><input type="checkbox"
         name="${name}"${values[name] === false ? '' : ' checked'}> ${label}</label>`).join('');
+      const push = await window.AqerWebPush?.ready() ? '<div class="web-actions">' +
+        button('enable-web-push','فعّل تنبيهات هذا المتصفح') + button('disable-web-push','أوقف تنبيهات هذا المتصفح') + '</div>' : '';
       return surface('تفضيلات حسابك',form('preferences',checks,'احفظ التفضيلات',
-        'تتعلق الاختيارات بأنواع الإشعارات التي يرسلها الخادم لحسابك.'));
+        'تتعلق الاختيارات بأنواع الإشعارات التي يرسلها الخادم لحسابك.') + push);
+    },
+    async action(_, op) {
+      if (op === 'enable-web-push') {
+        try { await window.AqerWebPush.enable(); }
+        catch (_) { throw p.valueError('تعذّر تفعيل تنبيهات المتصفح. تحقق من الإذن أو افتح سجل إشعارات الحساب.'); }
+        return {message:'فُعّلت تنبيهات هذا المتصفح.'};
+      }
+      if (op === 'disable-web-push') {
+        try { await window.AqerWebPush.disable(); }
+        catch (_) { throw p.valueError('تعذّر تأكيد إلغاء تسجيل التنبيهات. تحقق من الاتصال وأعد المحاولة.'); }
+        return {message:'أُوقفت تنبيهات هذا المتصفح.'};
+      }
     },
     async submit(ctx, op, input) {
       if (op !== 'preferences') return;

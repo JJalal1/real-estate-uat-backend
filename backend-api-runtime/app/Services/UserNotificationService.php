@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\UserNotification;
 use App\Models\UserNotificationPreference;
 use App\Models\UserPushDevice;
+use Illuminate\Support\Facades\DB;
 
 class UserNotificationService
 {
@@ -28,29 +29,32 @@ class UserNotificationService
             return null;
         }
 
-        $notification=UserNotification::query()->create([
-            'user_id' => $userId,
-            'type' => $type,
-            'title' => $title,
-            'body' => $body,
-            'entity_type' => $entityType,
-            'entity_id' => $entityId,
-            'data' => $data ?: null,
-            'created_at' => now(),
-        ]);
+        return DB::transaction(function () use ($userId,$type,$title,$body,$entityType,$entityId,$data,$deliverPush,$canPush) {
+            $notification=UserNotification::create([
+                'user_id'=>$userId, 'type'=>$type, 'title'=>$title, 'body'=>$body,
+                'entity_type'=>$entityType, 'entity_id'=>$entityId, 'data'=>$data ?: null, 'created_at'=>now(),
+            ]);
+            if ($deliverPush && $canPush && config('push.enabled',false)) $this->enqueue($notification);
+            return $notification;
+        });
+    }
 
-        if ($deliverPush && $canPush && config('push.enabled',false)) {
-            $feature = $type === 'message_received' ? 'push_messages' : 'push_other';
-            $queues = app(BackgroundQueue::class);
-            if ($queues->enabled($feature)) {
-                $devices = UserPushDevice::query()->where('user_id', $userId)->whereNull('disabled_at')->pluck('id');
-                foreach ($devices as $deviceId) {
-                    $queues->submit($feature, new SendUserPushNotification($notification->id, (int) $deviceId, $feature));
-                }
+    private function enqueue(UserNotification $notice): void
+    {
+        $feature=$notice->type==='message_received' ? 'push_messages' : 'push_other';
+        $legacy=app(BackgroundQueue::class);
+        if (!$legacy->enabled($feature)) return;
+        $cloud=config('cloud_events.dispatch') && config('cloud_events.push');
+        $devices=UserPushDevice::query()->where('user_id',$notice->user_id)->whereNull('disabled_at')->pluck('id');
+        foreach ($devices as $id) {
+            if ($cloud) {
+                app(CloudEventOutbox::class)->record('push.deliver',$notice->id.':'.$id,[
+                    'notice_id'=>(int)$notice->id, 'device_id'=>(int)$id,
+                ]);
+            } else {
+                $legacy->submit($feature,new SendUserPushNotification($notice->id,(int)$id,$feature));
             }
         }
-
-        return $notification;
     }
 
     private function enabled(int $userId, string $category): bool
@@ -73,6 +77,11 @@ class UserNotificationService
         if ($notification->type === 'platform_receivable_reminder') {
             return \App\Models\PropertyPlatformReceivable::query()->whereKey($notification->entity_id)
                 ->owedBy($notification->user_id)->outstanding()->exists();
+        }
+        if ($notification->type === 'broker_availability_due') {
+            return $notification->read_at === null && \App\Models\Property::query()->publiclyVisible()
+                ->where('user_id',$notification->user_id)->whereIn('id',$notification->data['property_ids'] ?? [])
+                ->whereNotNull('availability_notified_at')->where('availability_due_at','<=',now())->exists();
         }
         if ($notification->type === 'broker_customer_followup_due') {
             if ($notification->read_at !== null) return false;

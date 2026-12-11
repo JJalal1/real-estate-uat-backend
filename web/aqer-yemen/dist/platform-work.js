@@ -133,7 +133,6 @@
   const registries = [
     ['broker-live','لوحة عمل الدلال','/broker/workspace',['statistics','summary'],null],
     ['broker-clients','عملاء الدلال','/broker/customers',['customers','items'],'broker-client'],
-    ['broker-stock','توفر العقارات','/broker/listings/availability',['listings','items','properties'],null],
     ['broker-history','نشاط الدلال والصفقات','/broker/activity',['deals','items'],'broker-deal'],
     ['broker-dues','مستحقات الدلال','/broker/finance',['receivables','dues','items'],'receivable'],
     ['staff-tasks','مهام الدعم',support + '/tasks',['tasks','items'],'staff-task'],
@@ -172,6 +171,45 @@
       after(_ctx,slot) { if (key==='broker-live') connectBrokerCards(slot); },
     });
   }
+
+  const stockPage = new WeakMap();
+  function availability(onlyDue) {
+    const endpoint = '/broker/listings/availability';
+    return {
+      title:'توفر العقارات',parent:'work-center',
+      async show(ctx) {
+        const page = stockPage.get(ctx.root) || 1;
+        const response = await ctx.raw(endpoint+'?page='+page+'&per_page=25'+(onlyDue?'&only_due=1':''));
+        const items = list(response?.data,['listings','items','properties']);
+        return surface('توفر العقارات',links([onlyDue?'broker-stock':'broker-stock-due',onlyDue?'كل الإعلانات':'المستحقة للتحديث']) +
+          rows(items.map(item => {
+            const key = id(item.id), closure = item.purpose === 'rent' ? 'rented' : item.purpose === 'sale' ? 'sold' : '';
+            return '<div class="web-row"><span><strong>'+esc(text(item.title,'إعلان'))+'</strong><small>'+
+              esc(item.needs_confirmation ? 'يحتاج تأكيد التوفر' : displayedDate(item.due_at))+'</small></span>' +
+              (key ? button('stock-available/'+key,'ما زال متاحًا') : '') +
+              (key && closure ? button('stock-'+closure+'/'+key,closure==='sold'?'تم البيع':'تم التأجير') : '')+'</div>';
+          })) + '<div class="web-actions">'+(page>1?button('stock-prev','السابق'):'')+
+          (page<Number(response?.meta?.last_page)?button('stock-next','التالي'):'')+'</div>');
+      },
+      async action(ctx,op) {
+        if (['stock-prev','stock-next'].includes(op)) {
+          stockPage.set(ctx.root,Math.max(1,(stockPage.get(ctx.root)||1)+(op==='stock-next'?1:-1)));
+          return {reload:true};
+        }
+        const match = /^stock-(available|sold|rented)\/([1-9]\d{0,11})$/.exec(op);
+        if (!match) return;
+        const [,state,key] = match;
+        if (state!=='available' && !window.confirm(state==='sold'?'هل تم بيع العقار؟':'هل تم تأجير العقار؟')) return;
+        const result = await ctx.api(endpoint,{method:'POST',body:{state,property_ids:[Number(key)]}});
+        if (result?.state !== state || !(result.property_ids || []).some(value => String(value)===key)) {
+          throw p.valueError('تعذّر تأكيد تحديث العقار. حدّث القائمة قبل إعادة المحاولة.');
+        }
+        return {reload:true,message:'حُدّثت حالة العقار.'};
+      },
+    };
+  }
+  register('broker-stock',availability(false));
+  register('broker-stock-due',availability(true));
 
   const records = [
     ['broker-client','بيانات متابعة العميل','/broker/customers/{id}/followup','broker-clients','customer'],

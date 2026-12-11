@@ -16,16 +16,25 @@ class CloudEventOutbox
     public function __construct(private readonly CloudTaskTransport $transport) {}
 
     /** Called in the transaction that saves the domain change. Payloads contain IDs only. */
-    public function record(string $kind, string $key, array $payload, ?CarbonInterface $due = null): void
+    public function record(string $kind, string $key, array $payload, ?CarbonInterface $due = null, bool $immediate = true): string
     {
         $eventId=(string) Str::uuid();
         $due ??= now();
+        $eventKey=hash('sha256',$kind.':'.$key);
+        $requestedAt=now()->max($due->copy()->subDays(29));
         $inserted=DB::table('cloud_task_events')->insertOrIgnore([
-            'id'=>$eventId,'event_key'=>hash('sha256',$kind.':'.$key),'kind'=>$kind,
+            'id'=>$eventId,'event_key'=>$eventKey,'kind'=>$kind,
             'payload'=>json_encode($payload, JSON_THROW_ON_ERROR),'due_at'=>$due,
-            'dispatch_after'=>now(),'created_at'=>now(),'updated_at'=>now(),
+            'dispatch_after'=>$requestedAt,'created_at'=>now(),'updated_at'=>now(),
         ]);
-        if ($inserted) DB::afterCommit(fn ()=>$this->dispatch($eventId));
+        if ($inserted && $immediate && !$requestedAt->isFuture()) DB::afterCommit(fn ()=>$this->dispatch($eventId));
+        return $inserted ? $eventId : (string)CloudTaskEvent::query()->where('event_key',$eventKey)->value('id');
+    }
+
+    public function cancel(string $id): void
+    {
+        CloudTaskEvent::query()->whereKey($id)->whereIn('state',['pending','running','failed'])
+            ->update(['state'=>'done','last_failure'=>'cancelled','lease_until'=>null,'run_token'=>null,'finished_at'=>now()]);
     }
 
     public function dispatch(string $id): bool
@@ -67,10 +76,10 @@ class CloudEventOutbox
         }
     }
 
-    public function flush(int $limit): int
+    public function flush(int $limit, ?string $kind = null): int
     {
         if (!config('cloud_events.dispatch')) return 0;
-        $ids=CloudTaskEvent::query()->whereIn('state',['pending','running'])
+        $ids=CloudTaskEvent::query()->whereIn('state',['pending','running'])->when($kind,fn ($query) => $query->where('kind',$kind))
             ->where('dispatch_after','<=',now())->where('due_at','<=',now()->addDays(29))
             ->where(fn($query)=>$query->whereNull('lease_until')->orWhere('lease_until','<=',now()))
             ->orderBy('dispatch_after')->limit($limit)->pluck('id');
@@ -93,9 +102,13 @@ class CloudEventOutbox
             return $row;
         });
         if (is_bool($claim)) return $claim;
+        $delay=null;
         try {
             $handler($claim);
             $complete=true;
+        } catch (PushDeliveryException $failure) {
+            $complete=false;
+            $delay=now()->addSeconds($failure->retryAfterSeconds);
         } catch (\Throwable) {
             $complete=false;
         }
@@ -104,6 +117,7 @@ class CloudEventOutbox
             'state'=>$complete ? 'done' : ($finished ? 'failed' : 'pending'),
             'lease_until'=>null,'run_token'=>null,'finished_at'=>$finished ? now() : null,
             'last_failure'=>$complete ? null : ($finished ? 'attempts_exhausted' : 'retryable_failure'),
+            ...($delay && !$finished ? ['due_at'=>$delay,'dispatch_after'=>$delay->copy()->addMinutes(45)] : []),
         ]);
         return $finished;
     }

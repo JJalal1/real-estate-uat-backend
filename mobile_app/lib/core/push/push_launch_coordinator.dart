@@ -3,9 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../router/app_router.dart';
+import '../../features/account/data/auth_repository.dart';
+import '../../features/messages/domain/message_models.dart';
+import '../../features/messages/domain/notification_destination.dart';
+import '../network/api_client.dart';
 import '../../features/account/data/auth_controller.dart';
 import '../../features/messages/data/push_registration_repository.dart';
 import '../local/stage6_secure_session_store.dart';
+import '../firebase/firebase_signals.dart';
 
 class PushLaunchCoordinator extends ConsumerStatefulWidget {
   const PushLaunchCoordinator({required this.child, super.key});
@@ -64,13 +69,30 @@ class _PushLaunchCoordinatorState extends ConsumerState<PushLaunchCoordinator>
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     _consuming = true;
     try {
-      final route = (await _channel.invokeMethod<String>('consumeRoute'))?.trim();
-      if (!mounted || epoch != Stage6SecureSessionStore.instance.sessionEpoch ||
-          ref.read(authControllerProvider).asData?.value?.id != actor ||
-          route == null || !_allowed(route)) {
-        return;
+      String? route;
+      try {
+        final id = await _channel.invokeMethod<String>('consumeNotification');
+        if (id == null || !RegExp(r'^[1-9][0-9]{0,18}$').hasMatch(id) || !_current(actor,epoch)) return;
+        final auth = await ref.read(authRepositoryProvider).requiredAuthOptions();
+        if (!_current(actor,epoch)) return;
+        try {
+          final response = await ref.read(dioProvider).post<Map<String,dynamic>>(
+            '/notifications/$id/open', options: auth,
+          ).timeout(const Duration(seconds: 8));
+          final data = response.data?['data'];
+          if (data is Map) route = notificationDestination(AppNotificationItem.fromJson(Map<String,dynamic>.from(data)));
+        } catch (_) {
+          // Opening a notice without a network connection still opens the inbox.
+        }
+        route ??= '/notifications';
+      } on MissingPluginException {
+        final legacy = (await _channel.invokeMethod<String>('consumeRoute'))?.trim();
+        if (legacy != null && _allowed(legacy)) route = legacy;
       }
-      ref.read(appRouterProvider).go(route);
+      if (route != null && _current(actor,epoch)) {
+        FirebaseSignals.event(FirebaseSignal.opened);
+        ref.read(appRouterProvider).go(route);
+      }
     } on MissingPluginException {
       // Platforms without a native push bridge continue normally.
     } on PlatformException {
@@ -79,6 +101,9 @@ class _PushLaunchCoordinatorState extends ConsumerState<PushLaunchCoordinator>
       _consuming = false;
     }
   }
+
+  bool _current(int actor, int epoch) => mounted && epoch == Stage6SecureSessionStore.instance.sessionEpoch &&
+      ref.read(authControllerProvider).asData?.value?.id == actor;
 
   bool _allowed(String route) {
     if (route == '/notifications') return true;

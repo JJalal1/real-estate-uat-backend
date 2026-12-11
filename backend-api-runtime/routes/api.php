@@ -232,8 +232,16 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount'])->name('notifications.unread-count');
     Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
     Route::post('/notifications/history/read-all', [NotificationController::class, 'readAllHistory'])->name('notifications.history.read-all');
+    Route::post('/notifications/{notification}/open', [NotificationController::class, 'open'])
+        ->whereNumber('notification')->middleware([\App\Http\Middleware\ObserveFirebaseAppCheck::class,'throttle:60,1,notification-open']);
     Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
-    Route::post('/push/devices', [\App\Http\Controllers\Api\PushDeviceController::class, 'store'])->middleware('throttle:20,1,push-device-register');
+    Route::post('/app-check/verify',fn (\Illuminate\Http\Request $request) =>
+        response()->json(['data'=>['app_check'=>$request->attributes->get('firebase_app_check')]])
+            ->header('Cache-Control','private, no-store'))
+        ->middleware([\App\Http\Middleware\ObserveFirebaseAppCheck::class,'throttle:20,1,app-check-verify'])
+        ->name('app-check.verify');
+    Route::get('/push/config', [\App\Http\Controllers\Api\PushDeviceController::class, 'config']);
+    Route::post('/push/devices', [\App\Http\Controllers\Api\PushDeviceController::class, 'store'])->middleware([\App\Http\Middleware\ObserveFirebaseAppCheck::class,'throttle:20,1,push-device-register']);
     Route::delete('/push/devices', [\App\Http\Controllers\Api\PushDeviceController::class, 'destroy'])->middleware('throttle:20,1,push-device-remove');
 
     Route::get('/admin/dashboard', [AdminWorkspaceController::class, 'dashboard'])->middleware('permission:dashboard.view');

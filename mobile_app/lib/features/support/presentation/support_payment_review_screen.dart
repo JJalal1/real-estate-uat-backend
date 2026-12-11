@@ -69,11 +69,15 @@ class _SupportPaymentReviewScreenState
         actorId: actor,
         sessionEpoch: epoch,
         requestScope: scope,
-        builder: (_) => Scaffold(
+        builder: (previewContext) => Scaffold(
           backgroundColor: const Color(0xff101c2a),
           appBar: AppBar(
             foregroundColor: Colors.white,
             backgroundColor: const Color(0xff101c2a),
+            leading: BackButton(
+              key: const ValueKey('receipt-preview-back'),
+              onPressed: () => Navigator.of(previewContext).pop(),
+            ),
             title: const Text('صورة الإيصال'),
           ),
           body: Center(

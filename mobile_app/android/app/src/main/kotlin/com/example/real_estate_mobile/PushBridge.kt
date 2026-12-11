@@ -37,10 +37,12 @@ class PushBridge(
                     "currentRegistration", "requestRegistration" -> registration(call, result)
                     "confirmRegistration" -> confirm(call, result)
                     "deleteToken" -> revoke(result)
-                    "consumeRoute" -> {
+                    "consumeRoute", "consumeNotification" -> {
                         val data = pendingEnvelope
                         pendingEnvelope = null
-                        result.success(if (data != null && state.allows(data)) data["route"] else null)
+                        result.success(if (data != null && state.allows(data)) {
+                            if (call.method == "consumeNotification") data["notification_id"] else data["route"]
+                        } else null)
                     }
                     else -> result.notImplemented()
                 }

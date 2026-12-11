@@ -64,6 +64,16 @@ class NotificationController extends Controller
             ->whereNull('read_at')->count();
         return response()->json(['data'=>['count'=>$count]]);
     }
+    public function open(Request $request, int $notification): JsonResponse
+    {
+        $suspension=TemporaryAccountSuspension::forRequest($request);
+        $notice=$this->notificationsFor($request->user(),false,now(),suspension:$suspension)
+            ->whereKey($notification)->firstOrFail();
+        if (!$notice->read_at) $notice->forceFill(['read_at'=>now()])->save();
+        return response()->json(['data'=>$this->data($notice,$suspension)])
+            ->header('Cache-Control','private, no-store');
+    }
+
     public function read(Request $request, UserNotification $notification): JsonResponse
     {
         /** @var User $user */ $user=$request->user();abort_unless((int)$notification->user_id===(int)$user->id,404);

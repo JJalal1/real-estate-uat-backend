@@ -139,6 +139,7 @@ class PushRegistrationRepository {
         'token': registration.token,
         'installation_id': registration.installationId,
         'app_build': _appBuild,
+        'protocol_version': 2,
       },
       options: options,
     );

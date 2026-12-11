@@ -7,16 +7,22 @@ import 'core/offline/offline_coordinator.dart';
 import 'core/theme/theme_controller.dart';
 import 'core/release/release_gate.dart';
 import 'core/push/push_launch_coordinator.dart';
+import 'core/firebase/firebase_signals.dart';
 import 'core/widgets/content_moderation_notice.dart';
 import 'router/app_router.dart';
 import 'features/map/presentation/aqer_map.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final startup = Stopwatch()..start();
+  FirebaseSignals.installErrorHandlers();
   if (AqerMap.iosGoogleMapsRequested) {
     await AqerMap.initializeIosGoogleMaps();
   }
   runApp(const ProviderScope(child: RealEstateApp()));
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    FirebaseSignals.elapsed(FirebaseSignal.startup,startup.elapsedMilliseconds);
+  });
 }
 
 class RealEstateApp extends ConsumerWidget {

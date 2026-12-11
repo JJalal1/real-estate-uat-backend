@@ -195,6 +195,11 @@ Artisan::command('cloud-events:retry {id}', function (\App\Services\CloudEventOu
     return 0;
 });
 Schedule::command('cloud-events:flush')->hourly()->when(fn () => config('cloud_events.dispatch'))->withoutOverlapping();
+Artisan::command('push:reconcile', function (\App\Services\CloudEventOutbox $outbox): void {
+    $outbox->flush(25,'push.deliver');
+});
+Schedule::command('push:reconcile')->everyFiveMinutes()
+    ->when(fn () => config('cloud_events.dispatch') && config('cloud_events.push'))->withoutOverlapping();
 Artisan::command('uat:ai-check', function (\App\Services\GeminiClient $client): int {
     if (! app()->environment('uat', 'staging')) { $this->error('AI connectivity probe is UAT-only.'); return 1; }
     if (! $client->available()) { $this->warn('Gemini server configuration is unavailable; manual workflows remain available.'); return 1; }

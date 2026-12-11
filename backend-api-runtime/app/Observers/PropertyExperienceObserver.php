@@ -4,6 +4,7 @@ namespace App\Observers;
 
 use App\Jobs\NotifyFavoritePrice;
 use App\Models\Property;
+use App\Services\AvailabilityReminderSchedule;
 use App\Services\BackgroundQueue;
 use App\Services\PropertyPriceChangeAlertService;
 use App\Services\PropertyDiscoveryFilterService;
@@ -14,6 +15,9 @@ class PropertyExperienceObserver
 {
     public function created(Property $property): void
     {
+        if ($property->status === 'published' && AvailabilityReminderSchedule::enabled()) {
+            app(AvailabilityReminderSchedule::class)->sync((int)$property->id);
+        }
         if ($property->status === 'published' && config('background.discovery_cache_public_feeds')) {
             PropertyDiscoveryFilterService::refreshNearbyVisibilityAfterCommit();
         }
@@ -21,6 +25,9 @@ class PropertyExperienceObserver
 
     public function deleted(Property $property): void
     {
+        if ($property->availability_event_id && AvailabilityReminderSchedule::enabled()) {
+            app(AvailabilityReminderSchedule::class)->cancel($property->availability_event_id);
+        }
         if ($property->status === 'published' && config('background.discovery_cache_public_feeds')) {
             PropertyDiscoveryFilterService::refreshNearbyVisibilityAfterCommit();
         }
@@ -29,6 +36,9 @@ class PropertyExperienceObserver
     public function updated(Property $property): void
     {
         $id = (int) $property->id;
+        if (AvailabilityReminderSchedule::enabled() && $property->wasChanged([
+            'status','user_id','purpose','availability_status','availability_due_at','availability_confirmed_at','availability_notified_at',
+        ])) app(AvailabilityReminderSchedule::class)->sync($id);
         if (($property->status === 'published' || $property->getOriginal('status') === 'published')
             && ($property->wasChanged(['status','availability_status','purpose','type','price','monthly_rent','latitude','longitude','address','title'])
                 || (config('background.discovery_cache_public_feeds')
