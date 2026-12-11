@@ -10,7 +10,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from statistics import median
 from threading import Thread
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -53,6 +53,9 @@ class UxApi(FIXTURES.RouteApi):
         self.cover_id = 2
         self.offer_cover_variant = True
         self.thumbnail_error = False
+        self.viewport_test = False
+        self.viewport_requests = []
+        self.viewport_fail = False
 
     def listing(self, listing_id=42):
         data = super().listing(listing_id)
@@ -76,6 +79,29 @@ class UxApi(FIXTURES.RouteApi):
             return route.abort("failed")
         if self.thumbnail_error and address.startswith("/api/property-media/") and url.query == "variant=thumb":
             return route.abort("failed")
+        if self.viewport_test and address == "/api/properties":
+            query = parse_qs(url.query)
+            if query.get("representation") == ["markers"]:
+                self.viewport_requests.append(query)
+                assert request.headers.get("authorization") is None
+                assert request.headers.get("cookie") is None
+                if self.viewport_fail:
+                    self.viewport_fail = False
+                    return route.fulfill(status=503, json={})
+                rows = []
+                for listing_id in (42, 43):
+                    listing = self.listing(listing_id)
+                    if not float(query["view_south"][0]) <= listing["latitude"] <= float(query["view_north"][0]):
+                        continue
+                    if not float(query["view_west"][0]) <= listing["longitude"] <= float(query["view_east"][0]):
+                        continue
+                    pin = {key: listing[key] for key in ("id", "title", "status", "purpose", "type", "price",
+                          "currency", "latitude", "longitude", "main_image")}
+                    if listing_id == 43:
+                        pin["title"] = "عقار ثان في النطاق"
+                    rows.append(pin)
+                return route.fulfill(json={"data": rows, "meta": {"current_page": 1, "last_page": 1, "total": len(rows), "map_contract": 1}},
+                                     headers={"Cache-Control": "no-store", "X-Aqer-Map-Contract": "1"})
         if self.role and address in {"/api/auth/whatsapp/verify", "/api/auth/me"}:
             user = {
                 "id": self.actor, "name": "حساب الدعم الاصطناعي",
@@ -174,6 +200,7 @@ def map_list(page, api):
     go(page, api.origin, "server-catalog?type=house&mode=map")
     notice = page.locator(".map-feedback")
     expect(notice).to_contain_text("تعذّر تحميل خلفية الخريطة")
+    expect(page.locator(".live-map-list")).to_contain_text("منزل القبول الاصطناعي")
     api.public_offline = True
     previous_requests = len([r for r in api.requests if r["path"] == "/properties"])
     notice.get_by_role("button", name="عرض القائمة").click()
@@ -183,18 +210,97 @@ def map_list(page, api):
         arg=f"{api.origin}/api/property-media/2?variant=thumb",
     )
     assert "type=house" in page.url and "mode=list" in page.url
-    assert len([r for r in api.requests if r["path"] == "/properties"]) == previous_requests
+    expect(page.locator("[data-live-content]")).to_contain_text("هذه آخر إعلانات ظهرت في الخريطة")
+    assert len([r for r in api.requests if r["path"] == "/properties"]) == previous_requests + 1
 
 
 def map_library_retry(page, api):
     api.leaflet_error = True
     go(page, api.origin, "server-catalog?type=house&mode=map")
     expect(page.locator(".map-feedback")).to_contain_text("تعذّر تحميل الخريطة الآن")
-    expect(page.locator(".live-map-list")).to_contain_text("منزل القبول الاصطناعي")
+    expect(page.locator(".map-feedback").get_by_role("button", name="عرض القائمة")).to_be_visible()
     api.leaflet_error = False
     api.tile_error = False
     page.locator(".map-feedback").get_by_role("button", name="إعادة المحاولة").click()
     expect(page.locator(".leaflet-tile-loaded").first).to_be_visible()
+    expect(page.locator(".live-map-list")).to_contain_text("منزل القبول الاصطناعي")
+
+
+def live_viewport(page, api):
+    api.viewport_test = True
+    api.tile_error = False
+    page.add_init_script("""window.gpsPrompts = 0;
+      Object.defineProperty(navigator.geolocation, 'getCurrentPosition', {
+        value: (_, rejected) => { window.gpsPrompts++; rejected({code: 1}); }
+      });""")
+    go(page, api.origin, "server-catalog?type=house&purpose=sale&mode=map")
+    expect(page.locator(".live-map-list")).to_contain_text("عقار ثان في النطاق")
+    expect(page.locator(".leaflet-marker-icon")).to_have_count(1)
+    assert page.evaluate("window.gpsPrompts") == 0
+    page.get_by_role("button", name="حدّد موقعي").click()
+    expect(page.locator("[data-map-location-status]")).to_contain_text("لم تسمح")
+    assert page.evaluate("window.gpsPrompts") == 1
+    assert not any(row["path"].startswith("/property-media/") for row in api.requests)
+    assert len(api.viewport_requests) == 1
+    camera = api.viewport_requests[0]
+
+    api.viewport_fail = True
+    page.locator(".leaflet-control-zoom-in").evaluate("(button) => { button.click(); button.click(); button.click(); }")
+    expect(page.locator("[data-map-status]")).to_contain_text("تعذّر جلب")
+    assert len(api.viewport_requests) == 2
+    moved = api.viewport_requests[-1]
+    assert moved["view_west"] != camera["view_west"]
+    assert moved["type"] == ["house"] and moved["purpose"] == ["sale"]
+    page.get_by_role("button", name="أعد جلب الإعلانات").click()
+    expect(page.locator("[data-map-retry]")).to_be_hidden()
+    expect(page.locator("[data-map-status]")).not_to_contain_text("جارٍ جلب")
+    assert len(api.viewport_requests) == 3 and api.viewport_requests[-1] == moved
+
+    # Return to the global list with its original filters and working details.
+    page.locator('[data-web-action="live-mode/list"]').click()
+    expect(page.locator(".live-list-mode")).to_contain_text("منزل القبول الاصطناعي")
+    assert "type=house" in page.url and "purpose=sale" in page.url
+    page.locator('.live-list-mode [href="#live-property/42"]').first.click()
+    expect(page.locator("[data-live-content='42']")).to_contain_text("وصف اصطناعي")
+
+
+def map_account_switch(page, api):
+    api.tile_error = False
+    page.add_init_script("""(() => {
+      const network = window.fetch;
+      window.fetch = (url, options) => {
+        if (!String(url).includes('representation=markers') || !window.delayViewport) return network(url, options);
+        window.delayViewport = false;
+        options.signal.addEventListener('abort', () => { window.abortedViewport = true; });
+        return new Promise(resolve => {
+          window.releaseViewport = () => resolve(new Response(JSON.stringify({
+            data: [{id:42, title:'استجابة من الجلسة السابقة', status:'published', purpose:'sale', type:'house',
+                    latitude:15.36, longitude:44.19, price:100, currency:'YER'}],
+            meta:{map_contract:1, total:1, current_page:1, last_page:1},
+          })));
+        });
+      };
+    })()""")
+    login(page, api.origin)
+    first_actor = page.evaluate("window.AqerAuth.accountId()")
+    go(page, api.origin, "server-catalog?type=house&mode=map")
+    results = page.locator(".live-map-list")
+    expect(results).to_contain_text("منزل القبول الاصطناعي")
+    page.evaluate("window.delayViewport = true")
+    page.locator(".leaflet-control-zoom-in").click()
+    page.wait_for_function("typeof window.releaseViewport === 'function'")
+    page.evaluate('window.AqerAuth.action("auth-logout")')
+    assert page.evaluate("window.AqerAuth.accountId()") == 0
+    assert page.evaluate("window.abortedViewport") is True
+    page.evaluate("window.releaseViewport()")
+    expect(results).to_contain_text("منزل القبول الاصطناعي")
+    expect(results).not_to_contain_text("استجابة من الجلسة السابقة")
+    api.actor = first_actor + 1
+    login(page, api.origin)
+    assert page.evaluate("window.AqerAuth.accountId()") == api.actor
+    go(page, api.origin, "server-catalog?type=house&mode=map")
+    expect(results).to_contain_text("منزل القبول الاصطناعي")
+    expect(results).not_to_contain_text("استجابة من الجلسة السابقة")
 
 
 def draft_feedback(page, api):
@@ -282,6 +388,8 @@ def focused_checks(browser, origin, out):
         ("tile-retry", 768, 1024, map_retry),
         ("map-list-retains-results", 320, 680, map_list),
         ("map-library-retry", 390, 844, map_library_retry),
+        ("bounded-map-cluster-movement-and-location", 768, 1024, live_viewport),
+        ("map-account-switch-discards-pending-viewport", 768, 1024, map_account_switch),
         ("draft-saving-status", 320, 680, draft_feedback),
         ("listing-field-feedback-phone", 320, 680, editor_feedback),
         ("listing-field-feedback-desktop", 1280, 820, editor_feedback),

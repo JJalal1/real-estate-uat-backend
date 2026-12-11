@@ -54,13 +54,13 @@ void main() {
   tearDownAll(() { WidgetController.hitTestWarningShouldBeFatal = false; });
   setUpAll(loadUxFixtures);
 
-  test('location introduction is passive, manual wins a late fix, and restart restores only a public city center', () async {
-    final store = _LocationStore(), access = _LocationAccess();
+  test('after the first location decision, manual wins a late fix and restart restores only a public city center', () async {
+    final store = _LocationStore()..saved = const DiscoveryLocationPreferences(permissionResolved: true);
+    final access = _LocationAccess();
     var state = const HomeLocation();
     DiscoveryLocationCoordinator coordinator() => DiscoveryLocationCoordinator(store, access, () => state, (next) => state = next);
     final first = coordinator(); await first.initialize();
-    expect(access.checks, 0); expect(access.requests, 0); expect(first.shouldOfferChoice, isTrue);
-    await first.markIntroductionShown();
+    expect(access.checks, 0); expect(access.requests, 0); expect(first.shouldOfferChoice, isFalse);
     final pending = first.useDevice();
     await Future<void>.delayed(Duration.zero);
     const manual = HomeLocation(latitude: 14, longitude: 44, governorate: 'إب', label: 'إب', manual: true);
@@ -70,7 +70,8 @@ void main() {
     state = const HomeLocation(); await coordinator().initialize();
     expect(state.governorate, 'إب'); expect(state.manual, isTrue); expect(access.requests, 0);
 
-    final secondStore = _LocationStore(), secondAccess = _LocationAccess();
+    final secondStore = _LocationStore()..saved = const DiscoveryLocationPreferences(permissionResolved: true);
+    final secondAccess = _LocationAccess();
     var secondState = const HomeLocation();
     final second = DiscoveryLocationCoordinator(secondStore, secondAccess, () => secondState, (next) => secondState = next);
     await second.initialize();
@@ -274,7 +275,9 @@ void main() {
     expect(find.text('قائمة العقارات'), findsOneWidget);
     expect(find.byKey(const ValueKey('ordinary-native-canvas')), findsNothing);
     expect(find.byKey(const ValueKey('ordinary-native-canvas'), skipOffstage: false), findsOneWidget);
-    await tester.tap(find.text('خريطة')); await tester.pumpAndSettle();
+    final back = find.byType(BackButton);
+    expect(back, findsOneWidget);
+    await tester.tap(back); await tester.pumpAndSettle();
     expect(tester.element(find.byKey(const ValueKey('ordinary-native-canvas'))), same(element));
     expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, query);
     expect(query, 'حدة'); expect(requests, 1);

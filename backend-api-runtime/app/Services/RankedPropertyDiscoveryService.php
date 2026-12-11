@@ -27,7 +27,7 @@ class RankedPropertyDiscoveryService
 
     public function __construct(private readonly PropertyDiscoveryFilterService $filters, private readonly DiscoveryPlaceResolver $places) {}
 
-    public function page(array $input, int $page, int $perPage, string $sort, int $version): array
+    public function page(array $input, int $page, int $perPage, string $sort, int $version, bool $markers = false, array $viewBounds = [], bool $strictViewport = false): array
     {
         if (isset($input['min_monthly_rent']) || isset($input['max_monthly_rent'])) {
             if (isset($input['purpose']) && $input['purpose'] !== 'rent') {
@@ -48,19 +48,25 @@ class RankedPropertyDiscoveryService
             ? $this->viewportArea($input) : $location;
         $rankReference = $drawn || $point || ! $approximate ? $location : null;
         $exact = $this->query($input, $place);
+        $this->filters->applyBounds($exact, $viewBounds);
         if ($approximate) {
             $exact->whereRaw('1=0');
         }
         $offset = ($page - 1) * $perPage;
         $bySpecifications = $version === 2;
-        $alternatives = $this->alternatives($input, $place, $exact, $area, $rankReference, $bySpecifications, $sort);
+        $alternatives = $this->alternatives($input, $place, $exact, $area, $rankReference, $bySpecifications, $sort, $viewBounds, $strictViewport);
+        $images = $markers ? ['images' => fn ($relation) => $relation->limit(1)] : ['images'];
         if ($bySpecifications) {
-            [$properties, $total, $exactTotal] = $this->specificationPage($exact, $alternatives, $rankReference, $drawn, $offset, $perPage, $sort);
+            [$properties, $total, $exactTotal] = $this->specificationPage($exact, $alternatives, $rankReference, $drawn, $offset, $perPage, $sort, $images);
             $rows = $properties->map(fn (Property $property) => $property->discovery_nearby
                 ? $this->alternativeRow($property, $input, $place, $area)
                 : $this->exactRow($property))->all();
         } else {
             $exactTotal = (clone $exact)->count();
+            if ($markers) {
+                $exact->with($images);
+                $alternatives?->with($images);
+            }
             $nearby = $alternatives?->get()->all() ?? [];
             $total = $exactTotal + count($nearby);
             $rows = $this->legacyPage($exact, $nearby, $input, $place, $area, $rankReference, $drawn, $exactTotal, $offset, $perPage, $sort);
@@ -101,7 +107,7 @@ class RankedPropertyDiscoveryService
     }
 
     private function specificationPage(Builder $exact, ?Builder $alternatives, ?array $reference, bool $drawn,
-        int $offset, int $perPage, string $sort): array
+        int $offset, int $perPage, string $sort, array $images): array
     {
         $exact->select('properties.id as property_id', 'properties.price')
             ->selectRaw('0 AS discovery_nearby, 0 AS discovery_criteria_misses, 0 AS discovery_location_difference,
@@ -118,7 +124,7 @@ class RankedPropertyDiscoveryService
             ->selectRaw('COUNT(*) OVER () AS discovery_total,
                 COUNT(CASE WHEN discovery_nearby = 0 THEN 1 END) OVER () AS discovery_exact_total');
         $this->orderBySpecifications($page, $sort);
-        $properties = Property::query()->with('images')
+        $properties = Property::query()->with($images)
             ->joinSub($page->offset($offset)->limit($perPage), 'ranked', 'ranked.property_id', '=', 'properties.id')
             ->select('properties.*', 'ranked.discovery_nearby', 'ranked.discovery_criteria_misses',
                 'ranked.discovery_location_difference', 'ranked.discovery_area_distance_m', 'ranked.discovery_rank_distance_m',
@@ -150,7 +156,7 @@ class RankedPropertyDiscoveryService
 
     private function query(array $input, ?array $place, bool $geometry = true): Builder
     {
-        $query = $this->filters->publicQuery()->with('primaryImage');
+        $query = $this->filters->publicQuery();
         if ($place !== null) {
             unset($input['search']);
             if ($place['kind'] === 'cell') {
@@ -190,7 +196,7 @@ class RankedPropertyDiscoveryService
     }
 
     private function alternatives(array $input, ?array $place, Builder $exact, ?array $area, ?array $rankReference,
-        bool $bySpecifications, string $sort): ?Builder
+        bool $bySpecifications, string $sort, array $viewBounds, bool $strictViewport): ?Builder
     {
         $soft = array_intersect_key($input, self::NUMERIC);
         $approximate = (bool) ($place['approximate'] ?? false);
@@ -206,6 +212,10 @@ class RankedPropertyDiscoveryService
         }
         $query = $this->query($hard, $candidatePlace, false)
             ->whereNotIn('properties.id', (clone $exact)->select('properties.id'));
+        $this->filters->applyBounds($query, $viewBounds);
+        if ($strictViewport) {
+            $this->filters->applyBounds($query, $input);
+        }
         $groups = [];
         $gapParts = [];
         $gapBindings = [];

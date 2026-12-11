@@ -527,6 +527,8 @@ void main() {
           {
             ...query(1),
             ..._initialBounds,
+            'representation': 'markers',
+            'viewport': 1,
             'west': const LatLng(0, 44.24).longitude,
             'east': const LatLng(0, 44.27).longitude,
           }

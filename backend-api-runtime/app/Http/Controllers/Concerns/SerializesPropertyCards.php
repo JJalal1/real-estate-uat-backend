@@ -10,7 +10,7 @@ use Illuminate\Http\Request;
 
 trait SerializesPropertyCards
 {
-    private function summaryData(Property $property, Request $request, bool $knownPublic = false): array
+    private function summaryData(Property $property, Request $request, bool $knownPublic = false, bool $mapMarkers = false): array
     {
         $property->loadMissing('images');
         $mainImage = $property->images->first();
@@ -52,7 +52,17 @@ trait SerializesPropertyCards
             'is_spotlight' => $public && $property->spotlight_until?->isFuture() === true,
             ...CategoryListingFeatures::facts($property),
         ];
-        return array_intersect_key(app(\App\Services\DynamicPropertySchema::class)->facts($data,true),$data);
+        $facts = app(\App\Services\DynamicPropertySchema::class)->facts($data, true);
+        if ($mapMarkers) {
+            // Keep the same public price, area and type facts as the normal card.
+            return array_intersect_key($facts, array_flip([
+                'id', 'title', 'purpose', 'type', 'price', 'currency', 'area_m2',
+                'bedrooms', 'bathrooms', 'address', 'latitude', 'longitude', 'status',
+                'main_image', 'is_spotlight',
+            ]));
+        }
+
+        return array_intersect_key($facts, $data);
     }
 
     private function imageUrl(PropertyImage $image, Request $request, ?string $variant = null): string

@@ -295,6 +295,8 @@ final nearbyPropertiesProvider =
     FutureProvider.autoDispose.family<List<PropertyMarker>, NearbyQuery>(
   (ref, query) {
     ref.watch(propertyDataRevisionProvider);
+    ref.watch(authControllerProvider.select((value) =>
+        (value.asData?.value?.id, Stage6SecureSessionStore.instance.sessionEpoch)));
     final transfer = CancelToken();
     ref.onDispose(() => transfer.cancel('Map viewport superseded'));
     if (query.extraFilters.isNotEmpty) {
@@ -435,6 +437,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   LatLng _center = _fallback;
   LatLng? _userLocation;
+  bool _locating = false;
+  bool _mapLoadFailed = false;
+  int _mapRetry = 0;
+  CameraPosition? _retryCamera;
   PropertyMarker? _selected;
   int _markerSelection = 0;
 
@@ -761,8 +767,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   Future<void> _loadCurrentLocation() async {
+    if (!_journeyCurrent || _locating) return;
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    bool current() => _journeyCurrent && epoch == Stage6SecureSessionStore.instance.sessionEpoch;
+    _locating = true;
     try {
       final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!current()) return;
       if (!enabled) {
         _showLocationGuidance(
           'خدمة الموقع مغلقة. يمكنك تشغيلها من إعدادات الهاتف.',
@@ -772,9 +783,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       }
 
       var permission = await Geolocator.checkPermission();
+      if (!current()) return;
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
+      if (!current()) return;
       if (permission == LocationPermission.deniedForever) {
         _showLocationGuidance(
           'تم منع إذن الموقع نهائيًا. يمكنك السماح به من إعدادات التطبيق.',
@@ -782,29 +795,24 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         );
         return;
       }
-      if (permission == LocationPermission.denied) {
+      if (permission != LocationPermission.whileInUse && permission != LocationPermission.always) {
         _showLocationGuidance('لم يتم السماح بالموقع. يمكنك البحث بالخريطة دون تفعيل الموقع.');
         return;
       }
 
-      final position = await Geolocator.getCurrentPosition();
-      if (!mounted) return;
-
-      final location = LatLng(position.latitude, position.longitude);
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(timeLimit: Duration(seconds: 8)),
+      );
+      if (!current()) return;
       setState(() {
-        _center = location;
-        _userLocation = location;
+        _userLocation = LatLng(position.latitude, position.longitude);
         _selected = null;
       });
-
-      final controller = _mapController;
-      if (controller != null) {
-        await controller.animateCamera(
-          CameraUpdate.newLatLngZoom(location, 14),
-        );
-      }
+      await _moveToMyLocation();
     } catch (_) {
-      if (mounted) setState(() => _userLocation = null);
+      if (current()) _showLocationGuidance('تعذّر تحديد موقعك. يمكنك تحريك الخريطة يدويًا.');
+    } finally {
+      _locating = false;
     }
   }
 
@@ -822,8 +830,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
     _styleLoadTimer?.cancel();
     _styleLoadTimer = Timer(const Duration(seconds: 20), () {
-      if (!mounted || _styleLoaded) return;
+      if (!_journeyCurrent || _styleLoaded) return;
       setState(() {
+        _mapLoadFailed = true;
         _mapMessage =
             'تعذر تحميل الخريطة. تحقق من اتصال الهاتف بالإنترنت ثم حاول مرة أخرى.';
       });
@@ -835,6 +844,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (!_journeyCurrent) return;
     setState(() {
       _styleLoaded = true;
+      _mapLoadFailed = false;
       _mapMessage = null;
       _lastMarkerSignature = '';
       _selectedAreaFill = null;
@@ -862,8 +872,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Future<void> _moveToMyLocation() async {
     final controller = _mapController;
     final location = _userLocation;
-    if (controller == null || location == null) return;
-    await controller.animateCamera(CameraUpdate.newLatLngZoom(location, 14));
+    if (controller == null || location == null || !_journeyCurrent) return;
+    _mapUserTouched = true;
+    _prepareCameraMovement();
+    // Keep the GPS fix on the device. Search uses the rounded camera view.
+    final center = LatLng(double.parse(location.latitude.toStringAsFixed(2)),
+        double.parse(location.longitude.toStringAsFixed(2)));
+    try {
+      await controller.animateCamera(CameraUpdate.newLatLngZoom(center, 14));
+    } catch (_) {
+      if (!_journeyCurrent || controller != _mapController) return;
+      if (widget.sharedSearchJourney) ref.read(_searchSession.notifier).resumeAfterCameraMovement();
+      _showLocationGuidance('تعذّر تحريك الخريطة إلى موقعك. حاول مرة أخرى.');
+    }
   }
 
   Future<void> _commitCameraCenter() async {
@@ -1591,6 +1612,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   @override
   Widget build(BuildContext context) {
     if (widget.sharedSearchJourney) return _sharedJourney();
+    ref.listen(authControllerProvider.select((value) =>
+        (value.asData?.value?.id, Stage6SecureSessionStore.instance.sessionEpoch)), (previous, next) {
+      if (previous == null || previous == next) return;
+      setState(() {
+        _lastGoodItems = const [];
+        _userLocation = null;
+        _selected = null;
+      });
+    });
     final bounds = _selectedAreaBounds ?? _cameraBounds;
     final effective = Map<String, dynamic>.from(_currentSmartFilters().apiFilters)..removeWhere((key, _) => const {
       'purpose','type','min_price','max_price','min_monthly_rent','max_monthly_rent','min_bedrooms','min_bathrooms','min_area_m2','max_area_m2','search',
@@ -1654,14 +1684,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               hasDrawnArea: _selectedAreaGeometry != null,
               onMarkerDetails: _openDetails, onDismissMarker: _dismissMarker,
               filterPanel: _buildFilterPanel(properties),
-              loading: rawProperties.isLoading, error: apiError == null ? null : friendlyApiError(apiError),
-              onRetry: () => ref.invalidate(nearbyPropertiesProvider(query)),
+              loading: rawProperties.isLoading,
+              error: _mapLoadFailed ? _mapMessage : apiError == null ? null : friendlyApiError(apiError),
+              onRetry: _mapLoadFailed ? _retryMap : () => ref.invalidate(nearbyPropertiesProvider(query)),
               onShowList: () => _openFullResults(nearbyQuery: query, nearbyItems: displayed),
               itemBuilder: (row) => PropertyMapResultCard(property: row,
                 favorite: favoriteState?.asData?.value.contains(row.id) ?? false,
                 favoriteStatus: PropertyFavoriteStatus.fromAsync(favoriteState, row.id),
                 onFavorite: _favoriteAction(row.id, favoriteState), onMap: () => _focusProperty(row), onDetails: () => _openDetails(row))),
-            if (_mapMessage != null && !_selectingArea)
+            if (_mapMessage != null && !_selectingArea && !_mapLoadFailed)
               PositionedDirectional(
                 start: 14,
                 end: 14,
@@ -1676,9 +1707,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   String _viewportSignature(LatLngBounds bounds) => '${bounds.southwest.latitude.toStringAsFixed(5)}:${bounds.southwest.longitude.toStringAsFixed(5)}:${bounds.northeast.latitude.toStringAsFixed(5)}:${bounds.northeast.longitude.toStringAsFixed(5)}';
 
-  void _onMapViewportGesture(PointerEvent _) {
+  void _onMapViewportGesture(PointerEvent _) => _prepareCameraMovement();
+
+  void _prepareCameraMovement() {
+    if (!_journeyCurrent || _selectingArea || _fittingShared || _restoringCamera) return;
     if (_previewingAddress) setState(() => _previewingAddress = false);
+    if (!_mapViewportGesture && widget.sharedSearchJourney) {
+      ref.read(_searchSession.notifier).pauseForCameraMovement();
+    }
     _mapViewportGesture = true;
+    _viewportGeneration++;
+    _viewportTimer?.cancel();
   }
 
   bool get _canApplySharedViewport =>
@@ -1740,11 +1779,21 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         return;
       }
       _mapViewportGesture = false;
-      final signature=_viewportSignature(bounds);
-      if(signature==_lastSharedViewport)return;
-      _lastSharedViewport=signature;
-      ref.read(_searchSession.notifier).updateViewport(south:bounds.southwest.latitude,west:bounds.southwest.longitude,north:bounds.northeast.latitude,east:bounds.northeast.longitude);
-    } catch(_) { if(mounted)setState(()=>_mapMessage='تعذر تحديد النطاق. حرّك الخريطة للمحاولة مجددًا.'); }
+      final signature = _viewportSignature(bounds);
+      final session = ref.read(_searchSession.notifier);
+      if (signature == _lastSharedViewport) {
+        session.resumeAfterCameraMovement();
+        return;
+      }
+      _lastSharedViewport = signature;
+      session.updateViewport(south: bounds.southwest.latitude, west: bounds.southwest.longitude,
+          north: bounds.northeast.latitude, east: bounds.northeast.longitude);
+    } catch (_) {
+      if (!_journeyCurrent || (generation != null && generation != _viewportGeneration)) return;
+      _mapViewportGesture = false;
+      ref.read(_searchSession.notifier).resumeAfterCameraMovement();
+      setState(() => _mapMessage = 'تعذر تحديد النطاق. حرّك الخريطة للمحاولة مجددًا.');
+    }
   }
 
   Future<void> _fitSharedRows() async {
@@ -2053,7 +2102,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             staleResults: state.resultsError != null && rows.isNotEmpty,
             maxExtent: sheetMaximum, collapsed: widget.collapseResults,
             filterPanel: widget.toolbarAboveMap ? null : toolbar,
-            error: state.resultsError ?? _mapMessage, onRetry: () => ref.read(_searchSession.notifier).retryResults(),
+            error: _mapLoadFailed ? _mapMessage : state.resultsError ?? _mapMessage,
+            onRetry: _mapLoadFailed ? _retryMap : () => ref.read(_searchSession.notifier).retryResults(),
             more: state.more, onMore: () {
               if (_journeyCurrent) unawaited(session.loadNextPage(state));
             },
@@ -2168,9 +2218,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           children: [draw, const SizedBox(height: 10), assistant]));
   }
 
+  void _retryMap() {
+    if (!_journeyCurrent) return;
+    setState(() {
+      _retryCamera = _googleAddressUsed ? null : _mapController?.cameraPosition;
+      _mapRetry++;
+      _mapLoadFailed = false;
+      _mapMessage = null;
+      _styleLoaded = false;
+      _viewportGeneration++;
+    });
+    _viewportTimer?.cancel();
+  }
+
   Widget _buildMap({double bottomPadding = 0}) {
     return AqerMap(
-      initialCameraPosition: CameraPosition(target: _center, zoom: 13.5),
+      key: ValueKey(_mapRetry),
+      initialCameraPosition: _retryCamera ?? CameraPosition(target: _center, zoom: 13.5),
       onMapCreated: _onMapCreated,
       onStyleLoadedCallback: _onStyleLoaded,
       onCameraIdle: _commitCameraCenter,

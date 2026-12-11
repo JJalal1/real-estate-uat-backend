@@ -15,7 +15,7 @@ SmartSearchSession _results(Ref ref, {bool forMap = false, String? lockedGoverno
   ref.watch(authControllerProvider.select((value) =>
     (value.asData?.value?.id, Stage6SecureSessionStore.instance.sessionEpoch)));
   return SmartSearchSession(ref.watch(aiRepositoryProvider), ref.watch(propertyRepositoryProvider),
-    traceMapResults: forMap, retainMapRowsOnUnknownFailure: forMap,
+    mapResults: forMap, traceMapResults: forMap, retainMapRowsOnUnknownFailure: forMap,
     lockedGovernorateCode: lockedGovernorateCode);
 }
 final homeSearchResultsProvider = StateNotifierProvider<SmartSearchSession, SmartSearchState>(_results);
@@ -126,7 +126,18 @@ class MarketplaceSearchController extends StateNotifier<MarketplaceSearchUi> {
       landUse: saved['land_use']?.toString() ?? '', mapOpen: state.mapOpen, mapEditor: state.mapEditor);
     final raw = saved['home_filters'];
     if (raw is! Map || saved['home_started'] != true || current?.call() == false) return;
-    final filters = SmartSearchFilters.fromMap(Map<String, dynamic>.from(raw));
+    final savedFilters = Map<String, dynamic>.from(raw);
+    final savedProvince = savedFilters['governorate_code'];
+    if (savedProvince is String && savedProvince.startsWith('YE-')) {
+      final province = GovernorateSearch.canonical(savedFilters['governorate']?.toString());
+      if (GovernorateSearch.inRequest(province ?? '') case final region?) {
+        savedFilters.addAll(region.filters);
+        if (GovernorateSearch.canonical(savedFilters['search']?.toString()) == province) {
+          savedFilters.remove('search');
+        }
+      }
+    }
+    final filters = SmartSearchFilters.fromMap(savedFilters);
     await home.replaceManually(filters);
     if (!mounted || current?.call() == false || !home.mounted) return;
     final pages = (saved['home_pages'] as num? ?? 1).toInt().clamp(1, 8);

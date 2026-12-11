@@ -504,7 +504,7 @@
   }
 
   function toolbar(total) {
-    return `<div class="live-toolbar"><h2>${number.format(total)} إعلان مطابق</h2>
+    return `<div class="live-toolbar"><h2 data-live-total>${total == null ? 'نتائج الخريطة' : number.format(total) + ' إعلان مطابق'}</h2>
       <div class="live-toolbar-actions" role="group" aria-label="طريقة عرض العقارات">
         ${[...modes].map(([key,label]) => `<button type="button" data-web-action="live-mode/${key}" aria-pressed="${mode === key}">${label}</button>`).join('')}
         <button type="button" data-web-action="live-share/catalog">شارك البحث</button>
@@ -520,25 +520,95 @@
     </div>` : '';
   }
 
-  function mapList(items) {
-    const located = items.filter(item => item.location);
-    return `<div class="live-map-panel">
-      <p class="privacy-note">الخريطة تعرض المواقع التقريبية لإعلانات هذه الصفحة.</p>
-      <div class="map-layout">
-        ${located.length ? '<div class="explore-map" id="property-map" aria-label="خريطة الإعلانات المنشورة"></div>' : web.notice('لا توجد مواقع متاحة لإعلانات هذه الصفحة.')}
-        <div class="map-results"><h2>إعلانات الصفحة</h2><div class="live-map-list">${items.map(liveLink).join('')}</div></div>
-      </div>
-    </div>`;
+  function mountCatalogMap(target) {
+    const filters = { ...parameters, search: parameters.search.toLowerCase() };
+    const query = appendFilters(new URLSearchParams(), filters);
+    const catalog = 'uat:' + accountScope() + ':' + query;
+    const edges = ['south', 'west', 'north', 'east'];
+    let initialBounds = edges.every(edge => filters[edge] !== '') ? edges.map(edge => Number(filters[edge])) : undefined;
+    if (!initialBounds && filters.area_polygon) {
+      const ring = JSON.parse(filters.area_polygon);
+      const latitudes = ring.map(point => point[1]), longitudes = ring.map(point => point[0]);
+      initialBounds = [Math.min(...latitudes), Math.min(...longitudes), Math.max(...latitudes), Math.max(...longitudes)];
+    }
+    target.innerHTML = `${toolbar(null)}${compareTray()}
+      <div class="live-map-panel">
+        <p class="privacy-note">المواقع المعروضة تقريبية.</p>
+        <div class="web-actions"><button type="button" class="secondary" data-map-location>حدّد موقعي</button>
+          <span data-map-location-status role="status"></span></div>
+        <div class="map-layout">
+          <div class="explore-map" id="property-map" aria-label="خريطة الإعلانات المنشورة"></div>
+          <div class="map-results" aria-label="إعلانات النطاق المرئي">
+            <h2>إعلانات النطاق المرئي</h2>
+            <p data-map-status role="status">جارٍ تحميل الخريطة…</p><div class="live-map-list"></div>
+            <button type="button" class="secondary" data-map-retry hidden>أعد جلب الإعلانات</button>
+            <button type="button" class="secondary" data-map-more hidden>عرض المزيد في هذا النطاق</button>
+          </div>
+        </div>
+      </div>`;
+    target.removeAttribute('aria-live');
+    target.removeAttribute('aria-busy');
+    const controls = {
+      location: target.querySelector('[data-map-location]'),
+      retry: target.querySelector('[data-map-retry]'),
+      more: target.querySelector('[data-map-more]'),
+    };
+    const status = target.querySelector('[data-map-status]');
+    const list = target.querySelector('.live-map-list');
+    let lastVisibleRows = [];
+    window.AqerExplore.mountMap([], {
+      catalog, initialBounds, controls, caption: item => item.type, link: liveLink,
+      loadViewport: async (bounds, mapPage, signal) => {
+        const params = new URLSearchParams(query);
+        params.set('representation', 'markers');
+        params.set('page', mapPage);
+        params.set('per_page', '50');
+        for (const [edge, value] of Object.entries(bounds)) params.set('view_' + edge, value);
+        const { data } = await fetchData('/properties?' + params, signal);
+        if (signal.aborted || !target.isConnected) return { rows: [], lastPage: 1, total: 0 };
+        if (data.meta?.map_contract !== 1 || !Array.isArray(data.data)
+            || data.meta.current_page !== mapPage || !Number.isInteger(data.meta.last_page)
+            || data.meta.last_page < 1 || !Number.isInteger(data.meta.total) || data.meta.total < 0) {
+          throw new Error('Viewport response does not acknowledge the map contract');
+        }
+        // The server clips raw coordinates. The site's rounded public points
+        // may render on either side of the exact edge.
+        const rows = normalizeRows(data).filter(item => item.location);
+        return { rows, lastPage: data.meta.last_page, total: data.meta.total };
+      },
+      onRows: ({ rows, total, more, failed, loading }) => {
+        list.innerHTML = rows.map(liveLink).join('');
+        lastVisibleRows = rows;
+        controls.more.hidden = !more;
+        controls.retry.hidden = !failed;
+        target.querySelector('[data-live-total]').textContent = total == null ? 'نتائج الخريطة'
+          : number.format(total) + ' إعلان مطابق';
+        status.textContent = loading ? 'جارٍ جلب إعلانات النطاق…' : failed ? 'تعذّر جلب إعلانات هذا النطاق.'
+          : rows.length ? more ? 'المعروض ' + number.format(rows.length) + ' من ' + number.format(total) : ''
+          : 'لا توجد مواقع مطابقة في هذا النطاق. حرّك الخريطة أو غيّر التصفية.';
+      },
+      onUnavailable: () => { status.textContent = 'جرّب إعادة تحميل الخريطة أو عرض القائمة.'; },
+      onLocation: message => { target.querySelector('[data-map-location-status]').textContent = message; },
+      showList: () => {
+        if (!target.isConnected) return;
+        window.AqerExplore.disposeMap();
+        applyMode('list');
+        ui().catalogAddress();
+        target.setAttribute('aria-live', 'polite');
+        target.setAttribute('aria-busy', 'true');
+        target.innerHTML = web.notice('جارٍ تحميل الإعلانات المنشورة…');
+        void mount(lastVisibleRows).then(() => target.querySelector('[data-web-action="live-mode/list"]')?.focus());
+      },
+    });
   }
 
-  function drawList(payload, items) {
-    lastPage = Math.max(1, Number.isInteger(payload.meta?.last_page) ? payload.meta.last_page : 1);
+  function drawList(payload, items, mapFallback = false) {
+    if (!mapFallback) lastPage = Math.max(1, Number.isInteger(payload.meta?.last_page) ? payload.meta.last_page : 1);
     const total = Number.isInteger(payload.meta?.total) ? payload.meta.total : items.length;
     return `${toolbar(total)}${compareTray()}
-      ${items.length ? (mode === 'map' ? mapList(items)
-        : `<div class="live-cards ${mode === 'list' ? 'live-list-mode' : ''}">${items.map(item => card(item, { compact: mode === 'list' })).join('')}</div>`)
+      ${items.length ? `<div class="live-cards ${mode === 'list' ? 'live-list-mode' : ''}">${items.map(item => card(item, { compact: mode === 'list' })).join('')}</div>`
         : web.notice('لا توجد عقارات تطابق هذه التصفية. جرّب محافظة أخرى أو مسح الفلاتر.')}
-      ${lastPage > 1 || page > 1 ? `<nav class="live-pager" aria-label="صفحات العقارات">
+      ${!mapFallback && (lastPage > 1 || page > 1) ? `<nav class="live-pager" aria-label="صفحات العقارات">
         <button class="secondary" data-web-action="live-prev" ${page <= 1 ? 'disabled' : ''}>السابقة</button>
         <span>صفحة ${number.format(page)} من ${number.format(lastPage)}</span>
         <button class="secondary" data-web-action="live-next" ${page >= lastPage ? 'disabled' : ''}>التالية</button>
@@ -611,11 +681,15 @@
     return promise;
   }
 
-  async function fetchData(path) {
+  async function fetchData(path, signal) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 16000);
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    const timeout = setTimeout(abort, 16000);
     try {
-      const response = await fetch(endpoint + path, { signal: controller.signal, credentials: 'omit', headers: { Accept: 'application/json' } });
+      const response = await fetch(endpoint + path, { signal: controller.signal, credentials: 'omit',
+        ...(signal ? { cache: 'no-store' } : {}), headers: { Accept: 'application/json' } });
       let data;
       try { data = await response.json(); }
       catch (error) { if (response.ok) throw error; data = {}; }
@@ -623,6 +697,7 @@
       return { data, cacheable: !/\b(private|no-store)\b/i.test(response.headers.get('Cache-Control') || '') };
     } finally {
       clearTimeout(timeout);
+      signal?.removeEventListener('abort', abort);
     }
   }
 
@@ -651,12 +726,13 @@
     }
   }
 
-  async function mount() {
+  async function mount(mapFallback = []) {
     void ensureFavorites().catch(() => {});
     if (ui().view() === 'home') void mountHome();
     const target = document.querySelector('[data-live-content]');
     if (!target || target.closest('[hidden]') || filterError) return;
     const id = target.dataset.liveContent;
+    if (id === 'list' && mode === 'map') { mountCatalogMap(target); return; }
     const query = new URLSearchParams({ page: String(page), per_page: '12' });
     appendFilters(query,{...parameters,search:parameters.search.toLowerCase()});
     try {
@@ -665,19 +741,14 @@
       if (id !== 'list') { target.innerHTML = drawDetail(payload); return; }
       const items = normalizeRows(payload);
       target.innerHTML = drawList(payload, items);
-      if (mode === 'map') window.AqerExplore.mountMap(items, {
-        locate: item => item.location, caption: item => item.type, link: liveLink, catalog: 'uat',
-        showList: () => {
-          if (!target.isConnected) return;
-          window.AqerExplore.disposeMap();
-          applyMode('list');
-          ui().catalogAddress();
-          target.innerHTML = drawList(payload, items);
-          target.querySelector('[data-web-action="live-mode/list"]')?.focus();
-        },
-      });
     } catch (error) {
       if (!target.isConnected) return;
+      if (mapFallback.length && (!error.status || error.status >= 500)) {
+        target.innerHTML = web.notice('تعذّر تحديث القائمة. هذه آخر إعلانات ظهرت في الخريطة.')
+          + `<button type="button" class="secondary" data-web-action="live-retry">أعد تحميل القائمة</button>`
+          + drawList({}, mapFallback, true);
+        return;
+      }
       const message = error.status === 401 ? 'سجّل الدخول من جديد لفتح هذا الإعلان.'
         : error.status === 403 ? 'هذا الإعلان غير متاح لصلاحية حسابك.'
         : error.status === 429 ? window.AqerApi.retryMessage(error)

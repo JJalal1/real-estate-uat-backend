@@ -240,14 +240,14 @@ void main() {
     expect(tester.takeException(), isNull);
   }, timeout: const Timeout(Duration(seconds: 45)));
 
-  test('completed public home feed survives a short return but expires and invalidates after a mutation', () async {
-    var now = DateTime.utc(2026, 10, 24); var calls = 0;
+  test('home feed revalidates on return and after a public inventory mutation', () async {
+    var calls = 0;
     final dio = Dio()..interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
       calls++; handler.resolve(Response(requestOptions: request, statusCode: 200,
         data: {'data': {'context': {'label': 'اصطناعي'}, 'sections': <String, dynamic>{}}}));
     }));
     addTearDown(() => dio.close(force: true));
-    final repo = MarketplaceRepository(dio, now: () => now);
+    final repo = MarketplaceRepository(dio);
     final container = ProviderContainer(overrides: [marketplaceRepositoryProvider.overrideWithValue(repo)]);
     addTearDown(container.dispose);
     const query = HomeFeedQuery(latitude: 15.3, longitude: 44.2, governorate: null, type: null, purpose: null, device: false);
@@ -255,10 +255,6 @@ void main() {
     var subscription = container.listen(provider, (_, __) {});
     await container.read(provider.future);
     subscription.close(); await Future<void>.delayed(Duration.zero);
-    subscription = container.listen(provider, (_, __) {});
-    await container.read(provider.future);
-    expect(calls, 1);
-    subscription.close(); await Future<void>.delayed(Duration.zero); now = now.add(const Duration(seconds: 21));
     subscription = container.listen(provider, (_, __) {});
     await container.read(provider.future);
     expect(calls, 2);
@@ -290,27 +286,40 @@ void main() {
     expect(tester.takeException(), isNull);
   }, timeout: const Timeout(Duration(seconds: 45)));
 
-  test('public cache encodes query values and a pre-delete response cannot refill invalidated entries', () async {
+  test('public discovery encodes filters and re-reads the inventory after a delayed pre-delete response', () async {
     final dio = Dio(); addTearDown(() => dio.close(force: true));
-    final pending = Completer<void>(); var delay = false, gets = 0;
+    final pending = Completer<void>(); var delay = false, gets = 0, deleted = false;
+    final queries = <Map<String, String>>[];
     dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) async {
-      if (request.method == 'GET') { gets++; if (delay && gets == 3) await pending.future; }
-      handler.resolve(Response(requestOptions: request, statusCode: 200,
-        data: {'data': <dynamic>[], 'meta': {'current_page': 1, 'last_page': 1}}));
+      final wasDeleted = deleted;
+      if (request.method == 'DELETE') deleted = true;
+      if (request.method == 'GET') {
+        queries.add(request.uri.queryParameters);
+        gets++;
+        if (delay && gets == 3) await pending.future;
+      }
+      handler.resolve(Response(requestOptions: request, statusCode: 200, data: {
+        'data': wasDeleted ? [] : [{'id': 77, 'title': 'عقار اصطناعي'}],
+        'meta': {'current_page': 1, 'last_page': 1},
+      }));
     }));
     final repo = PropertyRepository(dio, _AuthOptions(dio));
     await repo.searchListings({'purpose': 'sale&search=x'});
     await repo.searchListings({'purpose': 'sale', 'search': 'x'});
     expect(gets, 2);
+    expect(queries.first['purpose'], 'sale&search=x');
+    expect(queries.first['search'], isNull);
+    expect(queries.last['search'], 'x');
     delay = true;
     final stale = repo.searchListings({'search': 'delayed'});
     await Future<void>.delayed(Duration.zero);
     await repo.deleteListing(77);
-    pending.complete(); await stale;
-    await repo.searchListings({'search': 'delayed'});
+    pending.complete();
+    expect((await stale).$1.single.id, 77);
+    expect((await repo.searchListings({'search': 'delayed'})).$1, isEmpty);
     expect(gets, 4);
-    await repo.searchListings({'search': 'delayed'});
-    expect(gets, 4);
+    expect((await repo.searchListings({'search': 'delayed'})).$1, isEmpty);
+    expect(gets, 5);
   }, timeout: const Timeout(Duration(seconds: 45)));
 
   testWidgets('inbox preserves rows on 503 and removes them on 403 or account replacement', (tester) async {
@@ -374,23 +383,25 @@ void main() {
     expect(find.text('تفاصيل اصطناعية'), findsNothing);
     expect(tester.takeException(), isNull);
   }, timeout: const Timeout(Duration(seconds: 45)));
-  test('nearby mutation clears both cache layers and ignores a pre-mutation response', () async {
+  test('nearby visits revalidate and a delayed pre-mutation result never supplies a later visit', () async {
     final container = ProviderContainer(); addTearDown(container.dispose);
-    final dio = container.read(dioProvider), first = Completer<void>(); var gets = 0;
+    final dio = container.read(dioProvider), first = Completer<void>(); var gets = 0, deleted = false;
     dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) async {
+      final wasDeleted = deleted;
+      if (request.method == 'DELETE') deleted = true;
       if (request.method == 'GET') { gets++; if (gets == 1) await first.future; }
-      handler.resolve(Response(requestOptions: request, statusCode: 200, data: {'data': <dynamic>[]}));
+      handler.resolve(Response(requestOptions: request, statusCode: 200,
+        data: {'data': wasDeleted ? [] : [{'id': 77, 'title': 'عقار اصطناعي'}]}));
     }));
     final repo = PropertyRepository(dio, _AuthOptions(dio));
     final stale = repo.nearby(latitude: 15.3, longitude: 44.2);
     await Future<void>.delayed(Duration.zero);
-    await repo.deleteListing(77); first.complete(); await stale;
-    await repo.nearby(latitude: 15.3, longitude: 44.2);
-    expect(gets, 2);
-    await repo.nearby(latitude: 15.3, longitude: 44.2);
-    expect(gets, 2);
     await repo.deleteListing(77);
-    await repo.nearby(latitude: 15.3, longitude: 44.2);
+    first.complete();
+    expect((await stale).single.id, 77);
+    expect(await repo.nearby(latitude: 15.3, longitude: 44.2), isEmpty);
+    expect(gets, 2);
+    expect(await repo.nearby(latitude: 15.3, longitude: 44.2), isEmpty);
     expect(gets, 3);
   }, timeout: const Timeout(Duration(seconds: 45)));
 
@@ -484,22 +495,22 @@ void main() {
     expect(tester.takeException(), isNull);
   }, timeout: const Timeout(Duration(seconds: 45)));
 
-  test('a broker availability revision invalidates repository discovery results', () async {
+  test('availability changes are reflected by each new discovery request', () async {
     var calls = 0;
     final dio = Dio()..interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
       calls++; handler.resolve(Response(requestOptions: request, statusCode: 200,
-        data: {'data': <dynamic>[], 'meta': {'current_page': 1, 'last_page': 1}}));
+        data: {'data': calls == 1 ? [{'id': 77, 'title': 'عقار اصطناعي'}] : [], 'meta': {'current_page': 1, 'last_page': 1}}));
     }));
     addTearDown(() => dio.close(force: true));
     final container = ProviderContainer(overrides: [dioProvider.overrideWithValue(dio),
       authRepositoryProvider.overrideWithValue(_AuthOptions(dio))]);
     addTearDown(container.dispose);
     final repo = container.read(propertyRepositoryProvider);
-    await repo.searchListings({'purpose': 'sale'}); await repo.searchListings({'purpose': 'sale'});
-    expect(calls, 1);
+    expect((await repo.searchListings({'purpose': 'sale'})).$1.single.id, 77);
     container.read(propertyDataRevisionProvider.notifier).state++;
-    await repo.searchListings({'purpose': 'sale'});
-    expect(calls, 2);
+    expect((await repo.searchListings({'purpose': 'sale'})).$1, isEmpty);
+    expect((await repo.searchListings({'purpose': 'sale'})).$1, isEmpty);
+    expect(calls, 3);
   }, timeout: const Timeout(Duration(seconds: 45)));
 
   testWidgets('admin dashboard exposes first-load retry and clears data at logout', (tester) async {
