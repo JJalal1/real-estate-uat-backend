@@ -2,6 +2,7 @@
 """Run the policy gate in Chromium against a disposable Laravel database."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import runpy
@@ -69,9 +70,34 @@ def exercise(browser, origin, api, ids, db, otp, width):
         assert connection.execute(
             "select target_type,target_id,context_property_id from support_cases where kind='report'"
         ).fetchone() == ("listing_image", image_id, listing)
+
+    conversation = LOCAL["wire"](page, f"/properties/{listing}/conversation", "POST", {})
+    thread = conversation["data"]["id"]
+    private_text = "رسالة اصطناعية خاصة لفحص دليل البلاغ"
+    with sqlite3.connect(db) as connection:
+        connection.execute(
+            "insert into private_messages (thread_id,sender_user_id,body,created_at) values (?,?,?, CURRENT_TIMESTAMP)",
+            (thread, ids["owner"], private_text),
+        )
+    LOCAL["go"](page, f"platform/message/{thread}")
+    page.get_by_role("link", name="أبلغ عن الرسالة", exact=True).click()
+    private_form = LOCAL["editor"](page, "report-private")
+    private_form.locator("[name=reason]").select_option("privacy")
+    private_form.locator("[name=details]").fill("بلاغ مصطنع عن رسالة محددة")
+    LOCAL["submit"](page, "report-private", "POST", f"/api/messages/threads/{thread}/report", 201)
+    expect(page.locator("#other-view")).to_contain_text("رقم البلاغ")
+    with sqlite3.connect(db) as connection:
+        evidence, = connection.execute(
+            "select event.metadata from support_cases as c join support_case_events as event on c.id=event.support_case_id "
+            "where c.target_type='conversation_thread' and event.event='report_evidence_captured'"
+        ).fetchone()
+        assert set(json.loads(evidence)) == {"encrypted_snapshot"}
+        assert private_text not in evidence
+
     context.close()
     print(f"PASS {width} decline, explicit consent, retained comment, and resend", flush=True)
     print(f"PASS {width} report the selected gallery image and display its receipt", flush=True)
+    print(f"PASS {width} report a selected private message and seal its evidence", flush=True)
 
 
 def main():

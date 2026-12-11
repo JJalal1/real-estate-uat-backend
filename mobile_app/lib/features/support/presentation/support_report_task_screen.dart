@@ -9,6 +9,7 @@ import '../../../core/widgets/app_components.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 import '../../messages/data/message_repository.dart';
+import '../data/support_repository.dart';
 import '../data/support_workspace_repository.dart';
 import '../domain/support_models.dart';
 import '../domain/support_workspace_models.dart';
