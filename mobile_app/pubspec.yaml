@@ -43,11 +43,70 @@ flutter:
     - assets/brand/
     - assets/payments/
     - assets/regions/
-    - assets/ebroker/svg/
-    - assets/ebroker/svg/agent/
-    - assets/ebroker/svg/MultiColorSvg/
-    - assets/ebroker/svg/Fallback/
-    - assets/ebroker/chat_background/doodle.png
+    # Runtime resolver keys and acceptance fixtures. Keep the template originals in Git.
+    - assets/ebroker/svg/MultiColorSvg/no_data_found_illustrator.svg
+    - assets/ebroker/svg/MultiColorSvg/something_went_wrong.svg
+    - assets/ebroker/svg/add_shape.svg
+    - assets/ebroker/svg/agent/chart.svg
+    - assets/ebroker/svg/agent/dashboard.svg
+    - assets/ebroker/svg/agent/shield-tick.svg
+    - assets/ebroker/svg/agent/user-check.svg
+    - assets/ebroker/svg/agent_badge.svg
+    - assets/ebroker/svg/arrow_left.svg
+    - assets/ebroker/svg/arrow_right.svg
+    - assets/ebroker/svg/article.svg
+    - assets/ebroker/svg/bank.svg
+    - assets/ebroker/svg/bin.svg
+    - assets/ebroker/svg/bookings.svg
+    - assets/ebroker/svg/calendar.svg
+    - assets/ebroker/svg/call.svg
+    - assets/ebroker/svg/chat.svg
+    - assets/ebroker/svg/chat_active.svg
+    - assets/ebroker/svg/clock.svg
+    - assets/ebroker/svg/close_circle.svg
+    - assets/ebroker/svg/configuration.svg
+    - assets/ebroker/svg/defaultProfileIcon.svg
+    - assets/ebroker/svg/down_arrow.svg
+    - assets/ebroker/svg/edit.svg
+    - assets/ebroker/svg/email.svg
+    - assets/ebroker/svg/eye.svg
+    - assets/ebroker/svg/eye_slash.svg
+    - assets/ebroker/svg/filter.svg
+    - assets/ebroker/svg/following.svg
+    - assets/ebroker/svg/gallery.svg
+    - assets/ebroker/svg/heart.svg
+    - assets/ebroker/svg/heart_filled.svg
+    - assets/ebroker/svg/home.svg
+    - assets/ebroker/svg/home_active.svg
+    - assets/ebroker/svg/info.svg
+    - assets/ebroker/svg/interested_users.svg
+    - assets/ebroker/svg/language.svg
+    - assets/ebroker/svg/listing_feature.svg
+    - assets/ebroker/svg/location.svg
+    - assets/ebroker/svg/location_pin.svg
+    - assets/ebroker/svg/lock.svg
+    - assets/ebroker/svg/logout.svg
+    - assets/ebroker/svg/message.svg
+    - assets/ebroker/svg/notification.svg
+    - assets/ebroker/svg/phone.svg
+    - assets/ebroker/svg/plus_btn.svg
+    - assets/ebroker/svg/profile.svg
+    - assets/ebroker/svg/profile_active.svg
+    - assets/ebroker/svg/profile_outlined.svg
+    - assets/ebroker/svg/properties.svg
+    - assets/ebroker/svg/properties_active.svg
+    - assets/ebroker/svg/properties_icon.svg
+    - assets/ebroker/svg/propertymap.svg
+    - assets/ebroker/svg/report.svg
+    - assets/ebroker/svg/right.svg
+    - assets/ebroker/svg/search.svg
+    - assets/ebroker/svg/send.svg
+    - assets/ebroker/svg/share_icon.svg
+    - assets/ebroker/svg/upcoming_projects_icon.svg
+    - assets/ebroker/svg/update.svg
+    - assets/ebroker/svg/verified.svg
+    - assets/ebroker/svg/warning.svg
+    - assets/ebroker/svg/whatsapp.svg
     - assets/ebroker_optimized/
     - assets/fonts/OFL-Manrope.txt
     - assets/fonts/OFL-Cairo.txt
