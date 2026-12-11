@@ -197,7 +197,14 @@
       'site-use': ['directory', 'كل صفحات الموقع'],
     }[view];
     return page(`<article class="web-surface web-article"><h2>${title}</h2>${paragraphs.map(text => `<p>${text}</p>`).join('')}
-      <div class="web-actions">${anchor(...action, 'primary')}</div></article>`);
+      <div class="web-actions">${anchor(...action, 'primary')}${['privacy', 'site-use', 'contact'].includes(view) ? publicPolicyLinks() : ''}</div></article>`);
+  }
+
+  function publicPolicyLinks() {
+    const api = window.AqerApi;
+    if (!api?.publicPolicyUrl) return '';
+    return `<a class="secondary" href="${api.publicPolicyUrl('/legal')}">السياسات المعتمدة</a>
+      <a class="secondary" href="${api.publicPolicyUrl('/account-deletion')}">حذف الحساب والبيانات</a>`;
   }
 
   function render(view) {
@@ -217,5 +224,5 @@
     return true;
   }
 
-  window.AqerWeb = { views, render, guide, submit, anchor, card, page, stat, notice };
+  window.AqerWeb = { views, render, guide, submit, anchor, card, page, stat, notice, publicPolicyLinks };
 })();

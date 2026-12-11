@@ -5,6 +5,7 @@ import '../../../core/network/api_error_message.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import 'actor_scoped_page.dart';
 import '../../../core/widgets/app_components.dart';
+import '../../../core/widgets/public_policy_links.dart';
 import '../data/account_safety_repository.dart';
 import '../data/auth_controller.dart';
 
@@ -151,8 +152,8 @@ class _AccountSafetyBodyState extends ConsumerState<_AccountSafetyBody> {
         Text('حذف الحساب', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         const Text(
-          'الحذف نهائي: تُلغى الجلسات، تُمسح بيانات الهوية ووثائق التحقق، وتُؤرشف الإعلانات. '
-          'السجلات المالية والعقود وسجل التدقيق والرسائل المشتركة تبقى فقط بالقدر اللازم لحماية حقوق الأطراف.',
+          'عند الحذف تُلغى الجلسات وتُمسح بيانات الهوية وتُؤرشف الإعلانات. '
+          'قد تبقى الوثائق الخاضعة للحفظ والسجلات المشتركة اللازمة لحماية حقوق الأطراف.',
         ),
         const SizedBox(height: 12),
         FilledButton.icon(
@@ -167,6 +168,7 @@ class _AccountSafetyBodyState extends ConsumerState<_AccountSafetyBody> {
           onPressed: _busy || _confirming ? null : _requestDeletion,
           child: const Text('أحتاج مراجعة الدعم قبل الحذف'),
         ),
+        const PublicPolicyLinks(),
         if (_deletion?.hasRequest == true) ...[
           const SizedBox(height: 8),
           Semantics(liveRegion: true, child: Text('${_deletion!.label} — ${_deletion!.reference}')),
@@ -190,9 +192,8 @@ class _ErasureConfirmationDialog extends StatelessWidget {
       scrollable: true,
       title: const Text('حذف الحساب نهائيًا'),
       content: const Text(
-        'سيلغى دخولك وتزال بيانات هويتك ووثائق التحقق وتؤرشف إعلاناتك. '
-        'تبقى فقط السجلات المالية والعقود وسجل التدقيق والرسائل المشتركة '
-        'اللازمة لسلامة حقوق الأطراف، تحت هوية محذوفة.',
+        'سيلغى دخولك وتزال بيانات هويتك وتؤرشف إعلاناتك. '
+        'قد تبقى الوثائق الخاضعة للحفظ والسجلات المالية والعقود وسجل التدقيق والرسائل المشتركة.',
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),

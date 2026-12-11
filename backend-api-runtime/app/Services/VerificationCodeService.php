@@ -17,7 +17,7 @@ class VerificationCodeService
     public function create(User $user, string $purpose, string $destination, bool $allowUatCode = true): array
     {
         return DB::transaction(function () use ($user, $purpose, $destination, $allowUatCode) {
-        $this->lockAvailableIdentity($user,$destination);
+        $this->lockAvailableIdentity($user,$purpose,$destination);
         VerificationChallenge::query()
             ->where('user_id',$user->id)->where('purpose',$purpose)
             ->whereNull('consumed_at')->update(['consumed_at'=>now()]);
@@ -47,7 +47,7 @@ class VerificationCodeService
         // serialize replay attempts before the caller issues an API token.
         $error = DB::transaction(function () use ($user, $purpose, $destination, $code) {
         // Same lock order as erasure and challenge creation: user, then child.
-        $this->lockAvailableIdentity($user,$destination);
+        $this->lockAvailableIdentity($user,$purpose,$destination);
         $challenge = VerificationChallenge::query()
             ->where('user_id',$user->id)->where('purpose',$purpose)
             ->where('destination',$destination)->whereNull('consumed_at')
@@ -69,10 +69,19 @@ class VerificationCodeService
         if ($error !== null) throw ValidationException::withMessages(['code'=>[$error]]);
     }
 
-    private function lockAvailableIdentity(User $observed, string $destination): void
+    private function lockAvailableIdentity(User $observed, string $purpose, string $destination): void
     {
         $current=User::query()->whereKey($observed->id)->lockForUpdate()->first();
-        abort_if(!$current || in_array($current->account_status,[User::STATUS_SUSPENDED,User::STATUS_BANNED,User::STATUS_DELETED],true),403,'هذا الحساب غير متاح.');
+        abort_if(!$current || $current->account_status === User::STATUS_DELETED,403,'هذا الحساب غير متاح.');
+        if ($purpose === VerificationChallenge::PURPOSE_ACCOUNT_DELETION) {
+            abort_unless(
+                ($destination === $current->phone && $current->phone_verified_at !== null)
+                || ($destination === $current->email && $current->email_verified_at !== null),
+                403, 'تغيرت وسيلة التحقق. أعد بدء العملية.',
+            );
+            return;
+        }
+        abort_if(in_array($current->account_status,[User::STATUS_SUSPENDED,User::STATUS_BANNED],true),403,'هذا الحساب غير متاح.');
         abort_unless($destination === $current->phone || $destination === $current->email,403,'تغيرت وسيلة التحقق. أعد بدء العملية.');
     }
 }

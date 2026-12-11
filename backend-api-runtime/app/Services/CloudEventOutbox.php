@@ -37,6 +37,16 @@ class CloudEventOutbox
             ->update(['state'=>'done','last_failure'=>'cancelled','lease_until'=>null,'run_token'=>null,'finished_at'=>now()]);
     }
 
+    public function cancelFor(string $kind, string $key, array $values): void
+    {
+        if (DB::getDriverName() === 'pgsql') $values = array_map('strval', $values);
+        foreach (array_chunk($values, 100) as $chunk) {
+            CloudTaskEvent::query()->where('kind', $kind)->whereIn('payload->'.$key, $chunk)
+                ->whereIn('state', ['pending', 'running', 'failed'])
+                ->update(['state'=>'done','last_failure'=>'cancelled','lease_until'=>null,'run_token'=>null,'finished_at'=>now()]);
+        }
+    }
+
     public function dispatch(string $id): bool
     {
         if (!config('cloud_events.dispatch')) return false;

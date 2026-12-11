@@ -13,6 +13,10 @@
     throw new Error('Invalid Aqer API configuration');
   }
   const baseUrl = endpoint.href.replace(/\/$/, '');
+
+  function publicPolicyUrl(path) {
+    return ['/legal', '/account-deletion'].includes(path) ? new URL(path, endpoint.origin).href : '';
+  }
   // This is deployment input from the approved HTTPS origin. No shipped page
   // supplies it. Origin cannot be set by our fetch code.
   const candidate = window.AQER_WEB_SESSION;
@@ -99,6 +103,6 @@
       + (error.moderationReason ? ' السبب '+error.moderationReason : '');
   };
 
-  window.AqerApi = Object.freeze({ baseUrl, webSession, mediaUrl, failure, validationText, retryMessage, restrictionMessage,
+  window.AqerApi = Object.freeze({ baseUrl, webSession, publicPolicyUrl, mediaUrl, failure, validationText, retryMessage, restrictionMessage,
     moderationMessage, maskedNotice });
 })();

@@ -17,11 +17,14 @@ class AccountErasureService
     public function __construct(
         private readonly CloudAssetStorageService $storage,
         private readonly AuditLogService $audit,
+        private readonly ListingMediaIntake $intake,
+        private readonly CloudEventOutbox $events,
+        private readonly PrivacyRetention $retention,
     ) {}
 
-    public function erase(User $user, Request $request): array
+    public function erase(User $user, Request $request, ?string $verifiedDestination = null): array
     {
-        return $this->eraseAccount($user, $request);
+        return $this->eraseAccount($user, $request, verifiedDestination: $verifiedDestination);
     }
 
     public function eraseSupportManager(User $user): void
@@ -29,7 +32,7 @@ class AccountErasureService
         $this->eraseAccount($user, null, retireSupportManager: true);
     }
 
-    private function eraseAccount(User $user, ?Request $request, bool $retireSupportManager = false): array
+    private function eraseAccount(User $user, ?Request $request, bool $retireSupportManager = false, ?string $verifiedDestination = null): array
     {
         $staffRoles = [
             'super_admin',
@@ -46,9 +49,15 @@ class AccountErasureService
             Str::lower(Str::random(16)),
         );
 
-        DB::transaction(function () use ($user, $request, $anonymizedEmail, $staffRoles, $retireSupportManager): void {
+        $verificationHeld = DB::transaction(function () use ($user, $request, $anonymizedEmail, $staffRoles, $retireSupportManager, $verifiedDestination): bool {
             $locked = User::query()->lockForUpdate()->findOrFail($user->id);
-            if ($locked->account_status === User::STATUS_DELETED) return;
+            $verificationHeld = $this->retention->held('R06', $locked->id);
+            if ($locked->account_status === User::STATUS_DELETED) return $verificationHeld;
+            if ($verifiedDestination !== null
+                && ! (($locked->phone_verified_at && $locked->phone === $verifiedDestination)
+                    || ($locked->email_verified_at && $locked->email === $verifiedDestination))) {
+                throw new ConflictHttpException('تغيرت وسيلة التحقق. أعد بدء طلب الحذف.');
+            }
             if ($retireSupportManager) {
                 if ($locked->is_platform_owner || !$locked->hasRole('support_manager')) {
                     throw new ConflictHttpException('الحذف مخصص لحسابات الدور المتقاعد، وحساب مالك المنصة محمي.');
@@ -75,6 +84,7 @@ class AccountErasureService
             }
 
             $this->archiveListings($locked);
+            $this->fencePendingAccountWork($locked);
             $this->deleteTransientData($locked);
 
             foreach (array_unique($draftPaths) as $path) {
@@ -83,26 +93,23 @@ class AccountErasureService
                 // already removed objects are safe to delete again idempotently.
                 app(ListingImageService::class)->removeIfUnused($path, true);
             }
-            foreach ($this->verificationPaths($locked) as $path) {
-                $this->storage->deletePrivate($path);
+            if (! $verificationHeld) {
+                foreach ($this->verificationPaths($locked) as $path) {
+                    $this->storage->deletePrivate($path);
+                }
+                DB::table('account_verification_profiles')->where('user_id', $locked->id)->delete();
+                DB::table('broker_verification_documents')->where('user_id', $locked->id)->delete();
             }
             $professionalPhoto = trim((string) ($locked->public_professional_photo_path ?? ''));
             if ($professionalPhoto !== '') {
                 app(ProfessionalPhotoService::class)->remove($professionalPhoto);
             }
 
-            if (Schema::hasTable('account_verification_profiles')) {
-                DB::table('account_verification_profiles')->where('user_id', $locked->id)->delete();
-            }
-            if (Schema::hasTable('broker_verification_documents')) {
-                DB::table('broker_verification_documents')->where('user_id', $locked->id)->delete();
-            }
-
             DB::table('user_role')->where('user_id', $locked->id)->delete();
             DB::table('user_permission_overrides')->where('user_id', $locked->id)->delete();
 
+            $this->eraseSharedContactSnapshots($locked);
             if ($retireSupportManager) {
-                $this->eraseStaffContactDetails($locked);
                 DB::table('support_task_events')->where('actor_user_id', $locked->id)
                     ->update(['actor_name_snapshot' => null]);
                 DB::table('support_cases')->where('requester_user_id', $locked->id)
@@ -138,6 +145,10 @@ class AccountErasureService
                 'public_professional_photo_path' => null,
             ])->save();
 
+            DB::table('account_erasure_receipts')->insert([
+                'id'=>(string) Str::uuid(), 'user_id'=>$locked->id, 'erased_at'=>now(),
+            ]);
+
             $this->audit->record(
                 $locked,
                 $retireSupportManager ? 'account.support_manager_erased' : 'account.erased',
@@ -146,6 +157,8 @@ class AccountErasureService
                 $request,
                 $locked->id,
             );
+
+            return $verificationHeld;
         });
 
         return [
@@ -153,6 +166,7 @@ class AccountErasureService
             'access_revoked' => true,
             'personal_identity_erased' => true,
             'public_listings_archived' => true,
+            'verification_documents_held' => $verificationHeld,
             'retained_for_integrity' => ['financial_records', 'contracts', 'audit_history', 'shared_messages'],
         ];
     }
@@ -174,7 +188,7 @@ class AccountErasureService
         return array_values(array_unique(array_filter($paths, 'is_string')));
     }
 
-    private function eraseStaffContactDetails(User $user): void
+    private function eraseSharedContactSnapshots(User $user): void
     {
         $anonymous = 'مستخدم محذوف';
         DB::table('message_thread_participants')->where('user_id', $user->id)->update(['user_name_snapshot' => $anonymous]);
@@ -207,8 +221,23 @@ class AccountErasureService
             'document_owner_name' => null,
             'owner_relationship_type' => null,
             'owner_relationship_note' => null,
+            'availability_event_id' => null,
             'updated_at' => now(),
         ]);
+    }
+
+    private function fencePendingAccountWork(User $user): void
+    {
+        $this->intake->retireForAccount($user);
+        $this->events->cancelFor(PropertySemanticIndex::VISIBILITY, 'user_id', [$user->id]);
+        $this->events->cancelFor(AvailabilityReminderSchedule::EVENT, 'owner_id', [$user->id]);
+        $this->events->cancelFor('push.deliver', 'device_id', DB::table('user_push_devices')->where('user_id', $user->id)->pluck('id')->all());
+        DB::table('properties')->where('user_id', $user->id)->select('id')->chunkById(100, function ($rows): void {
+            $ids = $rows->pluck('id')->all();
+            DB::table('property_search_embeddings')->whereIn('property_id', $ids)->delete();
+            $this->events->cancelFor(PropertySemanticIndex::REFRESH, 'property_id', $ids);
+            $this->events->cancelFor(PropertySemanticIndex::VISIBILITY, 'property_id', $ids);
+        });
     }
 
     private function deleteTransientData(User $user): void

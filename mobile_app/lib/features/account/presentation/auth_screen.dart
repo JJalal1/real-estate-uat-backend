@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/network/api_error_message.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/branding/aqer_brand.dart';
+import '../../../core/widgets/public_policy_links.dart';
 import '../data/auth_controller.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
@@ -240,6 +241,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 child: Text(_register ? 'لديك حساب؟ تسجيل الدخول' : 'إنشاء حساب جديد',
                                   textAlign: TextAlign.center),
                               ),
+                              const PublicPolicyLinks(),
                               if (_register) ...[
                                 const SizedBox(height: 8),
                                 Text('نحفظ اسمك بعد التحقق. توثيق الجوال مطلوب للنشر والتواصل.',
