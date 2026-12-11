@@ -90,6 +90,7 @@ Route::get('/marketplace/locations', [PropertyController::class, 'marketplaceLoc
 Route::get('/marketplace/location-context', [PropertyController::class, 'marketplaceLocationContext'])->middleware('throttle:60,1');
 Route::post('/marketplace/address-search', [PropertyController::class, 'marketplaceAddressSearch'])->middleware('throttle:12,1,marketplace-address-search');
 Route::get('/ai/capabilities', [AiAssistantController::class, 'capabilities']);
+Route::get('/ai/privacy', [\App\Http\Controllers\Api\AiPrivacyController::class, 'show'])->middleware('throttle:60,1');
 Route::post('/ai/transcribe', [AiAssistantController::class, 'transcribe'])->middleware('throttle:6,1');
 Route::post('/ai/search', [AiAssistantController::class, 'search'])->middleware('throttle:12,1');
 Route::post('/ai/property-matches', \App\Http\Controllers\Api\PropertySemanticSearchController::class)->middleware('throttle:10,1,semantic-search');
@@ -112,6 +113,9 @@ Route::get('/services/catalog', [ServicePaymentController::class, 'catalog']);
 Route::get('/properties/{property}/services', [ServicePaymentController::class, 'propertyServices']);
 
 Route::middleware(['auth.api', 'account.active'])->group(function () {
+    Route::put('/ai/privacy/{purpose}', [\App\Http\Controllers\Api\AiPrivacyController::class, 'decide'])->middleware('throttle:24,1');
+    Route::post('/ai/feedback/{receipt}', [\App\Services\AiAnswerFeedback::class, 'report'])
+        ->whereUuid('receipt')->middleware('throttle:10,1');
     Route::get('/account/ugc-policy', [UgcPolicyController::class, 'status'])->middleware('throttle:120,1,ugc-policy-status');
     Route::post('/account/ugc-policy/accept', [UgcPolicyController::class, 'accept'])->middleware('throttle:20,1,ugc-policy-accept');
     Route::get('/account/blocked-users',[\App\Http\Controllers\Api\AccountSafetyController::class,'blocked']);

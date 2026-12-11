@@ -14,10 +14,12 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Tests\Concerns\SyntheticGeminiAccess;
 use Tests\TestCase;
 
 class SupportAssistantQualityApiTest extends TestCase
 {
+    use SyntheticGeminiAccess;
     use RefreshDatabase;
 
     public function test_commission_split_uses_the_amount_and_rate_referenced_in_followups(): void

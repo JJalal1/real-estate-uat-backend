@@ -433,9 +433,11 @@ PATTERN;
             'clarify' => true,
         ];
 
-        return DB::transaction(function () use ($case, $question, $answer, $hasAttempt, $highImportance, $stillUnresolved): SupportCase {
+        return DB::transaction(function () use ($case, $user, $question, $answer, $hasAttempt, $highImportance, $stillUnresolved): SupportCase {
+            $actor = User::query()->lockForUpdate()->find($user->id);
             $locked = SupportCase::query()->lockForUpdate()->findOrFail($case->id);
-            if ($locked->channel !== 'assistant' || in_array($locked->status, SupportCaseService::CLOSED_STATUSES, true)
+            if ($actor?->account_status === User::STATUS_DELETED
+                || $locked->channel !== 'assistant' || in_array($locked->status, SupportCaseService::CLOSED_STATUSES, true)
                 || (int) $locked->messages()->max('id') !== (int) $question->id) return $locked;
             $needsMore = ($answer['clarify'] ?? false) || in_array($answer['body'],
                 [self::ASK_AMOUNT, self::ASK_CURRENCY_AMOUNT, self::ASK_RATE, self::ASK_VALUES, self::ASK_LISTING, self::ASK_PURPOSE], true);
@@ -444,7 +446,10 @@ PATTERN;
                 $offer = $this->addAssistantMessage($locked, self::OFFER_HANDOFF);
                 $this->handoffEvent($locked, self::HANDOFF_OFFERED, (int) $offer->id);
             } else {
-                $this->addAssistantMessage($locked, $answer['body'], $answer['destination']);
+                $message = $this->addAssistantMessage($locked, $answer['body'], $answer['destination']);
+                if ($actor && ($answer['generated'] ?? false)) {
+                    app(AiAnswerFeedback::class)->issue($actor, 'support', (int) $message->id);
+                }
             }
             $locked->forceFill(['last_activity_at' => now(), 'assistant_unresolved_turns' => $unresolved])->save();
 
@@ -468,6 +473,7 @@ PATTERN;
             'destination' => $result['state'] === 'unresolved' ? null : (self::FAQ[$result['topic']][2] ?? null),
             'clarify' => $result['state'] !== 'answer',
             'unresolved' => $result['state'] === 'unresolved',
+            'generated' => $result['state'] !== 'unresolved',
         ];
     }
 
@@ -511,7 +517,8 @@ Answer how to carry out the step when the verified facts suffice. Ask only for a
 Do not guess rules, deadlines, costs, fees, or account state, promise decisions, or include URLs. Choose an applicable knowledge topic for navigation, or none.
 INSTRUCTION;
         try {
-            $result = $this->gemini->supportObject($instruction, $input, $schema, $jpeg);
+            $result = $this->gemini->forSubjects([(int) $user->id],
+                fn () => $this->gemini->supportObject($instruction, $input, $schema, $jpeg));
         } catch (HttpResponseException) {
             return null;
         }

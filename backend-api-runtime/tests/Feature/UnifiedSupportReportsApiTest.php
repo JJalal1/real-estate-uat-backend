@@ -22,10 +22,12 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Tests\Concerns\SyntheticGeminiAccess;
 use Tests\TestCase;
 
 class UnifiedSupportReportsApiTest extends TestCase
 {
+    use SyntheticGeminiAccess;
     use RefreshDatabase;
 
     public function test_image_report_binds_one_visible_photo_and_hides_all_its_public_variants(): void

@@ -65,7 +65,7 @@ class ListingDuplicateAssessment
 
         $signal = 'unavailable';
         try {
-            $result = $this->gemini->comparePhotos(
+            $result = $this->gemini->forSubjects([(int) $listing->user_id, (int) $previous->user_id], fn () => $this->gemini->comparePhotos(
                 'Assess whether two real estate ads may depict the same physical property. '
                 .'The first photo belongs to the submitted ad and the second belongs to the earlier candidate. '
                 .'Consider distance, address similarity signals, property facts and specific visible details together. '
@@ -84,7 +84,7 @@ class ListingDuplicateAssessment
                 ], 'required' => ['signal']],
                 $this->photo($listing->images->first()),
                 $this->photo($previous->images->first()),
-            );
+            ));
             $reason = $result['signal'] ?? null;
             if (is_string($reason) && isset(self::PHOTO_SIGNALS[$reason])) {
                 $signal = $reason === 'matching_property_features'

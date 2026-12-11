@@ -11,10 +11,12 @@ use App\Services\PropertySemanticIndex;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Tests\Concerns\SyntheticGeminiAccess;
 use Tests\TestCase;
 
 class PropertySemanticSearchTest extends TestCase
 {
+    use SyntheticGeminiAccess;
     use RefreshDatabase;
 
     private const ENDPOINT = '/api/ai/property-matches';

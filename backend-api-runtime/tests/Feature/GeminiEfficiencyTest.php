@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Tests\Concerns\SyntheticGeminiAccess;
 use Tests\TestCase;
 
 class GeminiEfficiencyTest extends TestCase
 {
+    use SyntheticGeminiAccess;
     use RefreshDatabase;
 
     public function test_streaming_filters_use_short_context_with_metering_and_no_thought_text(): void

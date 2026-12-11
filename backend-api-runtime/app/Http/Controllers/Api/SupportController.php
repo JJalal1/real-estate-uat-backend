@@ -807,6 +807,8 @@ class SupportController extends Controller
         $actorIds = $messages->pluck('actor_user_id')->merge($events->pluck('actor_user_id'))->filter()->unique()->all();
         $deletedActors = User::query()->whereKey($actorIds)->where('account_status', User::STATUS_DELETED)->pluck('id')->flip();
         $attachments = $this->files->forMessages($messages->modelKeys());
+        $aiReceipts = $admin ? collect() : DB::table('ai_answer_receipts')->where('user_id', $case->requester_user_id)
+            ->whereIn('support_case_message_id', $messages->modelKeys())->pluck('reference', 'support_case_message_id');
         $last = $messages->last();
         $pending = !$admin && $case->channel === 'assistant'
             && !in_array($case->status, SupportCaseService::CLOSED_STATUSES, true)
@@ -822,6 +824,7 @@ class SupportController extends Controller
                 'actor_role'=>$message->actor_role,'is_internal'=>(bool)$message->is_internal,'body'=>$message->body,
                 'client_key' => !$admin && $message->actor_role === 'requester' ? $message->client_key : null,
                 'attachments'=>$attachments[$message->id] ?? [],'action_path'=>$message->action_path,
+                ...($aiReceipts->has($message->id) ? ['ai_receipt'=>$aiReceipts->get($message->id)] : []),
                 'created_at'=>$message->created_at?->toIso8601String(),
             ])->values(),
         ]);
@@ -843,6 +846,10 @@ class SupportController extends Controller
 
     private function targetPreview(SupportCase $case): ?array
     {
+        if ($case->target_type === 'ai_answer' && $case->target_id) {
+            $answer = DB::table('ai_answer_receipts')->where('id', $case->target_id)->first();
+            return $answer ? ['type'=>'ai_answer', 'surface'=>$answer->surface, 'reference'=>$answer->reference] : null;
+        }
         if ($case->target_type === \App\Services\ReceivableFollowUpService::SOURCE_TYPE && $case->target_id) {
             $due = PropertyPlatformReceivable::query()->owedBy($case->requester_user_id)->find($case->target_id);
             return $due ? [

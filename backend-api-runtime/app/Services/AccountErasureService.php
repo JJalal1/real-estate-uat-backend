@@ -229,15 +229,9 @@ class AccountErasureService
     private function fencePendingAccountWork(User $user): void
     {
         $this->intake->retireForAccount($user);
-        $this->events->cancelFor(PropertySemanticIndex::VISIBILITY, 'user_id', [$user->id]);
+        app(PropertySemanticIndex::class)->forgetOwner($user->id);
         $this->events->cancelFor(AvailabilityReminderSchedule::EVENT, 'owner_id', [$user->id]);
         $this->events->cancelFor('push.deliver', 'device_id', DB::table('user_push_devices')->where('user_id', $user->id)->pluck('id')->all());
-        DB::table('properties')->where('user_id', $user->id)->select('id')->chunkById(100, function ($rows): void {
-            $ids = $rows->pluck('id')->all();
-            DB::table('property_search_embeddings')->whereIn('property_id', $ids)->delete();
-            $this->events->cancelFor(PropertySemanticIndex::REFRESH, 'property_id', $ids);
-            $this->events->cancelFor(PropertySemanticIndex::VISIBILITY, 'property_id', $ids);
-        });
     }
 
     private function deleteTransientData(User $user): void
@@ -254,6 +248,7 @@ class AccountErasureService
             'user_push_devices' => ['user_id'],
             'broker_customer_followups' => ['user_id'],
             'support_team_members' => ['user_id'],
+            'ai_review_eligibilities' => ['user_id'],
         ];
 
         foreach ($simple as $table => $columns) {

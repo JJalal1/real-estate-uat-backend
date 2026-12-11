@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Property;
+use App\Services\AiAnswerFeedback;
+use App\Services\AiProviderAccess;
 use App\Services\GeminiClient;
 use App\Services\ListingAiService;
 use App\Services\ListingDraftService;
@@ -13,10 +15,11 @@ use Illuminate\Http\Request;
 
 class AiAssistantController extends Controller
 {
-    public function capabilities(GeminiClient $client): JsonResponse
+    public function capabilities(Request $request, GeminiClient $client, AiProviderAccess $access): JsonResponse
     {
-        return response()->json(['data' => ['available' => $client->available(), 'manual_filters_available' => true,
-            ...(config('ai_semantic.enabled') ? ['semantic_experiment' => true] : [])]]);
+        $available = $client->available() && $access->document() && $access->eligible($access->actor($request));
+        return response()->json(['data' => ['available' => $available, 'manual_filters_available' => true,
+            ...(config('ai_semantic.enabled') ? ['semantic_experiment' => true] : [])]])->header('Cache-Control', 'private, no-store');
     }
 
     public function search(Request $request, SmartSearchService $service): JsonResponse
@@ -27,7 +30,7 @@ class AiAssistantController extends Controller
         $result['filters'] = (object) $result['filters'];
         $result['revision'] = $v['revision'];
         if (config('ai_semantic.enabled')) $result['semantic_experiment'] = true;
-        return response()->json(['data' => $result]);
+        return $this->answer($request, 'search', $result);
     }
 
     public function transcribe(Request $request, GeminiClient $client): JsonResponse
@@ -38,8 +41,7 @@ class AiAssistantController extends Controller
         // The PHP request temporary upload is not copied to Storage or logs.
         $bytes = file_get_contents($audio->getRealPath());
         abort_unless(is_string($bytes) && str_contains(substr($bytes, 0, 64), 'ftyp'), 422, 'ملف الصوت غير صالح.');
-        return response()->json(['data' => ['transcript' => $client->transcribe($bytes), 'complete' => true]])
-            ->header('Cache-Control', 'no-store');
+        return $this->answer($request, 'voice', ['transcript' => $client->transcribe($bytes), 'complete' => true]);
     }
 
     public function rentalConditions(Request $request): JsonResponse
@@ -60,7 +62,7 @@ class AiAssistantController extends Controller
         $facts = $listing->facts($v['facts']);
         $version = (int) ($v['sai_policy_version'] ?? 1);
         $result = $v['mode'] === 'copy' ? $service->copy($facts, $version) : $service->prepare(trim($v['message']), $facts, $request->boolean('supports_sale_currencies'), $version);
-        return response()->json(['data' => $result])->header('Cache-Control', 'no-store');
+        return $this->answer($request, 'listing_draft', $result);
     }
 
     public function extract(Request $request, ListingAiService $service): JsonResponse
@@ -69,7 +71,8 @@ class AiAssistantController extends Controller
         $v = $request->validate(['message' => ['required', 'string', 'max:5000'], 'facts' => ['present', 'array'],
             'property_id' => ['nullable', 'integer', 'min:1']]);
         $request->validate(['sai_policy_version'=>['sometimes','integer','in:2']]);
-        return response()->json(['data' => $service->extract($v['message'], $service->facts($v['facts']), null, $request->integer('sai_policy_version', 1))]);
+        return $this->answer($request, 'listing_fields',
+            $service->extract($v['message'], $service->facts($v['facts']), null, $request->integer('sai_policy_version', 1)));
     }
 
     public function description(Request $request, ListingAiService $service): JsonResponse
@@ -77,14 +80,20 @@ class AiAssistantController extends Controller
         $this->advertiser($request);
         $v = $request->validate(['facts' => ['present', 'array'], 'description' => ['nullable','string','max:5000'],
             'property_id' => ['nullable', 'integer', 'min:1']]);
-        return response()->json(['data' => $service->description($service->facts($v['facts']), $v['description'] ?? '')]);
+        return $this->answer($request, 'listing_description', $service->description($service->facts($v['facts']), $v['description'] ?? ''));
     }
 
     public function question(Request $request, Property $property, ListingAiService $service): JsonResponse
     {
         abort_unless($property->isPubliclyVisible(), 404);
         $v = $request->validate(['question' => ['required', 'string', 'max:800']]);
-        return response()->json(['data' => $service->question($property, $v['question'])]);
+        return $this->answer($request, 'property_question', $service->question($property, $v['question']));
+    }
+
+    private function answer(Request $request, string $surface, array $data): JsonResponse
+    {
+        return response()->json(['data' => app(AiAnswerFeedback::class)->decorate($request, $surface, $data)])
+            ->header('Cache-Control', 'private, no-store');
     }
 
     private function advertiser(Request $request): void

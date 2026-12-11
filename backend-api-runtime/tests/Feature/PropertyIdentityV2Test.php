@@ -16,10 +16,12 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Tests\Concerns\ConfirmsListingImages;
+use Tests\Concerns\SyntheticGeminiAccess;
 use Tests\TestCase;
 
 class PropertyIdentityV2Test extends TestCase
 {
+    use SyntheticGeminiAccess;
     use RefreshDatabase;
     use ConfirmsListingImages;
 

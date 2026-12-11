@@ -11,10 +11,12 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
+use Tests\Concerns\SyntheticGeminiAccess;
 use Tests\TestCase;
 
 class Wave6EditorDiscoveryTest extends TestCase
 {
+    use SyntheticGeminiAccess;
     use RefreshDatabase;
 
     public function test_partial_account_checkpoint_survives_without_creating_a_property_and_is_private(): void
