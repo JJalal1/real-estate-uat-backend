@@ -66,6 +66,37 @@ class Wave2MediaTrustTest extends TestCase
             ->assertOk()->assertJsonPath('data.review_status', 'approved');
     }
 
+    public function test_publication_requires_safety_approval_for_the_current_file_and_revision_when_enabled(): void
+    {
+        config(['listing_media.safety_required' => true, 'listing_media.safety_revision' => 'synthetic-a']);
+        [$owner, $ownerHeaders] = $this->user('image-safety@example.test', '+967731200051');
+        [, $staff] = $this->user('image-safety-agent@example.test', '+967731200052', ['support_agent']);
+        $listing = $this->publishedListing($owner, 'Synthetic photo safety');
+        $listing->forceFill(['status' => 'pending', 'review_status' => 'submitted', 'published_at' => null])->save();
+        app(PropertyIdentityService::class)->evaluate($listing->fresh(), $owner);
+        $photo = $listing->images()->create(['path' => 'listing-originals/test/fixture-a.jpg']);
+        $base = "/api/admin/listing-review/listings/{$listing->id}";
+        $this->postJson("$base/start", [], $staff)->assertOk();
+        $this->postJson("$base/approve", [], $staff)->assertConflict();
+        $review = [
+            'image_id' => $photo->id, 'image_token' => hash('sha256', $photo->path.'|'),
+            'decision' => 'relevant', 'safety' => 'rejected', 'reason' => 'قرار اختبار اصطناعي',
+        ];
+        $this->postJson("$base/media-review", $review, $ownerHeaders)->assertForbidden();
+        $this->postJson("$base/media-review", $review, $staff)->assertOk()->assertJsonPath('data.safety', 'rejected');
+        $this->postJson("$base/approve", [], $staff)->assertConflict();
+        $this->getJson("/api/properties/{$listing->id}")->assertNotFound();
+        $review['safety'] = 'approved';
+        $this->postJson("$base/media-review", $review, $staff)->assertOk();
+        config(['listing_media.safety_revision' => 'synthetic-b']);
+        $this->postJson("$base/approve", [], $staff)->assertConflict();
+        $photo->update(['path' => 'listing-originals/test/fixture-b.jpg']);
+        $this->postJson("$base/media-review", $review, $staff)->assertConflict();
+        $review['image_token'] = hash('sha256', $photo->path.'|');
+        $this->postJson("$base/media-review", $review, $staff)->assertOk()->assertJsonPath('data.safety', 'approved');
+        $this->postJson("$base/approve", [], $staff)->assertOk()->assertJsonPath('data.review_status', 'approved');
+    }
+
     public function test_comparison_photo_is_private_and_bound_to_the_reviewed_candidate(): void
     {
         Storage::fake('local');

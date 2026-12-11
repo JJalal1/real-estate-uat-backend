@@ -212,7 +212,8 @@ class PublicationBlockItem {
 
 class ReviewMediaItem {
   const ReviewMediaItem(
-      {required this.id, required this.url, this.name, this.kind, this.relevance = 'pending', this.reviewReason, this.relevanceToken});
+      {required this.id, required this.url, this.name, this.kind, this.relevance = 'pending',
+        this.reviewReason, this.relevanceToken, this.safetyRequired = false, this.safety = 'pending'});
   final int id;
   final String url;
   final String? name;
@@ -220,6 +221,8 @@ class ReviewMediaItem {
   final String relevance;
   final String? reviewReason;
   final String? relevanceToken;
+  final bool safetyRequired;
+  final String safety;
 
   factory ReviewMediaItem.fromImageJson(Map<String, dynamic> json) {
     return ReviewMediaItem(
@@ -228,6 +231,8 @@ class ReviewMediaItem {
       relevanceToken: json['relevance_token']?.toString(),
       relevance: (json['relevance_review'] as Map?)?['decision']?.toString() ?? 'pending',
       reviewReason: (json['relevance_review'] as Map?)?['reason']?.toString(),
+      safetyRequired: json['safety_required'] == true,
+      safety: (json['relevance_review'] as Map?)?['safety']?.toString() ?? 'pending',
     );
   }
 
