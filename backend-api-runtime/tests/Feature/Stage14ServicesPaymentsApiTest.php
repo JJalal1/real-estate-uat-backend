@@ -22,6 +22,7 @@ class Stage14ServicesPaymentsApiTest extends TestCase
 
     public function test_catalog_order_ownership_and_price_snapshot_are_enforced(): void
     {
+        config(['digital_services.checkout_enabled'=>true]);
         [$customer,$customerHeaders]=$this->user('s14-customer@example.test','+967760000001');
         [, $outsiderHeaders]=$this->user('s14-outsider@example.test','+967760000002');
         [$manager,$managerHeaders]=$this->user('s14-manager@example.test','+967760000003',['platform_admin']);
@@ -39,6 +40,7 @@ class Stage14ServicesPaymentsApiTest extends TestCase
 
     public function test_payment_permission_is_separate_and_settlement_activates_exactly_once(): void
     {
+        config(['digital_services.checkout_enabled'=>true]);
         [$customer,$customerHeaders]=$this->user('s14-pay-customer@example.test','+967760000004');
         [, $managerHeaders]=$this->user('s14-pay-manager@example.test','+967760000005',['platform_admin']);
         [, $adminHeaders]=$this->user('s14-pay-admin@example.test','+967760000006',['super_admin']);
@@ -63,6 +65,7 @@ class Stage14ServicesPaymentsApiTest extends TestCase
 
     public function test_pending_order_can_be_cancelled_and_cannot_then_be_settled(): void
     {
+        config(['digital_services.checkout_enabled'=>true]);
         [, $customerHeaders]=$this->user('s14-cancel@example.test','+967760000007');
         [, $adminHeaders]=$this->user('s14-cancel-admin@example.test','+967760000008',['super_admin']);
         $offer=$this->offer('s14_cancel_service','account',100,14,true);
@@ -73,6 +76,7 @@ class Stage14ServicesPaymentsApiTest extends TestCase
 
     public function test_refund_revokes_entitlement_and_payment_history_is_immutable(): void
     {
+        config(['digital_services.checkout_enabled'=>true]);
         [, $customerHeaders]=$this->user('s14-refund@example.test','+967760000009');
         [, $adminHeaders]=$this->user('s14-refund-admin@example.test','+967760000010',['super_admin']);
         $offer=$this->offer('s14_refund_service','account',750,30,true);
@@ -100,6 +104,27 @@ class Stage14ServicesPaymentsApiTest extends TestCase
         $columns=array_merge(Schema::getColumnListing('service_orders'),Schema::getColumnListing('payment_events'));
         foreach($columns as $column)$this->assertDoesNotMatchRegularExpression('/card|pan|cvv|cvc|password|secret|token/i',$column);
         $this->assertDatabaseHas('permissions',['key'=>'bookings.manage']);$this->assertDatabaseHas('permissions',['key'=>'conversations.review_private']);
+    }
+
+    public function test_default_disables_checkout_even_for_an_active_historical_offer_and_retains_order_history(): void
+    {
+        [, $buyer]=$this->user('checkout-fixture@example.test','+967760000014');
+        [, $admin]=$this->user('checkout-admin-fixture@example.test','+967760000015',['super_admin']);
+        $offer=$this->offer('checkout_test_only','account',100,14,true);
+        config(['digital_services.checkout_enabled'=>true]);
+        $order=$this->withHeaders($buyer)->postJson('/api/services/orders',['offering_id'=>$offer->id])
+            ->assertCreated()->json('data.id');
+        config(['digital_services.checkout_enabled'=>false]);
+
+        $this->getJson('/api/services/catalog')->assertOk()->assertJsonPath('data',[]);
+        $this->withHeaders($buyer)->postJson('/api/services/orders',['offering_id'=>$offer->id])
+            ->assertConflict()->assertJsonPath('code','digital_checkout_disabled');
+        $this->withHeaders($admin)->postJson("/api/admin/payments/orders/$order/settle",[
+            'provider'=>'manual_admin','provider_reference'=>'SYNTHETIC-LOCKED-ORDER',
+        ])->assertConflict()->assertJsonPath('code','digital_checkout_disabled');
+        $this->withHeaders($buyer)->getJson("/api/services/orders/$order")->assertOk()->assertJsonPath('data.status','pending');
+        $this->postJson("/api/services/orders/$order/cancel")->assertOk()->assertJsonPath('data.status','cancelled');
+        $this->assertDatabaseCount('service_entitlements',0);
     }
 
     private function user(string $email,string $phone,array $roles=[]): array

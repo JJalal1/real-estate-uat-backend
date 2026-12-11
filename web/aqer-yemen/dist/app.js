@@ -63,7 +63,7 @@
   const documentRoutes = /^(?:guide|live-property|thread|thread-info|record|platform)\//;
   let documentRoute = '', renderedHash = location.hash, backScroll = null;
   const views = {
-    home: 'عقار اليمن', categories: 'الأقسام', messages: 'الرسائل', account: 'حسابي',
+    home: 'عقاري', categories: 'الأقسام', messages: 'الرسائل', account: 'حسابي',
     search: 'البحث عن عقار', latest: 'أحدث العقارات', spotlight: 'عقارات تستحق نظرة',
     recent: 'شوهد مؤخرًا', saved: 'المفضلة', notifications: 'الإشعارات',
     map: 'خريطة العقارات', projects: 'المشاريع العقارية', brokers: 'دليل الدلالين والمكاتب',
@@ -237,7 +237,7 @@
   function modelHome() {
     byId('header-city').textContent = homeCity;
     if (!previewEnabled()) {
-      byId('home-feed').innerHTML = '<section class="web-page-section"><h2>تصفّح عقار اليمن</h2><div class="web-actions">'
+      byId('home-feed').innerHTML = '<section class="web-page-section"><h2>تصفّح عقاري</h2><div class="web-actions">'
         + web.anchor('categories','الأقسام','secondary') + web.anchor('live-projects','المشاريع المنشورة','secondary')
         + web.anchor('live-brokers','دليل الدلالين والمكاتب','secondary') + web.anchor('recent','شوهد مؤخرًا','secondary')
         + '</div></section>';
@@ -270,7 +270,7 @@
     const row = (action, label, glyph, note = '') => '<button class="account-link" ' + action + '>'
       + icon(glyph, 20) + '<span>' + label + '</span>' + note + icon('chevron-left', 17) + '</button>';
     return '<div class="account-banner"><h1>حسابي</h1></div><div class="account-content"><div class="account-welcome">'
-      + '<div class="account-avatar">' + art('account', 30) + '</div><div><h2>حسابي</h2><p>ادخل بحساب عقار اليمن للوصول إلى إعلاناتك ومفضلتك ورسائلك وإشعاراتك.</p></div></div>'
+      + '<div class="account-avatar">' + art('account', 30) + '</div><div><h2>حسابي</h2><p>ادخل بحساب عقاري للوصول إلى إعلاناتك ومفضلتك ورسائلك وإشعاراتك.</p></div></div>'
       + auth.accountCard()
       + (window.AqerAdmin?.entry() ? '<div class="web-actions admin-entry">' + window.AqerAdmin.entry() + '</div>' : '')
       + '<section class="account-links"><h2>تصفّح العقارات</h2>'
@@ -414,7 +414,7 @@
     if (currentView === 'web-document') return resolveDocument(documentRoute)?.[1] ?? unavailablePage();
     if (currentView === 'not-found') return unavailablePage();
     const supplementLinks = {
-      messages: ['account-inbox','رسائل حساب عقار اليمن'],
+      messages: ['account-inbox','رسائل حساب عقاري'],
       notifications: ['account-alerts','إشعارات الحساب'],
       support: ['help-assistant','مساعد الدعم المرتبط بالحساب'],
       'support-cases': ['help-cases','طلبات الدعم من الخادم'],
@@ -468,7 +468,7 @@
     byId('back').hidden = showTabs;
     const title = currentView === 'web-document' ? resolveDocument(documentRoute)?.[0] ?? views[currentView] : views[currentView];
     byId('screen-title').textContent = title;
-    document.title = home ? 'عقار اليمن' : title + ' · عقار اليمن';
+    document.title = home ? 'عقاري' : title + ' · عقاري';
     authNavigation();
     byId('desktop-city').textContent = homeCity;
     byId('demo-note').hidden = !previewEnabled();

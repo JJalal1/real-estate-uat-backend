@@ -57,7 +57,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>نستخدم الميكروفون عندما تختار الإملاء أو التسجيل الصوتي للبحث أو تجهيز إعلان.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>نحوّل الكلام إلى نص يمكنك مراجعته عند استخدام الإملاء الصوتي في عقار.</string>
+	<string>نحوّل الكلام إلى نص يمكنك مراجعته عند استخدام الإملاء الصوتي في عقاري.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIApplicationSceneManifest</key>

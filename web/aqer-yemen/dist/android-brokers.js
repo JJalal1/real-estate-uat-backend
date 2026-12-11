@@ -112,7 +112,7 @@
       + icon('pin', 15) + ' صنعاء، السبعين</p>' + metrics(profile)
       + '<h4>نبذة عن الدلال</h4><p>' + escape(profile.bio) + '</p>'
       + '<h4>مناطق العمل</h4><p>حدة، بيت بوس، السنينة</p>'
-      + '<p class="android-broker-demo">ملف تجريبي من بيانات معاينة عقار اليمن.</p>'
+      + '<p class="android-broker-demo">ملف تجريبي من بيانات معاينة عقاري.</p>'
       + '<section class="broker-properties"><h4>عقارات مختارة</h4>' + related.map(window.AqerExplore.listingLink).join('') + '</section></article>';
   }
 

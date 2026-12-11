@@ -93,7 +93,7 @@ class AccountErasureLaunchTest extends TestCase
 
         $this->get('/account-deletion')
             ->assertOk()
-            ->assertSee('عقار | Aqer عقارات اليمن')
+            ->assertSee('عقاري | Aqari')
             ->assertSee('حذف الحساب والبيانات');
 
         $this->post('/account-deletion/start',['login'=>$user->phone])

@@ -78,7 +78,7 @@
         needs_more_info:'يحتاج استكمالًا', rejected:'غير معتمد', not_required:'غير مطلوب' };
       return surface(title, details([['الحالة',statuses[data.status] || text(data.status,'غير متاحة')],
         ['تاريخ الإرسال',data.submitted_at], ['تاريخ المراجعة',data.reviewed_at], ['ملاحظة',data.note]])
-        + '<p>مراجعة الحالة متاحة هنا. تصوير الهوية والسيلفي المطلوبان للتوثيق من تطبيق عقار اليمن.</p>'
+        + '<p>مراجعة الحالة متاحة هنا. تصوير الهوية والسيلفي المطلوبان للتوثيق من تطبيق عقاري.</p>'
         + links(['account-profile','بيانات الحساب'],[key === 'broker-verification' ? 'account-verification' : 'broker-verification',
           key === 'broker-verification' ? 'توثيق الحساب' : 'توثيق الدلال أو المكتب']));
     },

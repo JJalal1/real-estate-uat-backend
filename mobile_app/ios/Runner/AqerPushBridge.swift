@@ -447,7 +447,7 @@ final class AqerPushBridge: NSObject, MessagingDelegate, UNUserNotificationCente
       self.binding.seen = Array((self.binding.seen + [envelope.id]).suffix(100))
       self.saveBinding()
       let content = UNMutableNotificationContent()
-      content.title = "عقار"
+      content.title = "عقاري"
       content.body = "لديك إشعار جديد. افتح التطبيق لعرضه."
       content.sound = .default
       content.userInfo = envelope.userInfo

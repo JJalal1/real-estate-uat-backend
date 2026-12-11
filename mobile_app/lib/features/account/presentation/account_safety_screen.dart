@@ -231,7 +231,7 @@ class AccountDeletedScreen extends ConsumerWidget {
     return Directionality(
     textDirection: TextDirection.rtl,
     child: Scaffold(
-      appBar: AppBar(title: const Text('عقار اليمن'), automaticallyImplyLeading: false),
+      appBar: AppBar(title: const Text('عقاري'), automaticallyImplyLeading: false),
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),

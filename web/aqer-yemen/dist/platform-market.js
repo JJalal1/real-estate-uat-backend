@@ -103,7 +103,7 @@
       const signed = window.AqerAuth.signedIn();
       const comments = await ctx.api('/properties/' + ctx.id + '/comments',{authorized:signed});
       const commentsMarkup = rows(list(comments,['comments','items']).map(item =>
-        row(text(item.author?.name,item.user_name,item.author_name,'مستخدم عقار اليمن'),text(item.body,item.comment,item.text))
+        row(text(item.author?.name,item.user_name,item.author_name,'مستخدم عقاري'),text(item.body,item.comment,item.text))
         + (signed && id(item.id) && !item.is_owner && !item.is_mine
           ? links(['platform/report-comment/' + id(item.id),'أبلغ عن التعليق']) : '')));
       return surface('التعليقات والتواصل',links(['live-property/' + ctx.id,'العودة إلى الإعلان'],
@@ -176,7 +176,7 @@
     register(key, {
       title:'التواصل مع المعلن',parent:catalog,detail:true,
       show() {
-        return surface('تواصل عبر حسابك',form('open-conversation','<p>ستُفتح محادثة مرتبطة بحسابك لدى عقار اليمن.</p>','افتح المحادثة')
+        return surface('تواصل عبر حسابك',form('open-conversation','<p>ستُفتح محادثة مرتبطة بحسابك لدى عقاري.</p>','افتح المحادثة')
           + (key === 'contact-property' ? '<div class="web-actions">' + button('phone','اعرض رقم الاتصال المتاح') + '</div><div data-contact-result></div>' : ''));
       },
       async submit(ctx,op) {
@@ -571,6 +571,7 @@
       + select('قيمة السعي','sai_value',saiOptions(property,policy,mode),chosen?.text || '')
       + `<input type="hidden" name="sai_basis" value="${esc(basis.signature)}">`
       + `<p class="web-meta" data-sai-payer>عند اختيار شروط جديدة يتحمل السعي ${esc(policy.payer_label || (policy.payer === 'tenant' ? 'المستأجر' : 'المشتري'))}.</p>`
+      + (web.financialDisclosureLink?.() ?? '')
       + `<label class="platform-toggle" data-sai-terms${confirmed && sai.reusable(property,management,policy,mode,chosen.text) ? ' hidden' : ''}><input name="platform_terms" type="checkbox">${esc(policy.platform_terms_message || 'أوافق على شروط نسبة التطبيق')}</label>`
       + (access?.upgrade_required ? '<label class="platform-toggle"><input name="upgrade" type="checkbox" required>أوافق على ترقية حسابي إلى دلال لنشر إعلان إضافي</label>' : '')
       + '<label class="platform-toggle"><input name="confirm" type="checkbox" required>راجعت البيانات وأريد إرسال الإعلان للمراجعة</label>','أرسل للمراجعة');

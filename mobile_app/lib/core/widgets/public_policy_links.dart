@@ -6,7 +6,7 @@ import '../network/api_client.dart';
 class PublicPolicyLinks extends StatelessWidget {
   const PublicPolicyLinks({super.key});
 
-  Future<void> _open(BuildContext context, String path) async {
+  static Future<void> open(BuildContext context, String path) async {
     try {
       final origin = Uri.parse(ApiEnvironmentConfig.resolveBaseUrl()).origin;
       if (await launchUrl(Uri.parse('$origin$path'),
@@ -27,13 +27,23 @@ class PublicPolicyLinks extends StatelessWidget {
         spacing: 8,
         children: [
           TextButton(
-            onPressed: () => _open(context, '/legal'),
+            onPressed: () => open(context, '/legal'),
             child: const Text('السياسات والخصوصية'),
           ),
           TextButton(
-            onPressed: () => _open(context, '/account-deletion'),
+            onPressed: () => open(context, '/account-deletion'),
             child: const Text('صفحة حذف الحساب'),
           ),
         ],
       );
+}
+
+class FinancialDisclosureLink extends StatelessWidget {
+  const FinancialDisclosureLink({super.key});
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: () => PublicPolicyLinks.open(context, '/legal#financial'),
+    child: const Text('الإفصاحات المالية'),
+  );
 }

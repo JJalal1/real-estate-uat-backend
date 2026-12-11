@@ -15,7 +15,7 @@
   const baseUrl = endpoint.href.replace(/\/$/, '');
 
   function publicPolicyUrl(path) {
-    return ['/legal', '/account-deletion'].includes(path) ? new URL(path, endpoint.origin).href : '';
+    return ['/legal', '/legal#financial', '/account-deletion'].includes(path) ? new URL(path, endpoint.origin).href : '';
   }
   // This is deployment input from the approved HTTPS origin. No shipped page
   // supplies it. Origin cannot be set by our fetch code.

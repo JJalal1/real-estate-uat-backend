@@ -23,7 +23,7 @@
         <h1>السياسات والدعم في عقاري</h1>
         <ul>
             @foreach($documents as $item)
-                <li><a href="{{ $item['url'] }}">{{ $item['title'] }}</a></li>
+                <li id="{{ $item['key'] }}"><a href="{{ $item['url'] }}">{{ $item['title'] }}</a></li>
             @endforeach
             <li><a href="/account-deletion">طلب حذف الحساب</a></li>
         </ul>

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>عقاري | مقترح كتابة الشعار</title>
+<style>
+  @font-face {
+    font-family: Cairo;
+    src: url("../mobile_app/assets/fonts/Cairo-Bold.ttf");
+    font-weight: 700;
+  }
+  @font-face {
+    font-family: Manrope;
+    src: url("../mobile_app/assets/ebroker/fonts/Manrope-Bold.ttf");
+    font-weight: 700;
+  }
+  body { margin: 0; background: #f5f9f8; color: #193735; font-family: Cairo, system-ui, sans-serif; }
+  main { margin: auto; max-width: 830px; padding: clamp(16px, 5vw, 42px); }
+  h1 { font-size: clamp(1.35rem, 4vw, 2rem); }
+  .examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 16px; }
+  figure { margin: 0; padding: 20px; background: #fff; border: 1px solid #cfe1de; border-radius: 16px; }
+  figcaption { margin-bottom: 18px; }
+  .existing { display: block; width: 100%; aspect-ratio: 2760 / 1024; }
+  .proposed { display: grid; grid-template-columns: 1024fr 1736fr; align-items: center; gap: 4%; }
+  .proposed img { width: 100%; }
+  .letters { display: grid; align-content: center; justify-items: center; color: #015a60; font-size: clamp(1.7rem, 5.5vw, 2.8rem); line-height: 1.13; }
+  .letters bdi { font-family: Manrope, system-ui, sans-serif; font-size: .76em; }
+</style>
+<main>
+  <h1>مقترح كتابة الشعار لاعتماد المالك</h1>
+  <p>يحتفظ المقترح برمز البيت وخريطة اليمن والتدرّج الحالي، ويعرض كتابة عقاري وAqari بخطوط المشروع.</p>
+  <section class="examples">
+    <figure>
+      <figcaption>الأصل المعتمد</figcaption>
+      <img class="existing" src="../mobile_app/assets/brand/aqer-wordmark.svg" alt="الكتابة السابقة مع رمز البيت وخريطة اليمن">
+    </figure>
+    <figure>
+      <figcaption>الكتابة المقترحة</figcaption>
+      <div class="proposed">
+        <img src="../mobile_app/assets/brand/aqer-mark.svg" alt="رمز البيت وخريطة اليمن">
+        <div class="letters"><strong>عقاري</strong><bdi dir="ltr">Aqari</bdi></div>
+      </div>
+    </figure>
+  </section>
+  <p>اسم المتجرين <strong>عقاري Aqari | عقارات اليمن</strong></p>
+</main>
+</html>

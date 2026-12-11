@@ -1,11 +1,11 @@
 {
-    "name": "real_estate_mobile",
-    "short_name": "real_estate_mobile",
+    "name": "عقاري Aqari",
+    "short_name": "عقاري",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "عقاري للبحث عن العقارات وإدارة الإعلانات في اليمن.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

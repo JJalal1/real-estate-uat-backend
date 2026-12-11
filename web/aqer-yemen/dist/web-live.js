@@ -373,7 +373,7 @@
         <p>جارٍ تحميل الإعلانات المنشورة…</p>
         <div class="catalog-placeholders" aria-hidden="true"><div></div><div></div><div></div></div>
       </div>
-    </div>`, 'إعلانات منشورة من خادم عقار اليمن.')
+    </div>`, 'إعلانات منشورة من خادم عقاري.')
       .replace('<div class="catalog-layout">',(editing?`<p class="web-status">تعديل شروط البحث «${esc(editing)}». اضغط احفظ تغييرات البحث بعد المراجعة.</p><button type="button" class="secondary" data-web-action="live-cancel-saved-edit">إلغاء تعديل البحث المحفوظ</button>`:'')
         +(summary.length?`<div class="criteria-tags" aria-label="شروط البحث الحالية">${summary.map(value=>`<span>${esc(value)}</span>`).join('')}</div>`:'')
         +(!filterError ? '<div class="web-actions"><button type="button" class="secondary" data-smart>حسّن البحث بالوصف</button>'
@@ -691,7 +691,7 @@
     const item = normalize(payload.data);
     if (!item) return web.notice('الإعلان غير متاح للتصفح.');
     document.getElementById('screen-title').textContent = item.title;
-    document.title = item.title + ' · عقار اليمن';
+    document.title = item.title + ' · عقاري';
     const related = rememberDisplayed((Array.isArray(payload.data.similar) ? payload.data.similar : []).map(normalize).filter(Boolean).slice(0, 4));
     rememberDisplayed([item]);
     const recent = stored('recent').filter(entry => entry.id !== item.id);
