@@ -1,0 +1,82 @@
+{
+  "checked_at_utc": "2026-12-11T21:05:19.369716+00:00",
+  "scope": "local preparation checks only",
+  "source_sha": "73e2c8ad149ab21d72fdca1998d1c414317f8c74",
+  "normal_check": {
+    "exit_code": 0,
+    "result": {
+      "preparation_valid": true,
+      "source_sha": "73e2c8ad149ab21d72fdca1998d1c414317f8c74",
+      "pinned_files_checked": 41,
+      "acceptance_ready": false,
+      "operational_actions_performed": false,
+      "errors": [],
+      "pending": [
+        "approved operating window and cost",
+        "single effective Flutter/Dart/lock and iOS Podfile.lock accepted with Work",
+        "private HTTPS transport for browser and signed devices",
+        "one-time source snapshot and isolated restore approval",
+        "reviewed SQL grants and measured connection limits",
+        "task HMAC Secret Manager entry and OIDC actAs bindings approval",
+        "Apple identities and signing/APNs verification before physical iOS build",
+        "exact CI ref/environment/WIF binding before execution"
+      ],
+      "scope": "offline check only; not wired to a deployment workflow"
+    }
+  },
+  "regression_tests": {
+    "exit_code": 0,
+    "count": 10,
+    "result": "OK"
+  },
+  "acceptance_gate": {
+    "exit_code": 2,
+    "expected_exit_code": 2,
+    "scope": "fail-closed CLI demonstration, not connected to deployment"
+  },
+  "preserved_pr254_files": [
+    {
+      "path": ".github/workflows/apple-ios.yml",
+      "unchanged": true
+    },
+    {
+      "path": "docs/DOHA_C04_BUILD_PREPARATION_20261210_AR.md",
+      "unchanged": true
+    },
+    {
+      "path": "docs/DOHA_C04_PRIVATE_BUILD_SECURITY_20261210_AR.md",
+      "unchanged": true
+    },
+    {
+      "path": "docs/DOHA_HTTPS_ORIGIN_COORDINATION_20261210_AR.md",
+      "unchanged": true
+    },
+    {
+      "path": "docs/evidence/doha/c04-preparation-20261210.json",
+      "unchanged": true
+    },
+    {
+      "path": "infra/doha/c04-build-recipe.json",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/check_c04_preparation.py",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/check_ios_db_secret.py",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/tests/test_check_ios_db_secret.py",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/verify_ios_database_fixtures.sh",
+      "unchanged": true
+    }
+  ],
+  "application_or_workflow_files_modified": false,
+  "cloud_build_or_database_actions": false,
+  "all_expected_results": true
+}
