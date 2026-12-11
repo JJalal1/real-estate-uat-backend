@@ -69,6 +69,7 @@
   let page = 1, lastPage = 1, mode = readMode();
   let gallery = { id: '', index: 0 };
   let filterError = '';
+  let semanticQuery = '', semanticTransfer;
   let favoriteScope = '', favoriteIds = null, favoritePending = null;
   let favoriteRevision = 0;
   const favoriteStates = new Map();
@@ -503,6 +504,57 @@
     </article>`;
   }
 
+  function cancelSemantic(clear = false) {
+    semanticTransfer?.abort();
+    semanticTransfer = undefined;
+    if (clear) semanticQuery = '';
+  }
+
+  function semanticPanel(enabled) {
+    const query = semanticQuery || parameters.search;
+    if (!enabled || !query) return '';
+    return `<div class="web-surface" data-semantic-panel>
+      <button type="button" class="secondary" data-web-action="live-semantic">اقترح عقارات حسب المعنى</button>
+      <p role="status" data-semantic-status></p><div data-semantic-results></div>
+    </div>`;
+  }
+
+  async function loadSemantic(button) {
+    const panel = button.closest('[data-semantic-panel]');
+    if (!panel) return;
+    if (semanticTransfer) { semanticTransfer.abort(); return; }
+    const transfer = semanticTransfer = new AbortController();
+    const status = panel.querySelector('[data-semantic-status]');
+    const slot = panel.querySelector('[data-semantic-results]');
+    const query = Array.from(semanticQuery || parameters.search).slice(0, 120).join('');
+    const scope = accountScope();
+    const filters = savedFilters();
+    const exclude = [...panel.parentElement.querySelectorAll('.live-card [data-web-detail]')]
+      .map(link => Number(link.dataset.webDetail.split('/').pop())).filter(Number.isSafeInteger).slice(0, 100);
+    const current = () => panel.isConnected && scope === accountScope() && semanticTransfer === transfer;
+    button.textContent = 'إلغاء الاقتراحات';
+    status.textContent = 'جارٍ البحث حسب المعنى…';
+    slot.innerHTML = '';
+    try {
+      const result = await window.AqerAuth.request('/ai/property-matches', {
+        method: 'POST', signal: transfer.signal, body: { query, filters, exclude },
+      });
+      if (!current() || transfer.signal.aborted) return;
+      const rows = (result.data || []).filter(row => row.match === 'semantic').map(normalize).filter(Boolean);
+      if (rows.length) slot.innerHTML = rows.map(liveLink).join('');
+      status.textContent = result.meta?.vector_status === 'unavailable' ? 'تعذّرت الاقتراحات. يمكنك متابعة البحث الحالي.'
+        : rows.length ? 'عقارات قريبة من معنى طلبك ضمن الفلاتر الحالية.' : 'لم تظهر عقارات إضافية ضمن الفلاتر.';
+    } catch (error) {
+      if (current()) status.textContent = transfer.signal.aborted ? 'أُلغي طلب الاقتراحات.'
+        : 'تعذّرت الاقتراحات. يمكنك متابعة البحث الحالي.';
+    } finally {
+      if (current()) {
+        semanticTransfer = undefined;
+        button.textContent = 'اقترح عقارات حسب المعنى';
+      }
+    }
+  }
+
   function toolbar(total) {
     return `<div class="live-toolbar"><h2 data-live-total>${total == null ? 'نتائج الخريطة' : number.format(total) + ' إعلان مطابق'}</h2>
       <div class="live-toolbar-actions" role="group" aria-label="طريقة عرض العقارات">
@@ -606,6 +658,7 @@
     if (!mapFallback) lastPage = Math.max(1, Number.isInteger(payload.meta?.last_page) ? payload.meta.last_page : 1);
     const total = Number.isInteger(payload.meta?.total) ? payload.meta.total : items.length;
     return `${toolbar(total)}${compareTray()}
+      ${semanticPanel(payload.meta?.semantic_experiment)}
       ${items.length ? `<div class="live-cards ${mode === 'list' ? 'live-list-mode' : ''}">${items.map(item => card(item, { compact: mode === 'list' })).join('')}</div>`
         : web.notice('لا توجد عقارات تطابق هذه التصفية. جرّب محافظة أخرى أو مسح الفلاتر.')}
       ${!mapFallback && (lastPage > 1 || page > 1) ? `<nav class="live-pager" aria-label="صفحات العقارات">
@@ -846,6 +899,7 @@
     else if (key === 'live-cancel-saved-edit') { window.AqerDiscovery?.cancelEdit(); }
     else if (key === 'live-clear-context') { for (const key of Object.keys(contextFilters)) parameters[key]=''; page=1; }
     else if (key === 'live-mode') applyMode(id);
+    else if (key === 'live-semantic') { void loadSemantic(trigger); return 'handled'; }
     else if (key === 'live-next') page = Math.min(lastPage, page + 1);
     else if (key === 'live-prev') page = Math.max(1, page - 1);
     else if (key === 'live-save-search') {
@@ -871,7 +925,8 @@
   }
 
   window.AqerLive = { listPage, detail, mount, collection, comparison, submit, action, applyMode, applyFilters, applySelection, filters:() => ({...parameters,types:[...parameters.types]}),
-    catalogRoute, restoreRoute, refineSearch, clearAccount, changeFilter, savedFilters, filterSummary, readRouteFilters, invalidSavedEnums,
+    catalogRoute, restoreRoute, refineSearch, cancelSemantic,
+    useSemanticQuery: value => { semanticQuery = value; }, clearAccount, changeFilter, savedFilters, filterSummary, readRouteFilters, invalidSavedEnums,
     cards:rows=>rememberDisplayed(rows.map(normalize).filter(Boolean)).map(item=>card(item)).join(''),
     routeForFilters:input=>{const query=appendFilters(new URLSearchParams(),chooseFilters(input),false); return 'server-catalog'+(query.size?'?'+query:'');} };
 })();

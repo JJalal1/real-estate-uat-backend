@@ -89,6 +89,7 @@ Route::post('/marketplace/address-search', [PropertyController::class, 'marketpl
 Route::get('/ai/capabilities', [AiAssistantController::class, 'capabilities']);
 Route::post('/ai/transcribe', [AiAssistantController::class, 'transcribe'])->middleware('throttle:6,1');
 Route::post('/ai/search', [AiAssistantController::class, 'search'])->middleware('throttle:12,1');
+Route::post('/ai/property-matches', \App\Http\Controllers\Api\PropertySemanticSearchController::class)->middleware('throttle:10,1,semantic-search');
 Route::post('/properties/{property}/ask', [AiAssistantController::class, 'question'])->middleware('throttle:12,1');
 Route::get('/properties/nearby', [PropertyController::class, 'nearby']);
 Route::get('/properties/visible', [PropertyController::class, 'visible'])->middleware('throttle:60,1,public-property-visibility');

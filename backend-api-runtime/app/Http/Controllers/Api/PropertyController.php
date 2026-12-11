@@ -158,6 +158,7 @@ class PropertyController extends Controller
     private function discoveryResponse(array $rows, array $meta, bool $markers): JsonResponse
     {
         if ($markers) $meta['map_contract'] = 1;
+        if (config('ai_semantic.enabled')) $meta['semantic_experiment'] = true;
         $response = response()->json(['data' => $rows, 'meta' => $meta])
             ->header('X-Aqer-Filter-Contract', '2')->header('X-Aqer-Category-Filters', '1');
         if ($markers) {

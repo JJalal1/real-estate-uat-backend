@@ -244,7 +244,56 @@ class GeminiClient
             (int) ((hrtime(true) - $started) / 1000000), $usage, $first);
     }
 
-    protected function reserveRequest(): bool
+    public const EMBEDDING_MODEL = 'gemini-embedding-2';
+    public const EMBEDDING_DIMENSIONS = 768;
+
+    public function embed(string $text, bool $query): array
+    {
+        if (! $this->available() || ! config('ai_semantic.enabled') || $text === '' || strlen($text) > 5000
+            || AiInputPrivacy::containsSecrets($text)) {
+            $this->unavailable();
+        }
+        if (! $this->reserveRequest()) $this->unavailable(429, 60);
+        $prefix = $query ? "task: search result | query: " : "title: Yemeni real estate listing | text: ";
+        $start = hrtime(true);
+        $status = 'network_or_timeout';
+        $usage = [];
+        try {
+            $response = Http::acceptJson()->withHeaders(['x-goog-api-key' => (string) config('gemini.key')])
+                ->withOptions(['allow_redirects' => false])->connectTimeout(3)->timeout(12)
+                ->post('https://generativelanguage.googleapis.com/v1beta/models/'.self::EMBEDDING_MODEL.':embedContent', [
+                    'model' => 'models/'.self::EMBEDDING_MODEL, 'content' => ['parts' => [['text' => $prefix.$text]]],
+                    'outputDimensionality' => self::EMBEDDING_DIMENSIONS,
+                ]);
+            $status = 'provider_http_'.$response->status();
+            if ($response->status() === 429) $this->unavailable(429, 60);
+            if (! $response->successful() || strlen($response->body()) > 40000) $this->unavailable();
+            $status = 'invalid_embedding';
+            $values = $response->json('embedding.values');
+            $reported = $response->json('usageMetadata');
+            $usage = is_array($reported) ? $reported : [];
+            if (! is_array($values) || ! array_is_list($values) || count($values) !== self::EMBEDDING_DIMENSIONS) $this->unavailable();
+            $norm = 0.0;
+            foreach ($values as $value) {
+                if ((! is_int($value) && ! is_float($value)) || ! is_finite($value) || abs($value) > 10000) $this->unavailable();
+                $norm += $value * $value;
+            }
+            if ($norm <= 1.0e-14) $this->unavailable();
+            $status = 'none';
+            $norm = sqrt($norm);
+
+            return array_map(static fn ($value) => $value / $norm, $values);
+        } catch (HttpResponseException $error) {
+            throw $error;
+        } catch (\Throwable) {
+            $this->unavailable();
+        } finally {
+            app(AiUsageMetrics::class)->record($query ? 'embedding_query' : 'embedding_listing', self::EMBEDDING_MODEL,
+                $status, (int) ((hrtime(true) - $start) / 1000000), $usage);
+        }
+    }
+
+    private function reserveRequest(): bool
     {
         try {
             return DB::transaction(function (): bool {

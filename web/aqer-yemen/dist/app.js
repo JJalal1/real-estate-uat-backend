@@ -454,6 +454,7 @@
   }
 
   function render() {
+    live.cancelSemantic();
     explore.disposeMap();
     window.AqerDisposeListingMap?.();
     const home = currentView === 'home';
@@ -671,7 +672,7 @@
         try {
           const filters = await live.refineSearch(text,requestRevision,currentFilters,transfer.signal);
           if (transfer.signal.aborted || !form.isConnected || !dialog.open || byId('smart-form') !== form) return;
-          live.applyFilters(filters); live.applyMode('grid'); go('server-catalog');
+          live.applyFilters(filters); live.useSemanticQuery(text); live.applyMode('grid'); go('server-catalog');
         } catch (error) {
           if (!form.isConnected || !dialog.open || byId('smart-form') !== form) return;
           if (transfer.signal.aborted) { status.textContent = 'أُلغي الطلب. يمكنك تعديل وصف البحث.'; return; }
@@ -977,6 +978,7 @@
   window.addEventListener('hashchange', route);
   workspace.init();
   auth.onChange?.(() => {
+    live.cancelSemantic(true);
     explore.disposeMap(true);
     live.clearAccount();
     dismissPanel(false);

@@ -250,3 +250,18 @@ Artisan::command('uat:signed-tus-storage-probe', function (CloudAssetStorageServ
         return 1;
     }
 })->purpose('Opt-in signed TUS test; synthetic private bytes only.');
+
+Artisan::command('aqer:semantic:queue {--after=0} {--limit=100} {--retry}', function (\App\Services\PropertySemanticIndex $index): int {
+    if (! config('ai_semantic.enabled')) return 1;
+    $after = max(0, (int) $this->option('after'));
+    $limit = max(1, min(500, (int) $this->option('limit')));
+    $public = \App\Models\Property::query()->publiclyVisible()->select('properties.id');
+    $ids = \App\Models\Property::withoutGlobalScopes()->where('id', '>', $after)
+        ->where(fn ($query) => $query->whereIn('id', $public)->orWhereIn(
+            'id', \Illuminate\Support\Facades\DB::table('property_search_embeddings')->select('property_id'),
+        ))->orderBy('id')->limit($limit)->pluck('id');
+    $count = $ids->filter(fn ($id) => $index->queue((int) $id, (bool) $this->option('retry')))->count();
+    $this->info(json_encode(['queued' => $count, 'scanned' => $ids->count(), 'next_after' => $ids->last()]));
+
+    return 0;
+})->purpose('Queue one bounded batch of public listing embeddings or purge ineligible entries.');

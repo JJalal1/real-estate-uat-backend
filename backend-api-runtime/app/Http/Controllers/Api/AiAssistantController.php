@@ -15,7 +15,8 @@ class AiAssistantController extends Controller
 {
     public function capabilities(GeminiClient $client): JsonResponse
     {
-        return response()->json(['data' => ['available' => $client->available(), 'manual_filters_available' => true]]);
+        return response()->json(['data' => ['available' => $client->available(), 'manual_filters_available' => true,
+            ...(config('ai_semantic.enabled') ? ['semantic_experiment' => true] : [])]]);
     }
 
     public function search(Request $request, SmartSearchService $service): JsonResponse
@@ -25,6 +26,7 @@ class AiAssistantController extends Controller
         $result = $service->update($v['message'], $v['filters']);
         $result['filters'] = (object) $result['filters'];
         $result['revision'] = $v['revision'];
+        if (config('ai_semantic.enabled')) $result['semantic_experiment'] = true;
         return response()->json(['data' => $result]);
     }
 

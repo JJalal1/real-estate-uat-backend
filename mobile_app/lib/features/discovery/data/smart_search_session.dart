@@ -19,23 +19,23 @@ import 'marketplace_repository.dart';
 
 class SmartSearchState {
   const SmartSearchState({this.filters = const SmartSearchFilters(), this.rows = const [], this.revision = 0,
-    this.page = 0, this.total, this.more = false, this.interpreting = false, this.loading = false, this.started = false,
+    this.page = 0, this.total, this.semanticEnabled = false, this.more = false, this.interpreting = false, this.loading = false, this.started = false,
     this.message = '', this.lastRequest = '', this.draftText = '', this.aiError, this.resultsError});
   final SmartSearchFilters filters;
   final List<PropertySummary> rows;
   final int revision, page;
   final int? total;
-  final bool more, interpreting, loading, started;
+  final bool more, interpreting, loading, started, semanticEnabled;
   final String message, lastRequest, draftText;
   final String? aiError, resultsError;
   bool get canLoadMore => more && !loading && resultsError == null;
   bool get hasRankedResults => rows.isNotEmpty && rows.first.discoveryMatch != null;
 
   SmartSearchState copyWith({SmartSearchFilters? filters, List<PropertySummary>? rows, int? revision, int? page, int? total,
-    bool? more, bool? interpreting, bool? loading, bool? started, String? message, String? lastRequest, String? draftText, String? aiError,
+    bool? semanticEnabled, bool? more, bool? interpreting, bool? loading, bool? started, String? message, String? lastRequest, String? draftText, String? aiError,
     String? resultsError, bool clearAiError = false, bool clearResultsError = false}) => SmartSearchState(
       filters: filters ?? this.filters, rows: rows ?? this.rows, revision: revision ?? this.revision,
-      page: page ?? this.page, total: total ?? this.total, more: more ?? this.more, interpreting: interpreting ?? this.interpreting,
+      page: page ?? this.page, total: total ?? this.total, semanticEnabled: semanticEnabled ?? this.semanticEnabled, more: more ?? this.more, interpreting: interpreting ?? this.interpreting,
       loading: loading ?? this.loading, started: started ?? this.started, message: message ?? this.message, lastRequest: lastRequest ?? this.lastRequest, draftText: draftText ?? this.draftText,
       aiError: clearAiError ? null : aiError ?? this.aiError,
       resultsError: clearResultsError ? null : resultsError ?? this.resultsError);
@@ -269,7 +269,7 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
       if (explicitLocation) _usingDefaultLocation = false;
       final next = SmartSearchFilters.fromMap(values);
       _replace(next, message: result['message']?.toString() ?? 'حدّثنا شروط بحثك.',
-        draftText: state.draftText.trim() == text ? '' : null);
+        draftText: state.draftText.trim() == text ? '' : null, semanticEnabled: result['semantic_experiment'] == true);
       await search();
     } catch (error) {
       if (_acceptInferenceDelivery(request, revision, epoch)) state = state.copyWith(interpreting: false, aiError: friendlyApiError(error));
@@ -300,7 +300,7 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
   }
 
   void _replace(SmartSearchFilters filters, {String message = 'حدّثنا شروطك. النتائج حسب الاختيارات الحالية.', String? draftText,
-    List<PropertySummary> retainedRows = const [], bool cameraViewport = false}) {
+    List<PropertySummary> retainedRows = const [], bool cameraViewport = false, bool? semanticEnabled}) {
     _cameraViewport = cameraViewport || (_cameraViewport && _mapViewportFields.every((key) =>
         filters.values[key] != null && filters.values[key] == state.filters.values[key]));
     _resumeViewportSearch = false;
@@ -309,7 +309,8 @@ class SmartSearchSession extends StateNotifier<SmartSearchState> {
     if (!filters.values.containsKey('area_polygon')) _locationBeforeDrawing = null;
     final scoped = constrainFilters(filters);
     state = SmartSearchState(filters: scoped, rows: _insideDrawnArea(scoped, retainedRows), revision: state.revision + 1,
-      message: message, lastRequest: state.lastRequest, draftText: draftText ?? state.draftText);
+      message: message, lastRequest: state.lastRequest, draftText: draftText ?? state.draftText,
+      semanticEnabled: semanticEnabled ?? state.semanticEnabled);
   }
 
   Future<void> replaceManually(SmartSearchFilters filters, {List<PropertySummary> retainedRows = const []}) {

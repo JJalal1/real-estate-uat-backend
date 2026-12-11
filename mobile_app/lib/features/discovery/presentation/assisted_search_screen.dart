@@ -19,6 +19,8 @@ import '../../map/presentation/map_discovery_toolbar.dart';
 import '../../map/presentation/map_screen.dart';
 import '../../properties/domain/saved_property_search.dart';
 
+import 'semantic_suggestions.dart';
+
 class AssistedSearchScreen extends ConsumerStatefulWidget {
   const AssistedSearchScreen({
     this.savedSearch,
@@ -413,6 +415,10 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
         ])),
         if (state.started) ...[
           const SizedBox(height: 28),
+          if (state.semanticEnabled && state.lastRequest.isNotEmpty) SemanticSuggestions(
+            key: ValueKey((state.revision, _visibleEpoch)), query: state.lastRequest,
+            filters: state.filters.apiFilters, exclude: state.rows.take(100).map((row) => row.id).toList(),
+          ),
           Row(children: [Expanded(child: Text('عقارات تناسب بحثك', style: theme.textTheme.titleMedium)),
             if (state.loading) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))]),
           const SizedBox(height: 12),
