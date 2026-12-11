@@ -338,7 +338,7 @@ class ContentModerationPublicationBoundaryTest extends TestCase
         $token = 'publication-boundary-'.hash('sha256', $key);
         $user->apiTokens()->create(['name' => 'synthetic-local', 'token_hash' => hash('sha256', $token),
             'token_prefix' => substr($token, 0, 12), 'expires_at' => now()->addHour()]);
-        return [$user, ['Authorization' => 'Bearer '.$token, 'Accept' => 'application/json']];
+        return [$user, ['Authorization' => 'Bearer '.$token, 'Accept' => 'application/json', 'X-Aqari-UGC' => '1']];
     }
 
     private function listing(User $owner): Property

@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../local/stage6_secure_session_store.dart';
 import '../network/content_moderation_response.dart';
+import '../network/ugc_policy.dart';
+import '../network/api_client.dart';
+import '../../features/account/data/account_request_scope.dart';
 import '../../features/account/data/auth_controller.dart';
 import '../../features/account/presentation/actor_scoped_page.dart';
 import '../../features/moderation/data/content_moderation_submission_repository.dart';
@@ -66,8 +70,170 @@ class _ContentModerationNoticeHostState
             content: _ReviewNoticeContent(notice)));
       });
     });
+    ref.listen(ugcPolicyPromptProvider, (_, prompt) {
+      if (prompt == null) return;
+      final generation = ++_generation;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            generation != _generation ||
+            prompt.epoch != Stage6SecureSessionStore.instance.sessionEpoch) {
+          return;
+        }
+        messenger.currentState?.hideCurrentSnackBar();
+        messenger.currentState?.showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 20),
+            content: _UgcPolicyNotice(prompt),
+          ),
+        );
+      });
+    });
     return widget.child;
   }
+}
+
+class _UgcPolicyNotice extends ConsumerWidget {
+  const _UgcPolicyNotice(this.prompt);
+
+  final UgcPolicyPrompt prompt;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(ugcPolicyRequiredMessage),
+      TextButton(
+        style: TextButton.styleFrom(
+          foregroundColor: Theme.of(context).colorScheme.inversePrimary,
+        ),
+        onPressed: () async {
+          if (prompt.epoch != Stage6SecureSessionStore.instance.sessionEpoch ||
+              !ref.read(accountRequestScopeProvider).isCurrent) {
+            return;
+          }
+          final accepted = await showActorDialog<bool>(
+            context: context,
+            ref: ref,
+            builder: (_) => _UgcPolicyDialog(prompt),
+          );
+          if (accepted == true && context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'تم تسجيل الموافقة. أعد المحاولة لإرسال المحتوى.',
+                ),
+              ),
+            );
+          }
+        },
+        child: const Text('مراجعة الشروط'),
+      ),
+    ],
+  );
+}
+
+class _UgcPolicyDialog extends ConsumerStatefulWidget {
+  const _UgcPolicyDialog(this.prompt);
+
+  final UgcPolicyPrompt prompt;
+
+  @override
+  ConsumerState<_UgcPolicyDialog> createState() => _UgcPolicyDialogState();
+}
+
+class _UgcPolicyDialogState extends ConsumerState<_UgcPolicyDialog> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _accept() async {
+    final prompt = widget.prompt;
+    final scope = ref.read(accountRequestScopeProvider);
+    if (_busy ||
+        !scope.isCurrent ||
+        prompt.epoch != Stage6SecureSessionStore.instance.sessionEpoch) {
+      return;
+    }
+    final dio = ref.read(dioProvider);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final options = await scope.options();
+      if (!mounted ||
+          prompt.epoch != Stage6SecureSessionStore.instance.sessionEpoch) {
+        return;
+      }
+      final response = await dio.post<Map<String, dynamic>>(
+        '/account/ugc-policy/accept',
+        data: {'policy_id': prompt.id, 'accepted': true},
+        options: options,
+      );
+      if (response.data?['data'] case {
+        'accepted': true,
+        'policy': {'id': final String id},
+      } when id == prompt.id) {
+        if (mounted &&
+            scope.isCurrent &&
+            prompt.epoch == Stage6SecureSessionStore.instance.sessionEpoch) {
+          Navigator.pop(context, true);
+        }
+      } else {
+        throw StateError('UGC_ACCEPTANCE_UNCONFIRMED');
+      }
+    } catch (error) {
+      if (mounted && scope.isCurrent) {
+        setState(() => _error = friendlyApiError(error));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _open(Uri uri) async {
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // The platform may have no browser available.
+    }
+    if (mounted) setState(() => _error = 'تعذّر فتح الرابط.');
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('شروط الاستخدام وقواعد النشر'),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('الإصدار ${widget.prompt.version}'),
+        TextButton(
+          onPressed: () => _open(widget.prompt.terms),
+          child: const Text('شروط الاستخدام'),
+        ),
+        TextButton(
+          onPressed: () => _open(widget.prompt.rules),
+          child: const Text('قواعد النشر والمحادثات'),
+        ),
+        const Text(
+          'بالموافقة تؤكد أنك قرأت شروط الاستخدام وقواعد النشر والمحادثات وتوافق عليها.',
+        ),
+        if (_error != null) Text(_error!),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: _busy ? null : () => Navigator.pop(context),
+        child: const Text('ليس الآن'),
+      ),
+      FilledButton(
+        onPressed: _busy ? null : _accept,
+        child: const Text('أوافق وأتابع'),
+      ),
+    ],
+  );
 }
 
 class _ReviewNoticeContent extends ConsumerWidget {

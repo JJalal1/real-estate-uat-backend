@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../local/stage6_secure_session_store.dart';
+import 'ugc_policy.dart';
 
 /// Only a safe receipt is retained; neither request text nor masked field values
 /// enter this provider, diagnostics, or a second client-side moderation engine.
@@ -28,6 +29,9 @@ String? contentModerationFailureMessage(Object error) {
   final data = error.response?.data;
   if (data is! Map) return null;
   final fallback = switch (data['code']) {
+    'ugc_policy_acceptance_required' => ugcPolicyRequiredMessage,
+    'ugc_policy_unavailable' =>
+      'تعذّر تحميل الإصدار الساري من شروط النشر. حاول لاحقًا.',
     'content_moderation_review_required' =>
       'أُرسل النص للمراجعة. لم يُحفظ المحتوى أو يُنشر؛ أعد المحاولة بعد الموافقة.',
     'content_moderation_private_review_required' =>

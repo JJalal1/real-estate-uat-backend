@@ -4,6 +4,7 @@ namespace App\Services\ContentModeration;
 
 use App\Models\ContentModerationEvent;
 use App\Models\User;
+use App\Services\UgcPolicy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
@@ -85,11 +86,19 @@ final class ContentModerationWriteService
                 ->latest('id')->first();
             if ($approved) $inspection = $inspection->approved();
         }
+        $action = $inspection->decision->action;
+        if ($action === 'review' && !$private && $actor && $request->header(UgcPolicy::CLIENT_HEADER) !== '1') {
+            $message = 'يتطلب النص مراجعة. استخدم الموقع أو الإصدار المحدّث لإرساله ومتابعة القرار.';
+            throw new HttpResponseException(response()->json([
+                'message' => $message,
+                'code' => 'content_moderation_client_upgrade_required',
+                'errors' => $this->errors($inspection, $fieldMap, $message),
+            ], 422));
+        }
         $receipt = compact('inspection', 'actor', 'target', 'context', 'fieldMap', 'approved');
         $receipts = $request->attributes->get(self::RECEIPTS, []);
         $receipts[] = $receipt;
         $request->attributes->set(self::RECEIPTS, $receipts);
-        $action = $inspection->decision->action;
         if ($action === 'block' || ($private && $action === 'review')) {
             $message = $action === 'block'
                 ? 'تعذر إرسال النص لأنه يخالف سياسة المحتوى. عدّل الحقول المحددة وحاول مجددًا.'

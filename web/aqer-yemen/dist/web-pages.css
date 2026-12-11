@@ -145,3 +145,7 @@ body.standalone .web-footer{padding-bottom:28px}
   .desktop-navigation{gap:10px;font-size:14px}
   .desktop-location{display:none}
 }
+.web-ugc-policy-dialog{width:min(calc(100% - 2rem),32rem);padding:1.4rem;border:1px solid var(--line,#d7dddc);border-radius:1rem;color:var(--ink,#18302f);background:var(--paper,#fff)}
+.web-ugc-policy-dialog::backdrop{background:#142c2d73}
+.web-ugc-policy-dialog h2{margin-block-start:0}
+.web-ugc-policy-dialog p{line-height:1.6}

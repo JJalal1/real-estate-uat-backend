@@ -244,6 +244,7 @@
       const multipart = body instanceof FormData;
       const options = accessOptions(credential);
       const headers = {Accept: onFrame ? 'application/x-ndjson' : 'application/json',...options.headers};
+      if (['POST','PUT','PATCH'].includes(method)) headers['X-Aqari-UGC'] = '1';
       if (body && !multipart) headers['Content-Type'] = 'application/json';
       if (scoped && method === 'POST' && window.AqerWebPush?.proof) {
         const attestation = await Promise.race([window.AqerWebPush.proof(path),new Promise(resolve => setTimeout(() => resolve(null),2400))]);
@@ -292,7 +293,12 @@
         if (captured !== epoch || signal?.aborted || authorized && session !== snapshot) throw sessionChanged();
         onFrame(event);
       });
-      const result = await withAccountScope(snapshot,captured,()=>apiRequest(path,body,credential,method,authorized,signal,frame));
+      const result = await withAccountScope(snapshot,captured,async () => {
+        if (snapshot) await window.AqerUgc?.beforeWrite(path,method,captured,
+          () => apiRequest('/account/ugc-policy', null, sessionAccess(snapshot,'GET'), 'GET', true, signal));
+        if (authorized && (session !== snapshot || captured !== epoch || signal?.aborted)) throw sessionChanged();
+        return apiRequest(path,body,credential,method,authorized,signal,frame);
+      });
       if (authorized && (!signedIn() || session !== snapshot || captured !== epoch)) throw sessionChanged();
       return result;
     } catch (error) {
@@ -302,6 +308,9 @@
         ui().authNavigation();
       }
       if (snapshot?.csrf && snapshot === session && error.status === 419) snapshot.recheck = true;
+      if (snapshot && snapshot === session && error.code === 'ugc_policy_acceptance_required') {
+        window.AqerUgc?.prompt(error.policy,captured);
+      }
       throw error;
     }
   }
