@@ -1,11 +1,28 @@
-# عقاري · متابعة الحزمة H
+# عقاري · متابعة الحزمة H واستئنافها
 
-المصدر المعتمد [#266](https://github.com/JJalal1/real-estate-uat-backend/pull/266) عند `1b0b46b86a5e8580a4e791d4bad28f0cb7f90d7e`. فرع H هو `work/aqari-package-h-store-hardening`. يستند التحصين إلى [مصفوفة G](AQARI_G_FINAL_MATRIX_AR.md) و[نتائج G](AQARI_PACKAGE_G_RELEASE_AR.md) و[قبول F](AQARI_F_CODEX_ACCEPTANCE_AR.md) و[عقد الدوحة](AQARI_G_CODEX_HANDOFF_AR.md).
+الأساس المعتمد [#266](https://github.com/JJalal1/real-estate-uat-backend/pull/266) عند `1b0b46b86a5e8580a4e791d4bad28f0cb7f90d7e`. حُفظ العمل في `work/aqari-package-h-store-hardening` عبر [مسودة #267](https://github.com/JJalal1/real-estate-uat-backend/pull/267). الرأس البرمجي المثبت قبل وثائق إغلاق H هو `634be93323b4cd3551bd06fccaeb1371ae47fde8`. رأس المسودة يشمل هذا السجل والتقرير والمصفوفة والتسليم.
 
-## أول نقطة حفظ
+## نقاط الحفظ
 
-كان Android يعتمد سلوك النسخ الاحتياطي الافتراضي. ضُبط البيان وقواعد نقل التطبيق صراحةً لحماية ملفات المسودات والحسابات ومخازن المفاتيح. تظل آلية نقل مفتاح Credential Manager منفصلة عن ملفات التطبيق. اختير مسار الاستعادة الصامتة عند أول فتح لأن هذا يحافظ على سياسة ملفات الجهاز. أُضيف سبب Apple المعتمد `E174.1` لفحص السعة المحلية الذي يستخدمه استيراد الفيديو. تحققت ثلاثة اختبارات مصدر من قواعد النسخ والمنتقي وأذونات iOS والسبب.
+| SHA في GitHub | المنجز والتحقق |
+| --- | --- |
+| `366305866b95b193280c4aea8835948a8d483b7b` | استبعاد ملفات Android من النسخ والنقل، واعتماد سبب فحص المساحة في iOS. ثلاثة اختبارات مصدر ناجحة. |
+| `901d09b409bd28999042bc20f8ba61d273c3b136` | تحديات WebAuthn وإثبات ES256 وعزل الجلسة. خمسة اختبارات Laravel موجهة أولية ناجحة. |
+| `209b1a43eeabec49cf4414ec5a2fd5e2382eff02` | تحديث قفل Composer لمعالجة اعتماديات المصدر الموروثة. صفر تنبيهات في التدقيق النهائي. |
+| `03ea81ef77de03dafa50c31e5b4900d665a374e9` | إبطال المفتاح بعد خروج جهاز منقطع، وتحديث فحص دور الدوحة. ست حالات Laravel موجهة ناجحة. |
+| `22b6812e27560f5c266623ee5e4e1447ef09b443` | جسر Credential Manager ومسار استعادة Flutter وقواعد الاستبقاء المحلي. اختبارات استئناف الجلسة وإعادة محاولة الإبطال. |
+| `a9617cdc256ab65e39e610987e1ef5d384430b28` | إيقاف استيراد وترميز الفيديو عند محو الحساب وإصلاح القص ورسالة فشل التشغيل وبديل رفض الإذن. |
+| `634be93323b4cd3551bd06fccaeb1371ae47fde8` | تقييد المضيف الإنتاجي وفصل الاستعادة عن المنصات الأخرى. الجولة النهائية 1,751 Flutter و973 SQLite و141 PostgreSQL موزعة على الوظائف والمخطط وحالتي SQLite المتخطاتين، و113 Node و178 Chromium، مع تجميع Kotlin المعزول وقياس D8. |
 
-يبدأ إلزام Google Play بالذاكرة وDEX في 15 فبراير 2027، والاستعادة في أبريل 2027 للأجهزة المؤهلة. قيد Android العادي قائم من API 24، بينما تتطلب استعادة الدخول API 28 وخدمات Google Play المؤهلة. يجري إثبات المصدر الخادمي وAndroid محليًا، ويُستكمل قبول النسخ الأصلية على أدوات البناء لدى Codex. [إعلان Google Play](https://support.google.com/googleplay/android-developer/answer/19029379) · [دليل الاستعادة](https://developer.android.com/identity/sign-in/restore-credentials-implementation) · [أسباب Apple](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons)
+## الاستئناف
 
-التسليم التالي عقد WebAuthn مع عزل الجلسة عن OTP، ثم مراجعة فيديو Android وiOS، والانحدار ومصفوفة المعايير الجديدة. تبقى ملفات التوقيع والبنية والخدمات الخارجية ضمن ملكيتها القائمة. مصدر الاستئناف هو رأس المسودة في GitHub.
+```sh
+git ls-remote origin refs/heads/work/aqari-package-h-store-hardening
+git fetch origin work/aqari-package-h-store-hardening
+git switch --create work/aqari-h-resume FETCH_HEAD
+git log --oneline 1b0b46b86a5e8580a4e791d4bad28f0cb7f90d7e..HEAD
+```
+
+إذا كان فرع H موجودًا محليًا، راجع SHA الحالي وحالة العمل ومن ثم قارن الرأس المحفوظ قبل دمج أي مصدر آخر. يشرح [التقرير](AQARI_PACKAGE_H_RELEASE_AR.md) الأدلة والقيود، وتحدد [المصفوفة](AQARI_H_FINAL_MATRIX_AR.md) حالة المعايير التسعة الجديدة والمعايير الستين السابقة. يُستكمل [تسليم Codex](AQARI_H_CODEX_HANDOFF_AR.md) بتوثيق SHA عضو التحقق ونتائج الأدوار في الدوحة والأجهزة والنسخ الموقعة.
+
+لاستعادة الاختبار المحلي ثبّت Flutter 3.38.10 وDart 3.10.9 وملفات القفل، وفعّل EXIF وGD وSQLite وPostgreSQL في PHP 8.4. اعزل مساحة التخزين وبيانات القاعدة لكل جولة، واستخدم بيئة اصطناعية عند تشغيل اختبارات الواجهة. احتفظ ببديل APK Android وApp Thinning وفق عقد F. تبدأ خطوات الإثبات المتبقية من تجميع وحدة Android كاملة، وبناء Runner على macOS، ثم قياس AAB وDEX وRAM وقبول الاستعادة والفيديو على الأجهزة. يبقى تفعيل الاستعادة والنطاقات والسياسات وحسابات المراجعة مرتبطًا باعتماد الإدارة والخدمات الخارجية.
