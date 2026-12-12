@@ -60,10 +60,10 @@ final class AndroidRestoreService
         }
 
         $registered = DB::table(self::TABLE)->where('api_token_id', $session)
-            ->where('security_fingerprint', $this->bindConfiguration($fingerprint))->exists();
+            ->where('security_fingerprint', $this->bindConfiguration($fingerprint))->value('credential_hash');
 
         return $registered
-            ? ['eligible' => true, 'registered' => true]
+            ? ['eligible' => true, 'registered' => true, 'revocation' => $this->revocation($registered, $session)]
             : $this->newChallenge($this->creationOptions(random_bytes(32), $user), $session, $fingerprint)
                 + ['eligible' => true, 'registered' => false];
     }
@@ -78,7 +78,7 @@ final class AndroidRestoreService
         ), null);
     }
 
-    public function enroll(User $user, int $session, string $id, string $response): void
+    public function enroll(User $user, int $session, string $id, string $response): string
     {
         $fingerprint = AndroidRestoreEligibility::fingerprint($user);
         abort_if($fingerprint === null, 403, self::FAILED);
@@ -95,8 +95,9 @@ final class AndroidRestoreService
         }
         abort_unless(hash_equals($record->publicKeyCredentialId, $credential->rawId), 422, self::FAILED);
 
+        $hash = hash('sha256', $record->publicKeyCredentialId);
         try {
-            DB::transaction(function () use ($user, $session, $record, $fingerprint): void {
+            DB::transaction(function () use ($user, $session, $record, $fingerprint, $hash): void {
                 $lockedUser = User::query()->lockForUpdate()->find($user->id);
                 $token = $lockedUser ? $this->sourceToken($lockedUser, $session, lock: true) : null;
                 abort_unless($token, 403, self::FAILED);
@@ -105,7 +106,7 @@ final class AndroidRestoreService
 
                 DB::table(self::TABLE)->upsert([[
                     'api_token_id' => $session,
-                    'credential_hash' => hash('sha256', $record->publicKeyCredentialId),
+                    'credential_hash' => $hash,
                     'security_fingerprint' => $this->bindConfiguration($fingerprint),
                     'public_key_record' => $this->serializer()->serialize($record, 'json'),
                 ]], ['api_token_id'], ['credential_hash', 'security_fingerprint', 'public_key_record']);
@@ -113,6 +114,24 @@ final class AndroidRestoreService
         } catch (UniqueConstraintViolationException) {
             abort(422, self::FAILED);
         }
+
+        return $this->revocation($hash, $session);
+    }
+
+    public function revoke(string $proof): void
+    {
+        $hash = substr($proof, 0, 64);
+        $record = DB::table(self::TABLE)->where('credential_hash', $hash);
+        $session = $record->value('api_token_id');
+        if ($session !== null && hash_equals($this->revocation($hash, (int) $session), $proof)) {
+            $record->where('api_token_id', $session)->delete();
+        }
+    }
+
+    private function revocation(string $hash, int $session): string
+    {
+        // This proof can only remove one enrolled public key. It never authorizes a session.
+        return $hash.'.'.hash_hmac('sha256', "android-restore-revocation/$session/$hash", (string) config('app.key'));
     }
 
     public function verify(string $id, string $response, \Closure $issueSession): array

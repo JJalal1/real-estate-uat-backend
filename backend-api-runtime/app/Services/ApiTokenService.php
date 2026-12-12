@@ -25,15 +25,18 @@ class ApiTokenService
         $plain = 're6_'.Str::random(80);
         $expiresAt = now()->addDays(self::TOKEN_TTL_DAYS);
 
-        $user->apiTokens()->create([
+        $attributes = [
             'name'=>$name,
             'token_hash'=>hash('sha256',$plain),
             'token_prefix'=>substr($plain,0,12),
             'expires_at'=>$expiresAt,
             'ip_address'=>substr((string)$request->ip(),0,45),
             'user_agent'=>substr((string)$request->userAgent(),0,500),
-            'restore_security_fingerprint'=>$restoreFingerprint,
-        ]);
+        ];
+        if ($restoreFingerprint !== null) {
+            $attributes['restore_security_fingerprint'] = $restoreFingerprint;
+        }
+        $user->apiTokens()->create($attributes);
 
         return ['plain_text_token'=>$plain,'expires_at'=>$expiresAt->toIso8601String()];
         });

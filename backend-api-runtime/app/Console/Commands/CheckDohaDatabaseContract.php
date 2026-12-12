@@ -70,9 +70,16 @@ SQL;
         foreach ($required as $table) {
             if (!DB::scalar('SELECT has_table_privilege(current_user, ?, ?)', ["public.$table", 'SELECT'])) return false;
         }
-        if ($scope === 'api') return true;
+        if ($scope === 'api') {
+            if (!config('android_restore.enabled')) return true;
+            foreach (['SELECT', 'INSERT', 'UPDATE', 'DELETE'] as $privilege) {
+                if (!DB::scalar('SELECT has_table_privilege(current_user, ?, ?)',
+                    ['public.android_restore_credentials', $privilege])) return false;
+            }
+            return true;
+        }
 
-        foreach (['account_verification_documents','listing_documents','support_case_files','private_messages','api_tokens'] as $table) {
+        foreach (['account_verification_documents','listing_documents','support_case_files','private_messages','api_tokens','android_restore_credentials'] as $table) {
             if (DB::scalar('SELECT has_table_privilege(current_user, ?, ?)', ["public.$table", 'SELECT, INSERT, UPDATE, DELETE'])) return false;
         }
         return true;

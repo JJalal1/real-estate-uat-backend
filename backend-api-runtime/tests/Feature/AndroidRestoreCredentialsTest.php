@@ -93,6 +93,21 @@ final class AndroidRestoreCredentialsTest extends TestCase
         $this->assertDatabaseCount('android_restore_credentials', 0);
     }
 
+    public function test_queued_sign_out_can_revoke_only_its_public_key_even_with_the_feature_disabled(): void
+    {
+        $existing = $this->enroll($this->activeUser());
+        $proof = $this->postRestore('enrollment/options', [], $existing)->assertOk()->json('data.revocation');
+        $wrongProof = substr($proof, 0, 65).str_repeat('0', 64);
+        $this->postRestore('revocation', ['revocation' => $wrongProof])->assertNoContent();
+        $this->assertDatabaseCount('android_restore_credentials', 1);
+
+        config(['android_restore.enabled' => false]);
+        $this->postRestore('revocation', ['revocation' => $proof])->assertNoContent();
+        $this->postRestore('revocation', ['revocation' => $proof])->assertNoContent();
+        $this->assertDatabaseCount('android_restore_credentials', 0);
+        $this->assertDatabaseCount('api_tokens', 1);
+    }
+
     public function test_contact_change_and_staff_elevation_invalidate_existing_eligibility(): void
     {
         $user = $this->activeUser();

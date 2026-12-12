@@ -76,6 +76,7 @@ Route::prefix('auth')->group(function () {
     Route::prefix('android-restore')->controller(AndroidRestoreController::class)->group(function () {
         Route::post('/verification/options', 'verificationOptions')->middleware('throttle:24,1,android-restore-options');
         Route::post('/verification', 'verify')->middleware('throttle:12,1,android-restore-verification');
+        Route::post('/revocation', 'revoke')->middleware('throttle:12,1,android-restore-revocation');
         Route::middleware(['auth.api', 'throttle:12,1,android-restore-enrollment'])->group(function () {
             Route::post('/enrollment/options', 'enrollmentOptions');
             Route::post('/enrollment', 'enroll');

@@ -11,6 +11,7 @@ use App\Services\AuditLogService;
 use App\Services\WebSessionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 
 final class AndroidRestoreController
 {
@@ -30,9 +31,9 @@ final class AndroidRestoreController
         $this->requireAvailable($request);
         $session = $this->bearerSession($request);
         $data = $this->payload($request);
-        $this->restore->enroll($request->user(), $session, $data['challenge_id'], $data['credential']);
+        $revocation = $this->restore->enroll($request->user(), $session, $data['challenge_id'], $data['credential']);
 
-        return $this->privateResponse(['registered' => true]);
+        return $this->privateResponse(['registered' => true, 'revocation' => $revocation]);
     }
 
     public function verificationOptions(Request $request): JsonResponse
@@ -61,6 +62,17 @@ final class AndroidRestoreController
             });
 
         return $this->privateResponse($session);
+    }
+
+    public function revoke(Request $request): Response
+    {
+        abort_unless($request->isSecure(), 403, 'يلزم اتصال آمن لاستعادة الدخول.');
+        $data = $request->validate([
+            'revocation' => ['required', 'string', 'regex:/\A[a-f0-9]{64}\.[a-f0-9]{64}\z/'],
+        ]);
+        $this->restore->revoke($data['revocation']);
+
+        return response()->noContent()->header('Cache-Control', 'private, no-store');
     }
 
     private function requireAvailable(Request $request): void
