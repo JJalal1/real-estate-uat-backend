@@ -263,6 +263,11 @@ final class ListingVideoIntake
                 || $this->retention->held('R04', $row->actor_id)) return;
             $reports = \App\Models\SupportCase::query()->where('listing_video_id', $row->id);
             if ((clone $reports)->whereNull('resolved_at')->exists()) return;
+            $activeAppeal = \App\Models\SupportCase::query()->where('target_type', 'moderation_appeal')
+                ->whereIn('status', SupportCaseService::ACTIVE_STATUSES)
+                ->whereIn('target_id', \App\Models\SupportModerationAction::query()
+                    ->where('listing_video_id', $row->id)->select('id'))->exists();
+            if ($activeAppeal) return;
             $lastReport = $reports->latest('resolved_at')->first();
             if ($lastReport && $this->retention->disposition('R07', $row->actor_id, $lastReport->resolved_at)['status'] !== 'eligible_for_review') return;
             if (User::query()->whereKey($row->actor_id)->where('account_status', User::STATUS_DELETED)->exists()

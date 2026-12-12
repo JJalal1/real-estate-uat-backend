@@ -555,6 +555,9 @@ class SupportController extends Controller
         $task = $this->tasks->assertCaseAccess($actor, $case);
         $this->assertLinkedCaseAccess($actor, $case);
 
+        $appealReport = app(SupportReportGroups::class)->videoAppealReport($actor, $task, $case);
+        $appealVideo = $appealReport
+            ? app(ListingVideoController::class)->evidencePresentation($task, $appealReport) : null;
         $revision = null;
         if ($case->kind === 'support_ticket') {
             $revision = hash('sha256', json_encode([
@@ -562,6 +565,7 @@ class SupportController extends Controller
                 $case->getAttributes(),
                 $case->messages()->reorder()->max('id'),
                 $case->events()->reorder()->max('id'),
+                $appealVideo,
             ], JSON_THROW_ON_ERROR));
             $conditional = response('', 200, ['Cache-Control' => 'private, no-store'])->setEtag($revision);
             if ($conditional->isNotModified($request)) {
@@ -572,7 +576,9 @@ class SupportController extends Controller
         DB::table('user_notifications')->where('user_id',$actor->id)->where('entity_type','support_task')
             ->where('entity_id',$task->id)->where('data->case_id',$case->id)->where('type','support_requester_reply')->whereNull('read_at')->update(['read_at'=>now()]);
         $this->audit->record($actor,'support.private_case_opened',$case,['reference'=>$case->reference,'kind'=>$case->kind],$request,$case->requester_user_id);
-        $response = response()->json(['data' => $this->detail($case, true)])
+        $data = $this->detail($case, true);
+        if ($appealVideo) $data['target_preview'] = ['video'=>$appealVideo];
+        $response = response()->json(['data' => $data])
             ->header('Cache-Control', 'private, no-store');
 
         return $revision === null ? $response : $response->setEtag($revision);

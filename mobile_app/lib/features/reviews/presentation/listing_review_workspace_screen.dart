@@ -1,3 +1,4 @@
+import '../../properties/presentation/property_video_section.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -500,6 +501,24 @@ class _ListingReviewCaseScreenState
                 ),
               ],
               const SizedBox(height: AppSpacing.s16),
+              if (item.video case final video?) ...[
+                _section('فيديو الإعلان', [
+                  PropertyVideoSection(video: video, authenticated: true),
+                  Text(switch (video['review']) {
+                    'approved' => 'الفيديو معتمد',
+                    'rejected' => 'الفيديو مرفوض',
+                    _ => 'الفيديو بانتظار المراجعة',
+                  }),
+                  if (isClaimed && video['state'] == 'ready')
+                    Wrap(spacing: 8, children: [
+                      TextButton(onPressed: _busy ? null : () => _reviewVideo(video['id'] as String, true),
+                        child: const Text('اعتماد الفيديو')),
+                      TextButton(onPressed: _busy ? null : () => _reviewVideo(video['id'] as String, false),
+                        child: const Text('رفض الفيديو')),
+                    ]),
+                ]),
+                const SizedBox(height: AppSpacing.s16),
+              ],
               _details(item),
               if (item.proofDocuments.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.s8),
@@ -1026,6 +1045,29 @@ class _ListingReviewCaseScreenState
       }
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _reviewVideo(String id, bool approve) async {
+    final scope = ref.read(accountRequestScopeProvider);
+    final reason = await _askReason(
+      title: approve ? 'اعتماد الفيديو' : 'رفض الفيديو',
+      hint: 'سبب القرار بعد مشاهدة المقطع',
+      minLength: 5,
+    );
+    if (!mounted || !scope.isCurrent || reason == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(listingReviewRepositoryProvider).reviewVideo(
+        widget.listingId, id, approve ? 'approved' : 'rejected', reason,
+      );
+      if (mounted && scope.isCurrent) _reload();
+    } catch (error) {
+      if (mounted && scope.isCurrent) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

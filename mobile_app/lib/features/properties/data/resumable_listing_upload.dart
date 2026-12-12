@@ -19,6 +19,8 @@ class ResumableListingUpload {
   static const _chunkSize = 1024 * 1024;
   final Dio _client;
 
+  void close() => _client.close(force: true);
+
   static Future<String> fingerprint(File file) async =>
       (await sha256.bind(file.openRead()).first).toString();
 
@@ -62,8 +64,12 @@ class ResumableListingUpload {
     int size,
     String mime,
     CancelToken token,
-    ProgressCallback? progress,
+    ProgressCallback? progress, {
+    bool video = false,
+  }
   ) async {
+    final noun = video ? 'الفيديو' : 'الصورة';
+    final maximum = video ? const Duration(minutes: 20) : const Duration(seconds: 90);
     final uri = Uri.tryParse(session);
     if (uri == null ||
         uri.scheme != 'https' ||
@@ -75,16 +81,16 @@ class ResumableListingUpload {
         !RegExp(
           r'^[a-zA-Z0-9_-]+$',
         ).hasMatch(uri.queryParameters['upload_id'] ?? '')) {
-      throw const ListingUploadIssue('تعذّر التحقق من جلسة رفع الصورة.');
+      throw ListingUploadIssue('تعذّر التحقق من جلسة رفع $noun.');
     }
     final deadline = Stopwatch()..start();
     var retry = 0;
     while (true) {
       if (token.isCancelled) {
-        throw const ListingUploadIssue('أُلغي رفع الصورة.');
+        throw ListingUploadIssue('أُلغي رفع $noun.');
       }
-      if (deadline.elapsed >= const Duration(seconds: 90)) {
-        throw TimeoutException('لم يكتمل رفع الصورة.');
+      if (deadline.elapsed >= maximum) {
+        throw TimeoutException('لم يكتمل رفع $noun.');
       }
       try {
         var offset = await _put(
@@ -95,11 +101,12 @@ class ResumableListingUpload {
           size,
           mime,
           token,
+          video: video,
         );
         progress?.call(offset, size);
         while (offset < size) {
-          if (deadline.elapsed >= const Duration(seconds: 90)) {
-            throw TimeoutException('لم يكتمل رفع الصورة.');
+          if (deadline.elapsed >= maximum) {
+            throw TimeoutException('لم يكتمل رفع $noun.');
           }
           final end = math.min(offset + _chunkSize, size);
           final start = offset;
@@ -111,6 +118,7 @@ class ResumableListingUpload {
             size,
             mime,
             token,
+            video: video,
             onProgress: (sent, _) => progress?.call(start + sent, size),
           );
           if (offset <= start || (offset > end && offset != size)) {
@@ -122,9 +130,9 @@ class ResumableListingUpload {
       } on _UploadInterrupted {
         if (retry++ >= 2 || token.isCancelled) {
           if (token.isCancelled) {
-            throw const ListingUploadIssue('أُلغي رفع الصورة.');
+            throw ListingUploadIssue('أُلغي رفع $noun.');
           }
-          throw TimeoutException('انقطع رفع الصورة. أعد المحاولة لاستئنافه.');
+          throw TimeoutException('انقطع رفع $noun. أعد المحاولة لاستئنافه.');
         }
         await Future<void>.delayed(Duration(milliseconds: retry * 450));
       }
@@ -140,6 +148,7 @@ class ResumableListingUpload {
     String mime,
     CancelToken token, {
     ProgressCallback? onProgress,
+    bool video = false,
   }) async {
     final Response<String> response;
     try {
@@ -152,7 +161,7 @@ class ResumableListingUpload {
           validateStatus: (_) => true,
           contentType: mime,
           connectTimeout: const Duration(seconds: 8),
-          sendTimeout: const Duration(seconds: 15),
+          sendTimeout: Duration(seconds: video ? 75 : 15),
           receiveTimeout: const Duration(seconds: 10),
           headers: {
             HttpHeaders.contentLengthHeader: length,
@@ -182,8 +191,9 @@ class ResumableListingUpload {
     if (status == 0 || status == 408 || status == 429 || status >= 500) {
       throw const _UploadInterrupted();
     }
-    throw const ListingUploadIssue(
-      'تعذّر استئناف هذه الصورة. أعد المحاولة أو اخترها مجددًا.',
+    throw ListingUploadIssue(
+      video ? 'تعذّر استئناف الفيديو. أعد المحاولة أو اختره مجددًا.'
+        : 'تعذّر استئناف هذه الصورة. أعد المحاولة أو اخترها مجددًا.',
     );
   }
 }

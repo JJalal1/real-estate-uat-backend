@@ -174,6 +174,19 @@ class ListingReviewRepository {
     if (safety != null && data['safety'] != safety) throw StateError('Invalid image safety receipt');
   }
 
+  Future<void> reviewVideo(int listingId, String videoId, String decision, String reason) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/admin/listing-review/listings/$listingId/video-review',
+      data: {'video_id': videoId, 'decision': decision, 'reason': reason.trim()},
+      options: await _sessionOptions(),
+    );
+    _requestScope?.verify();
+    final data = response.data?['data'];
+    if (data is! Map || data['id'] != videoId || data['review'] != decision) {
+      throw StateError('Invalid video review receipt.');
+    }
+  }
+
   Future<void> start(int id) => _action(id, 'start');
 
   Future<void> approve(

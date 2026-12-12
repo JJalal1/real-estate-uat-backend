@@ -129,10 +129,11 @@
   });
 
   for (const [key,target,label] of [['report-property','listing','إعلان'],['report-advertiser','advertiser','معلن'],
-    ['report-image','listing_image','صورة إعلان'],['report-comment','comment','تعليق'],['report-rating','rating','تقييم']]) {
+    ['report-image','listing_image','صورة إعلان'],['report-video','listing_video','فيديو إعلان'],['report-comment','comment','تعليق'],['report-rating','rating','تقييم']]) {
     register(key, {
       title:'بلاغ عن ' + label,parent:catalog,detail:true,
       ...(target === 'listing_image' ? {keyPattern:/^[1-9]\d{0,11}-[1-9]\d{0,11}$/} : {}),
+      ...(target === 'listing_video' ? {keyPattern:/^[1-9]\d{0,11}-[0-9a-f-]{36}$/i} : {}),
       async show(ctx) {
         let photo = '';
         if (target === 'listing_image') {
@@ -144,6 +145,12 @@
           photo = '<p>' + esc(text(listing.title)) + ' · ' + esc('الصورة ' + (index + 1)) + '</p>';
           const preview = window.AqerApi.mediaUrl(images[index].variants?.thumb ?? images[index].url);
           if (preview) photo += '<img width="160" src="' + esc(preview) + '" alt="الصورة المشار إليها في البلاغ">';
+        }
+        if (target === 'listing_video') {
+          const separator = ctx.id.indexOf('-');
+          const listing = await ctx.api('/properties/' + ctx.id.slice(0, separator), {authorized:false});
+          if (listing.video?.id !== ctx.id.slice(separator + 1)) return surface('بلاغ عن فيديو', web.notice('الفيديو لم يعد متاحًا.'));
+          photo = '<p>' + esc(text(listing.title)) + '</p>';
         }
         return surface('إرسال بلاغ عن ' + label,photo + form('report',
           select('سبب البلاغ','reason',[['fraud','احتيال'],['misleading','معلومات مضللة'],['duplicate','تكرار'],
@@ -157,9 +164,12 @@
         const why = plain(input,'reason'), body = plain(input,'details');
         if (body.length < 5) throw p.valueError('أضف تفاصيل واضحة للبلاغ.');
         const [property, image] = target === 'listing_image' ? ctx.id.split('-') : ['',ctx.id];
+        const videoSeparator = ctx.id.indexOf('-');
         let receipt;
         try {
-          receipt = await ctx.api('/reports',{method:'POST',body:{target_type:target,target_id:Number(image),
+          receipt = await ctx.api('/reports',{method:'POST',body:{target_type:target,
+            target_id:target === 'listing_video' ? Number(ctx.id.slice(0, videoSeparator)) : Number(image),
+            ...(target === 'listing_video' ? {video_id:ctx.id.slice(videoSeparator + 1)} : {}),
             ...(property ? {property_id:Number(property)} : {}),reason:why,details:body}});
         } catch (error) {
           if (error.code !== 'report_already_received') throw error;

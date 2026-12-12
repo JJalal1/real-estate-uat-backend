@@ -38,26 +38,27 @@ class SupportReportWorkspaceController extends Controller
 
     public function listing(Request $request, SupportTask $task, SupportCase $case): JsonResponse
     {
+        if ($case->target_type === 'listing_video') {
+            $this->reports->assertEvidenceAccess($request->user(), $case, $task);
+            $snapshot = SupportReportEvidence::reviewSnapshot($case);
+            return response()->json(['data'=>[
+                'id'=>$case->context_property_id, 'title'=>$snapshot['listing']['title'] ?? 'إعلان الفيديو المبلّغ عنه',
+                'video'=>app(ListingVideoController::class)->evidencePresentation($task, $case),
+                'images'=>[],
+            ]])->header('Cache-Control', 'private, no-store');
+        }
         $listing = $this->reports->reportedListing($request->user(), $task, $case);
         $photos = $case->target_type === 'listing_image'
             ? PropertyImage::query()->whereKey($case->target_id)->where('property_id', $listing->id)->get()
                 ->filter(fn (PropertyImage $image) => SupportReportEvidence::matchesReportedImage($case, $image))
             : $listing->images()->get(['id', 'cdn_url']);
 
-        $videoData = null;
-        if ($case->target_type === 'listing_video' && $case->listing_video_id) {
-            $video = \App\Models\ListingVideo::find($case->listing_video_id);
-            if ($video && !$video->cleaned_at && $video->state === 'ready') {
-                $videoData = $video->playbackData(url("/api/admin/workspace/tasks/$task->id/reports/$case->id/listing/video"));
-            }
-        }
         return response()->json(['data' => [
             'id' => $listing->id, 'title' => $listing->title, 'description' => $listing->description,
             'price' => $listing->price, 'currency' => $listing->currency, 'address' => $listing->address,
             'purpose' => $listing->purpose, 'status' => $listing->status,
             'historical_listing' => $case->target_type === 'listing' ? (SupportReportEvidence::reviewSnapshot($case)['listing'] ?? null) : null,
             'visible' => $listing->isPubliclyVisible(),
-            ...($case->target_type === 'listing_video' ? ['video'=>$videoData] : []),
             'images' => $photos->map(fn (PropertyImage $image) => [
                 'id' => $image->id, 'legacy_url' => $image->cdn_url,
             ])->values(),

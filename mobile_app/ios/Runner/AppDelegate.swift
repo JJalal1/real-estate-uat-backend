@@ -6,6 +6,7 @@ import UIKit
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var coreBridge: AqerCoreBridge?
   private var mediaBridge: AqerMediaBridge?
+  private var videoBridge: AqariVideoBridge?
   private var speechBridge: AqerSpeechBridge?
   private var pushBridge: AqerPushBridge?
   private var mapChannel: FlutterMethodChannel?
@@ -21,6 +22,8 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    engineBridge.pluginRegistry.registrar(forPlugin: "AqariListingVideo")?
+      .register(AqariVideoViewFactory(), withId: "aqer/listing-video")
     let channel = FlutterMethodChannel(
       name: "real_estate/maps",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
@@ -49,6 +52,7 @@ import UIKit
     core.onSessionChanged = { [weak self] token in self?.pushBridge?.sessionChanged(token) }
     coreBridge = core
     mediaBridge = AqerMediaBridge(controller: controller)
+    videoBridge = AqariVideoBridge(controller: controller)
     speechBridge = AqerSpeechBridge(controller: controller)
     pushBridge?.attach(controller: controller)
   }

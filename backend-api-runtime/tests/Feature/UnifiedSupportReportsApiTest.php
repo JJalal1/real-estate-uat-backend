@@ -145,6 +145,20 @@ class UnifiedSupportReportsApiTest extends TestCase
         $this->call('HEAD', "$evidence/economy", [], $native)->assertOk();
         $action = SupportModerationAction::query()->where('scope', 'video')->sole();
         $this->postJson("/api/support/moderation/$action->id/appeal", ['body'=>'طلب مراجعة الفيديو الاصطناعي المحجوب.'], $ownerHeaders)->assertOk();
+        $appeal = SupportCase::query()->where('target_type', 'moderation_appeal')->sole();
+        $appealTask = SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $appeal->id)->sole();
+        $appealMedia = "/api/admin/workspace/tasks/$appealTask->id/reports/$case->id/listing/video";
+        $appealCase = "/api/admin/support/cases/$appeal->id";
+        $this->postJson("/api/admin/workspace/tasks/$appealTask->id/claim", [], $otherStaff)->assertOk();
+        $this->getJson($appealCase, $otherStaff)->assertOk()->assertJsonPath('data.target_preview.video.id', $video->id);
+        $this->postJson("$appealMedia/preview-grant", [], $staff)->assertNotFound();
+        $secondGrant = $this->postJson("$appealMedia/preview-grant", [], $otherStaff)->assertOk()->json('data.cookie');
+        $this->call('HEAD', "$appealMedia/economy", [], ['aqari_video_preview'=>$secondGrant])->assertOk();
+        $this->postJson("$appealCase/moderation-appeal",
+            ['decision'=>'uphold', 'reason'=>'قرار اعتراض مستقل بعد مشاهدة الدليل', 'client_key'=>(string) Str::uuid()],
+            $otherStaff)->assertOk();
+        $this->call('HEAD', "$appealMedia/economy", [], ['aqari_video_preview'=>$secondGrant])->assertNotFound();
+
         \App\Models\ApiToken::query()->where('user_id', $reviewer->id)->delete();
         $this->call('HEAD', "$evidence/economy", [], $native)->assertNotFound();
     }

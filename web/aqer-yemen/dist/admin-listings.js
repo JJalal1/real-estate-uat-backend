@@ -68,6 +68,11 @@
           + (docs.length ? actions(...docs.filter(doc=>id(doc.id)).map(doc=>button('proof/' + id(doc.id),text(doc.original_name,doc.kind,'عرض المستند'))))
             : web.notice('لا توجد مستندات مرفقة.')))
         + section('صور الإعلان',images.length ? '<div class="admin-cards">' + mediaForms + '</div>' : web.notice('لا توجد صور.'))
+        + (item.video?.id ? section('فيديو الإعلان',
+          actions(button('video', 'شاهد الفيديو للمراجعة'))
+          + (active && canModerate ? actionForm('video-review','حفظ قرار الفيديو',
+            select('القرار','decision',[['','اختر نتيجة المشاهدة'],['approved','قبول الفيديو'],['rejected','رفض الفيديو وإعادته للتصحيح']],
+              item.video.review === 'pending' ? '' : item.video.review) + note('سبب القرار')) : '')) : '')
         + section('مقارنة الإعلانات المرشحة للتكرار',compare.length ? '<div class="admin-cards">' + compare.map(candidate=>evidenceRows(ctx.id,candidate)).join('') : web.notice('لم تُرجع المراجعة إعلانات مرشحة للتكرار.'))
         + (active && canModerate ? section('قرار المراجعة',
           (item.review_status === 'submitted' ? actionForm('start','ابدأ المراجعة') : '')
@@ -88,6 +93,11 @@
       const item = lastLoaded.get(ctx.root);
       if (!item) return;
       const [key,ref,photo] = op.split('/');
+      if (key === 'video' && item.video) {
+        a.webPreview('مراجعة فيديو الإعلان','<div data-admin-video></div>');
+        window.AqariVideo?.mount(document.querySelector('#panel [data-admin-video]'),item.video,true);
+        return;
+      }
       if (key === 'proof' && documentList(item).some(row=>id(row.id)===ref)) {
         return a.filePreview(ctx,'/listing-documents/' + ref,'مستند الإعلان');
       }
@@ -113,6 +123,12 @@
         return a.change(ctx,input,path + 'media-review','POST',{image_id:Number(media),image_token:image.relevance_token,
           ...(image.safety_required ? {safety:a.member(input,'safety',safetyType.map(([key])=>key))} : {}),
           decision:a.member(input,'decision',mediaType.map(([key])=>key)),reason:a.required(input,'reason','أدخل سبب القرار من خمسة أحرف.',5)},'حُفظت نتيجة فحص الصورة.');
+      }
+      if (op === 'video-review' && item.video?.id) {
+        return a.change(ctx,input,path + 'video-review','POST',{
+          video_id:item.video.id,decision:a.member(input,'decision',['approved','rejected']),
+          reason:a.required(input,'reason','أدخل سبب القرار من خمسة أحرف.',5),
+        },'حُفظ قرار مراجعة الفيديو.');
       }
       if (op === 'start' && item.review_status === 'submitted') return a.change(ctx,input,path + 'start','POST',{},'بدأت المراجعة.');
       if (op === 'approve') return a.change(ctx,input,path + 'approve','POST',{reason:plain(input,'reason'),duplicate_review_reason:plain(input,'duplicate_review_reason')},'اعتُمد الإعلان.');

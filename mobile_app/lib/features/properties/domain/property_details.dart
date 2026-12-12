@@ -225,6 +225,7 @@ class PropertyDetails {
     required this.longitude,
     this.locationProvided = true,
     required this.images,
+    this.video,
     this.basePrice,
     this.priceDisplayMode,
     this.priceDisplayNote,
@@ -356,6 +357,7 @@ class PropertyDetails {
   final AdvertiserCommunitySummary? advertiser;
   final int commentsCount;
   final List<PropertyImageItem> images;
+  final Map<String, dynamic>? video;
   final List<PropertySummary> similar;
   final bool isSpotlight;
 
@@ -477,6 +479,7 @@ class PropertyDetails {
               0
           : 0,
       images: images,
+      video: json['video'] is Map ? Map<String, dynamic>.from(json['video'] as Map) : null,
       isSpotlight: _asBool(json['is_spotlight']) ?? false,
       similar: similarRows
           .whereType<Map<String, dynamic>>()

@@ -700,6 +700,9 @@
       .filter(([, value]) => Number(value) > 0).map(([label, value, unit]) => web.stat(label, measure(value, unit)));
     return `<article class="web-listing-body">
       <div class="live-gallery" data-live-gallery="${item.id}">${galleryBody(item)}</div>
+      ${window.AqariVideo?.safeUrl(payload.data.video?.poster_url) ? '<section class="web-surface"><div data-listing-video></div>'
+        + window.AqerPlatform.links(['platform/report-video/' + item.id + '-' + encodeURIComponent(payload.data.video.id), 'أبلغ عن الفيديو'])
+        + '</section>' : ''}
       <section class="web-surface">
         <h2>${esc(item.title)}</h2>
         <p class="web-listing-price">${amount(item)}</p>
@@ -841,6 +844,7 @@
       if (!target.isConnected) return;
       if (id !== 'list') {
         target.innerHTML = drawDetail(payload);
+        window.AqariVideo?.mount(target.querySelector('[data-listing-video]'), payload.data.video);
         target.querySelector?.('[data-ai-property-question]')?.addEventListener('submit', askProperty);
         return;
       }

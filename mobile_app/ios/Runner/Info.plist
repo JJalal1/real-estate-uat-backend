@@ -53,9 +53,9 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>نستخدم موقعك أثناء استخدام التطبيق لعرض العقارات والدلالين في منطقتك.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>نستخدم الكاميرا لالتقاط صور العقار والمستندات والصورة الشخصية عند طلب التحقق.</string>
+	<string>نستخدم الكاميرا لتصوير العقار والتقاط صور المستندات أو الصورة الشخصية عند طلبك.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>نستخدم الميكروفون عندما تختار الإملاء أو التسجيل الصوتي للبحث أو تجهيز إعلان.</string>
+	<string>نستخدم الميكروفون عند الإملاء أو البحث الصوتي أو تسجيل صوت فيديو العقار الذي تختار تصويره.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>نحوّل الكلام إلى نص يمكنك مراجعته عند استخدام الإملاء الصوتي في عقاري.</string>
 	<key>UILaunchStoryboardName</key>

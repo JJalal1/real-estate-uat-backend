@@ -345,6 +345,27 @@ class SupportReportGroups
         $this->assertReview($actor, $task);
     }
 
+    public function videoAppealReport(User $actor, SupportTask $task, SupportCase $appeal): ?SupportCase
+    {
+        if ($task->source_type !== 'support_ticket' || (int) $task->source_id !== (int) $appeal->id
+            || $appeal->target_type !== 'moderation_appeal' || !$task->isActive()
+            || !in_array($appeal->status, SupportCaseService::ACTIVE_STATUSES, true)
+            || !$actor->hasPermission('support.handle_reports') || !$this->canModerate($actor, 'video')
+            || !$task->claimed_at || (int) $task->assigned_to_user_id !== (int) $actor->id) return null;
+
+        $action = SupportModerationAction::query()->where('scope', 'video')
+            ->where('user_id', $appeal->requester_user_id)->find($appeal->target_id);
+        if (!$action?->listing_video_id || (int) $action->actor_user_id === (int) $actor->id) return null;
+        $target = User::find($action->user_id);
+        if (!$target || $this->protected($actor, $target)) return null;
+        $source = SupportTask::query()->where('source_type', 'report')->find($action->task_id);
+        if (!$source) return null;
+
+        return SupportCase::query()->where('kind', 'report')->where('target_type', 'listing_video')
+            ->where('listing_video_id', $action->listing_video_id)
+            ->where('report_group_id', $source->source_id)->oldest('id')->first();
+    }
+
     public function appealFor(SupportModerationAction $action): ?SupportCase
     {
         return SupportCase::query()->where('requester_user_id', $action->user_id)

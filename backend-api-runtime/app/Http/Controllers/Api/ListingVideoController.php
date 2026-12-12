@@ -140,15 +140,33 @@ final class ListingVideoController
     private function evidenceVideo(SupportTask $task, SupportCase $case, ?User $viewer): ListingVideo
     {
         abort_unless($viewer?->isActive(), 404);
-        app(SupportReportGroups::class)->assertEvidenceAccess($viewer, $case, $task);
-        abort_unless($case->target_type === 'listing_video' && $case->listing_video_id, 404);
-        $video = ListingVideo::findOrFail($case->listing_video_id);
-        $snapshot = SupportReportEvidence::reviewSnapshot($case)['video'] ?? [];
-        abort_unless(!$video->cleaned_at && $video->state === 'ready'
-            && $video->id === ($snapshot['id'] ?? null) && $video->attempt === ($snapshot['attempt'] ?? null)
-            && $video->property_id === (int) $case->context_property_id, 404);
+        $groups = app(SupportReportGroups::class);
+        if ($task->source_type === 'support_ticket') {
+            $appeal = SupportCase::findOrFail($task->source_id);
+            abort_unless($groups->videoAppealReport($viewer, $task, $appeal)?->is($case), 404);
+        } else {
+            $groups->assertEvidenceAccess($viewer, $case, $task);
+        }
+
+        $video = $this->recordedVideo($case);
+        abort_unless($video, 404);
 
         return $video;
+    }
+
+    public function evidencePresentation(SupportTask $task, SupportCase $case): ?array
+    {
+        return $this->recordedVideo($case)?->playbackData(url("/api/admin/workspace/tasks/$task->id/reports/$case->id/listing/video"));
+    }
+
+    private function recordedVideo(SupportCase $case): ?ListingVideo
+    {
+        if ($case->target_type !== 'listing_video' || !$case->listing_video_id) return null;
+        $video = ListingVideo::find($case->listing_video_id);
+        $snapshot = SupportReportEvidence::reviewSnapshot($case)['video'] ?? [];
+        return $video && !$video->cleaned_at && $video->state === 'ready'
+            && $video->id === ($snapshot['id'] ?? null) && $video->attempt === ($snapshot['attempt'] ?? null)
+            && $video->property_id === (int) $case->context_property_id ? $video : null;
     }
 
     private function serve(Request $request, ListingVideo $video, string $asset, CloudAssetStorageService $storage): Response

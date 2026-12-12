@@ -22,6 +22,7 @@ import '../../community/presentation/community_dialogs.dart';
 import 'property_compare_actions.dart';
 import 'property_location_preview.dart';
 import 'property_fullscreen_gallery.dart';
+import 'property_video_section.dart';
 import '../../../core/local/listing_viewer_key_store.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/theme/app_theme.dart';
@@ -318,6 +319,12 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
             ) : null,
           ),
           PropertySaiPublicLine(propertyId: property.id),
+          if (property.video case final video?) Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: PropertyVideoSection(video: video, authenticated: property.isOwner,
+              onReport: !property.isOwner && published && video['id'] is String
+                  ? () => _reportListing(property, videoId: video['id'] as String) : null),
+          ),
           if (!published) ...[
             const SizedBox(height: AppSpacing.s12),
             AppStatusBadge(label: _statusLabel(property),
@@ -474,17 +481,19 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
     finally { if (mounted) setState(() => _calling = false); }
   }
 
-  Future<void> _reportListing(PropertyDetails property, {PropertyImageItem? image}) async {
+  Future<void> _reportListing(PropertyDetails property, {PropertyImageItem? image, String? videoId}) async {
     if (_reporting || !await _requireContactAccount() || !mounted) return;
     final scope = ref.read(accountRequestScopeProvider);
     final repository = ref.read(communityRepositoryProvider);
     final result = await showCommunityReportDialog(context, ref: ref,
-      label: image == null ? 'الإعلان' : 'صورة الإعلان', target: property.title);
+      label: videoId != null ? 'فيديو الإعلان' : image == null ? 'الإعلان' : 'صورة الإعلان', target: property.title);
     if (result == null) return;
     try {
       if (!mounted || !scope.isCurrent) return;
       setState(() => _reporting = true);
-      final receipt = await repository.report(targetType: image == null ? 'listing' : 'listing_image',
+      final receipt = videoId != null
+          ? await repository.reportVideo(property.id, videoId, result.reason, result.details, result.attachment)
+          : await repository.report(targetType: image == null ? 'listing' : 'listing_image',
         targetId: image?.id ?? property.id, propertyId: image == null ? null : property.id,
         reason: result.reason, details: result.details, attachment: result.attachment);
       if (mounted && scope.isCurrent) {

@@ -1,3 +1,4 @@
+import '../../properties/presentation/property_video_section.dart';
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -1435,6 +1436,7 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
       );
     }
     final dealStatus = d.targetPreview?['status'];
+    final appealVideo = d.targetPreview?['video'];
     final canResolve = widget.onDealResolution != null && !d.summary.isClosed;
     final canApprove = canResolve &&
         d.summary.reasonCode == 'deal_price_confirmation' &&
@@ -1482,6 +1484,8 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
                   padding: const EdgeInsets.all(14),
                   children: [
                     Text(d.description),
+                    if (appealVideo is Map<String, dynamic>)
+                      PropertyVideoSection(video: appealVideo, authenticated: true),
                     if (title is String && (_linkedCustomerCase || widget.onDealResolution != null))
                       Text('الإعلان · $title'),
                     if (listingPrice != null)

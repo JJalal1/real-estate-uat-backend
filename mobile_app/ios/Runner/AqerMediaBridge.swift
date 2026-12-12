@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import CoreGraphics
 import Flutter
 import ImageIO
@@ -440,5 +441,269 @@ final class AqerMediaBridge: NSObject, PHPickerViewControllerDelegate,
       kCGImageSourceCreateThumbnailWithTransform: true,
       kCGImageSourceThumbnailMaxPixelSize: limit,
     ] as CFDictionary)
+  }
+}
+
+final class AqariVideoBridge: NSObject, PHPickerViewControllerDelegate,
+  UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+  private let channel: FlutterMethodChannel
+  private weak var controller: UIViewController?
+  private var pending: FlutterResult?
+  private var pendingActor: Int?
+  private var exporter: AVAssetExportSession?
+  private var timer: Timer?
+  private let worker = DispatchQueue(label: "aqari.video.files")
+
+  init(controller: FlutterViewController) {
+    self.controller = controller
+    channel = FlutterMethodChannel(name: "real_estate/video", binaryMessenger: controller.binaryMessenger)
+    super.init()
+    channel.setMethodCallHandler { [weak self] call, result in self?.handle(call, result) }
+  }
+
+  deinit { exporter?.cancelExport(); timer?.invalidate(); channel.setMethodCallHandler(nil) }
+
+  static func directory(_ actor: Int) throws -> URL {
+    guard actor > 0 else { throw CocoaError(.fileReadNoPermission) }
+    var url = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+      appropriateFor: nil, create: true).appendingPathComponent("AqariListingVideos", isDirectory: true)
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+      attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+    var flags = URLResourceValues()
+    flags.isExcludedFromBackup = true
+    try url.setResourceValues(flags)
+    let scope = url.appendingPathComponent(String(actor), isDirectory: true)
+    try FileManager.default.createDirectory(at: scope, withIntermediateDirectories: true,
+      attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+    return scope
+  }
+
+  static func owned(_ path: String?, _ actor: Int?) -> URL? {
+    guard let path, let actor, let folder = try? directory(actor) else { return nil }
+    let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+    return url.deletingLastPathComponent().path == folder.resolvingSymlinksInPath().path &&
+      FileManager.default.fileExists(atPath: url.path) ? url : nil
+  }
+
+  private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    let args = (call.arguments as? [String: Any]) ?? [:]
+    let error = FlutterError(code: "VIDEO_UNAVAILABLE", message: nil, details: nil)
+    let actor = args["actor"] as? Int
+    switch call.method {
+    case "pickVideo", "recordVideo":
+      guard pending == nil, let controller, let actor, actor > 0 else { result(error); return }
+      if call.method == "recordVideo" {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else { result(error); return }
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.mediaTypes = [UTType.movie.identifier]
+        picker.videoMaximumDuration = TimeInterval(args["seconds"] as? Int ?? 90)
+        picker.videoQuality = .typeMedium
+        picker.delegate = self
+        pending = result
+        pendingActor = actor
+        controller.present(picker, animated: true)
+      } else {
+        var config = PHPickerConfiguration(photoLibrary: .shared())
+        config.filter = .videos
+        config.selectionLimit = 1
+        config.preferredAssetRepresentationMode = .current
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = self
+        pending = result
+        pendingActor = actor
+        controller.present(picker, animated: true)
+      }
+    case "prepareVideo":
+      guard let actor, let file = Self.owned(args["path"] as? String, actor), let start = args["start_ms"] as? Int,
+            let end = args["end_ms"] as? Int, start >= 0, end > start, end - start <= 120000,
+            exporter == nil else { result(error); return }
+      prepare(file, actor: actor, start: start, end: end, result: result)
+    case "cancelPrepare": exporter?.cancelExport(); result(nil)
+    case "deleteVideo":
+      if let file = Self.owned(args["path"] as? String, actor) { try? FileManager.default.removeItem(at: file) }
+      result(nil)
+    case "eraseVideoDrafts":
+      if let actor, let scope = try? Self.directory(actor) { try? FileManager.default.removeItem(at: scope) }
+      result(nil)
+    default: result(FlutterMethodNotImplemented)
+    }
+  }
+
+  func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+    picker.dismiss(animated: true)
+    guard let result = pending, let actor = pendingActor else { return }
+    pending = nil
+    pendingActor = nil
+    guard let provider = results.first?.itemProvider else { result(nil); return }
+    provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, _ in
+      Self.importClip(url, actor, result)
+    }
+  }
+
+  func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+    picker.dismiss(animated: true)
+    pending?(nil)
+    pending = nil
+    pendingActor = nil
+  }
+
+  func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+    picker.dismiss(animated: true)
+    guard let result = pending, let actor = pendingActor else { return }
+    pending = nil
+    pendingActor = nil
+    let url = info[.mediaURL] as? URL
+    worker.async { Self.importClip(url, actor, result) }
+  }
+
+  private static func importClip(_ url: URL?, _ actor: Int, _ result: @escaping FlutterResult) {
+    let value = url.flatMap { try? copy($0, actor) }
+    DispatchQueue.main.async {
+      if let value { result(value) }
+      else { result(FlutterError(code: "VIDEO_FILE_UNAVAILABLE", message: nil, details: nil)) }
+    }
+  }
+
+  private static func copy(_ source: URL, _ actor: Int) throws -> [String: Any] {
+    let fm = FileManager.default
+    let dir = try directory(actor)
+    let attrs = try source.resourceValues(forKeys: [.fileSizeKey])
+    guard let size = attrs.fileSize, size > 0, size <= 200 * 1024 * 1024,
+          (try freeSpace(dir)) >= Int64(size) + 32 * 1024 * 1024 else { throw CocoaError(.fileWriteOutOfSpace) }
+    for file in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+      if let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+        modified < Date().addingTimeInterval(-9 * 86400) { try? fm.removeItem(at: file) }
+    }
+    let mov = source.pathExtension.lowercased() == "mov"
+    let output = dir.appendingPathComponent(UUID().uuidString + (mov ? ".mov" : ".mp4"))
+    do { try fm.copyItem(at: source, to: output); return try facts(output, mov ? "video/quicktime" : "video/mp4") }
+    catch { try? fm.removeItem(at: output); throw error }
+  }
+
+  private static func freeSpace(_ dir: URL) throws -> Int64 {
+    try dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+      .volumeAvailableCapacityForImportantUsage ?? 0
+  }
+
+  private static func facts(_ file: URL, _ mime: String) throws -> [String: Any] {
+    let asset = AVURLAsset(url: file)
+    guard let track = asset.tracks(withMediaType: .video).first, asset.duration.seconds.isFinite,
+        asset.duration.seconds > 0,
+        let bytes = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize else { throw CocoaError(.fileReadCorruptFile) }
+    let size = track.naturalSize.applying(track.preferredTransform)
+    guard size.width.isFinite, size.height.isFinite, abs(size.width) >= 16,
+      abs(size.height) >= 16, max(abs(size.width), abs(size.height)) <= 3840
+      else { throw CocoaError(.fileReadCorruptFile) }
+    return ["path":file.path, "mime":mime, "bytes":bytes, "duration_ms":Int(asset.duration.seconds * 1000),
+      "width":Int(abs(size.width)), "height":Int(abs(size.height))]
+  }
+
+  private func prepare(_ input: URL, actor: Int, start: Int, end: Int, result: @escaping FlutterResult) {
+    let problem = FlutterError(code: "VIDEO_PREPARE_FAILED", message: nil, details: nil)
+    do {
+      let dir = try Self.directory(actor)
+      let asset = AVURLAsset(url: input)
+      guard (try Self.freeSpace(dir)) >= 80 * 1024 * 1024,
+        let track = asset.tracks(withMediaType: .video).first,
+        let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset1280x720)
+        else { result(problem); return }
+      let rotated = CGRect(origin: .zero, size: track.naturalSize).applying(track.preferredTransform)
+      let size = rotated.size
+      guard size.width > 0, size.height > 0, asset.duration.seconds.isFinite else { result(problem); return }
+      let landscape = size.width >= size.height
+      let scale = min(1, min((landscape ? 1280 : 720) / size.width, (landscape ? 720 : 1280) / size.height))
+      let composition = AVMutableVideoComposition()
+      composition.renderSize = CGSize(width: floor(size.width * scale / 2) * 2, height: floor(size.height * scale / 2) * 2)
+      let frameRate = track.nominalFrameRate
+      composition.frameDuration = CMTime(value: 1,
+        timescale: frameRate.isFinite && frameRate >= 1 ? Int32(min(30, frameRate)) : 24)
+      let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+      var transform = track.preferredTransform
+      transform.tx -= rotated.minX
+      transform.ty -= rotated.minY
+      layer.setTransform(transform.concatenating(CGAffineTransform(scaleX: scale, y: scale)), at: .zero)
+      let instruction = AVMutableVideoCompositionInstruction()
+      instruction.timeRange = CMTimeRange(start: .zero, duration: asset.duration)
+      instruction.layerInstructions = [layer]
+      composition.instructions = [instruction]
+      session.videoComposition = composition
+      let lower = CMTime(value: Int64(start), timescale: 1000)
+      let upper = CMTimeMinimum(CMTime(value: Int64(end), timescale: 1000), asset.duration)
+      guard upper > lower else { result(problem); return }
+      session.timeRange = CMTimeRange(start: lower, end: upper)
+      let output = dir.appendingPathComponent(UUID().uuidString + ".mp4")
+      session.outputURL = output
+      session.outputFileType = .mp4
+      session.shouldOptimizeForNetworkUse = true
+      session.metadata = []
+      exporter = session
+      timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self, weak session] _ in
+        if let session { self?.channel.invokeMethod("progress", arguments: session.progress) }
+      }
+      session.exportAsynchronously { [weak self] in
+        let data = session.status == .completed ? try? Self.facts(output, "video/mp4") : nil
+        if data == nil { try? FileManager.default.removeItem(at: output) }
+        DispatchQueue.main.async {
+          self?.timer?.invalidate()
+          self?.timer = nil
+          self?.exporter = nil
+          if let data { result(data) } else { result(problem) }
+        }
+      }
+    } catch { result(problem) }
+  }
+}
+
+final class AqariVideoViewFactory: NSObject, FlutterPlatformViewFactory {
+  func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol { FlutterStandardMessageCodec.sharedInstance() }
+  func create(withFrame frame: CGRect, viewIdentifier viewId: Int64, arguments args: Any?) -> FlutterPlatformView {
+    AqariVideoPlatformView(frame: frame, values: args as? [String: Any] ?? [:])
+  }
+}
+
+private final class AqariVideoPlatformView: NSObject, FlutterPlatformView {
+  private let container: UIView
+  private let playerView = AVPlayerViewController()
+
+  init(frame: CGRect, values: [String: Any]) {
+    container = UIView(frame: frame)
+    super.init()
+    let item: AVPlayerItem
+    if let local = AqariVideoBridge.owned(values["localPath"] as? String, values["actor"] as? Int) {
+      item = AVPlayerItem(url: local)
+    } else {
+      guard let value = values["url"] as? String, let url = URL(string: value), url.scheme == "https",
+        let allowed = URL(string: values["apiOrigin"] as? String ?? ""), allowed.host == url.host,
+        allowed.port == url.port, url.user == nil, url.query == nil, url.fragment == nil,
+        url.path.range(of: #"^/api/(listing-videos/[0-9a-fA-F-]{36}|admin/workspace/tasks/[0-9]+/reports/[0-9]+/listing/video)/(economy|standard)$"#,
+            options: .regularExpression) != nil else { return }
+      var options: [String: Any] = [:]
+      if let cookie = values["cookie"] as? String, let host = url.host,
+        let path = values["cookiePath"] as? String, url.path.hasPrefix(path + "/"),
+        let scoped = HTTPCookie(properties: [.name:"aqari_video_preview", .value:cookie, .domain:host, .path:path, .secure:"TRUE"]) {
+        options[AVURLAssetHTTPCookiesKey] = [scoped]
+      }
+      item = AVPlayerItem(asset: AVURLAsset(url: url, options: options))
+    }
+    let parent = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      .flatMap { $0.windows }.first { $0.isKeyWindow }?.rootViewController
+    parent?.addChild(playerView)
+    playerView.view.frame = container.bounds
+    playerView.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    container.addSubview(playerView.view)
+    playerView.didMove(toParent: parent)
+    playerView.player = AVPlayer(playerItem: item)
+    playerView.player?.play()
+  }
+
+  func view() -> UIView { container }
+
+  deinit {
+    playerView.player?.pause()
+    playerView.player?.replaceCurrentItem(with: nil)
+    playerView.willMove(toParent: nil)
+    playerView.view.removeFromSuperview()
+    playerView.removeFromParent()
   }
 }
