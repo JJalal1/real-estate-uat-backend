@@ -693,8 +693,29 @@ private final class AqariVideoPlatformView: NSObject, FlutterPlatformView {
     playerView.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     container.addSubview(playerView.view)
     playerView.didMove(toParent: parent)
-    playerView.player = AVPlayer(playerItem: item)
-    playerView.player?.play()
+    let player = AVPlayer(playerItem: item)
+    playerView.player = player
+    let audio = UIButton(type: .system)
+    audio.tintColor = .white
+    audio.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+    audio.layer.cornerRadius = 22
+    audio.translatesAutoresizingMaskIntoConstraints = false
+    audio.setImage(UIImage(systemName: "speaker.wave.2"), for: .normal)
+    audio.accessibilityLabel = "اكتم الصوت"
+    audio.addAction(UIAction { [weak player, weak audio] _ in
+      guard let player, let audio else { return }
+      player.isMuted.toggle()
+      audio.setImage(UIImage(systemName: player.isMuted ? "speaker.slash" : "speaker.wave.2"), for: .normal)
+      audio.accessibilityLabel = player.isMuted ? "شغّل الصوت" : "اكتم الصوت"
+    }, for: .touchUpInside)
+    container.addSubview(audio)
+    NSLayoutConstraint.activate([
+      audio.topAnchor.constraint(equalTo: container.topAnchor, constant: 5),
+      audio.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -5),
+      audio.widthAnchor.constraint(equalToConstant: 44),
+      audio.heightAnchor.constraint(equalToConstant: 44),
+    ])
+    player.play()
   }
 
   func view() -> UIView { container }

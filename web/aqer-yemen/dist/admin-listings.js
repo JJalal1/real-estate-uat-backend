@@ -94,8 +94,10 @@
       if (!item) return;
       const [key,ref,photo] = op.split('/');
       if (key === 'video' && item.video) {
-        a.webPreview('مراجعة فيديو الإعلان','<div data-admin-video></div>');
-        window.AqariVideo?.mount(document.querySelector('#panel [data-admin-video]'),item.video,true);
+        const videoModule = await window.AqerApi.loadListingVideo();
+        if (!ctx.active()) return;
+        a.webPreview('مراجعة فيديو الإعلان',videoModule ? '<div data-admin-video></div>' : web.notice('تعذّر فتح المشغل. أعد المحاولة.'));
+        videoModule?.mount(document.querySelector('#panel [data-admin-video]'),item.video,true);
         return;
       }
       if (key === 'proof' && documentList(item).some(row=>id(row.id)===ref)) {

@@ -85,8 +85,9 @@ class _PropertyVideoSectionState extends ConsumerState<PropertyVideoSection>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed && (_playing != null || _waiting))
+    if (state != AppLifecycleState.resumed && (_playing != null || _waiting)) {
       setState(_release);
+    }
   }
 
   void _release() {
@@ -112,8 +113,9 @@ class _PropertyVideoSectionState extends ConsumerState<PropertyVideoSection>
         uri.origin != api.origin ||
         uri.userInfo.isNotEmpty ||
         uri.hasQuery ||
-        uri.hasFragment)
+        uri.hasFragment) {
       return null;
+    }
     final path = RegExp(
       r'^/api/(listing-videos/[0-9a-fA-F-]{36}|admin/workspace/tasks/[0-9]+/reports/[0-9]+/listing/video)/(poster|economy|standard)$',
     );
@@ -158,11 +160,12 @@ class _PropertyVideoSectionState extends ConsumerState<PropertyVideoSection>
         });
       }
     } catch (_) {
-      if (mounted && _generation == generation)
+      if (mounted && _generation == generation) {
         setState(() {
           _waiting = false;
           _failed = true;
         });
+      }
     }
   }
 

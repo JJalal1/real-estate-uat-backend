@@ -3,10 +3,13 @@ package com.example.real_estate_mobile
 import android.app.Activity
 import android.content.Intent
 import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
 import android.net.Uri
 import android.provider.MediaStore
+import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.MediaController
 import android.widget.VideoView
 import io.flutter.plugin.common.BinaryMessenger
@@ -200,19 +203,46 @@ class AqariVideoViewFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE)
             val frame = FrameLayout(context)
             val video = VideoView(context)
             val controls = MediaController(context)
+            val audioButton = ImageButton(context)
+            var player: MediaPlayer? = null
+            var muted = false
             init {
                 frame.addView(video, FrameLayout.LayoutParams(-1, -1))
+                val buttonSize = (44 * context.resources.displayMetrics.density).toInt()
+                frame.addView(audioButton, FrameLayout.LayoutParams(buttonSize, buttonSize,
+                    Gravity.TOP or Gravity.END))
+                audioButton.setImageResource(android.R.drawable.ic_lock_silent_mode_off)
+                audioButton.contentDescription = "اكتم الصوت"
+                audioButton.isEnabled = false
+                audioButton.setOnClickListener {
+                    muted = !muted
+                    applyAudio()
+                }
                 video.setMediaController(controls)
-                video.setOnPreparedListener { video.start() }
+                video.setOnPreparedListener { prepared ->
+                    player = prepared
+                    audioButton.isEnabled = true
+                    applyAudio()
+                    video.start()
+                }
                 when {
                     local != null && local.parentFile == localRoot && local.isFile -> video.setVideoPath(local.path)
                     urlValid && (bearer == null || headers != null) -> video.setVideoURI(uri, headers)
                 }
             }
+            private fun applyAudio() {
+                val volume = if (muted) 0f else 1f
+                player?.setVolume(volume, volume)
+                audioButton.setImageResource(if (muted) android.R.drawable.ic_lock_silent_mode
+                    else android.R.drawable.ic_lock_silent_mode_off)
+                audioButton.contentDescription = if (muted) "شغّل الصوت" else "اكتم الصوت"
+            }
             override fun getView(): View = frame
             override fun dispose() {
                 controls.hide()
                 video.setOnPreparedListener(null)
+                audioButton.setOnClickListener(null)
+                player = null
                 video.stopPlayback()
                 video.setMediaController(null)
                 frame.removeAllViews()

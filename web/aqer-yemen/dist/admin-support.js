@@ -171,8 +171,10 @@
     async action(ctx,op) {
       const video = cases.get(ctx.root)?.item?.target_preview?.video;
       if (op === 'appeal-video' && video) {
-        a.webPreview('فيديو الاعتراض','<div data-admin-video></div>');
-        window.AqariVideo?.mount(document.querySelector('#panel [data-admin-video]'),video,true);
+        const videoModule = await window.AqerApi.loadListingVideo();
+        if (!ctx.active()) return;
+        a.webPreview('فيديو الاعتراض',videoModule ? '<div data-admin-video></div>' : web.notice('تعذّر فتح المشغل. أعد المحاولة.'));
+        videoModule?.mount(document.querySelector('#panel [data-admin-video]'),video,true);
         return;
       }
       const file=/^file\/([1-9]\d{0,11})$/.exec(op)?.[1];
@@ -329,8 +331,10 @@
       const item=data?.current ?? data?.listing ?? data ?? {};
       const snapshot=conversation ? null : report.evidence;
       if (report.type === 'listing_video' && item.video) {
-        a.webPreview('فيديو البلاغ','<div data-admin-video></div>');
-        window.AqariVideo?.mount(document.querySelector('#panel [data-admin-video]'),item.video,true);
+        const videoModule = await window.AqerApi.loadListingVideo();
+        if (!ctx.active()) return;
+        a.webPreview('فيديو البلاغ',videoModule ? '<div data-admin-video></div>' : web.notice('تعذّر فتح المشغل. أعد المحاولة.'));
+        videoModule?.mount(document.querySelector('#panel [data-admin-video]'),item.video,true);
         return;
       }
       a.webPreview('أدلة البلاغ',facts(item,[['العقار',row=>text(row.title,snapshot?.listing?.title)],['الحالة','status'],

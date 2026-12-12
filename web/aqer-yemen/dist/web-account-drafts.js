@@ -522,7 +522,15 @@
     const row = state.session.row, slot = state.ctx.root.querySelector('[data-draft-video]');
     if (!row?.video_limits || !slot || state.videoKey === row.key) return;
     state.videoKey = row.key;
-    window.AqariVideo?.editor(slot, row, state.ctx, blocked => { state.videoBlocks = blocked; });
+    state.videoBlocks = true;
+    void window.AqerApi.loadListingVideo().then(module => {
+      if (!slot.isConnected || !state.ctx.active() || state.session.row?.key !== row.key) return;
+      if (module) module.editor(slot,row,state.ctx,blocked => { state.videoBlocks = blocked; });
+      else {
+        state.videoKey = null;
+        slot.textContent = 'تعذّر فتح محرر الفيديو. أعد فتح المسودة للمحاولة.';
+      }
+    });
   }
   function after(ctx, form) {
     const state = states.get(ctx.root);

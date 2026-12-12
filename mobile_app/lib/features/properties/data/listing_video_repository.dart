@@ -117,8 +117,9 @@ class ListingVideoRepository {
   Future<List<int>> poster(Uri uri, CancelToken cancel) async {
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final authorization = await _auth.requiredAuthOptions();
-    if (epoch != Stage6SecureSessionStore.instance.sessionEpoch)
+    if (epoch != Stage6SecureSessionStore.instance.sessionEpoch) {
       throw StateError('ACCOUNT_CHANGED');
+    }
     final response = await _dio.get<List<int>>(
       uri.toString(),
       cancelToken: cancel,

@@ -197,7 +197,7 @@
     const label = node('label','اختر فيديو الإعلان'); input.type = 'file'; input.accept = mime.join(',');
     input.removeAttribute('name'); label.append(input);
     progress.hidden = true; progress.max = 1; status.setAttribute('role','status');
-    let clip, remote = row.video, objectUrl, transfer, preparation, disposed;
+    let clip, remote = row.video, objectUrl, transfer, preparation, disposed, recovering = true;
     const trim = [node('input'),node('input')], trimControls = node('div');
     for (const [index, field] of trim.entries()) {
       field.type = 'number'; field.min = '0'; field.step = '0.1';
@@ -206,7 +206,7 @@
     }
     trimControls.hidden = true;
     const current = () => !disposed && ctx.active() && root.isConnected && window.AqerAuth.accountId() === actor;
-    const guard = () => block(Boolean(clip || remote && remote.state !== 'ready'));
+    const guard = () => block(Boolean(recovering || clip || remote && remote.state !== 'ready'));
     const say = text => { if (current()) status.textContent = text; };
     function release() {
       for (const video of stage.querySelectorAll('video')) {
@@ -327,20 +327,28 @@
     const dispose = () => { disposed = true; transfer?.abort(); preparation?.abort(); release(); };
     editors.add({root, dispose}); guard();
     vault('get', key).then(saved => {
-      if (!current() || clip) return;
-      if (saved?.file && uuid.test(saved.fileKey)) { clip = saved; preview(); guard(); }
-      else { preview(); if (remote && remote.state !== 'ready') safeRefresh(); }
-    }).catch(() => { if (current()) preview(); });
+      if (!current()) return;
+      recovering = false;
+      if (!clip && saved?.file && uuid.test(saved.fileKey)) clip = saved;
+      preview(); guard();
+      if (!clip && remote && remote.state !== 'ready') safeRefresh();
+    }).catch(() => {
+      if (!current()) return;
+      recovering = false; preview(); guard();
+    });
   }
   function close() {
     for (const player of players) player.release();
     for (const entry of editors) entry.dispose();
     players.clear(); editors.clear();
   }
+  function eraseActor(actor) {
+    if (Number.isSafeInteger(actor) && actor > 0) return vault('erase-actor', actor).catch(() => {});
+  }
   let actor = window.AqerAuth?.accountId();
   window.AqerAuth?.onChange?.(event => {
     close();
-    if (event.reason === 'account-deleted' && actor) void vault('erase-actor', actor).catch(() => {});
+    if (event.reason === 'account-deleted' && actor) void eraseActor(actor);
     actor = event.accountId;
   });
   document.querySelector('#panel')?.addEventListener('close', event => {
@@ -360,5 +368,5 @@
       entry.dispose(); editors.delete(entry);
     }
   }).observe(document.documentElement, {childList:true, subtree:true, attributes:true, attributeFilter:['hidden']});
-  window.AqariVideo = {mount, editor, safeUrl};
+  window.AqariVideo = {mount, editor, safeUrl, eraseActor};
 })();

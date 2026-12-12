@@ -178,14 +178,16 @@ class _ListingVideoDraftPanelState extends ConsumerState<ListingVideoDraftPanel>
         record ? 'recordVideo' : 'pickVideo',
         {'seconds': _maxMs ~/ 1000, 'actor': _actor},
       );
-      if (_valid && result != null)
+      if (_valid && result != null) {
         await _store({...result, 'key': newListingDraftKey()});
+      }
     } catch (_) {
-      if (_valid)
+      if (_valid) {
         setState(
           () => _error =
               'تعذّر فتح الفيديو أو نسخه. تحقق من مساحة الجهاز أو اختر ملفًا آخر.',
         );
+      }
     } finally {
       _finish();
     }
@@ -201,14 +203,16 @@ class _ListingVideoDraftPanelState extends ConsumerState<ListingVideoDraftPanel>
             'start_ms': range.start.round(),
             'end_ms': range.end.round(),
           });
-      if (_valid && result != null)
+      if (_valid && result != null) {
         await _store({...result, 'key': newListingDraftKey()});
+      }
     } catch (_) {
-      if (_valid)
+      if (_valid) {
         setState(
           () => _error =
               'تعذّر تجهيز المقطع. بقي الأصل في المسودة ويمكنك المحاولة أو اختيار ملف مناسب.',
         );
+      }
     } finally {
       _finish();
     }
@@ -233,8 +237,9 @@ class _ListingVideoDraftPanelState extends ConsumerState<ListingVideoDraftPanel>
         clip['duration_ms'] as int,
         transfer,
         (sent, total) {
-          if (_valid && total > 0)
+          if (_valid && total > 0) {
             setState(() => _progress = (sent / total).clamp(0.0, 1.0));
+          }
         },
       );
       if (!_valid) return;
@@ -266,11 +271,12 @@ class _ListingVideoDraftPanelState extends ConsumerState<ListingVideoDraftPanel>
         if (_valid) await _refresh();
       }
     } catch (_) {
-      if (_valid)
+      if (_valid) {
         setState(
           () => _error =
               'تعذّر تعديل الفيديو. تحقق من الاتصال أو اختر فيديو بديلًا.',
         );
+      }
     } finally {
       _finish();
     }

@@ -584,6 +584,8 @@
     }
     pending = null;
     contact = message = registrationName = '';
+    const erasedActor = session.user.id;
+    if (!window.AqariVideo) void window.AqerApi.loadListingVideo?.().then(module => module?.eraseActor(erasedActor));
     changeSession(null,'account-deleted');
     return true;
   }
