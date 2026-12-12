@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../../core/offline/offline_http.dart' show offlineRequestIdentity;
 import '../../../core/offline/offline_store.dart';
 import 'package:dio/dio.dart';
@@ -7,17 +9,25 @@ import '../../../core/local/stage5_device_store.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/network/api_client.dart';
 import '../domain/auth_user.dart';
+import 'android_restore_bridge.dart';
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   return AuthRepository(ref.watch(dioProvider), offlineStore: ref.watch(offlineStoreProvider));
 });
 
 class AuthRepository {
-  AuthRepository(this._dio, {OfflineStore? offlineStore}): _offlineStore = offlineStore;
+  AuthRepository(this._dio, {
+    OfflineStore? offlineStore,
+    AndroidRestoreBridge androidRestore = const AndroidRestoreBridge(),
+  }) : _offlineStore = offlineStore,
+       _androidRestore = androidRestore;
+
   final OfflineStore? _offlineStore;
+  final AndroidRestoreBridge _androidRestore;
 
   final Dio _dio;
   CancelToken _sessionReads = CancelToken();
+  Future<void>? _pendingRestoreRevocations;
   bool _restoredFromSnapshot = false;
   bool get restoredFromSnapshot => _restoredFromSnapshot;
   final _store = Stage6SecureSessionStore.instance;
@@ -27,6 +37,7 @@ class AuthRepository {
   }
 
   Future<AuthUser?> restoreSession() async {
+    if (AndroidRestoreBridge.enabledOnDevice) unawaited(flushAndroidRestoreRevocations());
     final epoch = _store.sessionEpoch;
     final token = await _store.readToken();
     _requireSession(epoch);
@@ -48,11 +59,138 @@ class AuthRepository {
         await _store.deleteTokenIfMatches(token);
         _requireSession(epoch);
         _store.beginSessionChange();
+        unawaited(_androidRestore.clear());
         try { await _offlineStore?.clear('http_snapshots'); } catch (_) {}
         return null;
       }
       rethrow;
     }
+  }
+
+  static const _restorePath = '/auth/android-restore';
+
+  Options _restoreOptions([String? token]) => Options(
+    headers: token == null ? null : {'Authorization': 'Bearer $token'},
+    followRedirects: false,
+    sendTimeout: const Duration(seconds: 8),
+    receiveTimeout: const Duration(seconds: 8),
+  );
+
+  Future<void> flushAndroidRestoreRevocations() {
+    return _pendingRestoreRevocations ??= _flushRestoreRevocations()
+        .whenComplete(() => _pendingRestoreRevocations = null);
+  }
+
+  Future<void> _flushRestoreRevocations() async {
+    try {
+      if (Uri.tryParse(_dio.options.baseUrl)?.scheme != 'https') return;
+      for (final proof in await _androidRestore.pendingRevocations()) {
+        await _dio.post<void>('$_restorePath/revocation', options: _restoreOptions(),
+          data: {'revocation': proof},
+        );
+        await _androidRestore.confirmRevocation(proof);
+      }
+    } catch (_) {
+      // The revocation remains queued locally for the next connected launch.
+    }
+  }
+
+  Future<AuthUser?> restoreAndroidSession(bool Function() stillGuest) async {
+    final epoch = _store.sessionEpoch;
+    bool current() => _store.sessionEpoch == epoch && stillGuest();
+    String? issuedToken;
+    var accepted = false;
+    try {
+      if (Uri.tryParse(_dio.options.baseUrl)?.scheme != 'https' ||
+          !await _androidRestore.canRestore() || !current() ||
+          await _store.readToken() != null || !current()) {
+        return null;
+      }
+      final start = await _dio.post<Map<String, dynamic>>(
+        '$_restorePath/verification/options', options: _restoreOptions(),
+      );
+      final data = start.data?['data'];
+      if (!current() || data is! Map<String, dynamic> ||
+          data['options'] is! String || data['challenge_id'] is! String) {
+        return null;
+      }
+      final response = await _androidRestore.retrieve(data['options'] as String);
+      if (response == null || !current()) return null;
+      final verified = await _dio.post<Map<String, dynamic>>(
+        '$_restorePath/verification',
+        options: _restoreOptions(),
+        data: {'challenge_id': data['challenge_id'], 'credential': response},
+      );
+      final body = verified.data?['data'];
+      if (body is Map<String, dynamic> && body['token'] is String) {
+        issuedToken = body['token'] as String;
+      }
+      if (!current() || await _store.readToken() != null || !current()) {
+        return null;
+      }
+      final result = await _acceptLoginResponse(verified.data, epoch);
+      if (!current()) return null;
+      accepted = true;
+      return result.user;
+    } on DioException catch (error) {
+      if (current() && error.requestOptions.path == '$_restorePath/verification' &&
+          error.response?.statusCode == 422) {
+        unawaited(_androidRestore.clear());
+      }
+      return null;
+    } on StateError {
+      return null;
+    } finally {
+      if (!accepted && issuedToken != null) {
+        unawaited(_discardRestoredSession(issuedToken));
+      }
+    }
+  }
+
+  Future<void> _discardRestoredSession(String token) async {
+    try {
+      await _store.deleteTokenIfMatches(token);
+    } catch (_) {}
+    try {
+      await _dio.post<void>('/auth/logout', options: _restoreOptions(token));
+    } catch (_) {
+      // A losing restore must never replace the manually authenticated session.
+    }
+  }
+
+  Future<void> enrollAndroidRestore(bool Function() stillSignedIn) async {
+    final epoch = _store.sessionEpoch;
+    bool current() => _store.sessionEpoch == epoch && stillSignedIn();
+    if (Uri.tryParse(_dio.options.baseUrl)?.scheme != 'https' ||
+        !await _androidRestore.canEnroll() || !current()) {
+      return;
+    }
+    final token = await _store.readToken();
+    if (token == null || !current()) return;
+    final options = _restoreOptions(token);
+    final start = await _dio.post<Map<String, dynamic>>(
+      '$_restorePath/enrollment/options', options: options,
+    );
+    final data = start.data?['data'];
+    if (!current() || data is! Map<String, dynamic> || data['eligible'] != true) {
+      return;
+    }
+    Object? revocation = data['revocation'];
+    if (data['registered'] != true) {
+      if (data['options'] is! String || data['challenge_id'] is! String) return;
+      final response = await _androidRestore.create(data['options'] as String);
+      if (response == null || !current()) return;
+      final accepted = await _dio.post<Map<String, dynamic>>('$_restorePath/enrollment', options: options,
+        data: {'challenge_id': data['challenge_id'], 'credential': response},
+      );
+      final enrollment = accepted.data?['data'];
+      if (enrollment is Map<String, dynamic>) revocation = enrollment['revocation'];
+    }
+    if (revocation is! String) return;
+    if (!current() || !await _androidRestore.markSynced(revocation)) {
+      await _androidRestore.queueRevocation(revocation);
+    }
+    unawaited(flushAndroidRestoreRevocations());
   }
 
   Future<WhatsAppAuthPending> startWhatsApp({required String phone, String? name}) async {
@@ -171,6 +309,7 @@ class AuthRepository {
 
   Future<void> logout() async {
     final epoch = _store.beginSessionChange();
+    final clearingRestore = _androidRestore.clear();
     final token = await _store.readToken();
     try {
       if (token != null && epoch == _store.sessionEpoch) {
@@ -178,6 +317,8 @@ class AuthRepository {
       }
     } finally {
       if (token != null) await _store.deleteTokenIfMatches(token);
+      await clearingRestore;
+      unawaited(flushAndroidRestoreRevocations());
     // Epoch fencing has already stopped late responses from refilling this
       // snapshot space. Retained outboxes remain sealed to their own actor.
       if (epoch == _store.sessionEpoch) {
@@ -277,6 +418,7 @@ class AuthRepository {
     );
     _requireSession(epoch);
     if (previous != null) await _store.deleteTokenIfMatches(previous);
+    if (_store.sessionEpoch == epoch) unawaited(_androidRestore.clear());
     _requireSession(epoch);
   }
 

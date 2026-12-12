@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/auth_user.dart';
+import 'android_restore_bridge.dart';
 import 'auth_repository.dart';
 import '../../messages/data/push_registration_repository.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
@@ -39,8 +40,41 @@ class AuthController extends AsyncNotifier<AuthUser?> {
       rethrow;
     }
     if (revision != _revision) return state.asData?.value;
-    if (user != null) _syncPushIfGranted();
+    if (user != null) {
+      _syncPushIfGranted();
+      if (AndroidRestoreBridge.enabledOnDevice && !_repository.restoredFromSnapshot) {
+        _enrollAndroidRestore(revision);
+      }
+    } else if (AndroidRestoreBridge.enabledOnDevice) {
+      Timer.run(() => unawaited(_tryAndroidRestore(revision)));
+    }
     return user;
+  }
+
+  Future<void> _tryAndroidRestore(int revision) async {
+    bool stillGuest() => revision == _revision && _logoutOperation == null &&
+        state.asData?.value == null && ref.read(whatsAppAuthPendingProvider) == null;
+    if (!stillGuest()) return;
+    try {
+      final user = await _repository.restoreAndroidSession(stillGuest);
+      if (user == null || !stillGuest()) return;
+      state = AsyncData(user);
+      _syncPushIfGranted();
+      _enrollAndroidRestore(revision);
+    } catch (_) {
+      // Device migration is optional and cannot block browsing or normal sign-in.
+    }
+  }
+
+  void _enrollAndroidRestore(int revision) {
+    if (!AndroidRestoreBridge.enabledOnDevice) return;
+    unawaited(() async {
+      try {
+        await _repository.enrollAndroidRestore(() => revision == _revision && _logoutOperation == null);
+      } catch (_) {
+        // Enrollment can be retried the next time the app starts with a valid session.
+      }
+    }());
   }
 
   void _syncPushIfGranted() {
@@ -80,6 +114,7 @@ class AuthController extends AsyncNotifier<AuthUser?> {
     _requireCurrent(revision);
     state = AsyncData(user);
     _syncPushIfGranted();
+    _enrollAndroidRestore(revision);
   }
 
   Future<AuthResult> verifyWhatsApp(String code) async {
@@ -91,6 +126,7 @@ class AuthController extends AsyncNotifier<AuthUser?> {
     ref.read(whatsAppAuthPendingProvider.notifier).state = null;
     state = AsyncData(result.user);
     _syncPushIfGranted();
+    _enrollAndroidRestore(revision);
     return result;
   }
 
@@ -110,6 +146,7 @@ class AuthController extends AsyncNotifier<AuthUser?> {
     _requireCurrent(revision);
     state = AsyncData(result.user);
     _syncPushIfGranted();
+    _enrollAndroidRestore(revision);
     return result;
   }
 
@@ -122,6 +159,7 @@ class AuthController extends AsyncNotifier<AuthUser?> {
     _requireCurrent(revision);
     state = AsyncData(result.user);
     _syncPushIfGranted();
+    _enrollAndroidRestore(revision);
     return result;
   }
 
@@ -166,6 +204,7 @@ class AuthController extends AsyncNotifier<AuthUser?> {
     final user = await _repository.verifyPhone(code);
     _requireCurrent(revision);
     state = AsyncData(user);
+    _enrollAndroidRestore(revision);
   }
 
   Future<void> completeProfile(String name) async {
@@ -212,6 +251,9 @@ class AuthController extends AsyncNotifier<AuthUser?> {
   }
 
   Future<void> refreshSavedSession() async {
+    if (AndroidRestoreBridge.enabledOnDevice) {
+      unawaited(_repository.flushAndroidRestoreRevocations());
+    }
     final previous = state.asData?.value;
     if (_logoutOperation != null || previous == null || !_repository.restoredFromSnapshot) return;
     final revision = _revision;
