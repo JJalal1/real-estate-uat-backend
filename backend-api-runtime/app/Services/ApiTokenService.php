@@ -13,23 +13,30 @@ class ApiTokenService
 {
     public const TOKEN_TTL_DAYS = 30;
 
-    public function issue(User $user, Request $request, string $name = 'android'): array
+    public function issue(User $user, Request $request, string $name = 'android', ?string $restoreFingerprint = null): array
     {
-        return DB::transaction(function () use ($user,$request,$name): array {
+        return DB::transaction(function () use ($user,$request,$name,$restoreFingerprint): array {
         $user=User::query()->whereKey($user->id)->lockForUpdate()->first();
         abort_if(!$user || in_array($user->account_status,[User::STATUS_SUSPENDED,User::STATUS_BANNED,User::STATUS_DELETED],true),403,'هذا الحساب غير متاح.');
         if ($user->supportAccountRestriction() && !$user->paymentOnlyRestriction()) $this->requireUnrestrictedAccount($user);
+        if ($name === AndroidRestoreEligibility::TOKEN_NAME) {
+            abort_if($restoreFingerprint === null, 403);
+        }
         $plain = 're6_'.Str::random(80);
         $expiresAt = now()->addDays(self::TOKEN_TTL_DAYS);
 
-        $user->apiTokens()->create([
+        $attributes = [
             'name'=>$name,
             'token_hash'=>hash('sha256',$plain),
             'token_prefix'=>substr($plain,0,12),
             'expires_at'=>$expiresAt,
             'ip_address'=>substr((string)$request->ip(),0,45),
             'user_agent'=>substr((string)$request->userAgent(),0,500),
-        ]);
+        ];
+        if ($restoreFingerprint !== null) {
+            $attributes['restore_security_fingerprint'] = $restoreFingerprint;
+        }
+        $user->apiTokens()->create($attributes);
 
         return ['plain_text_token'=>$plain,'expires_at'=>$expiresAt->toIso8601String()];
         });
@@ -66,6 +73,15 @@ class ApiTokenService
             $token->delete();
             if ($required) throw new HttpException(401,'Authentication token is no longer valid.');
             return null;
+        }
+        if ($token->name === AndroidRestoreEligibility::TOKEN_NAME) {
+            $fingerprint = AndroidRestoreEligibility::fingerprint($user);
+            if (!config('android_restore.enabled') || $fingerprint === null
+                || !hash_equals((string) $token->restore_security_fingerprint, $fingerprint)) {
+                $token->delete();
+                if ($required) throw new HttpException(401, 'يلزم تسجيل الدخول مجددًا.');
+                return null;
+            }
         }
         if ($user->account_status === User::STATUS_SUSPENDED) {
             if ($required) throw new HttpException(403,'This account is suspended.');

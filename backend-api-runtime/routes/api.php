@@ -3,6 +3,7 @@ use App\Http\Controllers\Api\AccessControlController;
 use App\Http\Controllers\Api\AiAssistantController;
 use App\Http\Controllers\Api\AccountVerificationController;
 use App\Http\Controllers\Api\AdminWorkspaceController;
+use App\Http\Controllers\Api\AndroidRestoreController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BookingController;
 use App\Http\Controllers\Api\BrokerAccountVerificationController;
@@ -71,6 +72,16 @@ Route::prefix('auth')->group(function () {
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:12,1');
     Route::post('/password/forgot', [AuthController::class, 'forgotPassword'])->middleware('throttle:6,1');
     Route::post('/password/reset', [AuthController::class, 'resetPassword'])->middleware('throttle:8,1');
+
+    Route::prefix('android-restore')->controller(AndroidRestoreController::class)->group(function () {
+        Route::post('/verification/options', 'verificationOptions')->middleware('throttle:24,1,android-restore-options');
+        Route::post('/verification', 'verify')->middleware('throttle:12,1,android-restore-verification');
+        Route::post('/revocation', 'revoke')->middleware('throttle:12,1,android-restore-revocation');
+        Route::middleware(['auth.api', 'throttle:12,1,android-restore-enrollment'])->group(function () {
+            Route::post('/enrollment/options', 'enrollmentOptions');
+            Route::post('/enrollment', 'enroll');
+        });
+    });
 
     Route::middleware('auth.api')->group(function () {
         Route::get('/me', [AuthController::class, 'me'])->name('auth.me');

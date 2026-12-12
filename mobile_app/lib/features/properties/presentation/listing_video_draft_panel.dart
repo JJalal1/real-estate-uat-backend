@@ -181,13 +181,14 @@ class _ListingVideoDraftPanelState extends ConsumerState<ListingVideoDraftPanel>
       if (_valid && result != null) {
         await _store({...result, 'key': newListingDraftKey()});
       }
-    } catch (_) {
+    } on PlatformException catch (error) {
       if (_valid) {
-        setState(
-          () => _error =
-              'تعذّر فتح الفيديو أو نسخه. تحقق من مساحة الجهاز أو اختر ملفًا آخر.',
-        );
+        setState(() => _error = error.code == 'VIDEO_PERMISSION_DENIED'
+            ? 'لم يُتح التصوير. يمكنك اختيار فيديو من الجهاز.'
+            : 'تعذّر فتح الفيديو أو نسخه. تحقق من مساحة الجهاز أو اختر ملفًا آخر.');
       }
+    } on MissingPluginException {
+      if (_valid) setState(() => _error = 'تعذّر فتح منتقي الفيديو على هذا الجهاز.');
     } finally {
       _finish();
     }
@@ -202,6 +203,7 @@ class _ListingVideoDraftPanelState extends ConsumerState<ListingVideoDraftPanel>
             'actor': _actor,
             'start_ms': range.start.round(),
             'end_ms': range.end.round(),
+            'max_bytes': _maxBytes,
           });
       if (_valid && result != null) {
         await _store({...result, 'key': newListingDraftKey()});

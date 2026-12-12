@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <application
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/aqari_full_backup_rules"
+        android:dataExtractionRules="@xml/aqari_data_extraction_rules"
         android:label="@string/aqer_app_name"
         android:name="com.example.real_estate_mobile.AqerApplication"
         android:icon="@mipmap/ic_launcher">

@@ -52,12 +52,15 @@ class MainActivity : FlutterActivity() {
     private var pushBridge: PushBridge? = null
     private var listingPhotoLabeler: ListingPhotoLabeler? = null
     private var aqariVideo: AqariVideoBridge? = null
+    private var aqariRestore: AqariRestoreCredentials? = null
     private var previousSystemBarsBehavior: Int? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         aqariVideo?.dispose()
         aqariVideo = AqariVideoBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        aqariRestore?.dispose()
+        aqariRestore = AqariRestoreCredentials(this, flutterEngine.dartExecutor.binaryMessenger)
         flutterEngine.platformViewsController.registry.registerViewFactory("aqer/listing-video", AqariVideoViewFactory())
         ContactActions(this, flutterEngine.dartExecutor.binaryMessenger)
 
@@ -410,6 +413,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        aqariRestore?.dispose()
         aqariVideo?.dispose()
         offlineCrypto.shutdown()
         listingPhotoLabeler?.dispose()

@@ -45,7 +45,7 @@ class _PropertyVideoSectionState extends ConsumerState<PropertyVideoSection>
     ref.listenManual(
       authControllerProvider.select((state) => state.asData?.value?.id),
       (before, after) {
-        if (widget.authenticated && before != after) {
+        if ((widget.authenticated || widget.localPath != null) && before != after) {
           setState(() {
             _release();
             _posterRequest?.cancel();

@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.MediaController
+import android.widget.TextView
 import android.widget.VideoView
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
@@ -19,6 +20,7 @@ import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -27,6 +29,7 @@ class AqariVideoBridge(private val activity: Activity, messenger: BinaryMessenge
     private val work = Executors.newSingleThreadExecutor()
     private var waiting: MethodChannel.Result? = null
     private var encodeCancelled: AtomicBoolean? = null
+    private var encodingActor = 0L
     private var waitingActor = 0L
     private fun directory(actor: Long) = File(activity.noBackupFilesDir, "aqari-video/$actor")
 
@@ -34,6 +37,10 @@ class AqariVideoBridge(private val activity: Activity, messenger: BinaryMessenge
         channel.setMethodCallHandler { call, result ->
             val actor = call.argument<Number>("actor")?.toLong() ?: 0
             if (call.method != "cancelPrepare" && actor <= 0) {
+                result.error("VIDEO_ACCOUNT_REQUIRED", null, null)
+                return@setMethodCallHandler
+            }
+            if (actor in erasedActors && call.method in writableMethods) {
                 result.error("VIDEO_ACCOUNT_REQUIRED", null, null)
                 return@setMethodCallHandler
             }
@@ -48,29 +55,41 @@ class AqariVideoBridge(private val activity: Activity, messenger: BinaryMessenge
                     val source = ownFile(call.argument<String>("path"), root)
                     val start = call.argument<Int>("start_ms") ?: 0
                     val end = call.argument<Int>("end_ms") ?: 0
+                    val maxBytes = (call.argument<Number>("max_bytes")?.toLong() ?: DEFAULT_UPLOAD_LIMIT)
+                        .coerceIn(1L, IMPORT_LIMIT)
                     if (source == null || start < 0 || end <= start || end - start > 120000) {
                         result.error("VIDEO_INPUT", null, null)
                         return@setMethodCallHandler
                     }
                     val cancelled = AtomicBoolean(false)
                     encodeCancelled = cancelled
+                    encodingActor = actor
                     work.execute {
                         val output = File(root, "${UUID.randomUUID()}.mp4")
+                        val temporary = File(root, output.name + ".partial")
                         val response = runCatching {
-                            check(root.usableSpace >= 80L * 1024 * 1024)
-                            AqariVideoEncoder().encode(source, output, start.toLong() * 1000, end.toLong() * 1000,
+                            check(actor !in erasedActors && !cancelled.get())
+                            val occupied = usedSpace(root)
+                            check(occupied + maxBytes <= DIRECTORY_LIMIT && root.usableSpace >= 80L * MIB)
+                            AqariVideoEncoder().encode(source, temporary, start.toLong() * 1000, end.toLong() * 1000,
                                 cancelled) { progress ->
                                 activity.runOnUiThread {
                                     if (encodeCancelled === cancelled) channel.invokeMethod("progress", progress)
                                 }
                             }
-                            check(!cancelled.get())
+                            check(actor !in erasedActors && !cancelled.get())
+                            check(temporary.length() <= maxBytes && temporary.renameTo(output))
                             facts(output, "video/mp4")
                         }
                         if (response.isFailure) output.delete()
+                        temporary.delete()
                         activity.runOnUiThread {
-                            if (encodeCancelled === cancelled) encodeCancelled = null
-                            response.fold(result::success, { result.error("VIDEO_PREPARE_FAILED", null, null) })
+                            if (encodeCancelled === cancelled) {
+                                encodeCancelled = null
+                                encodingActor = 0
+                            }
+                            if (actor in erasedActors) result.success(null)
+                            else response.fold(result::success, { result.error("VIDEO_PREPARE_FAILED", null, null) })
                         }
                     }
                 }
@@ -82,9 +101,17 @@ class AqariVideoBridge(private val activity: Activity, messenger: BinaryMessenge
                         activity.runOnUiThread { result.success(null) }
                     }
                 }
-                "eraseVideoDrafts" -> work.execute {
-                    root.deleteRecursively()
-                    activity.runOnUiThread { result.success(null) }
+                "eraseVideoDrafts" -> {
+                    // Fence an OS picker callback or encoder completion that arrives after erasure.
+                    erasedActors.add(actor)
+                    if (encodingActor == actor) encodeCancelled?.set(true)
+                    work.execute {
+                        val deleted = root.deleteRecursively()
+                        activity.runOnUiThread {
+                            if (deleted) result.success(null)
+                            else result.error("VIDEO_LOCAL_ERASURE_FAILED", null, null)
+                        }
+                    }
                 }
                 else -> result.notImplemented()
             }
@@ -120,19 +147,27 @@ class AqariVideoBridge(private val activity: Activity, messenger: BinaryMessenge
     fun onActivityResult(code: Int, resultCode: Int, data: Intent?): Boolean {
         if (code != REQUEST) return false
         val result = waiting ?: return true
-        val root = directory(waitingActor)
+        val actor = waitingActor
+        val root = directory(actor)
         waiting = null
         waitingActor = 0
         val uri = data?.data
-        if (resultCode != Activity.RESULT_OK || uri == null) { result.success(null); return true }
+        if (resultCode != Activity.RESULT_OK || uri == null || actor in erasedActors) {
+            result.success(null)
+            return true
+        }
+        if (uri.scheme != "content") {
+            result.error("VIDEO_FILE_UNAVAILABLE", null, null)
+            return true
+        }
         work.execute {
             val file = File(root, "${UUID.randomUUID()}.clip")
             val outcome = runCatching {
-                check(root.isDirectory || root.mkdirs())
+                check(actor !in erasedActors && (root.isDirectory || root.mkdirs()))
                 val content = activity.contentResolver
                 val mime = content.getType(uri).takeIf { it in SUPPORTED } ?: "video/mp4"
-                root.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 9L * 86400000 }?.forEach { it.delete() }
-                check((root.listFiles()?.sumOf { it.length() } ?: 0L) < 300L * 1024 * 1024)
+                val budget = minOf(IMPORT_LIMIT, DIRECTORY_LIMIT - usedSpace(root, pruneExpired = true))
+                check(budget > 0)
                 val input = requireNotNull(content.openInputStream(uri))
                 var total = 0L
                 input.use { source ->
@@ -142,16 +177,19 @@ class AqariVideoBridge(private val activity: Activity, messenger: BinaryMessenge
                             val size = source.read(buffer)
                             if (size < 0) break
                             total += size
-                            check(total <= 200L * 1024 * 1024 && root.usableSpace >= 32L * 1024 * 1024)
+                            check(size > 0 && actor !in erasedActors && total <= budget
+                                && root.usableSpace >= 32L * MIB + size)
                             target.write(buffer, 0, size)
                         }
                     }
                 }
+                check(actor !in erasedActors)
                 facts(file, mime)
             }
             if (outcome.isFailure) file.delete()
             activity.runOnUiThread {
-                outcome.fold(result::success, { result.error("VIDEO_FILE_UNAVAILABLE", null, null) })
+                if (actor in erasedActors) result.success(null)
+                else outcome.fold(result::success, { result.error("VIDEO_FILE_UNAVAILABLE", null, null) })
             }
         }
         return true
@@ -163,6 +201,17 @@ class AqariVideoBridge(private val activity: Activity, messenger: BinaryMessenge
         encodeCancelled?.set(true)
         channel.setMethodCallHandler(null)
         work.shutdown()
+    }
+
+    private fun usedSpace(root: File, pruneExpired: Boolean = false): Long {
+        val files = root.listFiles().orEmpty()
+        val now = System.currentTimeMillis()
+        for (file in files) {
+            if (file.name.endsWith(".partial") || (pruneExpired && now - file.lastModified() > 9L * 86400000)) {
+                file.delete()
+            }
+        }
+        return files.sumOf { it.length() }
     }
 
     private fun facts(file: File, mime: String): Map<String, Any> {
@@ -180,6 +229,12 @@ class AqariVideoBridge(private val activity: Activity, messenger: BinaryMessenge
 
     private companion object {
         const val REQUEST = 7431
+        const val MIB = 1024L * 1024L
+        const val IMPORT_LIMIT = 200L * MIB
+        const val DIRECTORY_LIMIT = 300L * MIB
+        const val DEFAULT_UPLOAD_LIMIT = 50L * MIB
+        val writableMethods = setOf("pickVideo", "recordVideo", "prepareVideo")
+        val erasedActors = ConcurrentHashMap.newKeySet<Long>()
         val SUPPORTED = setOf("video/mp4", "video/quicktime", "video/webm")
     }
 }
@@ -204,6 +259,8 @@ class AqariVideoViewFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE)
             val video = VideoView(context)
             val controls = MediaController(context)
             val audioButton = ImageButton(context)
+            val failure = TextView(context)
+            private var disposed = false
             var player: MediaPlayer? = null
             var muted = false
             init {
@@ -218,8 +275,19 @@ class AqariVideoViewFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE)
                     muted = !muted
                     applyAudio()
                 }
+                failure.text = "تعذر تشغيل الفيديو. أغلق المعاينة وأعد المحاولة."
+                failure.gravity = Gravity.CENTER
+                failure.setBackgroundColor(android.graphics.Color.BLACK)
+                failure.setTextColor(android.graphics.Color.WHITE)
+                failure.visibility = View.GONE
+                frame.addView(failure, FrameLayout.LayoutParams(-1, -1))
                 video.setMediaController(controls)
+                video.setOnErrorListener { _, _, _ ->
+                    showFailure()
+                    true
+                }
                 video.setOnPreparedListener { prepared ->
+                    if (disposed) return@setOnPreparedListener
                     player = prepared
                     audioButton.isEnabled = true
                     applyAudio()
@@ -228,8 +296,19 @@ class AqariVideoViewFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE)
                 when {
                     local != null && local.parentFile == localRoot && local.isFile -> video.setVideoPath(local.path)
                     urlValid && (bearer == null || headers != null) -> video.setVideoURI(uri, headers)
+                    else -> showFailure()
                 }
             }
+
+            private fun showFailure() {
+                if (disposed) return
+                controls.hide()
+                audioButton.isEnabled = false
+                player = null
+                video.stopPlayback()
+                failure.visibility = View.VISIBLE
+            }
+
             private fun applyAudio() {
                 val volume = if (muted) 0f else 1f
                 player?.setVolume(volume, volume)
@@ -239,7 +318,9 @@ class AqariVideoViewFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE)
             }
             override fun getView(): View = frame
             override fun dispose() {
+                disposed = true
                 controls.hide()
+                video.setOnErrorListener(null)
                 video.setOnPreparedListener(null)
                 audioButton.setOnClickListener(null)
                 player = null
