@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AdvertiserRating;
 use App\Models\ConversationReport;
 use App\Models\ListingComment;
+use App\Models\ListingVideo;
 use App\Models\MessageThread;
 use App\Models\Property;
 use App\Models\PropertyImage;
@@ -104,12 +105,12 @@ class SupportReportGroups
                         ->whereNotNull('metadata->property_id'))));
         $page = $group->reports()
             ->when($type === 'feedback', fn ($query) => $query->where($feedback))
-            ->when($type === 'listing', fn ($query) => $query->whereIn('target_type', ['listing', 'listing_image']))
+            ->when($type === 'listing', fn ($query) => $query->whereIn('target_type', ['listing', 'listing_image', 'listing_video']))
             ->when($type !== null && !in_array($type, ['feedback', 'listing'], true), fn ($query) => $query->where('target_type', $type))
             ->orderBy('target_type')
             ->orderByRaw("CASE WHEN target_type = 'listing' THEN target_id ELSE context_property_id END")
             ->orderBy('id')->paginate(30, [
-                'id', 'target_type', 'target_id', 'context_property_id', 'requester_user_id',
+                'id', 'target_type', 'target_id', 'context_property_id', 'listing_video_id', 'requester_user_id',
                 'requester_name_snapshot', 'reason_code', 'description', 'created_at',
                 'report_contacted_at', 'assigned_to_user_id',
             ]);
@@ -146,7 +147,7 @@ class SupportReportGroups
             'distinct_reporters' => $group->reports()->whereNotNull('requester_user_id')->distinct()->count('requester_user_id'),
             'total_reports' => $type === null ? $page->total() : $group->reports()->count(),
             'report_counts' => [
-                'listing' => $group->reports()->whereIn('target_type', ['listing', 'listing_image'])->count(),
+                'listing' => $group->reports()->whereIn('target_type', ['listing', 'listing_image', 'listing_video'])->count(),
                 'listing_image' => $group->reports()->where('target_type', 'listing_image')->count(),
                 'feedback' => $group->reports()->where($feedback)->count(),
             ],
@@ -158,6 +159,7 @@ class SupportReportGroups
                 'contact' => $task->isActive(),
                 'listing' => $this->canModerate($actor, 'listing') && !$this->protected($actor, $target),
                 'image' => $this->canModerate($actor, 'image') && !$this->protected($actor, $target),
+                'video' => $this->canModerate($actor, 'video') && !$this->protected($actor, $target),
                 'content' => $canModerateContent,
                 'account' => $this->canModerate($actor, 'account') && !$this->protected($actor, $target),
                 'conversation' => $actor->hasPermission('conversations.review_private'),
@@ -168,6 +170,7 @@ class SupportReportGroups
                 return [
                     'id' => $case->id, 'type' => $case->target_type,
                     'image_id' => $case->target_type === 'listing_image' ? $case->target_id : null,
+                    'video_id' => $case->listing_video_id,
                     'content_status' => ($contributionStatuses[$case->target_type] ?? null)?->get($case->target_id),
                     'context_property_id' => $case->context_property_id ?? ($snapshot['property_id'] ?? null),
                     'reporter_id' => $case->requester_user_id, 'reporter_name' => $case->requester_name_snapshot,
@@ -189,6 +192,7 @@ class SupportReportGroups
             'actions' => $actions->map(fn (SupportModerationAction $action) => [
                 'id' => $action->id, 'scope' => $action->scope, 'property_id' => $action->property_id, 'reason' => $action->reason,
                 'image_id' => $action->property_image_id,
+                'video_id' => $action->listing_video_id,
                 'property_title' => $moderationHistory[$action->id]['property_title'] ?? $listings->get($action->property_id)?->title,
                 'created_at' => $action->created_at?->toIso8601String(),
                 'expires_at' => $action->expires_at?->toIso8601String(), 'lifted_at' => $action->lifted_at?->toIso8601String(),
@@ -254,6 +258,7 @@ class SupportReportGroups
             if (!in_array($action, ['resolve', 'dismiss'], true)) {
                 $scope = match (true) {
                     $action === 'hide_image' => 'image',
+                    $action === 'hide_video' => 'video',
                     str_ends_with($action, '_listing') => 'listing',
                     default => 'account',
                 };
@@ -264,11 +269,20 @@ class SupportReportGroups
                 }
                 $property = null;
                 $image = null;
+                $video = null;
                 if ($scope === 'image') {
                     $case = $group->reports()->where('target_type', 'listing_image')->findOrFail($decision['case_id']);
                     $property = Property::query()->where('user_id', $target->id)->lockForUpdate()->findOrFail($case->context_property_id);
                     $image = $property->images()->lockForUpdate()->findOrFail($case->target_id);
                     abort_unless(SupportReportEvidence::matchesReportedImage($case, $image), 409, 'تغيّرت الصورة المشار إليها في البلاغ.');
+                    $propertyTitle = $property->title;
+                } elseif ($scope === 'video') {
+                    $case = $group->reports()->where('target_type', 'listing_video')->findOrFail($decision['case_id']);
+                    $property = Property::query()->where('user_id', $target->id)->lockForUpdate()->findOrFail($case->context_property_id);
+                    $video = ListingVideo::query()->where('property_id', $property->id)
+                        ->where('actor_id', $target->id)->where('active', true)->lockForUpdate()->findOrFail($case->listing_video_id);
+                    $evidence = SupportReportEvidence::reviewSnapshot($case)['video'] ?? [];
+                    abort_unless($video->attempt === ($evidence['attempt'] ?? null), 409, 'تغيّر الفيديو المشار إليه في البلاغ.');
                     $propertyTitle = $property->title;
                 } elseif ($scope === 'listing') {
                     $property = Property::query()->where('user_id', $target->id)->lockForUpdate()->findOrFail($decision['property_id'] ?? null);
@@ -280,6 +294,7 @@ class SupportReportGroups
                 $moderation = SupportModerationAction::query()->create([
                     'task_id' => $task->id, 'actor_user_id' => $actor->id, 'user_id' => $target->id,
                     'scope' => $scope, 'property_id' => $property?->id, 'property_image_id' => $image?->id, 'reason' => $reason,
+                    'listing_video_id' => $video?->id,
                     'expires_at' => $expiry,
                 ]);
                 $title = match ($action) {
@@ -288,6 +303,7 @@ class SupportReportGroups
                     'ban_account' => 'حُظر حسابك وأُخفيت إعلاناتك',
                     'suspend_account' => 'تم إيقاف حسابك مؤقتًا',
                     'hide_image' => 'أُخفيت صورة من إعلانك',
+                    'hide_video' => 'أُخفي فيديو إعلانك',
                 };
                 $this->notify($target, $moderation, $title);
             }
@@ -343,7 +359,7 @@ class SupportReportGroups
         ]);
 
         return $hours !== false && !$action->lifted_at
-            && in_array($action->scope, ['image', 'listing', 'account'], true)
+            && in_array($action->scope, ['image', 'video', 'listing', 'account'], true)
             && SupportTask::query()->whereKey($action->task_id)->where('source_type', 'report')->exists()
             && $action->created_at?->copy()->addHours($hours)->isFuture() === true;
     }
@@ -417,7 +433,7 @@ class SupportReportGroups
 
     private function canModerate(User $actor, string $scope): bool
     {
-        return $actor->hasPermission(in_array($scope, ['listing', 'image'], true) ? 'listings.moderate' : 'support.moderate_reported_accounts');
+        return $actor->hasPermission(in_array($scope, ['listing', 'image', 'video'], true) ? 'listings.moderate' : 'support.moderate_reported_accounts');
     }
 
     private function protected(User $actor, User $target): bool

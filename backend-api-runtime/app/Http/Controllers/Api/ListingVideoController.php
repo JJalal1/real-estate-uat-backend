@@ -3,13 +3,20 @@
 namespace App\Http\Controllers\Api;
 
 use App\Models\ListingVideo;
+use App\Models\ApiToken;
 use App\Models\Property;
+use App\Models\SupportCase;
+use App\Models\SupportTask;
+use App\Models\User;
 use App\Services\ApiTokenService;
 use App\Services\CloudAssetStorageService;
 use App\Services\ListingEditorDraftService;
 use App\Services\ListingVideoIntake;
+use App\Services\SupportReportEvidence;
+use App\Services\SupportReportGroups;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
@@ -60,18 +67,92 @@ final class ListingVideoController
 
     public function media(Request $request, ListingVideo $video, string $asset, ApiTokenService $tokens, CloudAssetStorageService $storage): Response
     {
+        $viewer = config('app.marketplace_catalog_only') ? null
+            : ($tokens->authenticate($request, false) ?? $this->previewViewer($request, $video, 'listing'));
+        $this->authorizeMedia($request, $video, $viewer);
+        return $this->serve($request, $video, $asset, $storage);
+    }
+
+    public function previewGrant(Request $request, ListingVideo $video): JsonResponse
+    {
+        $this->authorizeMedia($request, $video, $request->user());
+        return $this->grant($request, $video, 'listing');
+    }
+
+    public function evidenceGrant(Request $request, SupportTask $task, SupportCase $case): JsonResponse
+    {
+        $video = $this->evidenceVideo($task, $case, $request->user());
+
+        return $this->grant($request, $video, "evidence:$task->id:$case->id");
+    }
+
+    private function grant(Request $request, ListingVideo $video, string $scope): JsonResponse
+    {
+        $tokenId = (int) $request->attributes->get('stage6_api_token_id');
+        abort_unless($tokenId > 0, 401);
+        $expires = now()->addMinutes(5)->timestamp;
+        return $this->privateData(['cookie'=>Crypt::encryptString(json_encode([
+            'video'=>$video->id, 'scope'=>$scope, 'token'=>$tokenId, 'expires'=>$expires,
+        ], JSON_THROW_ON_ERROR)), 'expires'=>$expires]);
+    }
+
+    private function previewViewer(Request $request, ListingVideo $video, string $scope): ?User
+    {
+        $cookie = $request->cookie('aqari_video_preview');
+        if (!is_string($cookie) || strlen($cookie) > 1024) return null;
+        try {
+            $grant = json_decode(Crypt::decryptString($cookie), true, 8, JSON_THROW_ON_ERROR);
+        } catch (Throwable) {
+            return null;
+        }
+        if (($grant['video'] ?? null) !== $video->id || ($grant['scope'] ?? null) !== $scope
+            || ($grant['expires'] ?? 0) < now()->timestamp) return null;
+        $user = ApiToken::query()->whereKey($grant['token'] ?? 0)->where('expires_at', '>', now())->first()?->user;
+        return $user?->isActive() ? $user : null;
+    }
+
+    private function authorizeMedia(Request $request, ListingVideo $video, ?User $viewer): void
+    {
         abort_unless($video->active && $video->state === 'ready', 404);
         $listing = $video->property_id ? Property::find($video->property_id) : null;
         abort_if($video->property_id && (!$listing || $video->actor_id !== (int) $listing->user_id), 404);
-        $viewer = config('app.marketplace_catalog_only') ? null : $tokens->authenticate($request, false);
         $owner = $viewer && (int) $viewer->id === $video->actor_id && $viewer->canManageExistingListings();
-        $public = config('listing_video.playback') && $video->review === 'approved' && $listing?->isPubliclyVisible();
+        $public = $video->publiclyPlayable($listing);
         if (!$owner && !$public) {
             abort_unless($viewer?->hasPermission('listings.moderate') && $listing
                 && in_array($listing->review_status, ['submitted', 'under_review'], true), 404);
             app(ListingReviewController::class)->assertReviewerCanView($request, $listing, $viewer);
         }
 
+    }
+
+    public function evidence(Request $request, SupportTask $task, SupportCase $case, string $asset, ApiTokenService $tokens, CloudAssetStorageService $storage): Response
+    {
+        abort_if(config('app.marketplace_catalog_only') || !$case->listing_video_id, 404);
+        $video = ListingVideo::findOrFail($case->listing_video_id);
+        $viewer = $tokens->authenticate($request, false)
+            ?? $this->previewViewer($request, $video, "evidence:$task->id:$case->id");
+        $video = $this->evidenceVideo($task, $case, $viewer);
+
+        return $this->serve($request, $video, $asset, $storage);
+    }
+
+    private function evidenceVideo(SupportTask $task, SupportCase $case, ?User $viewer): ListingVideo
+    {
+        abort_unless($viewer?->isActive(), 404);
+        app(SupportReportGroups::class)->assertEvidenceAccess($viewer, $case, $task);
+        abort_unless($case->target_type === 'listing_video' && $case->listing_video_id, 404);
+        $video = ListingVideo::findOrFail($case->listing_video_id);
+        $snapshot = SupportReportEvidence::reviewSnapshot($case)['video'] ?? [];
+        abort_unless(!$video->cleaned_at && $video->state === 'ready'
+            && $video->id === ($snapshot['id'] ?? null) && $video->attempt === ($snapshot['attempt'] ?? null)
+            && $video->property_id === (int) $case->context_property_id, 404);
+
+        return $video;
+    }
+
+    private function serve(Request $request, ListingVideo $video, string $asset, CloudAssetStorageService $storage): Response
+    {
         try {
             if ($asset === 'poster') return $storage->responsePrivateVideoPoster($video->derivativePath('poster.jpg'));
             $size = (int) ($video->renditions[$asset]['bytes'] ?? 0);

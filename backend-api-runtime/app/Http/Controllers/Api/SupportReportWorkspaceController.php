@@ -44,12 +44,20 @@ class SupportReportWorkspaceController extends Controller
                 ->filter(fn (PropertyImage $image) => SupportReportEvidence::matchesReportedImage($case, $image))
             : $listing->images()->get(['id', 'cdn_url']);
 
+        $videoData = null;
+        if ($case->target_type === 'listing_video' && $case->listing_video_id) {
+            $video = \App\Models\ListingVideo::find($case->listing_video_id);
+            if ($video && !$video->cleaned_at && $video->state === 'ready') {
+                $videoData = $video->playbackData(url("/api/admin/workspace/tasks/$task->id/reports/$case->id/listing/video"));
+            }
+        }
         return response()->json(['data' => [
             'id' => $listing->id, 'title' => $listing->title, 'description' => $listing->description,
             'price' => $listing->price, 'currency' => $listing->currency, 'address' => $listing->address,
             'purpose' => $listing->purpose, 'status' => $listing->status,
             'historical_listing' => $case->target_type === 'listing' ? (SupportReportEvidence::reviewSnapshot($case)['listing'] ?? null) : null,
             'visible' => $listing->isPubliclyVisible(),
+            ...($case->target_type === 'listing_video' ? ['video'=>$videoData] : []),
             'images' => $photos->map(fn (PropertyImage $image) => [
                 'id' => $image->id, 'legacy_url' => $image->cdn_url,
             ])->values(),
@@ -72,11 +80,11 @@ class SupportReportWorkspaceController extends Controller
     public function decide(Request $request, SupportTask $task): JsonResponse
     {
         $input = $request->validate([
-            'action' => ['required', Rule::in(['resolve', 'dismiss', 'ban_listing', 'suspend_listing', 'ban_account', 'suspend_account', 'hide_image', 'lift'])],
+            'action' => ['required', Rule::in(['resolve', 'dismiss', 'ban_listing', 'suspend_listing', 'ban_account', 'suspend_account', 'hide_image', 'hide_video', 'lift'])],
             'reason' => ['required', 'string', 'min:3', 'max:2000'],
             'client_key' => ['required', 'uuid'],
             'property_id' => ['required_if:action,ban_listing,suspend_listing', 'integer', 'min:1'],
-            'case_id' => ['required_if:action,hide_image', 'integer', 'min:1'],
+            'case_id' => ['required_if:action,hide_image,hide_video', 'integer', 'min:1'],
             'expires_at' => ['required_if:action,suspend_listing,suspend_account', 'date'],
             'moderation_id' => ['required_if:action,lift', 'integer', 'min:1'],
         ]);

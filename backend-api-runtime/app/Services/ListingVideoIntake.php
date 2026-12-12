@@ -172,7 +172,7 @@ final class ListingVideoIntake
     public function assertReadyToSubmit(Property $property): void
     {
         $attached = $this->forProperty($property->id, true);
-        if ($attached && ($attached->state !== 'ready' || $attached->actor_id !== (int) $property->user_id)) {
+        if ($attached && ($attached->state !== 'ready' || $attached->review === 'rejected' || $attached->actor_id !== (int) $property->user_id)) {
             throw new ConflictHttpException('أكمل تجهيز الفيديو أو أزله قبل الإرسال.');
         }
         $pending = ListingVideo::query()->where('active', true)->whereNull('property_id')
@@ -226,6 +226,10 @@ final class ListingVideoIntake
             }
             if ($this->retention->held('R05', $row->actor_id) || $this->retention->held('R07', $row->actor_id)
                 || $this->retention->held('R04', $row->actor_id)) return;
+            $reports = \App\Models\SupportCase::query()->where('listing_video_id', $row->id);
+            if ((clone $reports)->whereNull('resolved_at')->exists()) return;
+            $lastReport = $reports->latest('resolved_at')->first();
+            if ($lastReport && $this->retention->disposition('R07', $row->actor_id, $lastReport->resolved_at)['status'] !== 'eligible_for_review') return;
             if (User::query()->whereKey($row->actor_id)->where('account_status', User::STATUS_DELETED)->exists()
                 && $this->retention->disposition($row->property_id ? 'R05' : 'R04', $row->actor_id, $row->retired_at)['status'] !== 'eligible_for_review') return;
 

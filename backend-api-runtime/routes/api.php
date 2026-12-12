@@ -104,6 +104,9 @@ Route::get('/properties/{property}', [PropertyController::class, 'show'])->where
 Route::get('/property-media/{image}', [PropertyController::class, 'media']);
 Route::get('/listing-videos/{video}/{asset}', [ListingVideoController::class, 'media'])
     ->whereUuid('video')->whereIn('asset', ['poster', 'economy', 'standard'])->middleware('throttle:240,1,listing-video');
+Route::get('/admin/workspace/tasks/{task}/reports/{case}/listing/video/{asset}', [ListingVideoController::class, 'evidence'])
+    ->whereNumber('task')->whereNumber('case')->whereIn('asset', ['poster', 'economy', 'standard'])
+    ->middleware('throttle:240,1,listing-video-evidence');
 Route::get('/advertisers/{advertiser}/ratings/summary', [CommunityController::class, 'ratingSummary']);
 Route::get('/regions/cells', [RegionsController::class, 'publicCells']);
 Route::get('/regions/resolve', [RegionsController::class, 'resolvePoint']);
@@ -130,6 +133,8 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
 
     Route::post('/brokers/{broker}/conversation', [\App\Http\Controllers\Api\MessagingController::class,'startForBroker'])->middleware('throttle:12,1')->middleware('ugc.accepted');
     Route::get('/listing-editor-drafts', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'index']);
+    Route::post('/listing-videos/{video}/preview-grant', [ListingVideoController::class, 'previewGrant'])
+        ->whereUuid('video')->middleware('throttle:30,1,listing-video-grant');
     Route::post('/listing-editor-drafts/restart', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'restart'])->middleware('throttle:60,1');
     Route::get('/listing-editor-drafts/{key}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'show']);
     Route::put('/listing-editor-drafts/{key}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'save'])->middleware('throttle:120,1')->middleware('ugc.accepted');

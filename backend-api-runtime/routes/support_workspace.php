@@ -41,6 +41,8 @@ Route::get('/tasks/{taskId}', [SupportWorkspaceController::class, 'show'])->wher
 Route::get('/tasks/{task}/reports', [SupportReportWorkspaceController::class, 'show']);
 Route::get('/tasks/{task}/reports/{case}/listing', [SupportReportWorkspaceController::class, 'listing']);
 Route::get('/tasks/{task}/reports/{case}/listing/photos/{image}', [SupportReportWorkspaceController::class, 'listingPhoto']);
+Route::post('/tasks/{task}/reports/{case}/listing/video/preview-grant', [\App\Http\Controllers\Api\ListingVideoController::class, 'evidenceGrant'])
+    ->middleware('throttle:30,1,listing-video-grant');
 Route::post('/tasks/{task}/reports/{case}/contact', [SupportReportWorkspaceController::class, 'contact'])->middleware('throttle:30,1,report-contact');
 Route::post('/tasks/{task}/report-decision', [SupportReportWorkspaceController::class, 'decide']);
 Route::post('/tasks/{task}/claim', [SupportWorkspaceController::class, 'claim']);

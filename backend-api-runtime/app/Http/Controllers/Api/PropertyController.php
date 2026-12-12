@@ -643,7 +643,12 @@ class PropertyController extends Controller
 
     public function listingAccess(Request $request): JsonResponse
     {
-        return response()->json(['data' => app(\App\Services\ListingAccessService::class)->metadata($request->user())]);
+        $data = app(\App\Services\ListingAccessService::class)->metadata($request->user());
+        if (\App\Services\ListingVideoIntake::enabled()) {
+            $data['video_limits'] = ['max_bytes'=>(int) config('listing_video.max_bytes'),
+                'max_seconds'=>(int) config('listing_video.max_seconds'), 'types'=>\App\Services\ListingVideoIntake::MIMES];
+        }
+        return response()->json(['data'=>$data]);
     }
 
     public function store(Request $request): JsonResponse
@@ -1545,7 +1550,7 @@ class PropertyController extends Controller
         if (config('listing_video.playback')) {
             $video = app(\App\Services\ListingVideoIntake::class)->forProperty($property->id);
             if ($video && $video->state === 'ready' && $video->actor_id === (int) $property->user_id
-                && ($isOwner || $video->review === 'approved' && $property->isPubliclyVisible())) {
+                && ($isOwner || $video->publiclyPlayable($property))) {
                 $data['video'] = $video->playbackData();
             }
         }

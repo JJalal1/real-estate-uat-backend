@@ -102,6 +102,53 @@ class UnifiedSupportReportsApiTest extends TestCase
         $this->get($publicPhoto)->assertOk();
     }
 
+    public function test_video_report_scopes_evidence_and_a_revocable_native_grant_to_the_assigned_reviewer(): void
+    {
+        config(['listing_video.playback'=>true, 'ugc_policy.appeal_window_hours'=>1, 'ugc_policy.immediate_review_reasons'=>['child_safety']]);
+        [$owner, $ownerHeaders] = $this->account();
+        [, $reporter] = $this->account();
+        [$reviewer, $staff] = $this->account('support_agent');
+        [, $otherStaff] = $this->account('support_agent');
+        $listing = $this->listing($owner);
+        $draft = \App\Models\ListingEditorDraft::create([
+            'user_id'=>$owner->id, 'client_key'=>(string) Str::uuid(), 'property_id'=>$listing->id,
+            'revision'=>1, 'payload'=>[], 'images'=>[],
+        ]);
+        $video = \App\Models\ListingVideo::create([
+            'draft_id'=>$draft->id, 'actor_id'=>$owner->id, 'property_id'=>$listing->id,
+            'file_key'=>(string) Str::uuid(), 'bytes'=>4096, 'declared_duration_ms'=>2000,
+            'duration_ms'=>2000, 'sha256'=>str_repeat('a', 64), 'mime'=>'video/mp4',
+            'state'=>'ready', 'review'=>'approved', 'attempt'=>1, 'expires_at'=>now()->addDay(),
+            'renditions'=>['economy'=>['bytes'=>128]],
+        ]);
+        $public = "/api/listing-videos/$video->id/economy";
+        $this->call('HEAD', $public)->assertOk()->assertHeader('Accept-Ranges', 'bytes');
+        $this->getJson("/api/properties/$listing->id")->assertJsonPath('data.video.id', $video->id);
+        $body = array_replace($this->reportBody('listing_video', $listing->id), ['video_id'=>$video->id, 'reason'=>'child_safety']);
+        $this->postJson('/api/reports', array_replace($body, ['video_id'=>(string) Str::uuid()]), $reporter)->assertNotFound();
+        $this->postJson('/api/reports', $body, $reporter)->assertCreated();
+        $case = SupportCase::query()->where('target_type', 'listing_video')->sole();
+        $task = SupportTask::query()->where('source_type', 'report')->sole();
+        $base = "/api/admin/workspace/tasks/$task->id";
+        $evidence = "$base/reports/$case->id/listing/video";
+        $this->get("$evidence/economy")->assertNotFound();
+        $this->postJson("$base/claim", [], $staff)->assertOk();
+        $this->getJson("$base/reports?type=listing", $staff)->assertOk()
+            ->assertJsonPath('data.reports.0.video_id', $video->id);
+        $this->postJson("$evidence/preview-grant", [], $otherStaff)->assertConflict();
+        $grant = $this->postJson("$evidence/preview-grant", [], $staff)->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')->json('data.cookie');
+        $native = ['aqari_video_preview'=>$grant];
+        $this->postJson("$base/report-decision", $this->decision('hide_video', ['case_id'=>$case->id]), $staff)->assertOk();
+        $this->call('HEAD', $public, [], $native)->assertNotFound();
+        $this->getJson("/api/properties/$listing->id")->assertJsonMissingPath('data.video');
+        $this->call('HEAD', "$evidence/economy", [], $native)->assertOk();
+        $action = SupportModerationAction::query()->where('scope', 'video')->sole();
+        $this->postJson("/api/support/moderation/$action->id/appeal", ['body'=>'طلب مراجعة الفيديو الاصطناعي المحجوب.'], $ownerHeaders)->assertOk();
+        \App\Models\ApiToken::query()->where('user_id', $reviewer->id)->delete();
+        $this->call('HEAD', "$evidence/economy", [], $native)->assertNotFound();
+    }
+
     public function test_reporters_count_once_across_targets_and_contacts_only_appear_after_a_real_message(): void
     {
         Storage::fake('local');

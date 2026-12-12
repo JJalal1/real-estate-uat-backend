@@ -44,9 +44,17 @@ class ListingVideo extends Model
         ];
     }
 
-    public function playbackData(): array
+    public function publiclyPlayable(?Property $listing): bool
     {
-        $base = url("/api/listing-videos/$this->id");
+        return config('listing_video.playback') && $this->active && $this->state === 'ready'
+            && $this->review === 'approved' && $listing?->isPubliclyVisible()
+            && $this->property_id === (int) $listing->id && $this->actor_id === (int) $listing->user_id
+            && !SupportModerationAction::query()->where('listing_video_id', $this->id)->effective()->exists();
+    }
+
+    public function playbackData(?string $base = null): array
+    {
+        $base ??= url("/api/listing-videos/$this->id");
 
         return [
             'id'=>$this->id, 'duration_ms'=>(int) $this->duration_ms,
