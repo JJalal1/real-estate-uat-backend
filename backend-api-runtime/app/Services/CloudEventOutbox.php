@@ -11,6 +11,7 @@ use Illuminate\Support\Str;
 class CloudEventOutbox
 {
     private const IN_FLIGHT_SECONDS = 210;
+    public const VIDEO_LEASE_SECONDS = 780;
 
     public function __construct(private readonly CloudTaskTransport $transport) {}
 
@@ -98,17 +99,17 @@ class CloudEventOutbox
     /** Returns true for terminal/obsolete deliveries, false when Cloud Tasks should retry. */
     public function run(string $id, int $delivery, Closure $handler): bool
     {
-        $maxAttempts = (int) config('cloud_events.max_attempts');
-        $claim=DB::transaction(function () use ($id,$delivery,$maxAttempts) {
+        $claim=DB::transaction(function () use ($id,$delivery) {
             $row=CloudTaskEvent::query()->lockForUpdate()->find($id);
             if (!$row || $row->delivery !== $delivery || in_array($row->state,['done','failed'],true)) return true;
             if ($row->due_at->isFuture() || $row->lease_until?->isFuture()) return false;
-            if ($row->attempts >= $maxAttempts) {
+            if ($row->attempts >= $this->maxAttempts($row)) {
                 $row->update(['state'=>'failed','last_failure'=>'attempts_exhausted','finished_at'=>now(),'lease_until'=>null,'run_token'=>null]);
                 return true;
             }
             $row->update(['state'=>'running','attempts'=>$row->attempts+1,
-                'lease_until'=>now()->addSeconds(self::IN_FLIGHT_SECONDS),'run_token'=>(string) Str::uuid()]);
+                'lease_until'=>now()->addSeconds($row->isVideo() ? self::VIDEO_LEASE_SECONDS : self::IN_FLIGHT_SECONDS),
+                'run_token'=>(string) Str::uuid()]);
             return $row;
         });
         if (is_bool($claim)) return $claim;
@@ -122,7 +123,7 @@ class CloudEventOutbox
         } catch (\Throwable) {
             $complete=false;
         }
-        $finished=$complete || $claim->attempts >= $maxAttempts;
+        $finished=$complete || $claim->attempts >= $this->maxAttempts($claim);
         CloudTaskEvent::query()->whereKey($id)->where('run_token',$claim->run_token)->update([
             'state'=>$complete ? 'done' : ($finished ? 'failed' : 'pending'),
             'lease_until'=>null,'run_token'=>null,'finished_at'=>$finished ? now() : null,
@@ -130,6 +131,11 @@ class CloudEventOutbox
             ...($delay && !$finished ? ['due_at'=>$delay,'dispatch_after'=>$delay->copy()->addMinutes(45)] : []),
         ]);
         return $finished;
+    }
+
+    private function maxAttempts(CloudTaskEvent $event): int
+    {
+        return $event->kind === 'video.process' ? 3 : (int) config('cloud_events.max_attempts');
     }
 
     public function retry(string $id): bool

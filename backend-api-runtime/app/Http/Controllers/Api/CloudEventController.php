@@ -8,6 +8,8 @@ use App\Services\BrokerAvailabilityService;
 use App\Services\CloudEventOutbox;
 use App\Services\CloudTaskTransport;
 use App\Services\ListingMediaIntake;
+use App\Services\ListingVideoIntake;
+use App\Services\ListingVideoWorker;
 use App\Services\PropertySemanticIndex;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -16,10 +18,15 @@ class CloudEventController
 {
     public function receive(Request $request, CloudTaskTransport $transport, CloudEventOutbox $outbox)
     {
-        abort_unless(config('cloud_events.worker_only') && config('cloud_events.receive') && $transport->hasSigningKey(),404);
+        $video = (bool) config('listing_video.worker_only');
+        abort_unless(config('cloud_events.worker_only') && config('cloud_events.receive') && $transport->hasSigningKey($video),404);
         $input=$request->validate(['id'=>['required','uuid'],'delivery'=>['required','integer','min:1']]);
-        $signature=$transport->signature($input['id'],(int)$input['delivery']);
+        $signature=$transport->signature($input['id'],(int)$input['delivery'],$video);
         abort_unless(hash_equals($signature,(string)$request->header('X-Aqer-Event-Signature')),403);
+
+        $event = CloudTaskEvent::query()->find($input['id']);
+        abort_if($event && $event->isVideo() !== $video, 404);
+        abort_if($event?->kind === 'video.process' && ! config('listing_video.process'), 503);
 
         $done=$outbox->run($input['id'],(int)$input['delivery'],function (CloudTaskEvent $event): void {
             $upload=$event->payload['upload_id'] ?? '';
@@ -27,6 +34,9 @@ class CloudEventController
                 'media.prepare' => app(ListingMediaIntake::class)->prepare($upload),
                 'media.cleanup' => app(ListingMediaIntake::class)->cleanup($upload),
                 'media.expire' => app(ListingMediaIntake::class)->cleanup($upload,true),
+                'video.process' => app(ListingVideoWorker::class)->process($event),
+                'video.cleanup' => app(ListingVideoIntake::class)->cleanup($upload),
+                'video.expire' => app(ListingVideoIntake::class)->cleanup($upload, true),
                 'availability.sweep' => app(BrokerAvailabilityService::class)->requestLegacyDelivery(500),
                 'push.deliver' => $this->sendPush($event),
                 PropertySemanticIndex::REFRESH => app(PropertySemanticIndex::class)->refresh($event),

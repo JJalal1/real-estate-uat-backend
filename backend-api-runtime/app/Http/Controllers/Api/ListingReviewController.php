@@ -110,9 +110,9 @@ class ListingReviewController extends Controller
         return app(ListingImageService::class)->response($image->path, 'detail', false);
     }
 
-    private function assertReviewerCanView(Request $request, Property $property): void
+    public function assertReviewerCanView(Request $request, Property $property, ?\App\Models\User $viewer = null): void
     {
-        $user = $request->user();
+        $user = $viewer ?? $request->user();
         $isSupportWorker = $user?->hasRole('support_agent') === true
             && ! $user->hasPermission('support.manage');
         $assignedTo = (int) ($property->review_assigned_to_user_id ?? 0);
@@ -143,6 +143,18 @@ class ListingReviewController extends Controller
         ]);
         if (mb_strlen(trim($v['reason']))<5) throw \Illuminate\Validation\ValidationException::withMessages(['reason'=>['أضف سببًا واضحًا من خمسة أحرف على الأقل.']]);
         return response()->json(['data'=>$this->workflow->reviewMedia($request->user(),$property,(int)$v['image_id'],$v['image_token'],$v['decision'],trim($v['reason']),$request,$v['safety'] ?? null)]);
+    }
+
+    public function reviewVideo(Request $request, Property $property): JsonResponse
+    {
+        $input = $request->validate([
+            'video_id'=>['required', 'uuid'],
+            'decision'=>['required', Rule::in(['approved', 'rejected'])],
+            'reason'=>['required', 'string', 'min:5', 'max:1000'],
+        ]);
+        return response()->json(['data'=>$this->workflow->reviewVideo(
+            $request->user(), $property, $input['video_id'], $input['decision'], trim($input['reason']), $request
+        )])->header('Cache-Control', 'private, no-store');
     }
 
     public function start(Request $request, Property $property): JsonResponse
@@ -404,6 +416,10 @@ class ListingReviewController extends Controller
         ] + $evidence;
 
         if ($full) {
+            if (in_array($p->review_status, ['submitted', 'under_review'], true)) {
+                $video = app(\App\Services\ListingVideoIntake::class)->forProperty($p->id);
+                if ($video && $video->actor_id === (int) $p->user_id) $data['video'] = $video->statusData(true);
+            }
             $p->loadMissing('reviews.actor');
             $comparisonListings = Property::query()->whereKey(array_column($likelyDuplicates, 'listing_id'))
                 ->get(['id', 'price', 'currency', 'area_value', 'area_unit'])->keyBy('id');

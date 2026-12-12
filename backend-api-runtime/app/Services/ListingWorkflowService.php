@@ -101,6 +101,7 @@ class ListingWorkflowService
                 throw new ConflictHttpException('This listing is not in a submittable state.');
             }
             app(ListingMediaIntake::class)->assertReadyForSubmission($actor, $locked);
+            app(ListingVideoIntake::class)->assertReadyToSubmit($locked);
             if ($locked->images()->count() < 1) {
                 throw new ConflictHttpException('At least one listing image is required before submission.');
             }
@@ -428,6 +429,7 @@ class ListingWorkflowService
             // Publication is the human approval for the listing as a whole.
             // A review tied to a rejected current file still requires correction.
             $mediaStates = $this->mediaReviewStates($locked);
+            app(ListingVideoIntake::class)->assertReadyToPublish($locked);
             $images = $locked->images()->get();
             if ($images->isEmpty()) {
                 throw new ConflictHttpException('لا يمكن اعتماد إعلان بلا صور.');
@@ -758,6 +760,25 @@ class ListingWorkflowService
             throw new ConflictHttpException('Listing is not reviewable in its current state.');
         }
         if ($actor !== null) $this->assertReviewAssignment($listing, $actor);
+    }
+
+    public function reviewVideo(User $reviewer, Property $listing, string $videoId, string $decision, string $reason, Request $request): array
+    {
+        abort_unless($reviewer->hasPermission('listings.moderate'), 403);
+        return DB::transaction(function () use ($reviewer, $listing, $videoId, $decision, $reason, $request): array {
+            $property = Property::query()->lockForUpdate()->findOrFail($listing->id);
+            $this->assertReviewable($property, $reviewer);
+            $video = app(ListingVideoIntake::class)->forProperty($property->id, true);
+            abort_unless($video && $video->id === $videoId && $video->state === 'ready'
+                && $video->actor_id === (int) $property->user_id, 409);
+            if ($video->review !== $decision) {
+                $video->update(['review'=>$decision, 'reviewed_by'=>$reviewer->id, 'reviewed_at'=>now()]);
+                $this->audit->record($reviewer, 'listing.video_reviewed', $property, [
+                    'video_id'=>$video->id, 'decision'=>$decision, 'reason'=>$reason,
+                ], $request, $video->actor_id);
+            }
+            return $video->statusData(true);
+        });
     }
 
     private function assertReviewAssignment(Property $listing, User $actor): void
