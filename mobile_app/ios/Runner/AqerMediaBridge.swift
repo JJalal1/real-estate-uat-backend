@@ -451,7 +451,13 @@ final class AqariVideoBridge: NSObject, PHPickerViewControllerDelegate,
   private var pending: FlutterResult?
   private var pendingActor: Int?
   private var exporter: AVAssetExportSession?
+  private var exportingActor: Int?
   private var timer: Timer?
+  private static let erasureLock = NSLock()
+  private static var erasedActors: Set<Int> = []
+  private static let mib = 1024 * 1024
+  private static let importLimit = 200 * mib
+  private static let directoryLimit = 300 * mib
   private let worker = DispatchQueue(label: "aqari.video.files")
 
   init(controller: FlutterViewController) {
@@ -463,10 +469,24 @@ final class AqariVideoBridge: NSObject, PHPickerViewControllerDelegate,
 
   deinit { exporter?.cancelExport(); timer?.invalidate(); channel.setMethodCallHandler(nil) }
 
-  static func directory(_ actor: Int) throws -> URL {
+  private static func wasErased(_ actor: Int) -> Bool {
+    erasureLock.lock()
+    defer { erasureLock.unlock() }
+    return erasedActors.contains(actor)
+  }
+
+  private static func fenceErasure(_ actor: Int) {
+    erasureLock.lock()
+    defer { erasureLock.unlock() }
+    erasedActors.insert(actor)
+  }
+
+  static func directory(_ actor: Int, create: Bool = true) throws -> URL {
     guard actor > 0 else { throw CocoaError(.fileReadNoPermission) }
     var url = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-      appropriateFor: nil, create: true).appendingPathComponent("AqariListingVideos", isDirectory: true)
+      appropriateFor: nil, create: create).appendingPathComponent("AqariListingVideos", isDirectory: true)
+    if !create { return url.appendingPathComponent(String(actor), isDirectory: true) }
+    guard !wasErased(actor) else { throw CocoaError(.fileReadNoPermission) }
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
       attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
     var flags = URLResourceValues()
@@ -479,7 +499,7 @@ final class AqariVideoBridge: NSObject, PHPickerViewControllerDelegate,
   }
 
   static func owned(_ path: String?, _ actor: Int?) -> URL? {
-    guard let path, let actor, let folder = try? directory(actor) else { return nil }
+    guard let path, let actor, !wasErased(actor), let folder = try? directory(actor, create: false) else { return nil }
     let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
     return url.deletingLastPathComponent().path == folder.resolvingSymlinksInPath().path &&
       FileManager.default.fileExists(atPath: url.path) ? url : nil
@@ -491,9 +511,16 @@ final class AqariVideoBridge: NSObject, PHPickerViewControllerDelegate,
     let actor = args["actor"] as? Int
     switch call.method {
     case "pickVideo", "recordVideo":
-      guard pending == nil, let controller, let actor, actor > 0 else { result(error); return }
+      guard pending == nil, exporter == nil, let controller, let actor, actor > 0, !Self.wasErased(actor)
+        else { result(error); return }
       if call.method == "recordVideo" {
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else { result(error); return }
+        let camera = AVCaptureDevice.authorizationStatus(for: .video)
+        let microphone = AVCaptureDevice.authorizationStatus(for: .audio)
+        guard camera != .denied, camera != .restricted, microphone != .denied, microphone != .restricted else {
+          result(FlutterError(code: "VIDEO_PERMISSION_DENIED", message: nil, details: nil))
+          return
+        }
         let picker = UIImagePickerController()
         picker.sourceType = .camera
         picker.mediaTypes = [UTType.movie.identifier]
@@ -518,14 +545,27 @@ final class AqariVideoBridge: NSObject, PHPickerViewControllerDelegate,
       guard let actor, let file = Self.owned(args["path"] as? String, actor), let start = args["start_ms"] as? Int,
             let end = args["end_ms"] as? Int, start >= 0, end > start, end - start <= 120000,
             exporter == nil else { result(error); return }
-      prepare(file, actor: actor, start: start, end: end, result: result)
+      let maxBytes = min(Self.importLimit, max(1, args["max_bytes"] as? Int ?? 50 * Self.mib))
+      prepare(file, actor: actor, start: start, end: end, maxBytes: maxBytes, result: result)
     case "cancelPrepare": exporter?.cancelExport(); result(nil)
     case "deleteVideo":
       if let file = Self.owned(args["path"] as? String, actor) { try? FileManager.default.removeItem(at: file) }
       result(nil)
     case "eraseVideoDrafts":
-      if let actor, let scope = try? Self.directory(actor) { try? FileManager.default.removeItem(at: scope) }
-      result(nil)
+      guard let actor, actor > 0 else { result(error); return }
+      Self.fenceErasure(actor)
+      if exportingActor == actor { exporter?.cancelExport() }
+      worker.async {
+        do {
+          let scope = try Self.directory(actor, create: false)
+          if FileManager.default.fileExists(atPath: scope.path) { try FileManager.default.removeItem(at: scope) }
+          DispatchQueue.main.async { result(nil) }
+        } catch let problem as CocoaError where problem.code == .fileNoSuchFile {
+          DispatchQueue.main.async { result(nil) }
+        } catch {
+          DispatchQueue.main.async { result(FlutterError(code: "VIDEO_LOCAL_ERASURE_FAILED", message: nil, details: nil)) }
+        }
+      }
     default: result(FlutterMethodNotImplemented)
     }
   }
@@ -536,8 +576,9 @@ final class AqariVideoBridge: NSObject, PHPickerViewControllerDelegate,
     pending = nil
     pendingActor = nil
     guard let provider = results.first?.itemProvider else { result(nil); return }
-    provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, _ in
-      Self.importClip(url, actor, result)
+    provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { [worker] url, _ in
+      // The provider URL only exists until this callback returns.
+      worker.sync { Self.importClip(url, actor, result) }
     }
   }
 
@@ -558,9 +599,10 @@ final class AqariVideoBridge: NSObject, PHPickerViewControllerDelegate,
   }
 
   private static func importClip(_ url: URL?, _ actor: Int, _ result: @escaping FlutterResult) {
-    let value = url.flatMap { try? copy($0, actor) }
+    let value = wasErased(actor) ? nil : url.flatMap { try? copy($0, actor) }
     DispatchQueue.main.async {
-      if let value { result(value) }
+      if wasErased(actor) { result(nil) }
+      else if let value { result(value) }
       else { result(FlutterError(code: "VIDEO_FILE_UNAVAILABLE", message: nil, details: nil)) }
     }
   }
@@ -569,16 +611,36 @@ final class AqariVideoBridge: NSObject, PHPickerViewControllerDelegate,
     let fm = FileManager.default
     let dir = try directory(actor)
     let attrs = try source.resourceValues(forKeys: [.fileSizeKey])
-    guard let size = attrs.fileSize, size > 0, size <= 200 * 1024 * 1024,
-          (try freeSpace(dir)) >= Int64(size) + 32 * 1024 * 1024 else { throw CocoaError(.fileWriteOutOfSpace) }
-    for file in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
-      if let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-        modified < Date().addingTimeInterval(-9 * 86400) { try? fm.removeItem(at: file) }
-    }
+    guard let size = attrs.fileSize, size > 0, size <= importLimit,
+          (try freeSpace(dir)) >= Int64(size + 32 * mib),
+          (try usedSpace(dir, pruneExpired: true)) + size <= directoryLimit
+      else { throw CocoaError(.fileWriteOutOfSpace) }
     let mov = source.pathExtension.lowercased() == "mov"
     let output = dir.appendingPathComponent(UUID().uuidString + (mov ? ".mov" : ".mp4"))
-    do { try fm.copyItem(at: source, to: output); return try facts(output, mov ? "video/quicktime" : "video/mp4") }
-    catch { try? fm.removeItem(at: output); throw error }
+    do {
+      try fm.copyItem(at: source, to: output)
+      guard !wasErased(actor) else { throw CocoaError(.fileReadNoPermission) }
+      return try facts(output, mov ? "video/quicktime" : "video/mp4")
+    } catch {
+      try? fm.removeItem(at: output)
+      throw error
+    }
+  }
+
+  private static func usedSpace(_ dir: URL, pruneExpired: Bool = false, prunePartial: Bool = false) throws -> Int {
+    let fm = FileManager.default
+    let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+    var bytes = 0
+    let cutoff = Date().addingTimeInterval(-9 * 86400)
+    for file in try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: Array(keys)) {
+      let info = try file.resourceValues(forKeys: keys)
+      let expired = pruneExpired && info.contentModificationDate.map { $0 < cutoff } == true
+      if expired || (prunePartial && file.lastPathComponent.hasSuffix(".partial.mp4")) {
+        if (try? fm.removeItem(at: file)) != nil { continue }
+      }
+      bytes += info.fileSize ?? 0
+    }
+    return bytes
   }
 
   private static func freeSpace(_ dir: URL) throws -> Int64 {
@@ -599,12 +661,13 @@ final class AqariVideoBridge: NSObject, PHPickerViewControllerDelegate,
       "width":Int(abs(size.width)), "height":Int(abs(size.height))]
   }
 
-  private func prepare(_ input: URL, actor: Int, start: Int, end: Int, result: @escaping FlutterResult) {
+  private func prepare(_ input: URL, actor: Int, start: Int, end: Int, maxBytes: Int, result: @escaping FlutterResult) {
     let problem = FlutterError(code: "VIDEO_PREPARE_FAILED", message: nil, details: nil)
     do {
       let dir = try Self.directory(actor)
       let asset = AVURLAsset(url: input)
-      guard (try Self.freeSpace(dir)) >= 80 * 1024 * 1024,
+      guard (try Self.freeSpace(dir)) >= Int64(80 * Self.mib),
+        (try Self.usedSpace(dir, prunePartial: true)) + maxBytes <= Self.directoryLimit,
         let track = asset.tracks(withMediaType: .video).first,
         let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset1280x720)
         else { result(problem); return }
@@ -633,22 +696,37 @@ final class AqariVideoBridge: NSObject, PHPickerViewControllerDelegate,
       guard upper > lower else { result(problem); return }
       session.timeRange = CMTimeRange(start: lower, end: upper)
       let output = dir.appendingPathComponent(UUID().uuidString + ".mp4")
-      session.outputURL = output
+      let temporary = output.deletingPathExtension().appendingPathExtension("partial.mp4")
+      session.outputURL = temporary
       session.outputFileType = .mp4
       session.shouldOptimizeForNetworkUse = true
       session.metadata = []
       exporter = session
+      exportingActor = actor
       timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self, weak session] _ in
         if let session { self?.channel.invokeMethod("progress", arguments: session.progress) }
       }
-      session.exportAsynchronously { [weak self] in
-        let data = session.status == .completed ? try? Self.facts(output, "video/mp4") : nil
-        if data == nil { try? FileManager.default.removeItem(at: output) }
-        DispatchQueue.main.async {
-          self?.timer?.invalidate()
-          self?.timer = nil
-          self?.exporter = nil
-          if let data { result(data) } else { result(problem) }
+      session.exportAsynchronously { [weak self, worker] in
+        worker.async {
+          var data: [String: Any]?
+          let fm = FileManager.default
+          if !Self.wasErased(actor), session.status == .completed,
+            let actual = try? temporary.resourceValues(forKeys: [.fileSizeKey]).fileSize, actual <= maxBytes,
+            (try? fm.moveItem(at: temporary, to: output)) != nil {
+            data = try? Self.facts(output, "video/mp4")
+          }
+          if data == nil { try? fm.removeItem(at: output) }
+          try? fm.removeItem(at: temporary)
+          let prepared = data
+          DispatchQueue.main.async {
+            self?.timer?.invalidate()
+            self?.timer = nil
+            self?.exporter = nil
+            self?.exportingActor = nil
+            if Self.wasErased(actor) { result(nil) }
+            else if let prepared { result(prepared) }
+            else { result(problem) }
+          }
         }
       }
     } catch { result(problem) }
@@ -665,6 +743,7 @@ final class AqariVideoViewFactory: NSObject, FlutterPlatformViewFactory {
 private final class AqariVideoPlatformView: NSObject, FlutterPlatformView {
   private let container: UIView
   private let playerView = AVPlayerViewController()
+  private var playbackStatus: NSKeyValueObservation?
 
   init(frame: CGRect, values: [String: Any]) {
     container = UIView(frame: frame)
@@ -677,7 +756,7 @@ private final class AqariVideoPlatformView: NSObject, FlutterPlatformView {
         let allowed = URL(string: values["apiOrigin"] as? String ?? ""), allowed.host == url.host,
         allowed.port == url.port, url.user == nil, url.query == nil, url.fragment == nil,
         url.path.range(of: #"^/api/(listing-videos/[0-9a-fA-F-]{36}|admin/workspace/tasks/[0-9]+/reports/[0-9]+/listing/video)/(economy|standard)$"#,
-            options: .regularExpression) != nil else { return }
+            options: .regularExpression) != nil else { showPlaybackFailure(); return }
       var options: [String: Any] = [:]
       if let cookie = values["cookie"] as? String, let host = url.host,
         let path = values["cookiePath"] as? String, url.path.hasPrefix(path + "/"),
@@ -715,12 +794,31 @@ private final class AqariVideoPlatformView: NSObject, FlutterPlatformView {
       audio.widthAnchor.constraint(equalToConstant: 44),
       audio.heightAnchor.constraint(equalToConstant: 44),
     ])
+    playbackStatus = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+      if item.status == .failed {
+        DispatchQueue.main.async { self?.showPlaybackFailure() }
+      }
+    }
     player.play()
+  }
+
+  private func showPlaybackFailure() {
+    playerView.player?.pause()
+    playerView.player?.replaceCurrentItem(with: nil)
+    let message = UILabel(frame: container.bounds)
+    message.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    message.text = "تعذر تشغيل الفيديو. أغلق المعاينة وأعد المحاولة."
+    message.textAlignment = .center
+    message.numberOfLines = 0
+    message.backgroundColor = .black
+    message.textColor = .white
+    container.addSubview(message)
   }
 
   func view() -> UIView { container }
 
   deinit {
+    playbackStatus?.invalidate()
     playerView.player?.pause()
     playerView.player?.replaceCurrentItem(with: nil)
     playerView.willMove(toParent: nil)

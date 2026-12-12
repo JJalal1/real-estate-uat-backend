@@ -74,6 +74,7 @@ internal class AqariVideoEncoder {
             val decoded = MediaCodec.BufferInfo()
             val encoded = MediaCodec.BufferInfo()
             var readDone = false
+            var reachedCut = false
             var decodeDone = false
             var encodeDone = false
             var firstTimestamp = -1L
@@ -93,7 +94,12 @@ internal class AqariVideoEncoder {
                         val sample = input.sampleTime
                         val buffer = requireNotNull(decode.getInputBuffer(slot))
                         buffer.clear()
-                        val count = if (sample >= 0 && sample < end) input.readSampleData(buffer, 0) else -1
+                        // MP4 samples arrive in decode order. A reference frame beyond the cut
+                        // can precede B-frames whose display timestamps belong inside the trim.
+                        val atNextSync = reachedCut && sample >= end &&
+                            input.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0
+                        val count = if (sample >= 0 && !atNextSync) input.readSampleData(buffer, 0) else -1
+                        if (sample >= end) reachedCut = true
                         readDone = count < 0
                         decode.queueInputBuffer(slot, 0, count.coerceAtLeast(0), sample.coerceAtLeast(0L),
                             if (readDone) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
