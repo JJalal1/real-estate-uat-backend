@@ -221,8 +221,9 @@ class SupportController extends Controller
     {
         /** @var User $user */ $user=$request->user();
         $validated=$request->validate([
-            'target_type'=>['required',Rule::in(['listing','listing_image','comment','rating','advertiser'])],
+            'target_type'=>['required',Rule::in(['listing','listing_image','listing_video','comment','rating','advertiser'])],
             'target_id'=>['required','integer','min:1'],
+            'video_id'=>['required_if:target_type,listing_video', 'prohibited_unless:target_type,listing_video', 'uuid'],
             'property_id'=>['nullable','integer','min:1','required_if:target_type,listing_image',
                 Rule::prohibitedIf(fn () => !in_array($request->input('target_type'), ['advertiser','listing_image'], true))],
             'conversation_id'=>['nullable','integer','min:1','prohibited_unless:target_type,advertiser'],
@@ -233,6 +234,7 @@ class SupportController extends Controller
         ]);
         $targetType = $validated['target_type'];
         $targetId = (int) $validated['target_id'];
+        $videoId = $validated['video_id'] ?? null;
         $propertyId = isset($validated['property_id']) ? (int) $validated['property_id'] : null;
         $conversationId = $validated['conversation_id'] ?? null;
         if ($conversationId !== null) {
@@ -241,32 +243,33 @@ class SupportController extends Controller
                 ->findOrFail($conversationId);
             $targetOwner = $targetId;
         } else {
-            [, $targetOwner] = $this->validateReportTarget($targetType, $targetId, $propertyId, $user);
+            [, $targetOwner] = $this->validateReportTarget($targetType, $targetId, $propertyId, $user, $videoId);
         }
         abort_if($targetOwner === null, 404);
         if ((int) $targetOwner === (int) $user->id) throw ValidationException::withMessages(['target_id' => ['ما تقدر تبلغ عن حسابك أو محتواك.']]);
         $case = $this->files->withUpload($request->file('attachment'), function () use (
-            $user, $validated, $request, $propertyId, $targetOwner, $targetType, $targetId, $conversationId,
+            $user, $validated, $request, $propertyId, $targetOwner, $targetType, $targetId, $conversationId, $videoId,
         ): array {
             $target = User::query()->lockForUpdate()->findOrFail($targetOwner);
             [$content, $currentOwner] = $conversationId !== null
-                ? [$target, (int) $target->id] : $this->validateReportTarget($targetType, $targetId, $propertyId, $user);
+                ? [$target, (int) $target->id] : $this->validateReportTarget($targetType, $targetId, $propertyId, $user, $videoId);
             abort_unless($currentOwner === (int) $target->id, 404);
             $contextPropertyId = match ($targetType) {
-                'listing' => $targetId,
+                'listing', 'listing_video' => $targetId,
                 'comment' => $content->property_id,
                 'rating' => $content->source_property_id,
                 default => $propertyId,
             };
             $listing = match ($targetType) {
                 'listing' => $content,
-                'comment', 'rating', 'listing_image' => $contextPropertyId !== null
+                'comment', 'rating', 'listing_image', 'listing_video' => $contextPropertyId !== null
                     ? Property::query()->publiclyAvailable()->find($contextPropertyId, ['id', 'title']) : null,
                 default => $propertyId !== null ? Property::query()->publiclyAvailable()
                     ->where('user_id', $target->id)->findOrFail($propertyId, ['id', 'title']) : null,
             };
             $duplicate=SupportCase::query()->where('kind','report')->where('requester_user_id',$user->id)
                 ->where('target_type',$targetType)->where('target_id',$targetId)
+                ->when($videoId, fn ($query) => $query->where('listing_video_id', $videoId))
                 ->whereIn('report_group_id', DB::table('support_report_groups')->where('reported_user_id', $target->id)->whereNull('closed_at')->select('id'))
                 ->latest('id')->first();
             if ($duplicate) throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
@@ -278,15 +281,22 @@ class SupportController extends Controller
                 'comment' => 'بلاغ عن تعليق',
                 'rating' => 'بلاغ عن تقييم',
                 'listing_image' => 'بلاغ عن صورة إعلان',
+                'listing_video' => 'بلاغ عن فيديو إعلان',
                 default => 'بلاغ عن إعلان',
             };
             $case = $this->support->create($user, 'report', $subject, trim($validated['details']),
                 $targetType, $targetId, $validated['reason'], $priority, $request,
                 contextPropertyId: $contextPropertyId);
-            SupportReportEvidence::store($case, SupportReportEvidence::publicContent(
+            $snapshot = SupportReportEvidence::publicContent(
                 $case, $listing, $content instanceof ListingComment || $content instanceof AdvertiserRating ? $content : null,
                 $content instanceof \App\Models\PropertyImage ? $content : null,
-            ));
+            );
+            if ($content instanceof \App\Models\ListingVideo) {
+                $case->forceFill(['listing_video_id'=>$content->id])->save();
+                $snapshot['video'] = ['id'=>$content->id, 'attempt'=>$content->attempt,
+                    'duration_ms'=>$content->duration_ms, 'renditions'=>$content->renditions];
+            }
+            SupportReportEvidence::store($case, $snapshot);
             $this->reportGroups->register($case, $target);
 
             return [$case, $this->files->lastMessage($case)];
@@ -545,6 +555,9 @@ class SupportController extends Controller
         $task = $this->tasks->assertCaseAccess($actor, $case);
         $this->assertLinkedCaseAccess($actor, $case);
 
+        $appealReport = app(SupportReportGroups::class)->videoAppealReport($actor, $task, $case);
+        $appealVideo = $appealReport
+            ? app(ListingVideoController::class)->evidencePresentation($task, $appealReport) : null;
         $revision = null;
         if ($case->kind === 'support_ticket') {
             $revision = hash('sha256', json_encode([
@@ -552,6 +565,7 @@ class SupportController extends Controller
                 $case->getAttributes(),
                 $case->messages()->reorder()->max('id'),
                 $case->events()->reorder()->max('id'),
+                $appealVideo,
             ], JSON_THROW_ON_ERROR));
             $conditional = response('', 200, ['Cache-Control' => 'private, no-store'])->setEtag($revision);
             if ($conditional->isNotModified($request)) {
@@ -562,7 +576,9 @@ class SupportController extends Controller
         DB::table('user_notifications')->where('user_id',$actor->id)->where('entity_type','support_task')
             ->where('entity_id',$task->id)->where('data->case_id',$case->id)->where('type','support_requester_reply')->whereNull('read_at')->update(['read_at'=>now()]);
         $this->audit->record($actor,'support.private_case_opened',$case,['reference'=>$case->reference,'kind'=>$case->kind],$request,$case->requester_user_id);
-        $response = response()->json(['data' => $this->detail($case, true)])
+        $data = $this->detail($case, true);
+        if ($appealVideo) $data['target_preview'] = ['video'=>$appealVideo];
+        $response = response()->json(['data' => $data])
             ->header('Cache-Control', 'private, no-store');
 
         return $revision === null ? $response : $response->setEtag($revision);
@@ -734,15 +750,25 @@ class SupportController extends Controller
         return SupportCase::query()->whereIn('id', $this->tasks->scopedCaseTasks($actor)->select('source_id'));
     }
 
-    private function validateReportTarget(string $type, int $id, ?int $propertyId, User $viewer): array
+    private function validateReportTarget(string $type, int $id, ?int $propertyId, User $viewer, ?string $videoId = null): array
     {
         return match($type){
             'listing'=>$this->listingTarget($id),
             'listing_image'=>$this->listingImageTarget($propertyId, $id),
+            'listing_video'=>$this->listingVideoTarget($id, $videoId),
             'comment'=>$this->commentTarget($id),
             'rating'=>$this->ratingTarget($id, $viewer),
             'advertiser'=>$this->advertiserTarget($id),
         };
+    }
+
+    private function listingVideoTarget(int $propertyId, ?string $id): array
+    {
+        $property = Property::query()->publiclyAvailable()->findOrFail($propertyId);
+        $video = \App\Models\ListingVideo::query()->where('property_id', $property->id)->findOrFail($id);
+        abort_unless($video->publiclyPlayable($property), 404);
+
+        return [$video, (int) $property->user_id];
     }
 
     private function listingTarget(int $id): array

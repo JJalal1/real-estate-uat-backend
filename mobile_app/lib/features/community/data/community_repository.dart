@@ -117,6 +117,16 @@ class CommunityRepository {
   Future<bool> report({
     required String targetType, required int targetId, required String reason, required String details,
     String? attachment, int? propertyId, int? conversationId,
+  }) => _sendReport(targetType: targetType, targetId: targetId, reason: reason, details: details,
+      attachment: attachment, propertyId: propertyId, conversationId: conversationId);
+
+  Future<bool> reportVideo(int propertyId, String id, String reason, String details, String? attachment) =>
+      _sendReport(targetType: 'listing_video', targetId: propertyId, videoId: id, reason: reason,
+        details: details, attachment: attachment);
+
+  Future<bool> _sendReport({
+    required String targetType, required int targetId, required String reason, required String details,
+    String? attachment, int? propertyId, int? conversationId, String? videoId,
   }) async {
     var alreadyReceived = false;
     try {
@@ -124,6 +134,7 @@ class CommunityRepository {
         'target_type': targetType, 'target_id': targetId, 'reason': reason, 'details': details.trim(),
         if (propertyId != null) 'property_id': propertyId,
         if (conversationId != null) 'conversation_id': conversationId,
+        if (videoId != null) 'video_id': videoId,
       };
       final data = attachment == null ? fields
           : FormData.fromMap({...fields, 'attachment': await MultipartFile.fromFile(attachment)});

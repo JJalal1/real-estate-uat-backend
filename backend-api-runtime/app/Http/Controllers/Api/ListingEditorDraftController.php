@@ -225,6 +225,7 @@ class ListingEditorDraftController extends Controller
                 $paths=array_values($draft->images ?? []);
                 // Retain only a small revision tombstone, never the private data.
                 // This fences an in-flight revision-zero save even before it arrives.
+                app(\App\Services\ListingVideoIntake::class)->retireDraft($draft);
                 $draft->payload=['editor_version'=>10,'draft_kind'=>'retired','image_order'=>[],'fields'=>[], 'cleanup_paths'=>$paths];
                 $draft->images=[];$draft->property_id=null;$draft->revision++;$draft->save();
                 return $paths;
@@ -240,7 +241,9 @@ class ListingEditorDraftController extends Controller
             User::query()->lockForUpdate()->findOrFail($request->user()->id);$draft=$this->drafts->owned($request->user(),$key,true);
             if($draft->property_id){$property=Property::query()->lockForUpdate()->find($draft->property_id);
                 if($property && $property->status==='draft'){$this->drafts->assertEditable($request->user(),$property);
+                    app(\App\Services\ListingVideoIntake::class)->retireProperty($property);
                     app(PropertyIdentityService::class)->releaseRepresentationForListing($property,'editor_draft_deleted');$property->status='archived';$property->save();}}
+            app(\App\Services\ListingVideoIntake::class)->retireDraft($draft);
             $paths=array_values($draft->images);$draft->delete();return $paths;
         });
         $this->drafts->removeFiles($paths);return response()->json(['message'=>'حذفت المسودة.']);

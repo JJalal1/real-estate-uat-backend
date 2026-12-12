@@ -7,12 +7,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import '../data/listing_account_draft_repository.dart';
+import '../data/listing_video_repository.dart';
 import '../data/resumable_listing_upload.dart';
 import '../domain/listing_account_draft.dart';
 import '../domain/listing_photo_check.dart';
 import '../domain/listing_validation_error.dart';
 import '../domain/property_schema.dart';
 import 'listing_draft_photo.dart';
+import 'listing_video_draft_panel.dart';
 import 'adaptive_property_photo.dart';
 
 import 'package:flutter/material.dart';
@@ -138,6 +140,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   bool get _hasLocation => hasValidPropertyCoordinates(_latitude, _longitude);
   Map<String, dynamic>? _landBoundaryGeoJson;
   bool _savingListing = false;
+  Map<String, dynamic>? _videoLimits, _draftVideo, _localVideo;
   bool _checkingPhotos = false;
   bool get _busy => _savingListing || _checkingPhotos;
   bool _resolvingLocation = false, _landmarksBusy = false;
@@ -345,7 +348,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       final fields=Map<String,dynamic>.from(data['fields'] as Map);
       fields.remove('broker_sai_rate_percent');fields.remove('fixed_sai_amount');data['fields']=fields;
     }
-    return jsonEncode(data);
+    return jsonEncode([data, _localVideo?['key']]);
   }
   bool get _hasUnsavedChanges => _recoveryReady && _sessionValid &&
     (_recoveryFailed || _editSignature != (_confirmedEditSignature ?? _initialEditSignature));
@@ -361,6 +364,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
 
   void _adoptAccountDraft(ListingAccountDraft draft) {
     _draftRevision = draft.revision;
+    _videoLimits = draft.videoLimits;
+    _draftVideo = draft.video;
     _uploadStates = draft.uploads;
     for (final entry in draft.uploads.entries) {
       if (_removedPhotoKeys.contains(entry.key) || draft.images.containsKey(entry.key)) continue;
@@ -399,6 +404,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     if (data['purpose'] == 'rent') fields.remove('price');
     data['fields'] = fields;
     data.remove('offline_prepared');
+    data.remove('video_recovery');
     return data;
   }
 
@@ -875,6 +881,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
 
   Map<String, dynamic> _recoverySnapshot() => {
     'offline_prepared': _offlinePrepared,
+    if (_localVideo != null) 'video_recovery': _localVideo,
     if (_firstSavedAt != null) 'first_saved_at': _firstSavedAt,
         'editor_version': 11, 'draft_kind': _draftSavedExplicitly ? 'saved' : 'recovery',
     'entry_method': widget.startWithAssistant ? 'assistant' : 'manual',
@@ -1049,6 +1056,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           (widget.existingProperty != null && widget.accountDraft?.propertyId != null &&
            widget.existingProperty!.id != widget.accountDraft!.propertyId)) {
         throw StateError('المسودة لا تطابق الإعلان المرتبط. أعد فتح نسخته المحفوظة.');
+      }
+      if (useLocal && data['video_recovery'] is Map) {
+        _localVideo = Map<String, dynamic>.from(data['video_recovery'] as Map);
       }
       _firstSavedAt ??= data['first_saved_at'] as String? ?? data['saved_at'] as String?;
       _offlinePrepared = _offlinePrepared || data['offline_prepared'] == true || _offline;
@@ -2189,7 +2199,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   Widget _listingPhotos() {
     final keys = _photoKeys;
     final height=166+MediaQuery.textScalerOf(context).scale(13)*5;
-    return _validationField('images', AppSurface(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _validationField('images', AppSurface(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('صور الإعلان ($_effectiveImageCount/12)',style:Theme.of(context).textTheme.titleMedium),
       const SizedBox(height:8),
       AppButton(label:_checkingPhotos ? 'جارٍ فحص الصور…' : 'إضافة صور',icon:Icons.add_photo_alternate_outlined,expand:true,style:AppButtonStyle.tonal,onPressed:_busy?null:_pickImages),
@@ -2221,7 +2232,28 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
             ]));
           })),
       ],
-    ])));
+      ]))),
+      if (_videoLimits case final limits?) ...[
+        const SizedBox(height: 12),
+        ListingVideoDraftPanel(
+          key: ValueKey('listing-video-$_draftKey'),
+          draftKey: _draftKey,
+          limits: limits,
+          local: _localVideo,
+          remote: _draftVideo,
+          offline: _offline,
+          disabled: _busy,
+          onLocal: (clip) async {
+            if (!mounted || !_sessionValid) return false;
+            super.setState(() => _localVideo = clip);
+            return _writeLocalRecovery(manual: true);
+          },
+          onRemote: (video) {
+            if (mounted && _sessionValid) super.setState(() => _draftVideo = video);
+          },
+        ),
+      ],
+    ]);
   }
 
   String? _localPath(String key) {
@@ -2689,6 +2721,19 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         { _message(saved
             ? 'حُفظت البيانات والصور على الجهاز. عند توفر الخدمة اضغط الحفظ أو النشر لرفعها.'
             : 'تعذر الحفظ على الجهاز. بياناتك باقية هنا؛ أعد المحاولة.'); }
+      return;
+    }
+    if (submit && _localVideo == null && _draftVideo != null && _draftVideo?['state'] != 'ready') {
+      try {
+        final current = await ref.read(listingVideoRepositoryProvider).status(_draftKey);
+        if (mounted && _sessionValid) super.setState(() => _draftVideo = current);
+      } catch (_) {
+        // Preserve the upload checkpoint for the next connection.
+      }
+    }
+    if (!mounted || !_sessionValid) return;
+    if (submit && (_localVideo != null || (_draftVideo != null && _draftVideo?['state'] != 'ready'))) {
+      _message('أكمل تجهيز الفيديو ورفعه أو أزله من المسودة قبل الإرسال.');
       return;
     }
     final validation = submit ? _validateForSubmit() : _validateCore();

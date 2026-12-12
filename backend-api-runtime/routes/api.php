@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\BrokerExperienceController;
 use App\Http\Controllers\Api\CloudEventController;
 use App\Http\Controllers\Api\CommunityController;
 use App\Http\Controllers\Api\ListingMediaIntakeController;
+use App\Http\Controllers\Api\ListingVideoController;
 use App\Http\Controllers\Api\DevelopmentController;
 use App\Http\Controllers\Api\FreeServicesHubController;
 use App\Http\Controllers\Api\ListingReviewController;
@@ -101,6 +102,11 @@ Route::get('/properties/{property}/comments', [CommunityController::class, 'comm
 Route::get('/properties/{property}/sai', [PropertySaiController::class, 'show']);
 Route::get('/properties/{property}', [PropertyController::class, 'show'])->whereNumber('property');
 Route::get('/property-media/{image}', [PropertyController::class, 'media']);
+Route::get('/listing-videos/{video}/{asset}', [ListingVideoController::class, 'media'])
+    ->whereUuid('video')->whereIn('asset', ['poster', 'economy', 'standard'])->middleware('throttle:240,1,listing-video');
+Route::get('/admin/workspace/tasks/{task}/reports/{case}/listing/video/{asset}', [ListingVideoController::class, 'evidence'])
+    ->whereNumber('task')->whereNumber('case')->whereIn('asset', ['poster', 'economy', 'standard'])
+    ->middleware('throttle:240,1,listing-video-evidence');
 Route::get('/advertisers/{advertiser}/ratings/summary', [CommunityController::class, 'ratingSummary']);
 Route::get('/regions/cells', [RegionsController::class, 'publicCells']);
 Route::get('/regions/resolve', [RegionsController::class, 'resolvePoint']);
@@ -127,6 +133,8 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
 
     Route::post('/brokers/{broker}/conversation', [\App\Http\Controllers\Api\MessagingController::class,'startForBroker'])->middleware('throttle:12,1')->middleware('ugc.accepted');
     Route::get('/listing-editor-drafts', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'index']);
+    Route::post('/listing-videos/{video}/preview-grant', [ListingVideoController::class, 'previewGrant'])
+        ->whereUuid('video')->middleware('throttle:30,1,listing-video-grant');
     Route::post('/listing-editor-drafts/restart', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'restart'])->middleware('throttle:60,1');
     Route::get('/listing-editor-drafts/{key}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'show']);
     Route::put('/listing-editor-drafts/{key}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'save'])->middleware('throttle:120,1')->middleware('ugc.accepted');
@@ -135,6 +143,14 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}/offset', [ListingMediaIntakeController::class, 'offset'])->middleware('throttle:60,1')->middleware('ugc.accepted');
     Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}/complete', [ListingMediaIntakeController::class, 'complete'])->middleware('throttle:60,1')->middleware('ugc.accepted');
     Route::delete('/listing-editor-drafts/{key}/uploads/{imageKey}', [ListingMediaIntakeController::class, 'cancel']);
+    Route::prefix('/listing-editor-drafts/{key}/video')->where(['key'=>'[0-9a-fA-F-]{36}'])->group(function () {
+        Route::get('/', [ListingVideoController::class, 'status'])->middleware('throttle:120,1,listing-video-status');
+        Route::put('/files/{fileKey}', [ListingVideoController::class, 'issue'])->whereUuid('fileKey')->middleware(['ugc.accepted', 'throttle:30,1,listing-video-issue']);
+        Route::post('/{video}/offset', [ListingVideoController::class, 'offset'])->whereUuid('video')->middleware(['ugc.accepted', 'throttle:60,1,listing-video-offset']);
+        Route::post('/{video}/complete', [ListingVideoController::class, 'complete'])->whereUuid('video')->middleware(['ugc.accepted', 'throttle:30,1,listing-video-complete']);
+        Route::post('/{video}/retry', [ListingVideoController::class, 'retry'])->whereUuid('video')->middleware(['ugc.accepted', 'throttle:10,1,listing-video-retry']);
+        Route::delete('/{video}', [ListingVideoController::class, 'remove'])->whereUuid('video')->middleware('throttle:30,1,listing-video-remove');
+    });
     Route::post('/listing-editor-drafts/{key}/images/{imageKey}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'upload'])->middleware('throttle:30,1')->middleware('ugc.accepted');
     Route::get('/listing-editor-drafts/{key}/images/{imageKey}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'image']);
     Route::delete('/listing-editor-drafts/{key}/images/{imageKey}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'removeImage']);
@@ -330,6 +346,7 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
         Route::get('/listings/{property}/duplicates/{candidate}/images/{image}', [ListingReviewController::class, 'duplicateMedia'])
             ->whereNumber(['candidate', 'image'])->middleware('permission:listings.moderate');
         Route::post('/listings/{property}/media-review', [ListingReviewController::class, 'reviewMedia'])->middleware(['permission:listings.moderate','throttle:60,1,media-review']);
+        Route::post('/listings/{property}/video-review', [ListingReviewController::class, 'reviewVideo'])->middleware(['permission:listings.moderate','throttle:30,1,video-review']);
         Route::post('/listings/{property}/start', [ListingReviewController::class, 'start'])->middleware('permission:listings.moderate');
         Route::post('/listings/{property}/return', [ListingReviewController::class, 'returnForCorrection'])->middleware('permission:listings.moderate');
         Route::post('/listings/{property}/approve', [ListingReviewController::class, 'approve'])->middleware('permission:listings.moderate');

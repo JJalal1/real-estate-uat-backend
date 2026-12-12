@@ -51,10 +51,14 @@ class MainActivity : FlutterActivity() {
     private var speechInput: InAppSpeechInput? = null
     private var pushBridge: PushBridge? = null
     private var listingPhotoLabeler: ListingPhotoLabeler? = null
+    private var aqariVideo: AqariVideoBridge? = null
     private var previousSystemBarsBehavior: Int? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        aqariVideo?.dispose()
+        aqariVideo = AqariVideoBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        flutterEngine.platformViewsController.registry.registerViewFactory("aqer/listing-video", AqariVideoViewFactory())
         ContactActions(this, flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "real_estate/maps")
@@ -375,6 +379,7 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Android SDK but required by the current FlutterActivity API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (aqariVideo?.onActivityResult(requestCode, resultCode, data) == true) return
         when (requestCode) {
             PICK_IMAGES_REQUEST -> handleImagePickerResult(resultCode, data)
             TAKE_PHOTO_REQUEST -> handleCameraResult(resultCode)
@@ -405,6 +410,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        aqariVideo?.dispose()
         offlineCrypto.shutdown()
         listingPhotoLabeler?.dispose()
         listingPhotoLabeler = null

@@ -1,6 +1,26 @@
 {
   "template_version": "1.8.0",
   "template_reference_commit": "425f019070db73253ff77181c77623d28225cc25",
+  "project_additions": [
+    {
+      "target": "mobile_app/assets/ebroker/chat_background/support_assistant_wallpaper.png",
+      "source_commit": "718c1b08fac63e01a9da25666f7375c3a3f04932",
+      "sha256": "8cdd588edd0dc8d7655771839748501e58a8a9f8f98a2cc48856ddda3ad6280d",
+      "bytes": 139063
+    },
+    {
+      "target": "mobile_app/assets/ebroker/images/support_agent_avatar.png",
+      "source_commit": "718c1b08fac63e01a9da25666f7375c3a3f04932",
+      "sha256": "502683638bbfea36b881df09523079e94352c8bf1fc4b16523b06af488ca9041",
+      "bytes": 71301
+    },
+    {
+      "target": "mobile_app/assets/ebroker/images/support_assistant_avatar.png",
+      "source_commit": "718c1b08fac63e01a9da25666f7375c3a3f04932",
+      "sha256": "b7680218f48ab34d83438fd58c0e8bcfdce77ee1d7fa8a019a34ce361d3463c7",
+      "bytes": 62548
+    }
+  ],
   "assets": [
     {
       "target": "mobile_app/assets/ebroker/chat_background/doodle.png",

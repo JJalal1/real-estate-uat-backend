@@ -97,6 +97,43 @@ class Wave2MediaTrustTest extends TestCase
         $this->postJson("$base/approve", [], $staff)->assertOk()->assertJsonPath('data.review_status', 'approved');
     }
 
+    public function test_video_requires_the_assigned_human_decision_before_listing_publication(): void
+    {
+        config(['listing_video.playback'=>true]);
+        [$owner, $ownerHeaders] = $this->user('video-owner@example.test', '+967731200061');
+        [, $staff] = $this->user('video-agent@example.test', '+967731200062', ['support_agent']);
+        [, $other] = $this->user('video-other@example.test', '+967731200063', ['support_agent']);
+        $listing = $this->publishedListing($owner, 'Synthetic video review');
+        $listing->forceFill(['status'=>'draft', 'review_status'=>'submitted', 'published_at'=>null])->save();
+        app(PropertyIdentityService::class)->evaluate($listing->fresh(), $owner);
+        $listing->images()->create(['path'=>'listing-originals/test/fixture.jpg']);
+        $draft = \App\Models\ListingEditorDraft::create([
+            'user_id'=>$owner->id, 'client_key'=>(string) \Illuminate\Support\Str::uuid(),
+            'property_id'=>$listing->id, 'revision'=>1, 'payload'=>[], 'images'=>[],
+        ]);
+        $video = \App\Models\ListingVideo::create([
+            'actor_id'=>$owner->id, 'draft_id'=>$draft->id, 'property_id'=>$listing->id,
+            'file_key'=>(string) \Illuminate\Support\Str::uuid(), 'bytes'=>16384,
+            'declared_duration_ms'=>1000, 'duration_ms'=>1000, 'sha256'=>str_repeat('a', 64),
+            'mime'=>'video/mp4', 'state'=>'ready', 'attempt'=>1, 'expires_at'=>now()->addDay(),
+            'renditions'=>['economy'=>['bytes'=>2048]],
+        ]);
+        $base = "/api/admin/listing-review/listings/$listing->id";
+        $this->postJson("$base/start", [], $staff)->assertOk();
+        $this->postJson("$base/approve", [], $staff)->assertConflict()
+            ->assertJsonPath('message', 'اعتماد الفيديو الحالي مطلوب قبل نشر الإعلان.');
+        $decision = ['video_id'=>$video->id, 'decision'=>'rejected', 'reason'=>'المقطع الاصطناعي يحتاج تصحيحًا.'];
+        $this->postJson("$base/video-review", $decision, $ownerHeaders)->assertForbidden();
+        $this->postJson("$base/video-review", $decision, $other)->assertConflict();
+        $this->postJson("$base/video-review", $decision, $staff)->assertOk()->assertJsonPath('data.review', 'rejected');
+        $this->postJson("$base/approve", [], $staff)->assertConflict();
+        $this->getJson("/api/properties/$listing->id")->assertNotFound();
+        $decision['decision'] = 'approved';
+        $this->postJson("$base/video-review", $decision, $staff)->assertOk()->assertJsonPath('data.review', 'approved');
+        $this->postJson("$base/approve", [], $staff)->assertOk()->assertJsonPath('data.review_status', 'approved');
+        $this->getJson("/api/properties/$listing->id")->assertOk()->assertJsonPath('data.video.id', $video->id);
+    }
+
     public function test_comparison_photo_is_private_and_bound_to_the_reviewed_candidate(): void
     {
         Storage::fake('local');

@@ -1,0 +1,11 @@
+# Build from the accepted API runtime image for this same commit.
+ARG AQARI_API_RUNTIME_IMAGE
+FROM ${AQARI_API_RUNTIME_IMAGE}
+
+USER root
+RUN apt-get -o Acquire::Retries=3 update     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg     && rm -rf /var/lib/apt/lists/* /var/cache/apt/*     && ffmpeg -hide_banner -encoders | grep -q libx264     && ffprobe -version
+
+ENV AQER_CLOUD_EVENTS_WORKER_ONLY=true AQER_CLOUD_EVENTS_RECEIVE=true     AQER_LISTING_VIDEO_WORKER_ONLY=true
+COPY docker/video-worker-entrypoint.sh /usr/local/bin/aqari-video-worker
+RUN chmod 0755 /usr/local/bin/aqari-video-worker
+ENTRYPOINT ["/usr/local/bin/aqari-video-worker"]

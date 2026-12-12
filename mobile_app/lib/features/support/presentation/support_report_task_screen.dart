@@ -1,3 +1,4 @@
+import '../../properties/presentation/property_video_section.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -89,10 +90,10 @@ class _SupportReportTaskScreenState
   }) async {
     final sendReason = action.contains('_account') ||
         action.contains('_listing') ||
-        action == 'lift' || action == 'hide_image';
+        action == 'lift' || action == 'hide_image' || action == 'hide_video';
     final input = await _prompt(
       label,
-      field: action.endsWith('_listing') || action == 'hide_image'
+      field: action.endsWith('_listing') || action == 'hide_image' || action == 'hide_video'
           ? 'السبب الذي سيظهر لصاحب الإعلان'
           : sendReason
               ? 'السبب الذي سيظهر لصاحب الحساب'
@@ -316,6 +317,8 @@ class _SupportReportTaskScreenState
                       const AppSectionHeader(title: 'بيانات الإعلان الحالية'),
                       ..._listingText(listing),
                       Text('إعلان رقم ${listing['id']}'),
+                      if (listing['video'] case final Map<String, dynamic> video)
+                        PropertyVideoSection(video: video, authenticated: true),
                       if (listing['visible'] != true)
                         const Text('الإعلان غير معروض حاليًا'),
                       for (final (index, image)
@@ -617,11 +620,12 @@ class _SupportReportTaskScreenState
     final contentType = report['type'];
     final listing = report['type'] == 'listing';
     final photo = report['type'] == 'listing_image';
+    final video = report['type'] == 'listing_video';
     final propertyId = property?['id'] as int?;
     final belongsToAccount = property?['belongs_to_target'] == true;
     final canModerate = rights['decide'] == true &&
-        (listing || photo
-            ? rights[photo ? 'image' : 'listing'] == true &&
+        (listing || photo || video
+            ? rights[photo ? 'image' : video ? 'video' : 'listing'] == true &&
                 propertyId != null &&
                 belongsToAccount
             : rights['account'] == true);
@@ -629,6 +633,8 @@ class _SupportReportTaskScreenState
         action['effective'] == true &&
         (photo
             ? action['scope'] == 'image' && action['image_id'] == report['image_id']
+            : video
+            ? action['scope'] == 'video' && action['video_id'] == report['video_id']
             : listing
             ? action['scope'] == 'listing' &&
                 propertyId != null &&
@@ -731,12 +737,14 @@ class _SupportReportTaskScreenState
             ]),
             if (canModerate || targetActions.isNotEmpty) ...[
               const Divider(),
-              Text(photo ? 'الإجراء على الصورة' : listing ? 'الإجراء على الإعلان' : 'الإجراء على المستخدم',
+              Text(photo ? 'الإجراء على الصورة' : video ? 'الإجراء على الفيديو' : listing ? 'الإجراء على الإعلان' : 'الإجراء على المستخدم',
                   style: Theme.of(context).textTheme.titleSmall),
               for (final action in targetActions) _activeActionBadge(action),
               if (canModerate)
                 for (final (action, label, icon) in photo
                     ? const [('hide_image', 'إخفاء الصورة', Icons.hide_image_outlined)]
+                    : video
+                    ? const [('hide_video', 'إخفاء الفيديو', Icons.videocam_off_outlined)]
                     : listing
                     ? const [
                         (
@@ -774,7 +782,7 @@ class _SupportReportTaskScreenState
                             Navigator.of(dialog).pop();
                             _decision(action, label,
                                 propertyId: listing ? propertyId : null,
-                                caseId: photo ? caseId : null);
+                                caseId: photo || video ? caseId : null);
                           },
                   ),
             ],
@@ -905,6 +913,7 @@ String _accountStatus(Object? status) => switch (status) {
 String _reportType(Map<String, dynamic> report) => switch (report['type']) {
       'listing' => 'بلاغ عن إعلان',
       'listing_image' => 'بلاغ عن صورة إعلان',
+      'listing_video' => 'بلاغ عن فيديو إعلان',
       'advertiser' when report['context_property_id'] != null =>
         'بلاغ عن مستخدم من التعليقات والتقييمات',
       'advertiser' => 'بلاغ عن حساب',

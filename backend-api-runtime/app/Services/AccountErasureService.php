@@ -229,6 +229,7 @@ class AccountErasureService
     private function fencePendingAccountWork(User $user): void
     {
         $this->intake->retireForAccount($user);
+        app(ListingVideoIntake::class)->retireAccount($user);
         app(PropertySemanticIndex::class)->forgetOwner($user->id);
         $this->events->cancelFor(AvailabilityReminderSchedule::EVENT, 'owner_id', [$user->id]);
         $this->events->cancelFor('push.deliver', 'device_id', DB::table('user_push_devices')->where('user_id', $user->id)->pluck('id')->all());

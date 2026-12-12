@@ -6,6 +6,10 @@ use Illuminate\Database\Eloquent\Model;
 
 class CloudTaskEvent extends Model
 {
+    public function isVideo(): bool
+    {
+        return str_starts_with($this->kind, 'video.');
+    }
     public $incrementing = false;
     protected $keyType = 'string';
     protected $guarded = [];

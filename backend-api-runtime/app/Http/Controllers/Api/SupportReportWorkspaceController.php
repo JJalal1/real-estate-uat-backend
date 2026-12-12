@@ -38,6 +38,15 @@ class SupportReportWorkspaceController extends Controller
 
     public function listing(Request $request, SupportTask $task, SupportCase $case): JsonResponse
     {
+        if ($case->target_type === 'listing_video') {
+            $this->reports->assertEvidenceAccess($request->user(), $case, $task);
+            $snapshot = SupportReportEvidence::reviewSnapshot($case);
+            return response()->json(['data'=>[
+                'id'=>$case->context_property_id, 'title'=>$snapshot['listing']['title'] ?? 'إعلان الفيديو المبلّغ عنه',
+                'video'=>app(ListingVideoController::class)->evidencePresentation($task, $case),
+                'images'=>[],
+            ]])->header('Cache-Control', 'private, no-store');
+        }
         $listing = $this->reports->reportedListing($request->user(), $task, $case);
         $photos = $case->target_type === 'listing_image'
             ? PropertyImage::query()->whereKey($case->target_id)->where('property_id', $listing->id)->get()
@@ -72,11 +81,11 @@ class SupportReportWorkspaceController extends Controller
     public function decide(Request $request, SupportTask $task): JsonResponse
     {
         $input = $request->validate([
-            'action' => ['required', Rule::in(['resolve', 'dismiss', 'ban_listing', 'suspend_listing', 'ban_account', 'suspend_account', 'hide_image', 'lift'])],
+            'action' => ['required', Rule::in(['resolve', 'dismiss', 'ban_listing', 'suspend_listing', 'ban_account', 'suspend_account', 'hide_image', 'hide_video', 'lift'])],
             'reason' => ['required', 'string', 'min:3', 'max:2000'],
             'client_key' => ['required', 'uuid'],
             'property_id' => ['required_if:action,ban_listing,suspend_listing', 'integer', 'min:1'],
-            'case_id' => ['required_if:action,hide_image', 'integer', 'min:1'],
+            'case_id' => ['required_if:action,hide_image,hide_video', 'integer', 'min:1'],
             'expires_at' => ['required_if:action,suspend_listing,suspend_account', 'date'],
             'moderation_id' => ['required_if:action,lift', 'integer', 'min:1'],
         ]);

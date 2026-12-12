@@ -40,6 +40,16 @@ class CloudAssetStorageService
         return $this->googleStorage->stagingBytes($this->objectPath($path,true),$generation,$size);
     }
 
+    public function downloadListingIntake(string $path, string $generation, int $size, string $target): void
+    {
+        $this->googleStorage->downloadStaging($this->objectPath($path, true), $generation, $size, $target);
+    }
+
+    public function revokeListingIntake(string $session): void
+    {
+        $this->googleStorage->abortResumable($session);
+    }
+
     public function clearListingIntake(string $path, ?string $session): void
     {
         if ($session) $this->googleStorage->abortResumable($session);
@@ -190,6 +200,31 @@ class CloudAssetStorageService
             throw new RuntimeException('Private video poster exceeds maximum safe response size.');
         }
         return response($remote->body(), 200, $headers);
+    }
+
+    public function responsePrivateVideo(string $path, int $size, array $headers): Response
+    {
+        if (! $this->cloudEnabled()) return Storage::disk('local')->response($path, null, $headers);
+        $remote = $this->assetRequest()->withOptions(['stream'=>true])
+            ->get($this->downloadUrl($path, true, authenticated: true));
+        $body = $remote->toPsrResponse()->getBody();
+        if ($remote->status() !== 200 || $remote->header('Content-Length') !== (string) $size) {
+            $body->close();
+            throw new RuntimeException('Private video stream unavailable.');
+        }
+        return response()->stream(function () use ($body, $size): void {
+            try {
+                $remaining = $size;
+                while ($remaining > 0 && !$body->eof() && !connection_aborted()) {
+                    $bytes = $body->read(min(64 * 1024, $remaining));
+                    if ($bytes === '') break;
+                    echo $bytes;
+                    $remaining -= strlen($bytes);
+                }
+            } finally {
+                $body->close();
+            }
+        }, 200, $headers);
     }
 
     /**

@@ -280,6 +280,7 @@ class ReviewListingDetail {
     this.hasParking,
     this.buildingFacade,
     required this.images,
+    this.video,
     required this.proofDocuments,
     required this.reviewHistory,
     required this.brokerVerification,
@@ -320,6 +321,7 @@ class ReviewListingDetail {
   final bool? hasParking;
   final String? buildingFacade;
   final List<ReviewMediaItem> images;
+  final Map<String, dynamic>? video;
   final List<ReviewMediaItem> proofDocuments;
   final List<ReviewHistoryItem> reviewHistory;
 
@@ -347,6 +349,7 @@ class ReviewListingDetail {
     final historyRows = json['review_history'];
     return ReviewListingDetail(
       id: _asInt(json['id']),
+      video: json['video'] is Map<String, dynamic> ? json['video'] as Map<String, dynamic> : null,
       title: json['title']?.toString() ?? '',
       purpose: json['purpose']?.toString() ?? '',
       type: json['type']?.toString() ?? '',

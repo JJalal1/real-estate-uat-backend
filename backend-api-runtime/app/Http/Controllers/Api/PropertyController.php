@@ -643,7 +643,12 @@ class PropertyController extends Controller
 
     public function listingAccess(Request $request): JsonResponse
     {
-        return response()->json(['data' => app(\App\Services\ListingAccessService::class)->metadata($request->user())]);
+        $data = app(\App\Services\ListingAccessService::class)->metadata($request->user());
+        if (\App\Services\ListingVideoIntake::enabled()) {
+            $data['video_limits'] = ['max_bytes'=>(int) config('listing_video.max_bytes'),
+                'max_seconds'=>(int) config('listing_video.max_seconds'), 'types'=>\App\Services\ListingVideoIntake::MIMES];
+        }
+        return response()->json(['data'=>$data]);
     }
 
     public function store(Request $request): JsonResponse
@@ -761,6 +766,7 @@ class PropertyController extends Controller
             abort_unless($locked->ownerCanDelete(),409,'This listing cannot be deleted in its current review state.');
             $images = PropertyImage::query()->where('property_id', $locked->id)->get();
             $docs = $locked->documents()->get();
+            app(\App\Services\ListingVideoIntake::class)->retireProperty($locked);
             $this->identity->releaseRepresentationForListing($locked);
             $locked->delete();
             $this->audit->record($user,'listing.deleted',$locked,['property_asset_id'=>$locked->property_asset_id],$request,$user->id);
@@ -1540,7 +1546,15 @@ class PropertyController extends Controller
             $data['duplicate_check_metadata'] = $property->duplicate_check_metadata;
             $data['ownership_proof_present'] = $property->documents()->where('kind', 'ownership_proof')->exists();
         }
-        return array_intersect_key(app(\App\Services\DynamicPropertySchema::class)->facts($data,true),$data);
+        $data = array_intersect_key(app(\App\Services\DynamicPropertySchema::class)->facts($data,true),$data);
+        if (config('listing_video.playback')) {
+            $video = app(\App\Services\ListingVideoIntake::class)->forProperty($property->id);
+            if ($video && $video->state === 'ready' && $video->actor_id === (int) $property->user_id
+                && ($isOwner || $video->publiclyPlayable($property))) {
+                $data['video'] = $video->playbackData();
+            }
+        }
+        return $data;
     }
 
     private function advertiserDisplayName(?User $user): string

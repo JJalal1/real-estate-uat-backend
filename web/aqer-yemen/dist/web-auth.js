@@ -318,29 +318,36 @@
     }
   }
 
-  async function file(path, { scope } = {}) {
-    if (!/^\/(?!\/)[\w/-]+(?:\?(?:variant=(?:thumb|card|preview|detail|gallery|zoom)(?:&v=[a-zA-Z0-9_-]{1,64})?|v=[a-zA-Z0-9_-]{1,64}))?$/.test(path)) throw new Error('Invalid private file path');
+  async function file(path, { scope, signal, video = false } = {}) {
+    const protectedVideo = /^\/(?:listing-videos\/[a-f0-9-]{36}|admin\/workspace\/tasks\/\d+\/reports\/\d+\/listing\/video)\/(?:economy|standard)$/i;
+    const protectedFile = /^\/(?!\/)[\w/-]+(?:\?(?:variant=(?:thumb|card|preview|detail|gallery|zoom)(?:&v=[a-zA-Z0-9_-]{1,64})?|v=[a-zA-Z0-9_-]{1,64}))?$/;
+    if (!(video ? protectedVideo : protectedFile).test(path)) throw new Error('Invalid private file path');
     const snapshot = signedIn() && session;
     const captured = epoch;
     if (scope !== undefined && scope !== captured) throw sessionChanged();
     if (!snapshot) throw Object.assign(new Error('Authentication required'), { status:401 });
     const controller = new AbortController();
     requests.add(controller);
-    const timeout = setTimeout(() => controller.abort(),20000);
+    const abort = () => controller.abort();
+    signal?.addEventListener('abort',abort,{once:true});
+    if (signal?.aborted) abort();
+    const timeout = setTimeout(abort,video ? 120000 : 20000);
+    const maximum = (video ? 32 : 20) * 1024 * 1024;
+    const types = video ? ['video/mp4'] : ['image/jpeg','image/png','image/webp','application/pdf'];
     try {
       const options = accessOptions(sessionAccess(snapshot,'GET'));
       const {body,mime} = await withAccountScope(snapshot,captured,async ()=>{
         const response = await fetch(api + path, {
-          ...options, headers:{...options.headers,Accept:'image/jpeg,image/png,image/webp,application/pdf'},
+          ...options, headers:{...options.headers,Accept:types.join(',')},
           cache:'no-store', redirect:'error', signal:controller.signal,
         });
         if (!response.ok) throw window.AqerApi.failure(response);
         const mime = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
-        if (!['image/jpeg','image/png','image/webp','application/pdf'].includes(mime)) throw new Error('Unsupported document type');
+        if (!types.includes(mime) || Number(response.headers.get('Content-Length')) > maximum) throw new Error('Invalid media response.');
         return {body:await response.blob(),mime};
       });
       if (!signedIn() || session !== snapshot || captured !== epoch) throw sessionChanged();
-      if (body.size > 20 * 1024 * 1024) throw new Error('Document is too large');
+      if (body.size > maximum) throw new Error('Document is too large');
       return new Blob([body],{type:mime});
     } catch (error) {
       if (captured !== epoch) throw sessionChanged();
@@ -351,6 +358,7 @@
       throw error;
     } finally {
       clearTimeout(timeout);
+      signal?.removeEventListener('abort',abort);
       requests.delete(controller);
     }
   }
@@ -576,6 +584,8 @@
     }
     pending = null;
     contact = message = registrationName = '';
+    const erasedActor = session.user.id;
+    if (!window.AqariVideo) void window.AqerApi.loadListingVideo?.().then(module => module?.eraseActor(erasedActor));
     changeSession(null,'account-deleted');
     return true;
   }
@@ -689,6 +699,7 @@
     account: () => signedIn() ? { ...session.user, roles:[...session.user.roles], permissions:[...session.user.permissions] } : null,
     accountCard, render: () => ui().view() === 'recover-account' ? recoverView() : render(), submit, action, request, file,
     scope: () => { signedIn(); return epoch; },
+    cookieSession: () => Boolean(signedIn() && session?.csrf),
     onChange: listener => { listeners.add(listener); return () => listeners.delete(listener); },
     onCookieExpiry: listener => { expiryListeners.add(listener); return () => expiryListeners.delete(listener); },
     ready, refresh, endErasedAccount, restore: cookieEnabled ? restoreCookie : refresh };

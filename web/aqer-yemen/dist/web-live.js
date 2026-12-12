@@ -700,6 +700,9 @@
       .filter(([, value]) => Number(value) > 0).map(([label, value, unit]) => web.stat(label, measure(value, unit)));
     return `<article class="web-listing-body">
       <div class="live-gallery" data-live-gallery="${item.id}">${galleryBody(item)}</div>
+      ${/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(payload.data.video?.id || '') ? '<section class="web-surface"><div data-listing-video></div>'
+        + window.AqerPlatform.links(['platform/report-video/' + item.id + '-' + encodeURIComponent(payload.data.video.id), 'أبلغ عن الفيديو'])
+        + '</section>' : ''}
       <section class="web-surface">
         <h2>${esc(item.title)}</h2>
         <p class="web-listing-price">${amount(item)}</p>
@@ -841,6 +844,12 @@
       if (!target.isConnected) return;
       if (id !== 'list') {
         target.innerHTML = drawDetail(payload);
+        const slot = target.querySelector?.('[data-listing-video]');
+        if (slot) void window.AqerApi.loadListingVideo().then(module => {
+          if (!slot.isConnected) return;
+          if (module) module.mount(slot,payload.data.video);
+          else slot.textContent = 'تعذّر عرض أدوات الفيديو. أعد فتح الإعلان.';
+        });
         target.querySelector?.('[data-ai-property-question]')?.addEventListener('submit', askProperty);
         return;
       }

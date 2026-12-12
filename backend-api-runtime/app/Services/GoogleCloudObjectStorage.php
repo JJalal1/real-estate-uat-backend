@@ -125,6 +125,24 @@ class GoogleCloudObjectStorage
         throw new RuntimeException('Temporary image data is unavailable.');
     }
 
+    public function downloadStaging(string $path, string $generation, int $size, string $target): void
+    {
+        try {
+            $response = $this->request()->timeout(100)->withOptions([
+                'sink'=>$target,
+                'on_headers'=>static function (\Psr\Http\Message\ResponseInterface $response) use ($size): void {
+                    if ($response->getStatusCode() !== 200 || (string) $size !== $response->getHeaderLine('Content-Length')) {
+                        throw new RuntimeException('Invalid private media response.');
+                    }
+                },
+            ])->get($this->objectUrl($path), ['alt'=>'media', 'ifGenerationMatch'=>$generation]);
+            clearstatcache(true, $target);
+            if ($response->successful() && is_file($target) && filesize($target) === $size) return;
+        } catch (\Throwable) {
+        }
+        throw new RuntimeException('Temporary video download could not be verified.');
+    }
+
     public function deleteStaging(string $path, string $generation): void
     {
         try {

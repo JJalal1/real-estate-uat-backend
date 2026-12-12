@@ -170,6 +170,7 @@ class ListingEditorDraftService
 
     public function retire(ListingEditorDraft $draft, array $images = [], array $documents = []): void
     {
+        app(ListingVideoIntake::class)->retireDraft($draft);
         $images = array_values(array_unique(array_merge($images, $draft->images ?? [], $draft->payload['cleanup_paths'] ?? [])));
         $documents = array_values(array_unique(array_merge($documents, $draft->payload['cleanup_documents'] ?? [])));
         $draft->forceFill([
@@ -238,6 +239,11 @@ class ListingEditorDraftService
         }
         $uploads = $withUploads && ListingMediaIntake::enabled()
             ? ['direct_uploads'=>true, 'uploads'=>app(ListingMediaIntake::class)->statuses($draft)] : [];
+        if ($withUploads && ListingVideoIntake::enabled()) {
+            $uploads['video_limits'] = ['max_bytes'=>(int) config('listing_video.max_bytes'),
+                'max_seconds'=>(int) config('listing_video.max_seconds'), 'types'=>ListingVideoIntake::MIMES];
+            $uploads['video'] = app(ListingVideoIntake::class)->forDraft($draft)?->statusData(true);
+        }
         return [...$uploads, 'key'=>$draft->client_key,'property_id'=>$draft->property_id,'revision'=>$draft->revision,'payload'=>$payload,'images'=>$images,
             'title'=>$title,'progress'=>$this->progress($payload),'first_saved_at'=>$this->firstSavedAt($draft)->toISOString(),'updated_at'=>$draft->updated_at?->toIso8601String()];
     }
@@ -301,6 +307,7 @@ class ListingEditorDraftService
             if ($expiry->lt(Carbon::parse($property->draft_expires_at))) $property->forceFill(['draft_expires_at'=>$expiry])->save();
         }
         $draft->forceFill(['property_id'=>$property->id,'payload'=>$payload,'images'=>[],'revision'=>$draft->revision+1])->save();
+        app(ListingVideoIntake::class)->attach($draft, $property);
         if ($removed) DB::afterCommit(fn()=>$this->removeFiles($removed));
     }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check every bundled template asset against its recorded source checksum."""
+"""Check the template inventory and approved project additions."""
 
 import hashlib
 import json
@@ -12,7 +12,7 @@ def verify(root, manifest):
     if manifest.get("template_reference_commit") != REFERENCE:
         raise ValueError("Template reference changed")
     recorded = set()
-    for asset in manifest["assets"]:
+    for asset in [*manifest["assets"], *manifest.get("project_additions", [])]:
         path = Path(asset["target"])
         if path.is_absolute() or ".." in path.parts or not str(path).startswith("mobile_app/assets/ebroker/"):
             raise ValueError("Unsafe template asset path")
@@ -34,4 +34,4 @@ def verify(root, manifest):
 if __name__ == "__main__":
     root = Path.cwd()
     manifest = json.loads((root / "docs/ui-transplant-v3/TEMPLATE_ASSETS.json").read_text())
-    print(f"Verified {verify(root, manifest)} byte-identical purchased template assets.")
+    print(f"Verified {verify(root, manifest)} template and project asset checksums.")

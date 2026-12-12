@@ -159,6 +159,7 @@
         + table(messages,[['المرسل',row=>text(row.actor_name,row.sender_name,row.actor_role)],
           ['الرسالة',row=>text(row.body,row.message)],['الوقت','created_at','date']])
         + (files.length ? actions(...files.map(f=>button('file/'+id(f.id),text(f.original_name,f.name,'مرفق')))) : '')
+        + (item.target_preview?.video ? actions(button('appeal-video','شاهد فيديو الاعتراض')) : '')
         + (active ? form('reply',note('الرسالة للمستخدم','body'),'أرسل الرسالة') : ''))
         + section('معالجة الحالة', actionForm('note','أضف ملاحظة داخلية',note('الملاحظة','body'))
           + (item?.target_type === 'moderation_appeal' ? (active ? actionForm('appeal-decision','سجّل نتيجة الاعتراض',
@@ -168,6 +169,14 @@
           + (a.mode()==='manager' && item?.kind==='publication_hold' ? actionForm('restore-publication','رفع تعليق النشر',note('سبب الإجراء')) : ''));
     },
     async action(ctx,op) {
+      const video = cases.get(ctx.root)?.item?.target_preview?.video;
+      if (op === 'appeal-video' && video) {
+        const videoModule = await window.AqerApi.loadListingVideo();
+        if (!ctx.active()) return;
+        a.webPreview('فيديو الاعتراض',videoModule ? '<div data-admin-video></div>' : web.notice('تعذّر فتح المشغل. أعد المحاولة.'));
+        videoModule?.mount(document.querySelector('#panel [data-admin-video]'),video,true);
+        return;
+      }
       const file=/^file\/([1-9]\d{0,11})$/.exec(op)?.[1];
       if(file && cases.get(ctx.root)?.files.some(row=>id(row.id)===file)) return a.filePreview(ctx,support + '/cases/' + ctx.id + '/files/' + file,'مرفق الدعم');
     },
@@ -237,8 +246,8 @@
   });
 
   const reportDecisions = [['resolve','إغلاق بعد المعالجة'],['dismiss','رفض البلاغ'],['ban_listing','حظر الإعلان'],['suspend_listing','تعليق الإعلان'],
-    ['ban_account','حظر الحساب'],['suspend_account','إيقاف الحساب مؤقتًا'],['hide_image','إخفاء الصورة'],['lift','رفع إجراء سابق']];
-  const reportTypes = {listing:'إعلان',listing_image:'صورة إعلان',advertiser:'معلن',conversation_thread:'محادثة',comment:'تعليق',rating:'تقييم'};
+    ['ban_account','حظر الحساب'],['suspend_account','إيقاف الحساب مؤقتًا'],['hide_image','إخفاء الصورة'],['hide_video','إخفاء الفيديو'],['lift','رفع إجراء سابق']];
+  const reportTypes = {listing:'إعلان',listing_image:'صورة إعلان',listing_video:'فيديو إعلان',advertiser:'معلن',conversation_thread:'محادثة',comment:'تعليق',rating:'تقييم'};
   const contentReceipts = new WeakMap();
   function reportedContent(report) {
     if (!['comment','rating'].includes(report.type) || report.evidence?.type !== report.type) return null;
@@ -253,20 +262,24 @@
     const photos=new Map(reports.filter(report=>report.type === 'listing_image' && id(report.id) && id(report.image_id)
       && report.property?.belongs_to_target === true)
       .map(report=>[id(report.id),text(report.property.title)+' · صورة '+id(report.image_id)]));
+    const videos=new Map(reports.filter(report=>report.type === 'listing_video' && id(report.id)
+      && report.video_id && report.property?.belongs_to_target === true)
+      .map(report=>[id(report.id),text(report.property.title)+' · فيديو']));
     const existing=list(data,'actions');
     const liftable=new Map(existing.filter(item=>item.effective === true && permissions[item.scope] === true && id(item.id))
       .map(item=>[id(item.id),text(item.property_title,item.scope === 'account' ? 'الحساب' : 'الإعلان')+' · '+item.id]));
     const choices=reportDecisions.filter(([key])=>key==='lift' ? liftable.size
       : permissions.decide === true && (key === 'hide_image' ? permissions.image === true && photos.size
+        : key === 'hide_video' ? permissions.video === true && videos.size
         : key.endsWith('_listing') ? permissions.listing === true && properties.size
         : !key.endsWith('_account') || permissions.account === true));
-    return {reports,properties,photos,existing,liftable,choices};
+    return {reports,properties,photos,videos,existing,liftable,choices};
   }
   register('admin-report-case',{
     title:'مراجعة البلاغات',group:staffGroup,parent:'admin-reported',detail:true,requires:['support.handle_reports'],
     async show(ctx) {
       const data=await ctx.api(tasks+'/'+ctx.id+'/reports');
-      const {reports,properties,photos,existing,liftable,choices}=reportOptions(data);
+      const {reports,properties,photos,videos,existing,liftable,choices}=reportOptions(data);
       reportData.set(ctx.root,data);
       const evidence=reports.filter(row=>id(row.id) && (row.type === 'conversation_thread'
         ? data.permissions?.conversation === true && a.has('conversations.review_private') && id(row.conversation_report_id)
@@ -277,7 +290,7 @@
         + table(reports,[['نوع البلاغ',row=>reportTypes[row.type] ?? 'بلاغ'],['السبب','reason'],['المبلّغ','reporter_name'],['تاريخ البلاغ','created_at','date']])
         + actions(...evidence.map(row=>button('evidence/'+id(row.id),'عرض أدلة البلاغ ' + id(row.id))),
           ...evidence.filter(row=>row.type === 'listing_image').map(row=>button('photo/'+id(row.id),'افتح صورة البلاغ '+id(row.id)))))
-        + section('سجل إجراءات البلاغ', table(existing,[['النطاق',item=>item.scope === 'account' ? 'الحساب' : item.scope === 'image' ? 'صورة الإعلان' : 'الإعلان'],
+        + section('سجل إجراءات البلاغ', table(existing,[['النطاق',item=>item.scope === 'account' ? 'الحساب' : item.scope === 'image' ? 'صورة الإعلان' : item.scope === 'video' ? 'فيديو الإعلان' : 'الإعلان'],
           ['الحالة',item=>item.lifted_at ? 'رُفع الإجراء' : item.effective === true ? 'نافذ' : 'منتهي'],
           ['العقار','property_title'],['السبب','reason'],['وقت القرار','created_at','date'],['ينتهي','expires_at','date'],['سبب الرفع','lift_reason']]))
         + contributions.map(report=>{
@@ -292,6 +305,7 @@
           select('القرار','action',[['','اختر الإجراء'],...choices]) + note('السبب')
           + (properties.size ? select('الإعلان المعني','property_id',[['','اختر الإعلان'],...properties]) : '')
           + (photos.size && choices.some(([key])=>key==='hide_image') ? select('الصورة المبلّغ عنها','case_id',[['','اختر الصورة'],...photos]) : '')
+          + (videos.size && choices.some(([key])=>key==='hide_video') ? select('الفيديو المبلّغ عنه','video_case_id',[['','اختر الفيديو'],...videos]) : '')
           + (choices.some(([name])=>name.startsWith('suspend_')) ? field('نهاية التعليق المؤقت بتوقيت اليمن','expires_at',{type:'datetime-local'}) : '')
           + (liftable.size ? select('الإجراء المراد رفعه','moderation_id',[['','اختر الإجراء'],...liftable]) : ''))) : '');
     },
@@ -316,6 +330,13 @@
       if (!ctx.active()) return;
       const item=data?.current ?? data?.listing ?? data ?? {};
       const snapshot=conversation ? null : report.evidence;
+      if (report.type === 'listing_video' && item.video) {
+        const videoModule = await window.AqerApi.loadListingVideo();
+        if (!ctx.active()) return;
+        a.webPreview('فيديو البلاغ',videoModule ? '<div data-admin-video></div>' : web.notice('تعذّر فتح المشغل. أعد المحاولة.'));
+        videoModule?.mount(document.querySelector('#panel [data-admin-video]'),item.video,true);
+        return;
+      }
       a.webPreview('أدلة البلاغ',facts(item,[['العقار',row=>text(row.title,snapshot?.listing?.title)],['الحالة','status'],
         ['الظهور للزوار',row=>typeof row.visible === 'boolean' ? row.visible ? 'ظاهر' : 'مخفي' : '—'],
         ['البلاغ',()=>text(report.details)],['المحتوى وقت البلاغ',()=>text(snapshot?.body)]])
@@ -347,13 +368,14 @@
         return {reload:true,message:status === 'hidden' ? 'أُخفي المحتوى عن الزوار.' : 'أُعيد إظهار المحتوى.'};
       }
       if(op!=='report-decision')return;
-      const {properties,photos,liftable,choices}=reportOptions(reportData.get(ctx.root));
+      const {properties,photos,videos,liftable,choices}=reportOptions(reportData.get(ctx.root));
       const action=a.member(input,'action',choices.map(([value])=>value));
       const reason=a.required(input,'reason','اكتب سبب القرار.');
       const body={action,reason};
-      if (action === 'hide_image') {
-        const selected=id(plain(input,'case_id'));
-        if (!photos.has(selected)) throw valueError('اختر الصورة المبلّغ عنها.');
+      if (action === 'hide_image' || action === 'hide_video') {
+        const image=action === 'hide_image';
+        const selected=id(plain(input,image ? 'case_id' : 'video_case_id'));
+        if (!(image ? photos : videos).has(selected)) throw valueError(image ? 'اختر الصورة المبلّغ عنها.' : 'اختر الفيديو المبلّغ عنه.');
         body.case_id=Number(selected);
       }
       if (action.endsWith('_listing')) {

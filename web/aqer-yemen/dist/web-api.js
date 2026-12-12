@@ -111,6 +111,19 @@
       + (error.moderationReason ? ' السبب '+error.moderationReason : '');
   };
 
-  window.AqerApi = Object.freeze({ baseUrl, webSession, publicPolicyUrl, mediaUrl, failure, validationText, retryMessage, restrictionMessage,
+  let videoModule;
+  function loadListingVideo() {
+    if (window.AqariVideo) return Promise.resolve(window.AqariVideo);
+    videoModule ??= new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = new URL('web-listing-video.js', document.baseURI).href;
+      script.onload = () => resolve(window.AqariVideo);
+      script.onerror = () => { script.remove(); reject(new Error('Video controls unavailable.')); };
+      document.head.appendChild(script);
+    }).catch(() => { videoModule = null; return null; });
+    return videoModule;
+  }
+
+  window.AqerApi = Object.freeze({ baseUrl, webSession, publicPolicyUrl, loadListingVideo, mediaUrl, failure, validationText, retryMessage, restrictionMessage,
     moderationMessage, maskedNotice });
 })();

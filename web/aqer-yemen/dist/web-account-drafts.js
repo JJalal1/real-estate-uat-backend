@@ -24,7 +24,7 @@
     const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
     return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
   }
-  function storagePut(url, range, bytes, type, signal, onProgress) {
+  function storagePut(url, range, bytes, type, signal, onProgress, timeout = 18000) {
     return new Promise((resolve, reject) => {
       const aborted = () => uploadError('أُلغي رفع الصورة.', 'draft_upload_cancelled');
       if (signal.aborted) { reject(aborted()); return; }
@@ -33,7 +33,7 @@
       signal.addEventListener('abort', abort, { once: true });
       xhr.onloadend = () => signal.removeEventListener('abort', abort);
       xhr.open('PUT', url);
-      xhr.timeout = 18000;
+      xhr.timeout = timeout;
       xhr.setRequestHeader('Content-Range', range);
       xhr.setRequestHeader('Content-Type', type);
       xhr.upload.onprogress = event => onProgress?.(event.loaded);
@@ -43,7 +43,7 @@
       xhr.send(bytes);
     });
   }
-  async function sendResumable(session, file, signal, progress, getOffset, put = storagePut) {
+  async function sendResumable(session, file, signal, progress, getOffset, put = storagePut, timeout) {
     let url;
     try { url = new URL(session); }
     catch { throw uploadError('تعذّر التحقق من جلسة رفع الصورة.'); }
@@ -69,13 +69,13 @@
     for (let attempt = 0; ; attempt++) {
       try {
         if (signal.aborted) throw uploadError('أُلغي رفع الصورة.', 'draft_upload_cancelled');
-        let offset = await offsetFor(await put(url.href, 'bytes */' + file.size, null, file.type, signal));
+        let offset = await offsetFor(await put(url.href, 'bytes */' + file.size, null, file.type, signal, undefined, timeout));
         progress(offset);
         while (offset < file.size) {
           if (signal.aborted) throw uploadError('أُلغي رفع الصورة.', 'draft_upload_cancelled');
           const start = offset, end = Math.min(start + chunkSize, file.size);
           const part = await put(url.href, `bytes ${start}-${end - 1}/${file.size}`, file.slice(start, end), file.type, signal,
-            sent => progress(start + sent));
+            sent => progress(start + sent), timeout);
           offset = await offsetFor(part);
           if (offset <= start || (offset > end && offset !== file.size)) {
             throw uploadError('تعذّر تأكيد تقدم الرفع.', 'draft_upload_transport');
@@ -460,6 +460,7 @@
       const message = ready ? 'يمكن استعادتها من التطبيق أو الموقع.' : 'حُفظت الحقول. بعض الصور لم تجهز بعد.';
       feedback(state, `${ready ? 'حُفظت مسودة الحساب — ' : ''}المراجعة ${row.revision}. ${state.dirty ? 'لديك تعديلات أحدث في النموذج تحتاج حفظًا.' : message}`, state.dirty || !ready ? 'dirty' : 'saved');
       photos(state);
+      mountVideo(state);
       return row;
     } catch (error) {
       if (error.code === 'draft_replacement_capacity') state.forkRequired = true;
@@ -515,7 +516,21 @@
       <div data-draft-resolution hidden><button type="button" class="secondary" data-draft-op="inspect">راجع أحدث نسخة</button>
       <button type="button" class="secondary" data-draft-op="restore">استخدم النسخة التي راجعتها</button>
       <button type="button" class="secondary" data-draft-op="restart">ابدأ مسودة مستقلة بهذه الحقول</button><p data-draft-latest></p></div>
-      <div class="draft-photos" data-draft-photos></div></section>`;
+      <div class="draft-photos" data-draft-photos></div><div data-draft-video></div></section>`;
+  }
+  function mountVideo(state) {
+    const row = state.session.row, slot = state.ctx.root.querySelector('[data-draft-video]');
+    if (!row?.video_limits || !slot || state.videoKey === row.key) return;
+    state.videoKey = row.key;
+    state.videoBlocks = true;
+    void window.AqerApi.loadListingVideo().then(module => {
+      if (!slot.isConnected || !state.ctx.active() || state.session.row?.key !== row.key) return;
+      if (module) module.editor(slot,row,state.ctx,blocked => { state.videoBlocks = blocked; });
+      else {
+        state.videoKey = null;
+        slot.textContent = 'تعذّر فتح محرر الفيديو. أعد فتح المسودة للمحاولة.';
+      }
+    });
   }
   function after(ctx, form) {
     const state = states.get(ctx.root);
@@ -598,6 +613,7 @@
       feedback(state, `استُعيدت مسودة الحساب — المراجعة ${state.session.row.revision}.`, 'saved');
     }
     photos(state);
+    mountVideo(state);
   }
   function reopenFork(state) {
     if (state.dirty) throw p.valueError('تغيّر الإدخال أثناء الرفع. بقيت تعديلاتك هنا؛ احفظ التقدم مرة أخرى قبل فتح النسخة المستقلة.');
@@ -609,6 +625,7 @@
     const signature = JSON.stringify(window.AqerListingEditor.read(form)), version = state.changes;
     await checkpoint(state, form);
     const row = state.session.row;
+    if (state.videoBlocks) throw p.valueError('أكمل معالجة الفيديو أو أزله قبل إرسال الإعلان.');
     if (row.direct_uploads && row.payload.image_order.some(key => !key.startsWith('property-') && !row.images.some(image => image.key === key))) {
       throw p.valueError('أكمل رفع الصور ومعالجتها أو أزل الصور المتعثرة قبل إرسال الإعلان.');
     }

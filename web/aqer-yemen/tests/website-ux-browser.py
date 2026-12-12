@@ -316,6 +316,12 @@ def draft_feedback(page, api):
     save.click()
     expect(feedback).to_have_attribute("data-state", "saving")
     expect(save).to_have_attribute("aria-disabled", "true")
+    # The page enters the saving state before the asynchronous request reaches
+    # the route interceptor. Release only after the fixture holds that request.
+    for _ in range(50):
+        if api.checkpoint_request is not None:
+            break
+        page.wait_for_timeout(20)
     api.complete_checkpoint()
     expect(feedback).to_contain_text("حُفظت مسودة الحساب")
     expect(feedback).to_have_attribute("data-state", "saved")

@@ -43,6 +43,7 @@ class ExpireListingDrafts extends Command
                             $property->documents()->pluck('path')->filter()->all());
                         foreach ($attached as $draft) $drafts->retire($draft);
                         $identity->releaseRepresentationForListing($property, 'draft_expired');
+                        app(\App\Services\ListingVideoIntake::class)->retireProperty($property);
                         $property->delete();
                     });
                 }

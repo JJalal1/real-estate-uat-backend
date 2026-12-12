@@ -32,6 +32,23 @@ class TemplateAssetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "inventory"):
             verify(self.root, self.manifest)
 
+    def test_project_addition_is_checked_against_its_own_digest(self):
+        extra = self.file.parent / "project.svg"
+        extra.write_bytes(b"approved")
+        self.manifest["project_additions"] = [
+            {"target": str(extra.relative_to(self.root)), "bytes": 8,
+             "sha256": hashlib.sha256(b"approved").hexdigest()},
+        ]
+        self.assertEqual(verify(self.root, self.manifest), 2)
+        extra.write_bytes(b"tampered")
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            verify(self.root, self.manifest)
+
+    def test_project_addition_cannot_override_purchased_digest(self):
+        self.manifest["project_additions"] = list(self.manifest["assets"])
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            verify(self.root, self.manifest)
+
     def test_unsafe_path_fails(self):
         self.manifest["assets"][0]["target"] = "../escape"
         with self.assertRaisesRegex(ValueError, "Unsafe"):

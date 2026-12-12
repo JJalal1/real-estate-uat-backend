@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +13,16 @@ import '../../../core/widgets/public_policy_links.dart';
 import '../../../core/widgets/ai_privacy_actions.dart';
 import '../data/account_safety_repository.dart';
 import '../data/auth_controller.dart';
+
+Future<void> _clearVideoDrafts(int actor) async {
+  try {
+    await const MethodChannel('real_estate/video').invokeMethod<void>('eraseVideoDrafts', {'actor': actor});
+  } on PlatformException {
+    // Device scratch expires independently of the confirmed server erasure.
+  } on MissingPluginException {
+    // Existing app hosts can complete account erasure without the native vault.
+  }
+}
 
 // A success page requires this in-memory receipt from a verified deletion;
 // it cannot be reconstructed from a URL or retained across a new login.
@@ -110,6 +124,9 @@ class _AccountSafetyBodyState extends ConsumerState<_AccountSafetyBody> {
     try {
       await ref.read(accountSafetyRepositoryProvider).eraseAccount();
       if (!mounted || !_valid) return;
+      if (Platform.isAndroid || Platform.isIOS) {
+        unawaited(_clearVideoDrafts(widget.actorId));
+      }
       // Capture the app-level objects before logout withdraws this actor's
       // private page. A failed server logout cannot undo a verified erasure.
       final container = ProviderScope.containerOf(context, listen: false);
