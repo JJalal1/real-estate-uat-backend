@@ -57,7 +57,7 @@ final class ListingVideoWorker
             $this->storage->writePrivateFromFile($poster, $encoded['poster'], 'image/jpeg');
 
             DB::transaction(function () use ($video, $encoded, $renditions): void {
-                $owner = User::query()->lockForUpdate()->find($video->actor_id);
+                $owner = $this->owner($video->actor_id);
                 $row = ListingVideo::query()->lockForUpdate()->find($video->id);
                 if (!$row || !$this->matchesClaim($row, $video) || !$this->ownsVideo($row, $owner)) {
                     throw new RuntimeException('video_claim_lost');
@@ -88,11 +88,14 @@ final class ListingVideoWorker
         return DB::transaction(function () use ($event): ?ListingVideo {
             $hint = ListingVideo::query()->find($event->payload['upload_id'] ?? '');
             if (!$hint) return null;
-            $owner = User::query()->lockForUpdate()->find($hint->actor_id);
+            $owner = $this->owner($hint->actor_id);
             $row = ListingVideo::query()->lockForUpdate()->find($hint->id);
-            if (!$row || !$row->active || !$row->generation || !$this->ownsVideo($row, $owner)
-                || !in_array($row->state, ['received', 'processing'], true)) return null;
+            if (!$row || !$row->active || !in_array($row->state, ['received', 'processing'], true)) return null;
             if ($row->work_until?->isFuture()) throw new RuntimeException('video_writer_active');
+            if (!$row->generation || !$this->ownsVideo($row, $owner)) {
+                $row->update(['state'=>'failed', 'work_token'=>null, 'work_until'=>null]);
+                return null;
+            }
             if ($row->attempt >= self::MAX_FILE_ATTEMPTS) {
                 $row->update(['state'=>'failed']);
                 return null;
@@ -105,14 +108,22 @@ final class ListingVideoWorker
         });
     }
 
+    private function owner(int $id): ?User
+    {
+        return User::query()->find($id, [
+            'id', 'account_status', 'phone_verified_at', 'identity_policy_version',
+            'profile_completed_at', 'support_publication_hold_case_id',
+        ]);
+    }
+
     private function ownsVideo(ListingVideo $row, ?User $owner): bool
     {
         if (!$owner || !$owner->canManageExistingListings() || $owner->support_publication_hold_case_id !== null) return false;
         if ($row->property_id) {
-            $property = Property::query()->find($row->property_id);
+            $property = Property::query()->find($row->property_id, ['id', 'user_id', 'status', 'review_status', 'availability_status']);
             return $property && (int) $property->user_id === $row->actor_id && $property->ownerCanEdit();
         }
-        $draft = ListingEditorDraft::query()->find($row->draft_id);
+        $draft = ListingEditorDraft::query()->find($row->draft_id, ['id', 'user_id', 'created_at', 'payload']);
         return $draft && $draft->user_id === $row->actor_id && $draft->created_at->gt(now()->subDays(7))
             && ($draft->payload['draft_kind'] ?? null) !== 'retired';
     }

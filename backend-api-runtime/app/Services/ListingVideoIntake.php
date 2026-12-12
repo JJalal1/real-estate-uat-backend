@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\CloudTaskEvent;
 use App\Models\ListingEditorDraft;
 use App\Models\ListingVideo;
 use App\Models\Property;
@@ -209,15 +210,49 @@ final class ListingVideoIntake
         foreach ($rows as $row) $this->retire($row);
     }
 
+    public function reconcile(int $limit): int
+    {
+        $ids = ListingVideo::query()->whereNull('cleaned_at')
+            ->where(fn ($query) => $query->whereNull('work_until')->orWhere('work_until', '<=', now()))
+            ->where(fn ($query) => $query->where('active', false)
+                ->orWhere(fn ($stale) => $stale->whereIn('state', ['issued', 'failed', 'expired'])->where('expires_at', '<=', now()))
+                ->orWhere(fn ($writer) => $writer->whereIn('state', ['received', 'processing'])->where('updated_at', '<=', now()->subMinutes(15))))
+            ->orderBy('updated_at')->orderBy('id')->limit($limit)->pluck('id');
+
+        foreach ($ids as $id) {
+            DB::transaction(function () use ($id): void {
+                $row = ListingVideo::query()->lockForUpdate()->find($id);
+                if (!$row || $row->cleaned_at || $row->work_until?->isFuture()) return;
+                if ($row->active && in_array($row->state, ['received', 'processing'], true)) {
+                    if (CloudTaskEvent::query()->where('kind', 'video.process')->where('payload->upload_id', $id)
+                        ->whereIn('state', ['pending', 'running'])->exists()) {
+                        $row->touch();
+                        return;
+                    }
+                    $row->update(['state'=>'failed', 'work_until'=>null, 'work_token'=>null]);
+                }
+                if (!$row->active || ($row->expires_at->isPast() && in_array($row->state, ['issued', 'failed', 'expired'], true))) {
+                    // A later run can revisit rows skipped for legal hold or evidence retention.
+                    $this->events->record('video.cleanup', $id.':sweep:'.now()->format('YmdH'),
+                        ['upload_id'=>$id], immediate: false);
+                }
+                $row->touch();
+            });
+        }
+
+        return $ids->count();
+    }
+
     public function cleanup(string $id, bool $expire = false): void
     {
         DB::transaction(function () use ($id, $expire): void {
             $row = ListingVideo::query()->lockForUpdate()->find($id);
             if (!$row) return;
-            if ($expire && $row->state === 'issued' && $row->expires_at->isPast()) {
+            if (($expire || $row->active) && in_array($row->state, ['issued', 'failed'], true) && $row->expires_at->isPast()) {
                 $row->update(['state'=>'expired']);
             }
-            if ($row->active && !in_array($row->state, ['expired', 'failed'], true)) return;
+            if ($row->cleaned_at || ($row->active && $row->state !== 'expired'
+                    && ($row->state !== 'failed' || $row->generation))) return;
             if ($row->work_until?->isFuture()) throw new \RuntimeException('video_cleanup_waits_for_writer');
 
             if ($row->session_uri) {
@@ -247,7 +282,7 @@ final class ListingVideoIntake
     {
         $row->update(['active'=>false, 'review'=>'hidden', 'retired_at'=>now()]);
         $this->events->cancelFor('video.process', 'upload_id', [$row->id]);
-        $this->events->record('video.cleanup', $row->id.':retired', ['upload_id'=>$row->id], $row->work_until, false);
+        $this->events->record('video.cleanup', $row->id.':retired', ['upload_id'=>$row->id], $row->work_until);
     }
 
     private function editable(User $actor, string $key): ListingEditorDraft

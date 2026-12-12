@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_estate_mobile/core/network/api_client.dart';
@@ -80,13 +81,44 @@ void main() {
     addTearDown(() async { dio.close(force: true); await server.close(force: true); });
     await tester.pumpWidget(_app(dio, const MarketplaceHomeScreen()));
     await _networkFrames(tester, frames: 14);
+    Map<String, double> paintedPhotos() {
+      final photos = <String, double>{};
+      for (final element in find.byType(AdaptivePropertyPhoto).evaluate()) {
+        final image = element.widget as AdaptivePropertyPhoto;
+        final box = element.renderObject as RenderBox;
+        var visible = MatrixUtils.transformRect(box.getTransformTo(null), Offset.zero & box.size);
+        element.visitAncestorElements((ancestor) {
+          if (ancestor.widget is Viewport || ancestor.widget is SingleChildScrollView) {
+            final viewport = ancestor.renderObject as RenderBox;
+            visible = visible.intersect(MatrixUtils.transformRect(
+              viewport.getTransformTo(null), Offset.zero & viewport.size,
+            ));
+          }
+          return !visible.isEmpty;
+        });
+        if (!visible.isEmpty) {
+          photos[Uri.parse(image.url).path] = (visible.width * visible.height).roundToDouble();
+        }
+      }
+      return photos;
+    }
     final initial = requested.length, initialBytes = bytes;
+    final firstPhotoPaths = requested.toList(growable: false);
+    final initialPaint = paintedPhotos();
     final position = tester.state<ScrollableState>(find.descendant(of: find.byKey(const PageStorageKey('marketplace-home')), matching: find.byType(Scrollable)).first).position;
     final extentBeforeJump = position.maxScrollExtent;
     position.jumpTo(extentBeforeJump);
     await _networkFrames(tester, frames: 20);
+    final rail = find.byKey(const PageStorageKey('home-properties-spotlight'));
+    final railPosition = tester.state<ScrollableState>(
+      find.descendant(of: rail, matching: find.byType(Scrollable)).first,
+    ).position;
+    railPosition.jumpTo(railPosition.maxScrollExtent);
+    await _networkFrames(tester, frames: 20);
+    final destinationPaint = paintedPhotos();
     final afterFastScroll = requested.length;
     final destinationOffset = position.pixels;
+    railPosition.jumpTo(0);
     position.jumpTo(0);
     await _networkFrames(tester);
     final returnRequests = requested.length - afterFastScroll;
@@ -97,10 +129,16 @@ void main() {
     stdout.writeln('AQER_VIEWPORT_DESTINATION ${jsonEncode({
       'destination_offset': destinationOffset, 'extent_before_jump': extentBeforeJump,
       'max_scroll_extent': position.maxScrollExtent, 'requested': requested,
+      'initial_painted_pixels': initialPaint, 'destination_painted_pixels': destinationPaint,
     })}');
     if (_required) {
-      expect(initial, inInclusiveRange(1, 2));
-      expect(requested.where((path) => path.endsWith('/120')), isEmpty, reason: 'fast scrolling skips an unseen middle section');
+      expect(firstPhotoPaths, unorderedEquals(initialPaint.keys),
+        reason: 'only photos actually painted within both viewport axes can start at entry');
+      expect(requested.skip(initial), unorderedEquals(destinationPaint.keys.toSet().difference(initialPaint.keys.toSet())),
+        reason: 'only newly visible photos at the settled destination can start');
+      for (final id in [102, 103]) {
+        expect(requested, isNot(contains('/api/property-media/$id')), reason: 'a horizontal jump skips unseen middle cards');
+      }
       expect(afterFastScroll, greaterThan(initial), reason: 'the settled destination must actually load its visible images');
       expect(returnRequests, 0);
     }

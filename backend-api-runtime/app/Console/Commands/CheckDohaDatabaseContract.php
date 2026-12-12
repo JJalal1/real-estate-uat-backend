@@ -7,13 +7,13 @@ use Illuminate\Support\Facades\DB;
 
 class CheckDohaDatabaseContract extends Command
 {
-    protected $signature = 'doha:check-database {--scope=migration : migration, api or worker} {--vector}';
+    protected $signature = 'doha:check-database {--scope=migration : migration, api, worker or video} {--vector}';
     protected $description = 'Verify PostgreSQL versions, RLS and the effective role before accepting traffic';
 
     public function handle(): int
     {
         $scope = (string) $this->option('scope');
-        if (DB::getDriverName() !== 'pgsql' || ! in_array($scope, ['migration', 'api', 'worker'], true)) {
+        if (DB::getDriverName() !== 'pgsql' || ! in_array($scope, ['migration', 'api', 'worker', 'video'], true)) {
             $this->error('Select a PostgreSQL database and a recognized service scope.');
             return self::FAILURE;
         }
@@ -63,8 +63,9 @@ SQL;
             SELECT count(*) FROM tables WHERE pg_has_role(current_user, relowner, 'MEMBER')");
         if ($privileged || (int) $owned > 0) return false;
 
+        if ($scope === 'video') return $this->videoRoleIsIsolated($tables);
         $required = $scope === 'api'
-            ? ['users','properties','api_tokens','account_erasure_receipts','ai_transfer_decisions']
+            ? ['users','properties','api_tokens','account_erasure_receipts','ai_transfer_decisions','listing_videos']
             : ['users','properties','cloud_task_events','listing_media_uploads','user_push_devices'];
         foreach ($required as $table) {
             if (!DB::scalar('SELECT has_table_privilege(current_user, ?, ?)', ["public.$table", 'SELECT'])) return false;
@@ -73,6 +74,32 @@ SQL;
 
         foreach (['account_verification_documents','listing_documents','support_case_files','private_messages','api_tokens'] as $table) {
             if (DB::scalar('SELECT has_table_privilege(current_user, ?, ?)', ["public.$table", 'SELECT, INSERT, UPDATE, DELETE'])) return false;
+        }
+        return true;
+    }
+
+    private function videoRoleIsIsolated(string $tables): bool
+    {
+        $writes = ['cloud_task_events', 'listing_videos'];
+        $reads = ['users', 'properties', 'listing_editor_drafts', 'support_moderation_actions',
+            'account_verification_profiles', 'privacy_retention_holds', 'support_cases'];
+        foreach ($writes as $table) {
+            foreach (['SELECT', 'UPDATE'] as $permission) {
+                if (!DB::scalar('SELECT has_table_privilege(current_user, ?, ?)', ["public.$table", $permission])) return false;
+            }
+        }
+        $available = DB::select("WITH tables AS ($tables) SELECT relname FROM tables");
+        foreach ($available as $table) {
+            if (in_array($table->relname, $writes, true)) {
+                $denied = 'INSERT, DELETE, TRUNCATE, REFERENCES, TRIGGER';
+            } else {
+                $denied = (in_array($table->relname, $reads, true) ? '' : 'SELECT, ').'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER';
+            }
+            if (DB::scalar('SELECT has_table_privilege(current_user, ?, ?)
+                OR has_any_column_privilege(current_user, ?, ?)', [
+                'public.'.$table->relname, $denied, 'public.'.$table->relname,
+                in_array($table->relname, [...$reads, ...$writes], true) ? 'INSERT, REFERENCES' : 'SELECT, INSERT, UPDATE, REFERENCES',
+            ])) return false;
         }
         return true;
     }

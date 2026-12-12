@@ -98,6 +98,44 @@ class ListingVideoContractTest extends TestCase
         }
     }
 
+    public function test_reconcile_recovers_an_exhausted_writer_and_retires_only_unheld_storage(): void
+    {
+        [$owner] = $this->actor();
+        $draft = ListingEditorDraft::create([
+            'user_id'=>$owner->id, 'client_key'=>(string) Str::uuid(), 'revision'=>1, 'payload'=>[], 'images'=>[],
+        ]);
+        $video = ListingVideo::create([
+            'actor_id'=>$owner->id, 'draft_id'=>$draft->id, 'state'=>'processing', 'attempt'=>2,
+            'generation'=>'100', 'file_key'=>(string) Str::uuid(), 'work_until'=>now()->subMinutes(20),
+            'work_token'=>(string) Str::uuid(), 'bytes'=>1000, 'declared_duration_ms'=>1000,
+            'sha256'=>str_repeat('a', 64), 'mime'=>'video/mp4', 'expires_at'=>now()->addHour(),
+        ]);
+        ListingVideo::query()->whereKey($video->id)->update(['updated_at'=>now()->subMinutes(30)]);
+        $storage = Mockery::mock(CloudAssetStorageService::class);
+        $this->instance(CloudAssetStorageService::class, $storage);
+        $intake = app(\App\Services\ListingVideoIntake::class);
+        $this->assertSame(1, $intake->reconcile(25));
+        $this->assertSame('failed', $video->fresh()->state);
+        $this->assertNull($video->fresh()->work_token);
+        $intake->cleanup($video->id); // Original remains available for an explicit retry.
+
+        $video->update(['active'=>false, 'retired_at'=>now()]);
+        $hold = DB::table('privacy_retention_holds')->insertGetId([
+            'user_id'=>$owner->id, 'category'=>'R14', 'authority_reference'=>'synthetic',
+            'placed_at'=>now(),
+        ]);
+        $this->assertSame(1, $intake->reconcile(25));
+        $this->assertSame(1, $intake->reconcile(25));
+        $this->assertSame(1, CloudTaskEvent::where('kind', 'video.cleanup')->count());
+        $intake->cleanup($video->id);
+        $this->assertNull($video->fresh()->cleaned_at);
+        DB::table('privacy_retention_holds')->where('id', $hold)->update(['released_at'=>now()]);
+        $storage->shouldReceive('clearListingIntake')->once()->with($video->sourcePath(), null);
+        $storage->shouldReceive('deletePrivate')->times(6);
+        $intake->cleanup($video->id);
+        $this->assertNotNull($video->fresh()->cleaned_at);
+    }
+
     private function actor(): array
     {
         $actor = User::factory()->create(['account_status'=>'active', 'phone_verified_at'=>now(), 'profile_completed_at'=>now()]);

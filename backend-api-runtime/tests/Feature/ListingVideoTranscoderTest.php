@@ -53,6 +53,18 @@ class ListingVideoTranscoderTest extends TestCase
         $this->assertNull($result['standard']);
     }
 
+    public function test_streaming_webm_is_measured_from_packets_before_encoding(): void
+    {
+        $file = $this->directory.'/browser.webm';
+        (new Process(['ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'lavfi',
+            '-i', 'testsrc2=size=320x240:rate=24', '-t', '1.5', '-c:v', 'libvpx', '-threads', '1',
+            '-f', 'webm', '-live', '1', $file]))->mustRun();
+        $result = app(ListingVideoTranscoder::class)->transcode($file, $this->directory);
+        $this->assertEqualsWithDelta(1500, $result['duration_ms'], 80);
+        $this->assertSame('h264', $result['economy']['codec']);
+        $this->assertNull($result['standard']);
+    }
+
     public function test_a_truncated_input_cannot_produce_a_publishable_output(): void
     {
         $file = $this->directory.'/broken.mp4';

@@ -73,13 +73,55 @@ final class ListingVideoTranscoder
     {
         $output = $this->run([
             'ffprobe', '-v', 'error', ...self::READ_OPTIONS,
-            '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height:stream_disposition=attached_pic:stream_side_data=rotation',
+            '-show_entries', 'format=duration,format_name:stream=codec_type,codec_name,width,height:stream_disposition=attached_pic:stream_side_data=rotation',
             '-of', 'json', $input,
         ], 15);
         $json = strlen($output) <= 32768 ? json_decode($output, true) : null;
         if (! is_array($json)) throw new RuntimeException('invalid_video_probe_json');
+        if (! is_numeric($json['format']['duration'] ?? null)
+            && ($json['format']['format_name'] ?? null) === 'matroska,webm') {
+            // Browser MediaRecorder commonly produces a streaming WebM without
+            // a Duration element. Derive its extent from the bounded packets.
+            $json['format']['duration'] = $this->webmDuration($input);
+        }
 
         return $this->policy->inspect($json);
+    }
+
+    private function webmDuration(string $input): float
+    {
+        $process = new Process([
+            'ffprobe', '-v', 'error', ...self::READ_OPTIONS, '-select_streams', 'v:0',
+            '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', $input,
+        ]);
+        $process->setTimeout(15);
+        $buffer = '';
+        $first = INF;
+        $last = -INF;
+        $packets = 0;
+        $process->mustRun(function (string $type, string $chunk) use (&$buffer, &$first, &$last, &$packets): void {
+            if ($type !== Process::OUT) return;
+            $lines = explode("\n", $buffer.$chunk);
+            $buffer = array_pop($lines);
+            foreach ($lines as $line) {
+                if ($line === '') continue;
+                [$time, $period] = array_pad(explode(',', trim($line), 2), 2, null);
+                if (++$packets > 30000 || !is_numeric($time) || !is_finite((float) $time)) {
+                    throw new RuntimeException('invalid_webm_timestamps');
+                }
+                $time = (float) $time;
+                $first = min($first, $time);
+                $duration = is_numeric($period) && (float) $period > 0 ? (float) $period : 1 / 24;
+                $last = max($last, $time + $duration);
+                if ($last - $first > config('listing_video.max_seconds') + .05) {
+                    throw new RuntimeException('webm_duration_exceeded');
+                }
+            }
+            if (strlen($buffer) > 128) throw new RuntimeException('invalid_webm_timestamps');
+        });
+        if ($packets === 0 || !is_finite($last - $first)) throw new RuntimeException('invalid_webm_duration');
+
+        return $last - $first;
     }
 
     private function run(array $arguments, int $seconds): string

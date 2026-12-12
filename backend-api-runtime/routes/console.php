@@ -194,6 +194,12 @@ Artisan::command('cloud-events:retry {id}', function (\App\Services\CloudEventOu
     $this->info('Cloud event marked for retry.');
     return 0;
 });
+Artisan::command('listings:reconcile-videos {--limit=100}', function (\App\Services\ListingVideoIntake $videos): void {
+    $this->info('Listing video pointers inspected: '.$videos->reconcile(max(1, min(250, (int) $this->option('limit')))));
+});
+Schedule::command('listings:reconcile-videos')->hourly()
+    ->when(fn () => config('cloud_events.dispatch') && app(\App\Services\CloudTaskTransport::class)->hasSigningKey(true))
+    ->withoutOverlapping();
 Schedule::command('cloud-events:flush')->hourly()->when(fn () => config('cloud_events.dispatch'))->withoutOverlapping();
 Artisan::command('push:reconcile', function (\App\Services\CloudEventOutbox $outbox): void {
     $outbox->flush(25,'push.deliver');
