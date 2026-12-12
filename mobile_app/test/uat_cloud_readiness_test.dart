@@ -62,4 +62,31 @@ void main() {
     expect(services, contains("env('UAT_TEST_OTP_CODE')"));
     expect(services, isNot(contains('UAT_TEST_OTP_CODE=')));
   });
+  test('production refuses legacy service hosts while isolated UAT retains its contract', () {
+    for (final host in ['legacy.onrender.com', 'legacy.supabase.co', 'legacy.onrender.com.']) {
+      expect(
+        () => ApiEnvironmentConfig.resolveBaseUrl(
+          environmentOverride: 'production',
+          baseUrlOverride: 'https://$host/api',
+        ),
+        throwsStateError,
+      );
+    }
+
+    expect(
+      ApiEnvironmentConfig.resolveBaseUrl(
+        environmentOverride: 'production',
+        baseUrlOverride: 'https://api.aqari.example.test/api',
+      ),
+      'https://api.aqari.example.test/api',
+    );
+    expect(
+      ApiEnvironmentConfig.resolveBaseUrl(
+        environmentOverride: 'uat',
+        baseUrlOverride: 'https://legacy.onrender.com/api',
+      ),
+      'https://legacy.onrender.com/api',
+    );
+  });
+
 }

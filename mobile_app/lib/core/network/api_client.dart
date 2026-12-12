@@ -41,7 +41,7 @@ class ApiEnvironmentConfig {
     }
 
     if (env != 'local') {
-      final host = uri.host.toLowerCase();
+      final host = uri.host.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
       final isLoopback = host == '127.0.0.1' ||
           host == 'localhost' ||
           host == '10.0.2.2' ||
@@ -50,6 +50,11 @@ class ApiEnvironmentConfig {
         throw StateError(
           'API_BASE_URL must be a non-loopback HTTPS URL for a remote build.',
         );
+      }
+      if (env == 'production' &&
+          (host == 'onrender.com' || host.endsWith('.onrender.com') ||
+           host == 'supabase.co' || host.endsWith('.supabase.co'))) {
+        throw StateError('Aqari production requires its approved HTTPS API host.');
       }
     }
 
