@@ -127,7 +127,7 @@ internal class AqariRestoreCredentials(context: Context, messenger: BinaryMessen
     }
 
     private fun eligible(): Boolean =
-        supported() && application.getSystemService(KeyguardManager::class.java).isDeviceSecure
+        supported() && application.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
 
     private fun perform(result: MethodChannel.Result, action: suspend () -> Any?) {
         val started = revision

@@ -12,9 +12,12 @@ class _SignedIn extends AuthController {
 }
 
 void main() {
-  testWidgets('a denied camera keeps the system video picker available', (tester) async {
+  testWidgets('a denied camera keeps the system video picker available', (
+    tester,
+  ) async {
     const channel = MethodChannel('real_estate/video');
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final calls = <String>[];
     Map<String, dynamic>? checkpoint;
     messenger.setMockMethodCallHandler(channel, (call) async {
@@ -35,36 +38,47 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-    final session = ProviderContainer(overrides: [authControllerProvider.overrideWith(_SignedIn.new)]);
+    final session = ProviderContainer(
+      overrides: [authControllerProvider.overrideWith(_SignedIn.new)],
+    );
     addTearDown(session.dispose);
     await session.read(authControllerProvider.future);
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: session,
-      child: MaterialApp(
-        home: Directionality(
-          textDirection: TextDirection.rtl,
-          child: Scaffold(
-            body: ListingVideoDraftPanel(
-              draftKey: 'test-draft',
-              limits: const {'max_bytes': 52428800, 'max_seconds': 90, 'types': ['video/mp4']},
-              local: null,
-              remote: null,
-              offline: true,
-              disabled: false,
-              onLocal: (clip) async {
-                checkpoint = clip;
-                return true;
-              },
-              onRemote: (_) {},
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: session,
+        child: MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              body: ListingVideoDraftPanel(
+                draftKey: 'test-draft',
+                limits: const {
+                  'max_bytes': 52428800,
+                  'max_seconds': 90,
+                  'types': ['video/mp4'],
+                },
+                local: null,
+                remote: null,
+                offline: true,
+                disabled: false,
+                onLocal: (clip) async {
+                  checkpoint = clip;
+                  return true;
+                },
+                onRemote: (_) {},
+              ),
             ),
           ),
         ),
       ),
-    ));
+    );
 
     await tester.tap(find.text('صوّر فيديو'));
     await tester.pumpAndSettle();
-    expect(find.text('لم يُتح التصوير. يمكنك اختيار فيديو من الجهاز.'), findsOneWidget);
+    expect(
+      find.text('لم يُتح التصوير. يمكنك اختيار فيديو من الجهاز.'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('اختر فيديو'));
     await tester.pumpAndSettle();
     expect(calls, ['recordVideo', 'pickVideo']);

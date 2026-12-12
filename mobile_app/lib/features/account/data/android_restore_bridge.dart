@@ -1,19 +1,26 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
 class AndroidRestoreBridge {
   const AndroidRestoreBridge();
 
-  static const _enabled = bool.fromEnvironment('ANDROID_RESTORE_CLIENT_ENABLED');
+  static const _enabled = bool.fromEnvironment(
+    'ANDROID_RESTORE_CLIENT_ENABLED',
+  );
   static const _channel = MethodChannel('real_estate/android_restore');
-  static bool get enabledOnDevice => _enabled && Platform.isAndroid;
+  static bool get enabledOnDevice => _enabled && !kIsWeb && Platform.isAndroid;
 
-  Future<bool> canEnroll() async => enabledOnDevice && (await _invoke<bool>('canEnroll') ?? false);
-  Future<bool> canRestore() async => enabledOnDevice && (await _invoke<bool>('canRestore') ?? false);
+  Future<bool> canEnroll() async =>
+      enabledOnDevice && (await _invoke<bool>('canEnroll') ?? false);
+  Future<bool> canRestore() async =>
+      enabledOnDevice && (await _invoke<bool>('canRestore') ?? false);
 
-  Future<String?> create(String options) => _invoke<String>('create', {'options': options});
-  Future<String?> retrieve(String options) => _invoke<String>('get', {'options': options});
+  Future<String?> create(String options) =>
+      _invoke<String>('create', {'options': options});
+  Future<String?> retrieve(String options) =>
+      _invoke<String>('get', {'options': options});
 
   Future<bool> markSynced(String revocation) async =>
       await _invoke<bool>('markSynced', {'revocation': revocation}) ?? false;
@@ -36,7 +43,7 @@ class AndroidRestoreBridge {
   }
 
   Future<T?> _invoke<T>(String method, [Map<String, String>? arguments]) async {
-    if (!Platform.isAndroid) return null;
+    if (kIsWeb || !Platform.isAndroid) return null;
     try {
       return await _channel.invokeMethod<T>(method, arguments);
     } on PlatformException {
