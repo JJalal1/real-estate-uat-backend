@@ -46,7 +46,13 @@ def prepare(destination):
             if path.name.startswith('.env'):
                 continue  # Templates are unnecessary; never stage env files.
             if path.suffix.lower() in ('.pem', '.p12', '.jks', '.keystore'):
-                raise ValueError('credential_file_in_source_context')
+                public_recipient = 'backend-api-runtime/resources/uat-owner-recipient.pem'
+                expected_public_hash = '12f6a686d39cef1b63f90011b979ebaef0a25f431d9f4eb1aa4d114a19c0f5e2'
+                data = archive.extractfile(member).read() if member.isfile() else b''
+                if (path.as_posix() != public_recipient or
+                        not data.startswith(b'-----BEGIN CERTIFICATE-----') or
+                        hashlib.sha256(data).hexdigest() != expected_public_hash):
+                    raise ValueError('credential_file_in_source_context')
             members.append(member)
         archive.extractall(destination, members=members, filter='data')
     for relative in OVERLAYS:
@@ -81,6 +87,7 @@ def prepare(destination):
                'region': 'me-central1', 'source_staging': 'gs://aqer-yemen-doha-build-sources/aqari268-source',
                'source_context_sha256': hashlib.sha256(content).hexdigest(),
                'prepared_only': True, 'build_submitted': False, 'deployment_performed': False,
+               'approved_public_encryption_recipient_verified': True,
                'target_image_deployment_requires_registry_manifest_digest': True}
     (destination / 'SOURCE_RECEIPT.json').write_text(json.dumps(receipt, indent=2) + '\n')
     print(json.dumps(receipt))

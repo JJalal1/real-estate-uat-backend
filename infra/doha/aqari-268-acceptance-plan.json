@@ -37,11 +37,27 @@
     "database_data_in_github_artifacts": false,
     "data_transfer_uses_regional_secret_manager_and_doha_job": true
   },
+  "source_reference_federation": {
+    "pool": "aqer-github-doha",
+    "provider": "doha-staging",
+    "existing_trust_preserved": true,
+    "temporary_addition_requires_owner_window_approval": true,
+    "repository_owner_id": "214177754",
+    "repository_id": "1346677714",
+    "branch": "refs/heads/work/aqari-268-doha-private-20261214",
+    "workflow": ".github/workflows/aqari268-source-transfer.yml",
+    "environment": "doha-staging",
+    "approved_trigger": "exact_sha_owner_push_with_approved_source_relay_marker",
+    "environment_variables": ["AQARI268_SOURCE_RELAY_SHA", "AQARI268_SOURCE_RELAY_APPROVAL"],
+    "github_secret_role": "roles/secretmanager.secretVersionAdder_on_two_regional_source_slots_only",
+    "github_can_read_source_secret_versions": false,
+    "applied": false
+  },
   "required_first_purpose_resources_not_duplicates": {
     "video_service": {"name": "aqari-doha-video-test", "cpu": 2, "memory": "2Gi", "min": 0, "max": 1, "concurrency": 1},
     "video_queue": {"name": "aqari-doha-video-events", "dispatches_per_second": 1, "concurrent_dispatches": 1, "paused_except_bounded_synthetic_test": true},
-    "runtime_and_oidc_identities": ["general-worker-runtime", "video-worker-runtime", "general-task-invoker", "video-task-invoker"],
-    "secret_references": ["general-worker-db", "video-worker-db", "general-task-hmac", "video-task-hmac", "temporary-frankfurt-snapshot-url"],
+    "runtime_and_oidc_identities": ["general-worker-runtime", "video-worker-runtime", "general-task-invoker", "video-task-invoker", "isolated-migration-runtime"],
+    "secret_references": ["general-worker-db", "video-worker-db", "general-task-hmac", "video-task-hmac", "aqari268-frankfurt-snapshot-url", "aqari268-frankfurt-storage-reference"],
     "no_new_instance_bucket_registry_pool_load_balancer_domain_subscription": true,
     "retained_secret_and_image_storage_monthly_estimate_usd": [0.3, 1]
   },
