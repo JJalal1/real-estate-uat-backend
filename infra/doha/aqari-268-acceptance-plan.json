@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "software_commit": "d12e38606db3b1c082e8486e16fe7edbbbc7ef72",
+  "software_pr": 268,
+  "execution_pr": 269,
+  "approved": false,
+  "project": "aqer-yemen",
+  "region": "me-central1",
+  "window": {
+    "sql_max_minutes": 120,
+    "independent_stop_request_before_end_minutes": 10,
+    "estimated_incremental_usd": [2, 4],
+    "approval_reserve_usd": 10,
+    "reserve_is_not_billing_cap": true,
+    "start_sql_only_when_images_and_access_ready": true,
+    "extensions_require_new_approval": true
+  },
+  "existing_resources_to_reuse": {
+    "api_and_website": "aqer-doha-preview",
+    "general_worker": "aqer-handset-test",
+    "sql_instance": "aqer-doha-load-pg",
+    "application_database": "aqer_doha_handset_test",
+    "private_media_bucket": "aqer-yemen-doha-handset-test",
+    "private_build_and_snapshot_bucket": "aqer-yemen-doha-build-sources",
+    "registry": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers",
+    "general_queue": "aqer-doha-events",
+    "one_shot_admin_job": "aqer-handset-fixture-loader"
+  },
+  "source": {
+    "project_ref": "ipxsgxsqzthpgthwvdno",
+    "database_reference": "NEW_SUPABASE_DB_URL",
+    "storage_reference": "NEW_SUPABASE_SERVICE_KEY",
+    "reference_metadata_run": "https://github.com/JJalal1/real-estate-uat-backend/actions/runs/49168911600",
+    "mode": "read_only_snapshot_no_freeze_no_writer_change",
+    "independent_ios_ref": "uyqgopubhdegqtnxtcwj",
+    "independent_ios_disposition": "preserve_separately_empty_at_read_only_audit_not_merged",
+    "database_data_in_github_artifacts": false,
+    "data_transfer_uses_regional_secret_manager_and_doha_job": true
+  },
+  "required_first_purpose_resources_not_duplicates": {
+    "video_service": {"name": "aqari-doha-video-test", "cpu": 2, "memory": "2Gi", "min": 0, "max": 1, "concurrency": 1},
+    "video_queue": {"name": "aqari-doha-video-events", "dispatches_per_second": 1, "concurrent_dispatches": 1, "paused_except_bounded_synthetic_test": true},
+    "runtime_and_oidc_identities": ["general-worker-runtime", "video-worker-runtime", "general-task-invoker", "video-task-invoker"],
+    "secret_references": ["general-worker-db", "video-worker-db", "general-task-hmac", "video-task-hmac", "temporary-frankfurt-snapshot-url"],
+    "no_new_instance_bucket_registry_pool_load_balancer_domain_subscription": true,
+    "retained_secret_and_image_storage_monthly_estimate_usd": [0.3, 1]
+  },
+  "api_profile": {"cpu": 2, "memory": "4Gi", "concurrency": 20, "apache_workers": 20, "min": 0, "max": 8, "billing": "request_based", "no_annual_commitment": true},
+  "sql_profile": {"cpu": 2, "memory_gib": 8, "postgresql": 17, "postgis": true, "no_size_increase": true, "no_redis": true, "rls_required": true, "runtime_owner_or_bypassrls_allowed": false},
+  "connection_budget": {"api_theoretical_8x20": 160, "worker_and_video": 3, "rollout_api_allowance": 40, "maintenance_reserve": 20, "total_to_check_against_actual_sql_capacity": 223, "is_measurement": false, "temporary_role_limit_32_is_not_production_solution": true},
+  "private_access": {
+    "public_invokers_allowed": false,
+    "iap_direct_preview_only": true,
+    "oauth_external_test_audience_required_project_has_no_organization": true,
+    "site_origin": "https://aqer-doha-preview-focs2w5m6q-ww.a.run.app",
+    "api_origin": "https://aqer-doha-preview-focs2w5m6q-ww.a.run.app",
+    "worker_iap": false,
+    "private_default_preview_revision_switch_after_tag_checks": true,
+    "production_traffic_change_allowed": false,
+    "native_credential_adapter_work_dependency": "docs/AQARI_268_PRIVATE_TRANSPORT_WORK_AR.md"
+  },
+  "acceptance": ["health_and_database_contract", "list_search_market_map", "authorized_test_login_without_provider_otp", "draft_listing_image_publish_review", "private_document_owner_reviewer_other_guest", "web_C02_csrf_reload_logout_Safari", "direct_resumable_upload_private_gcs", "synthetic_general_event", "synthetic_video_process_and_private_range", "source_and_target_checksum_counts", "three_platform_request_correlation_when_Work_transport_ready"],
+  "remain_disabled": ["recurring_scheduler", "ordinary_general_dispatch_after_test", "real_push_email_whatsapp_otp", "store_distribution", "moderation_enforcement_and_cleanup_not_explicitly_tested", "production_write_cutover", "large_scale_load_testing"],
+  "untouched": ["aqer-api", "aqer-posttgres", "aqer-yemen-media", "Render", "Supabase", "owner_Android_1868_data"],
+  "rollback": ["stop_test_dispatch_first", "return_private_preview_to_saved_revision_and_config", "restore_isolated_db_snapshot_if_required", "preserve_erasure_and_financial_ledger_boundaries", "restore_old_queue_and_job_configuration", "stop_load_sql_verify_STOPPED_NEVER", "keep_all_sources_and_backup_objects_no_resource_deletion"]
+}

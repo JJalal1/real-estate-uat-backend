@@ -1,0 +1,45 @@
+{
+  "captured_utc": "2026-12-13T21:18:29.041842+00:00",
+  "project": "aqer-yemen",
+  "mode": "read_only",
+  "test_sql": {
+    "name": "aqer-doha-load-pg",
+    "region": "me-central1",
+    "settings": {
+      "activationPolicy": "NEVER",
+      "dataDiskSizeGb": "10",
+      "tier": "db-custom-2-8192"
+    },
+    "state": "STOPPED"
+  },
+  "main_sql": {
+    "name": "aqer-posttgres",
+    "region": "me-central1",
+    "settings": {
+      "activationPolicy": "ALWAYS",
+      "dataDiskSizeGb": "10",
+      "tier": "db-custom-2-8192"
+    },
+    "state": "RUNNABLE"
+  },
+  "queue_states": [
+    {
+      "name": "aqer-doha-events",
+      "state": "PAUSED",
+      "rate_limits": {
+        "maxBurstSize": 10,
+        "maxConcurrentDispatches": 2,
+        "maxDispatchesPerSecond": 2.0
+      }
+    }
+  ],
+  "existing_cloud_run": [
+    "aqer-api",
+    "aqer-doha-preview",
+    "aqer-handset-test"
+  ],
+  "new_video_service_and_queue_exist": false,
+  "iap_api_enabled": false,
+  "project_in_organization": false,
+  "secret_payloads_in_report": false
+}
