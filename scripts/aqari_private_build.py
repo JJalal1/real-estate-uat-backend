@@ -217,10 +217,14 @@ def configure_ios(env):
 
 
 def restore_tool_metadata():
-    # Flutter pub get refreshes this unused macOS registry and SDK bookkeeping
-    # even in an Android job. Keep the owner's tracked files at approved HEAD;
-    # these two files do not compile into the Android/iPhone applications.
-    allowed = {'mobile_app/macos/Flutter/GeneratedPluginRegistrant.swift', 'mobile_app/.metadata'}
+    # Flutter pub get refreshes these unused macOS files and SDK bookkeeping.
+    # Restore only this exact allowlist to approved HEAD; none of these files
+    # compile into the Android/iPhone applications. Other tracked edits still
+    # fail verify_source, including changes to either mobile platform's code.
+    allowed = {'mobile_app/macos/Flutter/GeneratedPluginRegistrant.swift',
+               'mobile_app/macos/Flutter/Flutter-Debug.xcconfig',
+               'mobile_app/macos/Flutter/Flutter-Release.xcconfig',
+               'mobile_app/.metadata'}
     changed = set(output(['git', 'diff', '--name-only', 'HEAD', '--', *TREES]).splitlines())
     restored = []
     for relative in sorted(changed & allowed):

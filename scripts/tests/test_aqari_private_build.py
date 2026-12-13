@@ -5,6 +5,7 @@ import io
 from pathlib import Path
 import struct
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -24,6 +25,22 @@ def environment():
 
 
 class PrivateBuildGuardTests(unittest.TestCase):
+    def test_generated_macos_restore_cannot_hide_mobile_product_edits(self):
+        allowed = 'mobile_app/macos/Flutter/Flutter-Debug.xcconfig'
+        product = 'mobile_app/lib/main.dart'
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in (allowed, product):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('changed\n')
+            with mock.patch.object(build, 'ROOT', root), \
+                    mock.patch.object(build, 'output', side_effect=[allowed + '\n' + product, 'approved']), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                build.restore_tool_metadata()
+            self.assertEqual((root / allowed).read_text(), 'approved\n')
+            self.assertEqual((root / product).read_text(), 'changed\n')
+
     def test_podspec_recovery_preserves_sdk_version_and_rejects_unknown_podfile(self):
         source = "target 'Runner' do\n  pod 'FirebaseMessaging', '11.15.0'\nend\n"
         value = build.ios_podfile_overlay(source)
