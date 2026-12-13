@@ -59,7 +59,7 @@ class BrokerRankingService
             // This is a superset of eligible professional IDs. The public profile
             // checks below remain authoritative for legacy and enrolled accounts.
             $candidates = $this->marketplaceCandidateIds($governorate);
-            $ratings->whereIn('rating.advertiser_user_id', $candidates);
+            $ratings->whereIn('advertiser_ratings.advertiser_user_id', $candidates);
             $deals->whereIn('result.advertiser_user_id', $candidates);
             $listings->whereIn('properties.user_id', $candidates);
             $closed->whereIn('user_id', $candidates);
