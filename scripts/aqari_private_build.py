@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Account-free private build guards and recipient-only artifact delivery.
+
+No cloud/database credentials, deployment, provider calls or store operations.
+The mobile, Laravel and website trees must match the owner's approved source.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+REPOSITORY = 'JJalal1/real-estate-uat-backend'
+BRANCH = 'refs/heads/work/aqari-doha-private-preparation-20261211'
+WORKFLOW = '.github/workflows/aqari-private-devices.yml'
+SOFTWARE_SHA = '73e2c8ad149ab21d72fdca1998d1c414317f8c74'
+TREES = {
+    'mobile_app': '7d09ad435790b6e5a7f43cc61fda5086085b9389',
+    'backend-api-runtime': '4eaf92b511a05e401ca916d6da1f199aa5196313',
+    'web/aqer-yemen': '79fd9436f272f7c4d697e8fe9cabd61a99ff21f4',
+}
+ORIGIN = 'https://aqer-doha-preview-focs2w5m6q-ww.a.run.app'
+PACKAGE = 'com.aqer.yemen.uat.offline'
+IOS_BUNDLE = 'com.aqer.yemen.ios.uat'
+
+
+class BuildError(ValueError):
+    """Fixed, non-secret reason codes only."""
+
+
+def output(argv, cwd=ROOT):
+    result = subprocess.run([str(a) for a in argv], cwd=cwd, capture_output=True, text=True)
+    if result.returncode:
+        raise BuildError('tool_failed_' + Path(str(argv[0])).stem)
+    return result.stdout.strip()
+
+
+def verify_context(env):
+    owner = REPOSITORY.split('/')[0]
+    expected = {
+        'GITHUB_ACTIONS': 'true', 'GITHUB_REPOSITORY': REPOSITORY,
+        'GITHUB_REPOSITORY_OWNER': owner, 'GITHUB_ACTOR': owner,
+        'GITHUB_REF': BRANCH, 'GITHUB_EVENT_NAME': 'push',
+        'GITHUB_WORKFLOW_REF': f'{REPOSITORY}/{WORKFLOW}@{BRANCH}',
+        'AQER_SIGNING_ENVIRONMENT': 'uat', 'DOHA_ORIGIN': ORIGIN,
+        'ANDROID_PACKAGE': PACKAGE, 'IOS_BUNDLE': IOS_BUNDLE,
+    }
+    if any(env.get(k) != v for k, v in expected.items()):
+        raise BuildError('private_owner_workflow_context_required')
+    run = env.get('GITHUB_RUN_NUMBER', '')
+    if not re.fullmatch(r'[1-9][0-9]?', run) or env.get('AQER_BUILD') != str(2100 + int(run)):
+        raise BuildError('reserved_private_build_number_required')
+
+
+def verify_source(root=ROOT, env=None):
+    head = output(['git', 'rev-parse', 'HEAD'], root)
+    if env is not None and head != env.get('GITHUB_SHA'):
+        raise BuildError('checkout_head_mismatch')
+    for path, expected in TREES.items():
+        if output(['git', 'rev-parse', f'HEAD:{path}'], root) != expected:
+            raise BuildError('unapproved_software_tree')
+    if output(['git', 'diff', '--name-only', 'HEAD', '--', *TREES], root):
+        raise BuildError('dirty_software_before_build')
+    return head
+
+
+def sha256(path):
+    with Path(path).open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def elf16k(data):
+    if len(data) < 64 or data[:6] != b'\x7fELF\x02\x01':
+        raise BuildError('invalid_elf64')
+    start = struct.unpack_from('<Q', data, 32)[0]
+    size, count = struct.unpack_from('<HH', data, 54)
+    if size < 56 or not count or start + size * count > len(data):
+        raise BuildError('invalid_elf_headers')
+    loads = 0
+    for i in range(count):
+        pos = start + size * i
+        if struct.unpack_from('<I', data, pos)[0] != 1:
+            continue
+        offset, address = struct.unpack_from('<QQ', data, pos + 8)
+        alignment = struct.unpack_from('<Q', data, pos + 48)[0]
+        if alignment < 16384 or alignment & (alignment - 1) or offset % 16384 != address % 16384:
+            raise BuildError('native_library_not_16kb_aligned')
+        loads += 1
+    if not loads:
+        raise BuildError('no_elf_load_segments')
+
+
+def seal_file(path, target):
+    policy = json.loads((ROOT / 'docs/PUBLIC_UAT_DELIVERY.json').read_text())
+    if (policy.get('repository') != REPOSITORY or
+            policy.get('apk_delivery') != 'recipient-encrypted-cms-only' or
+            policy.get('plaintext_public_artifacts') is not False):
+        raise BuildError('private_delivery_policy_required')
+    certificate = ROOT / policy['recipient_certificate']
+    if certificate.is_symlink() or sha256(certificate) != policy['recipient_sha256']:
+        raise BuildError('recipient_certificate_mismatch')
+    output(['openssl', 'cms', '-encrypt', '-binary', '-aes-256-gcm', '-outform', 'DER',
+            '-recip', certificate, '-keyopt', 'rsa_padding_mode:oaep',
+            '-keyopt', 'rsa_oaep_md:sha256', '-in', path, '-out', target])
+    return {'file': target.name, 'bytes': target.stat().st_size, 'sha256': sha256(target),
+            'cipher': 'CMS-AES256GCM-RSAOAEP-SHA256', 'recipient_sha256': policy['recipient_sha256']}
+
+
+def base_receipt(env):
+    return {'software_commit': SOFTWARE_SHA, 'recipe_commit': env['GITHUB_SHA'],
+            'component_trees': TREES, 'build': int(env['AQER_BUILD']), 'api': ORIGIN + '/api',
+            'distribution': 'private_personal_test_only', 'cloud_runtime_acceptance': False,
+            'runtime_gate': 'private_IAM_transport_and_approved_SQL_window_required',
+            'store_upload': False, 'real_notifications_tested': False,
+            'effective_lock_sha256': sha256(ROOT / 'mobile_app/pubspec.lock')}
+
+
+def seal_android(env):
+    verify_context(env)
+    apk = ROOT / 'mobile_app/build/app/outputs/flutter-apk/app-uat-release.apk'
+    tools = Path(env['ANDROID_HOME']) / 'build-tools/36.0.0'
+    badging = output([tools / 'aapt', 'dump', 'badging', apk])
+    for fragment in (f"package: name='{PACKAGE}' versionCode='{env['AQER_BUILD']}'",
+                     "application-label:'عقاري'", "targetSdkVersion:'36'", "sdkVersion:'23'"):
+        if fragment not in badging:
+            raise BuildError('apk_identity_or_sdk_mismatch')
+    signer = output([tools / 'apksigner', 'verify', '--print-certs', apk])
+    match = re.search(r'^Signer #1 certificate SHA-256 digest: ([a-fA-F0-9]{64})$', signer, re.M)
+    identity = json.loads((ROOT / 'docs/uat-signing-identity.json').read_text())
+    if not match or match[1].lower() != identity['certificate_sha256'] or not identity['approved_for_delivery']:
+        raise BuildError('apk_signer_mismatch')
+    output([tools / 'zipalign', '-c', '-P', '16', '4', apk])
+    native_count = 0
+    with zipfile.ZipFile(apk) as archive:
+        if archive.testzip() is not None:
+            raise BuildError('apk_crc_failure')
+        for abi in ('armeabi-v7a', 'arm64-v8a', 'x86_64'):
+            if (ORIGIN + '/api').encode() not in archive.read(f'lib/{abi}/libapp.so'):
+                raise BuildError('compiled_api_mismatch')
+        for name in archive.namelist():
+            if name.startswith(('lib/arm64-v8a/', 'lib/x86_64/')) and name.endswith('.so'):
+                elf16k(archive.read(name))
+                native_count += 1
+    if native_count < 4:
+        raise BuildError('missing_64bit_libraries')
+    dist = ROOT / 'aqari-private-android-artifact'
+    dist.mkdir(mode=0o700)
+    receipt = {**base_receipt(env), 'package': PACKAGE, 'name': 'عقاري',
+               'apk_sha256': sha256(apk), 'certificate_sha256': match[1].lower(),
+               'target_sdk': 36, 'native_16kb_verified': native_count,
+               'installer': seal_file(apk, dist / 'AQARI-PRIVATE.apk.cms')}
+    (dist / 'BUILD_RECEIPT.json').write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + '\n')
+    # Dependency metadata is encrypted together with the installer, never raw account files.
+    lock_zip = Path(env['RUNNER_TEMP']) / 'aqari-android-effective-lock.zip'
+    with zipfile.ZipFile(lock_zip, 'w', zipfile.ZIP_DEFLATED) as archive:
+        archive.write(ROOT / 'mobile_app/pubspec.lock', 'pubspec.lock')
+    seal_file(lock_zip, dist / 'EFFECTIVE_LOCK.zip.cms')
+    print(json.dumps(receipt, ensure_ascii=False))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('command', choices=['guard', 'seal-android', 'seal-ios'])
+    args = parser.parse_args()
+    env = dict(os.environ)
+    try:
+        verify_context(env)
+        if args.command == 'guard':
+            print(json.dumps({'software_commit': SOFTWARE_SHA, 'recipe_commit': verify_source(env=env),
+                              'component_trees': TREES, 'api': ORIGIN + '/api'}))
+        elif args.command == 'seal-android':
+            seal_android(env)
+        else:
+            dist = ROOT / 'aqari-private-ios-artifact'
+            dist.mkdir(mode=0o700)
+            receipt = {**base_receipt(env), 'bundle': IOS_BUNDLE, 'device_signed': False,
+                       'device_installable': False, 'owner_local_install_requirement': 'Mac_with_Xcode',
+                       'xcode': output(['xcodebuild', '-version']),
+                       'iphoneos_sdk': output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-version']),
+                       'archives': []}
+            for filename in ('AQARI-iPhone-unsigned.zip', 'AQARI-iOS-Simulator.zip'):
+                source = Path(env['RUNNER_TEMP']) / filename
+                receipt['archives'].append({'plaintext_sha256': sha256(source),
+                                           **seal_file(source, dist / (filename + '.cms'))})
+            (dist / 'BUILD_RECEIPT.json').write_text(json.dumps(receipt, indent=2) + '\n')
+            print(json.dumps(receipt))
+    except (BuildError, OSError, KeyError, ValueError, zipfile.BadZipFile) as error:
+        reason = str(error) if isinstance(error, BuildError) else type(error).__name__
+        print('AQARI private build stopped safely: ' + reason)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

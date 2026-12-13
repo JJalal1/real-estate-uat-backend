@@ -1,0 +1,80 @@
+"""Trust boundaries for private signing; no real keys, cloud or providers."""
+import os
+from pathlib import Path
+import struct
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import aqari_private_build as build
+import import_ci_uat_signing as signing
+
+
+def environment():
+    return {'GITHUB_ACTIONS': 'true', 'GITHUB_REPOSITORY': build.REPOSITORY,
+            'GITHUB_REPOSITORY_OWNER': 'JJalal1', 'GITHUB_ACTOR': 'JJalal1',
+            'GITHUB_REF': build.BRANCH, 'GITHUB_EVENT_NAME': 'push',
+            'GITHUB_WORKFLOW_REF': f'{build.REPOSITORY}/{build.WORKFLOW}@{build.BRANCH}',
+            'AQER_SIGNING_ENVIRONMENT': 'uat', 'DOHA_ORIGIN': build.ORIGIN,
+            'ANDROID_PACKAGE': build.PACKAGE, 'IOS_BUNDLE': build.IOS_BUNDLE,
+            'GITHUB_RUN_NUMBER': '1', 'AQER_BUILD': '2101', 'GITHUB_SHA': 'a' * 40}
+
+
+class PrivateBuildGuardTests(unittest.TestCase):
+    def test_owner_push_is_accepted_before_source_check(self):
+        env = environment()
+        build.verify_context(env)
+        with mock.patch.object(build, 'verify_source') as source:
+            signing.guard(env)
+        source.assert_called_once()
+
+    def test_other_actor_event_workflow_source_and_api_are_rejected(self):
+        env = environment()
+        cases = {'GITHUB_ACTOR': 'someone', 'GITHUB_REPOSITORY_OWNER': 'someone',
+                 'GITHUB_EVENT_NAME': 'pull_request_target', 'GITHUB_REF': 'refs/heads/main',
+                 'GITHUB_WORKFLOW_REF': 'untrusted', 'AQER_SIGNING_ENVIRONMENT': 'production',
+                 'DOHA_ORIGIN': 'https://aqer-api-982331876719.me-central1.run.app',
+                 'ANDROID_PACKAGE': 'com.example.other', 'AQER_BUILD': '1868'}
+        for key, value in cases.items():
+            with self.subTest(key=key), self.assertRaises(build.BuildError):
+                build.verify_context({**env, key: value})
+
+    def test_signing_never_accepts_a_changed_software_tree(self):
+        with mock.patch.object(build, 'verify_source', side_effect=build.BuildError('unapproved_software_tree')):
+            with self.assertRaises(signing.SigningError):
+                signing.guard(environment())
+
+    def test_checkout_head_must_equal_event_head(self):
+        with mock.patch.object(build, 'output', return_value='b' * 40):
+            with self.assertRaisesRegex(build.BuildError, 'checkout_head_mismatch'):
+                build.verify_source(env=environment())
+
+    def test_tree_mismatch_is_rejected(self):
+        with mock.patch.object(build, 'output', side_effect=['a' * 40, 'b' * 40]):
+            with self.assertRaisesRegex(build.BuildError, 'unapproved_software_tree'):
+                build.verify_source(env=environment())
+
+    def test_dirty_checkout_rejected(self):
+        values = ['a' * 40, *build.TREES.values(), 'mobile_app/lib/main.dart']
+        with mock.patch.object(build, 'output', side_effect=values):
+            with self.assertRaisesRegex(build.BuildError, 'dirty_software_before_build'):
+                build.verify_source(env=environment())
+
+    def test_16k_rejects_a_4k_load_and_invalid_header(self):
+        data = bytearray(120)
+        data[:6] = b'\x7fELF\x02\x01'
+        struct.pack_into('<Q', data, 32, 64)
+        struct.pack_into('<HH', data, 54, 56, 1)
+        struct.pack_into('<I', data, 64, 1)
+        struct.pack_into('<Q', data, 112, 16384)
+        build.elf16k(data)
+        struct.pack_into('<Q', data, 112, 4096)
+        with self.assertRaisesRegex(build.BuildError, 'native_library_not_16kb_aligned'):
+            build.elf16k(data)
+        with self.assertRaises(build.BuildError):
+            build.elf16k(b'invalid')
+
+
+if __name__ == '__main__':
+    unittest.main()

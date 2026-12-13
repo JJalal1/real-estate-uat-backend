@@ -57,6 +57,8 @@ ALAZZI_MANAGER_FINANCE_1867_RELEASE_BRANCH = 'refs/heads/release/alazzi-1867-man
 ALAZZI_SUPPORT_HANDOFF_1868_RELEASE_BRANCH = 'refs/heads/release/alazzi-1868-support-handoff'
 DOHA_SHARED_PREVIEW_BRANCH = 'refs/heads/work/doha-shared-preview-20261208'
 DOHA_SHARED_PREVIEW_WORKFLOW = '.github/workflows/doha-preview-artifacts.yml'
+AQARI_PRIVATE_BRANCH = 'refs/heads/work/aqari-doha-private-preparation-20261211'
+AQARI_PRIVATE_WORKFLOW = '.github/workflows/aqari-private-devices.yml'
 ALAZZI_OWNER_RELEASES = {
     ALAZZI_SUPPORT_HANDOFF_1868_RELEASE_BRANCH: '1868',
     ALAZZI_MANAGER_FINANCE_1867_RELEASE_BRANCH: '1867',
@@ -87,6 +89,7 @@ ALLOWED_BRANCHES = {
     MAP_SEARCH_TOOLBAR_BRANCH, UAT_ACCEPTANCE_BRANCH, ALAZZI_UNIFIED_BRANCH, ALAZZI_MARKETPLACE_BRANCH,
     *ALAZZI_OWNER_RELEASES,
     DOHA_SHARED_PREVIEW_BRANCH,
+    AQARI_PRIVATE_BRANCH,
 }
 INPUTS = (
     'AQER_UAT_KEYSTORE_BASE64', 'AQER_RELEASE_STORE_PASSWORD',
@@ -147,6 +150,13 @@ def guard(env):
             env.get('AQER_SIGNING_ENVIRONMENT') == 'uat'):
         raise SigningError('explicit_phase23_uat_ci_context_required')
     build = env.get('AQER_BUILD')
+    if ref == AQARI_PRIVATE_BRANCH:
+        from aqari_private_build import BuildError, verify_context, verify_source
+        try:
+            verify_context(env)
+            verify_source(Path(__file__).resolve().parents[1], env)
+        except BuildError:
+            raise SigningError('explicit_aqari_private_pinned_source_required') from None
     if ref == DOHA_SHARED_PREVIEW_BRANCH and (
             env.get('GITHUB_ACTOR') != REPOSITORY.split('/', 1)[0] or
             env.get('GITHUB_WORKFLOW_REF') != f'{REPOSITORY}/{DOHA_SHARED_PREVIEW_WORKFLOW}@{ref}'):
