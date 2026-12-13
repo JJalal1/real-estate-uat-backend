@@ -120,15 +120,28 @@ def base_receipt(env):
             'effective_lock_sha256': sha256(ROOT / 'mobile_app/pubspec.lock')}
 
 
+def android_identity(badging, build):
+    fields = {'package': r"^package: name='([^']+)'", 'build': r"^package:.* versionCode='([0-9]+)'",
+              'min_sdk': r"^sdkVersion:'([0-9]+)'$", 'target_sdk': r"^targetSdkVersion:'([0-9]+)'$",
+              'name': r"^application-label:'([^']+)'$"}
+    actual = {}
+    for field, pattern in fields.items():
+        found = re.search(pattern, badging, re.M)
+        actual[field] = found[1] if found else None
+    # These are public installer metadata, never Firebase values or account data.
+    print(json.dumps({'apk_metadata': actual}, ensure_ascii=False))
+    expected = {'package': PACKAGE, 'build': build, 'min_sdk': '24', 'target_sdk': '36', 'name': 'عقاري'}
+    if actual != expected or 'application-debuggable' in badging:
+        raise BuildError('apk_identity_or_sdk_mismatch')
+    return actual
+
+
 def seal_android(env):
     verify_context(env)
     apk = ROOT / 'mobile_app/build/app/outputs/flutter-apk/app-uat-release.apk'
     tools = Path(env['ANDROID_HOME']) / 'build-tools/36.0.0'
     badging = output([tools / 'aapt', 'dump', 'badging', apk])
-    for fragment in (f"package: name='{PACKAGE}' versionCode='{env['AQER_BUILD']}'",
-                     "application-label:'عقاري'", "targetSdkVersion:'36'", "sdkVersion:'23'"):
-        if fragment not in badging:
-            raise BuildError('apk_identity_or_sdk_mismatch')
+    actual = android_identity(badging, env['AQER_BUILD'])
     signer = output([tools / 'apksigner', 'verify', '--print-certs', apk])
     match = re.search(r'^Signer #1 certificate SHA-256 digest: ([a-fA-F0-9]{64})$', signer, re.M)
     identity = json.loads((ROOT / 'docs/uat-signing-identity.json').read_text())
@@ -152,7 +165,10 @@ def seal_android(env):
     dist.mkdir(mode=0o700)
     receipt = {**base_receipt(env), 'package': PACKAGE, 'name': 'عقاري',
                'apk_sha256': sha256(apk), 'certificate_sha256': match[1].lower(),
-               'target_sdk': 36, 'native_16kb_verified': native_count,
+               'target_sdk': 36, 'min_sdk': int(actual['min_sdk']),
+               'api23_compatibility_accepted': False,
+               'api23_gate': 'Work_source_and_Flutter_3.38.10_require_24_review_required',
+               'native_16kb_verified': native_count,
                'installer': seal_file(apk, dist / 'AQARI-PRIVATE.apk.cms')}
     (dist / 'BUILD_RECEIPT.json').write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + '\n')
     # Dependency metadata is encrypted together with the installer, never raw account files.

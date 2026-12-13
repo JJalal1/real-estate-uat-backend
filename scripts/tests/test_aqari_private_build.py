@@ -1,5 +1,7 @@
 """Trust boundaries for private signing; no real keys, cloud or providers."""
 import os
+import contextlib
+import io
 from pathlib import Path
 import struct
 import sys
@@ -22,6 +24,19 @@ def environment():
 
 
 class PrivateBuildGuardTests(unittest.TestCase):
+    def test_personal_apk_records_the_actual_api24_without_accepting_api23(self):
+        badging = (f"package: name='{build.PACKAGE}' versionCode='2102'\n"
+                   "sdkVersion:'24'\ntargetSdkVersion:'36'\napplication-label:'عقاري'\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(build.android_identity(badging, '2102')['min_sdk'], '24')
+            for mutated in (badging.replace("sdkVersion:'24'", "sdkVersion:'25'"),
+                            badging.replace("targetSdkVersion:'36'", "targetSdkVersion:'35'"),
+                            badging.replace(build.PACKAGE, 'com.example.unapproved'),
+                            badging.replace("versionCode='2102'", "versionCode='1868'"),
+                            badging + 'application-debuggable\n'):
+                with self.subTest(badging=mutated), self.assertRaises(build.BuildError):
+                    build.android_identity(mutated, '2102')
+
     def test_owner_push_is_accepted_before_source_check(self):
         env = environment()
         build.verify_context(env)

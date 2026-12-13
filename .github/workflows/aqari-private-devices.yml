@@ -25,7 +25,8 @@ env:
 jobs:
   android:
     name: Signed personal APK, recipient encrypted
-    if: github.actor == github.repository_owner && github.event_name == 'push'
+    # A recipe-only iOS correction can retain the already-running Android proof.
+    if: github.actor == github.repository_owner && github.event_name == 'push' && !contains(github.event.head_commit.message, '[ios-only]')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -86,6 +87,8 @@ jobs:
           ORG_GRADLE_PROJECT_AQER_UAT_APPLICATION_ID: com.aqer.yemen.uat.offline
           ORG_GRADLE_PROJECT_AQER_UAT_APP_NAME: عقاري
           ORG_GRADLE_PROJECT_AQER_UAT_COMPRESS_NATIVE_LIBS: 'true'
+          ORG_GRADLE_PROJECT_AQER_APP_LINK_HOST: aqer-doha-preview-focs2w5m6q-ww.a.run.app
+          ORG_GRADLE_PROJECT_AQER_APP_LINK_AUTO_VERIFY: 'false'
         shell: bash
         run: |
           set -euo pipefail
@@ -116,6 +119,8 @@ jobs:
     if: github.actor == github.repository_owner && github.event_name == 'push'
     runs-on: macos-26-intel
     timeout-minutes: 55
+    env:
+      CP_HOME_DIR: ${{ runner.temp }}/aqari-cocoapods
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -141,6 +146,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Select the official CDN explicitly: automatic detection attempted a
+          # Git clone of the CDN in run 49150491462 and stopped before compiling.
+          pod --version
+          pod repo add-cdn trunk https://cdn.cocoapods.org/
           cp ../docs/ui-transplant-v3/pubspec_overrides.yaml pubspec_overrides.yaml
           flutter pub get
           printf 'AQER_IOS_APP_NAME = عقاري\nAQER_IOS_ASSOCIATED_DOMAIN = %s\n' "${DOHA_ORIGIN#https://}" > ios/Flutter/Aqer.local.xcconfig
