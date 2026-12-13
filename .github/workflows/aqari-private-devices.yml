@@ -8,6 +8,10 @@ on:
       - 'scripts/aqari_private_build.py'
       - 'scripts/import_ci_uat_signing.py'
       - 'scripts/tests/test_aqari_private_build.py'
+      - 'scripts/aqari_268_container_preflight.py'
+      - 'infra/doha/Dockerfile.acceptance-site'
+      - 'infra/doha/web-acceptance-runtime.js'
+      - 'infra/doha/acceptance-site.conf'
 
 permissions:
   contents: read
@@ -115,6 +119,27 @@ jobs:
         shell: bash
         run: rm -f -- "$RUNNER_TEMP/aqer-uat-signing/uat-release.keystore" mobile_app/android/firebase-uat.properties
 
+  platform:
+    name: API, same-origin website and video image preflight
+    if: github.actor == github.repository_owner && github.event_name == 'push' && contains(github.event.head_commit.message, '[platform]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify source and build existing application components
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AQER_BUILD="$((2200 + GITHUB_RUN_NUMBER))"
+          python3 -B scripts/aqari_268_container_preflight.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: aqari268-container-preflight-${{ github.run_number }}
+          path: aqari268-container-preflight.json
+          retention-days: 1
+          if-no-files-found: error
   ios:
     name: Unsigned iPhone and Simulator, no Apple account
     if: github.actor == github.repository_owner && github.event_name == 'push' && !contains(github.event.head_commit.message, '[android-only]')
@@ -152,8 +177,17 @@ jobs:
           set -euo pipefail
           # Select the official CDN explicitly: automatic detection attempted a
           # Git clone of the CDN in run 49150491462 and stopped before compiling.
-          pod --version
-          pod repo add-cdn trunk https://cdn.cocoapods.org/
+          test "$(pod --version)" = '1.17.0'
+          cdn_ready=false
+          for attempt in 1 2 3; do
+            export CP_HOME_DIR="$RUNNER_TEMP/aqari-cocoapods-$attempt"
+            if pod repo add-cdn trunk https://cdn.cocoapods.org/; then
+              cdn_ready=true
+              echo "CP_HOME_DIR=$CP_HOME_DIR" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+          test "$cdn_ready" = true
           flutter pub get --enforce-lockfile
           git diff --exit-code -- pubspec.lock
           python3 -B ../scripts/aqari_private_build.py configure-ios
