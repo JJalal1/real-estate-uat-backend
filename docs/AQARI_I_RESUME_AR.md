@@ -18,3 +18,7 @@
 ## متابعة التنفيذ
 
 [التقرير التنفيذي](AQARI_PACKAGE_I_AR.md) يجمع النتائج والحدود. [تسليم Codex](AQARI_I_CODEX_HANDOFF_AR.md) يوثّق المسارات والإعدادات والترحيلات والقبول والرجوع. يمكن فحص إصدار الشفرة من رأس [#268](https://github.com/JJalal1/real-estate-uat-backend/pull/268) ومراجعة سجل الدفعة الأولى `0802c219ccb20ad93217f73d4eb61d44542279ed`.
+
+## استئناف الاستكمال
+
+رأس بدء الاستكمال `ca8d657175f634769ab2fb44bde6f674d8f12d70`. يستمر العمل في [#268](https://github.com/JJalal1/real-estate-uat-backend/pull/268). يحدد [التقرير التنفيذي](AQARI_PACKAGE_I_AR.md) الإنجازات البرمجية المجردة من التفعيل، وتبين [مصفوفة المتجرين](AQARI_I_FINAL_MATRIX_AR.md) أدلة قبولها. يبدأ تجهيز Codex من [قسم الاستكمال في التسليم](AQARI_I_CODEX_HANDOFF_AR.md#تشغيل-واختبار-الاستكمال).

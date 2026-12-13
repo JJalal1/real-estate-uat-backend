@@ -1,7 +1,9 @@
 <?php
 namespace App\Services;
 
+use App\Models\SupportModerationAction;
 use App\Models\User;
+use App\Services\ContentModeration\CapabilityRestriction;
 use Illuminate\Support\Facades\DB;
 
 /** Personal messaging preferences, never an account ban or a substitute permission model. */
@@ -28,6 +30,9 @@ class UserMessagingBlockService
         $restricted = User::query()->whereKey($others)->whereHas('moderationActions',
             fn ($action) => $action->where('scope', 'account')->effective())->pluck('id');
         foreach ($restricted as $id) $states[$id]['can_send'] = false;
+        if (SupportModerationAction::query()->where('user_id', $actor)->where('scope', 'messaging')->effective()->exists()) {
+            foreach ($states as &$state) $state['can_send'] = false;
+        }
 
         return $states;
     }
@@ -35,6 +40,7 @@ class UserMessagingBlockService
     public function assertCanSend(int $first,int $second):void
     {
         $this->lockPair($first,$second);
+        app(CapabilityRestriction::class)->lockAndAssert(User::query()->findOrFail($first), 'messaging');
         abort_unless($this->canSend($first,$second),403,'لا يمكن إرسال رسائل جديدة في هذه المحادثة حاليًا.');
     }
 }

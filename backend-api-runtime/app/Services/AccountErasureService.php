@@ -51,7 +51,13 @@ class AccountErasureService
 
         [$verificationHeld, $receiptReference] = DB::transaction(function () use ($user, $request, $anonymizedEmail, $staffRoles, $retireSupportManager, $verifiedDestination): array {
             $locked = User::query()->lockForUpdate()->findOrFail($user->id);
-            $verificationHeld = $this->retention->held('R03', $locked->id) || $this->retention->held('R06', $locked->id);
+            $rights = app(ErasureCleanupRights::class);
+            $verificationHeld = $this->retention->held('R03', $locked->id) || $this->retention->held('R06', $locked->id)
+                || $this->retention->held('R08', $locked->id) || $rights->accountHasFinancialRecord($locked->id)
+                || $rights->accountHasOpenCase($locked->id);
+            $draftsHeld = $this->retention->held('R04', $locked->id) || $this->retention->held('R06', $locked->id);
+            $draftsHeld = $draftsHeld || ($verificationHeld && ListingEditorDraft::query()->where('user_id', $locked->id)
+                ->whereNotNull('payload->cleanup_documents')->exists());
             if ($locked->account_status === User::STATUS_DELETED) {
                 return [$verificationHeld, DB::table('account_erasure_receipts')->where('user_id', $locked->id)->value('id')];
             }
@@ -73,7 +79,9 @@ class AccountErasureService
             // its owned paths while holding that same lock, then remove the rows
             // before checking whether another draft or listing still uses a file.
             $draftPaths = [];
-            foreach (ListingEditorDraft::query()->where('user_id', $locked->id)->lockForUpdate()->get(['id', 'images', 'payload']) as $draft) {
+            $drafts = $draftsHeld ? [] : ListingEditorDraft::query()->where('user_id', $locked->id)
+                ->lockForUpdate()->get(['id', 'images', 'payload']);
+            foreach ($drafts as $draft) {
                 if (($draft->payload['draft_kind'] ?? null) === 'retired') {
                     app(ListingEditorDraftService::class)->cleanRetiredMedia($draft);
                 }
@@ -87,7 +95,7 @@ class AccountErasureService
 
             $this->archiveListings($locked);
             $this->fencePendingAccountWork($locked);
-            $this->deleteTransientData($locked);
+            $this->deleteTransientData($locked, $draftsHeld);
 
             foreach (array_unique($draftPaths) as $path) {
                 // Do not issue a successful erasure receipt after a provider
@@ -95,15 +103,13 @@ class AccountErasureService
                 // already removed objects are safe to delete again idempotently.
                 app(ListingImageService::class)->removeIfUnused($path, true);
             }
-            if (! $verificationHeld) {
-                foreach ($this->verificationPaths($locked) as $path) {
-                    $this->storage->deletePrivate($path);
-                }
-                DB::table('account_verification_profiles')->where('user_id', $locked->id)->delete();
-                DB::table('broker_verification_documents')->where('user_id', $locked->id)->delete();
-            }
+            if (! $verificationHeld) $this->purgeVerificationDocuments($locked);
             $professionalPhoto = trim((string) ($locked->public_professional_photo_path ?? ''));
-            if ($professionalPhoto !== '') {
+            $photoHeld = $professionalPhoto !== '' && ($this->retention->held('R05', $locked->id)
+                || $this->retention->held('R07', $locked->id) || $rights->accountHasOpenCase($locked->id));
+            if ($professionalPhoto !== '' && !$photoHeld && !User::query()->where('id', '<>', $locked->id)
+                ->where('public_professional_photo_path', $professionalPhoto)->exists()
+                && !DB::table('privacy_erasure_cleanup_work')->where('protected_asset_path', $professionalPhoto)->exists()) {
                 app(ProfessionalPhotoService::class)->remove($professionalPhoto);
             }
 
@@ -153,6 +159,7 @@ class AccountErasureService
             DB::table('account_erasure_receipts')->insert([
                 'id'=>$reference, 'user_id'=>$locked->id, 'erased_at'=>now(),
             ]);
+            if ($photoHeld) app(ErasureCleanup::class)->recordHeldProfessionalPhoto($reference, $professionalPhoto);
 
             $this->audit->record(
                 $locked,
@@ -175,6 +182,27 @@ class AccountErasureService
             'verification_documents_held' => $verificationHeld,
             'retained_for_integrity' => ['financial_records', 'contracts', 'audit_history', 'shared_messages'],
         ];
+    }
+
+    /** Called inside the account lock after category, case and financial checks. */
+    public function purgeVerificationDocuments(User $user): int
+    {
+        $paths = $this->verificationPaths($user);
+        $removed = 0;
+        foreach ($paths as $path) {
+            $anotherProfile = DB::table('account_verification_documents as document')
+                ->join('account_verification_profiles as profile', 'profile.id', '=', 'document.profile_id')
+                ->where('document.path', $path)->where('profile.user_id', '<>', $user->id)->exists();
+            $anotherBroker = DB::table('broker_verification_documents')->where('path', $path)
+                ->where('user_id', '<>', $user->id)->exists();
+            if ($anotherProfile || $anotherBroker) continue;
+            $this->storage->deletePrivate($path);
+            $removed++;
+        }
+        DB::table('account_verification_profiles')->where('user_id', $user->id)->delete();
+        DB::table('broker_verification_documents')->where('user_id', $user->id)->delete();
+
+        return $removed;
     }
 
     private function verificationPaths(User $user): array
@@ -241,7 +269,7 @@ class AccountErasureService
         $this->events->cancelFor('push.deliver', 'device_id', DB::table('user_push_devices')->where('user_id', $user->id)->pluck('id')->all());
     }
 
-    private function deleteTransientData(User $user): void
+    private function deleteTransientData(User $user, bool $draftsHeld): void
     {
         $simple = [
             'api_tokens' => ['user_id'],
@@ -259,6 +287,7 @@ class AccountErasureService
         ];
 
         foreach ($simple as $table => $columns) {
+            if ($draftsHeld && $table === 'listing_editor_drafts') continue;
             if (! Schema::hasTable($table)) continue;
             $query = DB::table($table);
             foreach ($columns as $column) $query->where($column, $user->id);

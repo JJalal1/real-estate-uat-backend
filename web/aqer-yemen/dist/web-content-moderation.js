@@ -6,6 +6,7 @@
   const {esc,form,field,plain,digits,id,valueError}=p;
   const base='/admin/content-moderation';
   const home='admin-content-moderation', rules='admin-moderation-rules', events='admin-moderation-events';
+  const enforcement='admin-moderation-enforcement';
   const access=['content.moderate'];
   const pages=new WeakMap();
   const decisions={allow:'سماح',hide:'تمويه الكلمات المخالفة',block:'منع',review:'مراجعة بشرية'};
@@ -17,6 +18,14 @@
   const penaltyLevels={minor:'بسيطة',moderate:'متوسطة',serious:'خطيرة'};
   const penaltyStates={confirmed:'مثبتة',unproven:'غير مثبتة',reversed:'أُلغي القرار'};
   const penaltyOutcomes={none:'لا إجراء مقترح',notice:'تنبيه مقترح',capability_review:'مراجعة تقييد صلاحية محددة',senior_review:'إحالة مقترحة للمراجعة الإدارية'};
+  const enforcementActions={warning:'التنبيه',hide_content:'إخفاء المحتوى مؤقتًا',restrict_comments:'تقييد التعليقات',
+    restrict_messages:'تقييد المراسلة',restrict_publication:'تقييد النشر',suspend_account:'إيقاف الحساب مؤقتًا'};
+  const enforcementPanels={policy:'القواعد والإصدارات',violations:'المخالفات',sanctions:'العقوبات',appeals:'اعتراضات الإنفاذ'};
+  const enforcementStates={confirmed:'مثبتة',reversed:'أُلغي القرار',expired:'منتهية',active:'ساري',ended:'مرفوع',
+    delivered:'سُجّل التنبيه',open:'مفتوح',under_review:'قيد المراجعة',resolved:'محسوم',closed:'مغلق',rejected:'مرفوض'};
+  const violationTypes={listing:'إعلان',listing_image:'صورة إعلان',listing_video:'فيديو إعلان',comment:'تعليق',rating:'تقييم',
+    advertiser:'حساب معلن',private_message:'رسالة خاصة',conversation_thread:'محادثة',public_name:'اسم ظاهر',public_text:'محتوى عام'};
+  const appealOutcomes={uphold:'تأييد القرار',lift:'رفع الإجراء'};
   const publicFields={
     listing:{title:'العنوان',description:'الوصف',address:'العنوان التفصيلي'},
     comment:{body:'التعليق'},rating:{comment:'نص التقييم'},
@@ -35,6 +44,7 @@
   const ruleQuery={filterKeys:['q','kind','category','language','enabled','archived'],perPage:25};
   const eventQuery={defaults:{status:'pending'},filterKeys:['status','surface','action'],perPage:25};
   const homeFilters={filterKeys:['since','until','policy_surface']};
+  const enforcementFilters={defaults:{panel:'policy'},filterKeys:['panel','user_id']};
 
   async function workspace(ctx) {
     const model=await ctx.api(base+'/workspace');
@@ -142,6 +152,7 @@
           +field('إلى تاريخ','until',{type:'date',value:stats.period?.until})
           +hidden('policy_surface',surface?.key),'اعرض الفترة')+statistics(stats,model))
         +(simulation ? simulationForm(simulation) : '')
+        +(model.capabilities.can_manage_enforcement === true ? actions(routeLink(enforcement,'الإنفاذ وسجل المخالفات')) : '')
         +manual;
     },
     submit(ctx,op,input) {
@@ -150,6 +161,126 @@
       return save(ctx,op,input);
     },
     action:useLatest,
+  });
+
+  function enforcementRules(rules) {
+    return table(Object.entries(penaltyLevels).map(([key,label])=>[label,rules?.severities?.[key]]),[
+      ['الدرجة',row=>row[0]],['النقاط',row=>row[1]?.points],['الصلاحية بالأيام',row=>row[1]?.valid_days],
+    ])+table(Object.entries(enforcementActions).map(([key,label])=>[label,rules?.actions?.[key]]),[
+      ['الإجراء',row=>row[0]],['مفعّل',row=>row[1]?.enabled],['العتبة',row=>row[1]?.threshold],['المدة بالساعات',row=>row[1]?.duration_hours],
+    ]);
+  }
+
+  function enforcementPolicy(data,current) {
+    const {policy}=data;
+    if (!revision(policy?.revision)) throw valueError('تعذّر تحديد إصدار الإنفاذ.');
+    const rule=policy.rules ?? data.reference_rules;
+    const numberField=(label,name,value)=>field(label,name,{inputmode:'numeric',value:String(value ?? ''),required:true,max:5});
+    const levels=Object.entries(penaltyLevels).map(([key,label])=>{
+      const row=rule?.severities?.[key];
+      return '<fieldset><legend>'+esc(label)+'</legend>'
+        +numberField('النقاط','points_'+key,row?.points)+numberField('صلاحية النقاط بالأيام','days_'+key,row?.valid_days)+'</fieldset>';
+    }).join('');
+    const measures=Object.entries(enforcementActions).map(([key,label])=>{
+      const row=rule?.actions?.[key];
+      return '<fieldset><legend>'+esc(label)+'</legend>'+enabledSelect('التفعيل','action_'+key,row?.enabled)
+        +numberField('عتبة النقاط','threshold_'+key,row?.threshold)
+        +(key === 'warning' ? '' : numberField('المدة بالساعات','hours_'+key,row?.duration_hours))+'</fieldset>';
+    }).join('');
+    const emergency=policy.emergency_stopped === true;
+    const reason=field('السبب','reason',{required:true,max:400});
+    const state=emergency ? 'الإيقاف الطارئ مفعّل.'
+      : data.armed === true ? 'الإنفاذ متاح ضمن نطاق التشغيل المسموح.' : 'الإنفاذ غير نشط.';
+    return section('تشغيل الإنفاذ',web.notice(state)
+      +(data.mode === 'isolated' ? '<p>نطاق الاختبار يقتصر على الحسابات الاصطناعية المصرّح بها.</p>' : '')
+      +form(emergency?'resume':'stop',versionField(policy.revision)+reason+checkbox('أؤكد الإجراء'),
+        emergency?'ارفع الإيقاف الطارئ':'أوقف الإنفاذ الجديد'))
+      +section('إصدار القواعد '+number.format(policy.revision),
+        (!policy.rules ? web.notice('الأرقام المعروضة مرجع اختباري. احفظ القيم المعتمدة قبل استخدام الإنفاذ.') : '')
+        +form('save-enforcement',versionField(policy.revision)+enabledSelect('تفعيل السياسة عند إتاحة الإنفاذ','enabled',policy.enabled)
+          +levels+measures+reason,'احفظ إصدار القواعد'))
+      +section('سجل الإصدارات',(data.history?.items ?? []).map(row=>'<details class="admin-operation"><summary>'
+        +esc('الإصدار '+row.revision+' · '+(row.reason ?? 'التهيئة الأولى'))+'</summary>'
+        +facts(row,[['حساب المحرر','actor_user_id'],['الوقت',entry=>date(entry.created_at)],['التفعيل','enabled'],['الإيقاف الطارئ','emergency_stopped']])
+        +(row.rules ? enforcementRules(row.rules) : '')+'</details>').join('')+a.pager(data.history,current));
+  }
+
+  function enforcementRecords(panel,data,current) {
+    const account=['الحساب','user_id'];
+    const status=['الحالة',row=>named(enforcementStates,row.state ?? row.status)];
+    const action=['الإجراء',row=>named(enforcementActions,row.action)];
+    const columns={
+      violations:[['المخالفة','id'],account,['نوع المحتوى',row=>named(violationTypes,row.content_type)],['الدرجة',row=>named(penaltyLevels,row.severity)],
+        ['النقاط','points'],['إصدار القواعد','rules_version'],['الانتهاء',row=>date(row.expires_at)],status,
+        ['بانتظار مراجعة الإنفاذ','enforcement_review_pending']],
+      sanctions:[['المرجع','id'],account,['المخالفة','violation_id'],action,['إصدار القواعد','policy_revision'],
+        ['الانتهاء',row=>date(row.expires_at)],status],
+      appeals:[['مرجع الاعتراض','reference'],account,['العقوبة','sanction_id'],action,['تاريخ الاعتراض',row=>date(row.created_at)],status,
+        ['النتيجة',row=>named(appealOutcomes,row.outcome)]],
+    };
+    const behavior=data.behavior?.confirmed_by_type;
+    const summary=panel === 'violations' && behavior ? section('المخالفات السارية المثبتة للحساب '+current.user_id,
+      table(Object.entries(behavior),[['نوع المحتوى',entry=>named(violationTypes,entry[0])],['العدد',entry=>entry[1]]])) : '';
+    return summary+section(enforcementPanels[panel],table(data.items ?? [],columns[panel])+a.pager(data,current));
+  }
+
+  a.register(enforcement,{
+    title:'الإنفاذ وسجل المخالفات',group:'admin-tools',parent:home,requires:access,hidden:true,clearOnForbidden:true,
+    async show(ctx) {
+      const model=await workspace(ctx);
+      if (model.capabilities.can_manage_enforcement !== true) throw valueError('يتطلب الإنفاذ صلاحية إدارة الإعدادات.');
+      const current=a.pages(ctx,enforcementFilters);
+      const panel=Object.hasOwn(enforcementPanels,current.panel) ? current.panel : 'policy';
+      const params=new URLSearchParams({page:current.page});
+      if (panel !== 'policy' && current.user_id) params.set('user_id',digits(current.user_id));
+      const path=base+'/enforcement'+(panel === 'policy' ? '' : '/'+panel);
+      const data=await ctx.api(path+'?'+params);
+      state(ctx,model);
+      return form('enforcement-filter',select('العرض','panel',choices(enforcementPanels),panel)
+        +field('معرّف الحساب في السجلات','user_id',{inputmode:'numeric',value:current.user_id,max:14}),'عرض')
+        +(panel === 'policy' ? enforcementPolicy(data,current) : enforcementRecords(panel,data,current));
+    },
+    async submit(ctx,op,input) {
+      if (op === 'enforcement-filter') {
+        const account=digits(plain(input,'user_id'));
+        if (account && !/^[1-9]\d{0,13}$/u.test(account)) throw valueError('أدخل معرّف حساب صالحًا.');
+        return a.fillQuery(ctx,input,enforcementFilters);
+      }
+      if (pages.get(ctx.root)?.model.capabilities.can_manage_enforcement !== true) throw valueError('لا توجد صلاحية تعديل الإنفاذ.');
+      const expected=Number(plain(input,'expected_revision'));
+      if (!revision(expected)) throw valueError('حدّث صفحة الإنفاذ قبل الحفظ.');
+      const body={expected_revision:expected,reason:a.required(input,'reason','أدخل سببًا واضحًا.')};
+      let path=base+'/enforcement';
+      if (op === 'stop' || op === 'resume') {
+        confirm(input);
+        path+='/emergency';
+        body.stopped=op === 'stop';
+      } else if (op === 'save-enforcement') {
+        const integer=(name,min,max)=>{
+          const value=digits(plain(input,name));
+          if (!/^\d{1,5}$/u.test(value) || Number(value) < min || Number(value) > max) {
+            throw valueError('راجع قيم النقاط والمدة والعتبات.');
+          }
+          return Number(value);
+        };
+        body.enabled=a.member(input,'enabled',['0','1']) === '1';
+        body.rules={severities:Object.fromEntries(Object.keys(penaltyLevels).map(key=>[key,{
+          points:integer('points_'+key,1,100),valid_days:integer('days_'+key,1,3650),
+        }])),actions:Object.fromEntries(Object.keys(enforcementActions).map(key=>[key,{
+          enabled:a.member(input,'action_'+key,['0','1']) === '1',threshold:integer('threshold_'+key,1,10000),
+          duration_hours:key === 'warning' ? 0 : integer('hours_'+key,1,8760),
+        }]))};
+      } else return;
+      try {
+        const saved=await ctx.api(path,{method:'PATCH',body});
+        if (saved?.policy?.revision !== expected+1) throw valueError('تعذّر تأكيد إصدار الإنفاذ.');
+        return {reload:true,message:'حُفظ إصدار الإنفاذ.'};
+      } catch (error) {
+        if (error?.status === 409) throw valueError('تغيّر إصدار الإنفاذ. أعد فتح الصفحة وراجع القواعد الحالية قبل الحفظ.');
+        throw error;
+      }
+    },
+    action(ctx,op) { return a.movePage(ctx,op,enforcementFilters); },
   });
 
   function ruleFields(model,entry={}) {
@@ -227,11 +358,9 @@
       ['وقت الإحالة',row=>date(row.created_at)],['وقت حسم المراجعة',row=>date(row.resolved_at)]]);
   }
 
-  function candidate(model,event) {
-    if (event.preview_redacted === true || event.categories?.includes('personal_data')) {
-      return web.notice('حُجبت البيانات الشخصية من المعاينة.');
-    }
-    if (!['pending','approved'].includes(event.status)) return web.notice('انتهت معاينة النص لهذه الحالة.');
+  const redactedCandidate = event => event.preview_redacted === true || event.categories?.includes('personal_data');
+  function candidateRows(model,event) {
+    if (redactedCandidate(event) || !['pending','approved'].includes(event.status)) return [];
     const allowed=new Set(model.surfaces.find(row=>row.key === event.surface)?.allowed_fields ?? []);
     const shown=[];
     for (const [key,value] of Object.entries(event.pending_fields ?? {})) {
@@ -239,7 +368,7 @@
       if (typeof value !== 'string' || !allowed.has(key) || !rental && !Object.hasOwn(publicFields[event.surface],key)) continue;
       shown.push([rental ? 'نص شرط الإيجار الخاص' : publicFields[event.surface][key],value]);
     }
-    return shown.length ? p.details(shown) : web.notice('لا يوجد نص متاح للمعاينة.');
+    return shown;
   }
 
   a.register(events,{
@@ -264,18 +393,37 @@
     async show(ctx) {
       const [model,event]=await Promise.all([workspace(ctx),ctx.api(base+'/events/'+ctx.id)]);
       if (!publicEvent(model,event) || id(event.id) !== ctx.id) throw valueError('هذه المراجعة غير متاحة.');
-      state(ctx,model,{event:{can_review:event.can_review,status:event.status}});
+      const shown=candidateRows(model,event);
+      const preview=redactedCandidate(event) ? web.notice('حُجبت البيانات الشخصية من المعاينة.')
+        : !['pending','approved'].includes(event.status) ? web.notice('انتهت معاينة النص لهذه الحالة.')
+        : shown.length ? p.details(shown) : web.notice('لا يوجد نص متاح للمعاينة.');
+      state(ctx,model,{event:{can_review:event.can_review,status:event.status,gradeable:shown.length>0}});
       const review=model.capabilities.can_review === true && event.can_review === true && event.status === 'pending' && revision(event.revision);
       return section('حالة المراجعة',eventSummary(model,event))
-        +section('معاينة النص العام',candidate(model,event))
+        +section('معاينة النص العام',preview)
         +section('سجل قرارات المراجعة',table(event.decisions ?? [],[
           ['القرار',row=>row.decision === 'approve' ? 'موافقة' : row.decision === 'reject' ? 'رفض' : '—'],
           ['السبب',row=>named(reasons,row.reason)],['مرجع المراجع',row=>id(row.reviewer_id)],['وقت القرار',row=>date(row.created_at)],
         ]))
         +(review ? section('قرار المراجعة',Object.entries(reviewChoices).map(([decision,valid])=>writeForm('decision/'+decision,
-          versionField(event.revision)+select('سبب القرار','reason',choices(reasons,valid))+checkbox('أؤكد تسجيل القرار'),
+          versionField(event.revision)+select('سبب القرار','reason',choices(reasons,valid))
+          +(decision === 'reject' && shown.length ? select('درجة المخالفة','severity',choices(penaltyLevels),'minor') : '')
+          +checkbox('أؤكد تسجيل القرار'),
           decision === 'approve' ? 'اعتمد النص' : 'ارفض النص',
           decision === 'approve' ? 'الموافقة تتيح لصاحب النص إعادة الإرسال عبر النموذج الأصلي.' : '')).join('')) : '');
+    },
+    after(ctx,slot) {
+      const form=slot.querySelector('[data-web-form="platform:decision/reject"]');
+      if (!form) return;
+      const reason=form.elements.namedItem('reason');
+      const severity=form.elements.namedItem('severity');
+      if (!severity) return;
+      const sync=()=>{
+        severity.disabled=reason.value !== 'policy_violation';
+        severity.closest('label').hidden=severity.disabled;
+      };
+      reason.addEventListener('change',sync);
+      sync();
     },
     submit:save,
   });
@@ -354,6 +502,9 @@
         || !Object.hasOwn(reviewChoices,surface)) throw valueError('هذا القرار غير متاح لهذا الحساب أو لهذه الحالة.');
       confirm(input);
       body={...body,decision:surface,reason:a.member(input,'reason',reviewChoices[surface])};
+      if (surface === 'reject' && body.reason === 'policy_violation' && current.event.gradeable) {
+        body.severity=a.member(input,'severity',Object.keys(penaltyLevels));
+      }
       path='/events/'+ctx.id+'/decision';
       method='POST';
       const outcome=surface === 'approve' ? 'approved' : 'rejected';

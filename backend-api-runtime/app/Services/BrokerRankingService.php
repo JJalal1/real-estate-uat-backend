@@ -40,13 +40,9 @@ class BrokerRankingService
     public function query(?string $governorate = null, bool $brokersOnly = true, bool $includePublicIndividuals = false, bool $marketplace = false): Builder
     {
         $limitCandidates = $marketplace && $brokersOnly && ! $includePublicIndividuals && $governorate !== null;
-        $ratings = DB::table('advertiser_ratings as rating')
-            ->join('broker_deal_outcomes as result','result.id','=','rating.broker_deal_outcome_id')
-            ->where('rating.status','visible')->where('result.status','confirmed')
-            ->whereColumn('result.customer_user_id','rating.rater_user_id')
-            ->whereColumn('result.advertiser_user_id','rating.advertiser_user_id')
-            ->groupBy('rating.advertiser_user_id')
-            ->selectRaw('rating.advertiser_user_id, COUNT(*) AS rating_count, AVG(rating.rating) AS rating_average');
+        $ratings = \App\Models\AdvertiserRating::query()->publiclyVisible()->confirmedCustomerRatings()
+            ->groupBy('advertiser_ratings.advertiser_user_id')
+            ->selectRaw('advertiser_ratings.advertiser_user_id, COUNT(*) AS rating_count, AVG(advertiser_ratings.rating) AS rating_average');
         $deals = DB::table('broker_deal_outcomes as result')
             ->leftJoin('property_deal_financial_terms as term','term.broker_deal_outcome_id','=','result.id')
             ->leftJoin('property_platform_receivables as due','due.deal_financial_term_id','=','term.id')

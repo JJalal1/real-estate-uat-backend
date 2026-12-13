@@ -227,6 +227,8 @@
     async show(ctx) {
       const result = await ctx.api(endpoint.replace('{id}',ctx.id));
       const record = result?.[unwrap] ?? result;
+      const payments = key === 'receivable' ? list(result?.payments).filter(payment => id(payment.id)) : [];
+      const oldPayment = key === 'receivable' ? id(result?.payment?.id ?? result?.latest_payment?.id) : '';
       const settled = key === 'receivable' && record?.status === 'paid' && (record.remaining_amount === 0 || /^0(?:\.0{1,2})?$/.test(record.remaining_amount));
       const currencies={YER:'ريال',YER_NEW:'ريال يمني جديد',SAR:'ريال سعودي',USD:'دولار أمريكي'};
       return surface(text(record?.title, key==='broker-deal'?record?.property_title:null,title),
@@ -237,8 +239,10 @@
         + (key === 'broker-client' ? surface('ملاحظة المتابعة',form('update-note',
           p.paragraph('ملاحظة خاصة','private_note',1500,text(record?.private_note)),'احفظ الملاحظة')) : '')
         + (key === 'admin-listing' ? surface('مراجعة الإعلان', '<div class="web-actions">' + button('start-review','ابدأ المراجعة','primary') + '</div>') : '')
-        + (key === 'receivable' && id(result?.payment?.id ?? result?.latest_payment?.id) ? links(
-          ['platform/payment-proof/' + id(result?.payment?.id ?? result?.latest_payment?.id),'متابعة إثبات السداد']) : '')
+        + (payments.length ? links(...payments.map(payment => [
+          `platform/payment-proof/${id(payment.id)}-${ctx.id}`,
+          ['متابعة إثبات السداد',text(payment.reference)].filter(Boolean).join(' · '),
+        ])) : oldPayment ? links(['platform/payment-proof/'+oldPayment,'متابعة إثبات السداد']) : '')
         + (['agreement','rental','receivable'].includes(key) ? web.financialDisclosureLink?.() ?? '' : '')
         + links([parent,'ارجع إلى السجل']);
     },
@@ -280,17 +284,21 @@
 
   register('payment-proof',{
     detail:true,title:'إثبات السداد',parent:'payments-live',
+    keyPattern:/^[1-9]\d{0,11}(?:-[1-9]\d{0,11})?$/,
     async show(ctx) {
-      const data = await ctx.api('/finance/payments/mine');
-      const payment = list(data,['payments','items']).find(item => id(item.id) === ctx.id);
-      if (!payment) return surface('عملية السداد',web.notice('العملية غير موجودة في قائمة مدفوعات الحساب.') + links(['payments-live','مدفوعاتي']));
-      const canSubmit = payment.can_submit_proof === true || ['awaiting_proof','pending_payment','pending','proof_rejected','rejected'].includes(payment.status);
+      const [paymentId, receivableId] = ctx.id.split('-');
+      const data = receivableId ? await ctx.api('/finance/receivables/'+receivableId) : await ctx.api('/finance/payments/mine');
+      const payment = list(data,['payments','items']).find(item => id(item.id) === paymentId);
+      const back = receivableId ? links(['platform/receivable/'+receivableId,'تفاصيل المستحق']) : links(['payments-live','مدفوعاتي']);
+      if (!payment) return surface('عملية السداد',web.notice('العملية غير موجودة في سجل السداد المعني.') + back);
+      const canSubmit = payment.can_submit_proof === true || ['waiting_payment','correction_required',
+        'awaiting_proof','pending_payment','pending','proof_rejected','rejected'].includes(payment.status);
       return surface('إثبات السداد',facts(payment)
         + (canSubmit ? form('upload-proof','<label>صورة الإثبات<input type="file" name="proof" required accept="image/jpeg,image/png,image/webp"></label>'
           + p.field('اسم المُرسل','sender_name',{max:160})
           + p.field('رقم المُرسل عند طلبه','sender_phone',{type:'tel',max:40}),
           'أرسل إثبات العملية', 'يرتبط هذا المرفق بعملية سداد قائمة في حسابك.') : web.notice('رفع الإثبات غير متاح في حالة العملية الحالية.'))
-        + links(['payments-live','مدفوعاتي']));
+        + back);
     },
     async submit(ctx,op,input) {
       if (op !== 'upload-proof') return;
@@ -304,7 +312,8 @@
         const value = plain(input,key);
         if (value) body.append(key,value);
       }
-      await ctx.api('/finance/payments/' + ctx.id + '/proof',{method:'POST',body});
+      const [paymentId] = ctx.id.split('-');
+      await ctx.api('/finance/payments/' + paymentId + '/proof',{method:'POST',body});
       return {reload:true,message:'أُرسل الإثبات للمراجعة.'};
     },
   });

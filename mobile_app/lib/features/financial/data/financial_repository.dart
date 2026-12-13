@@ -205,6 +205,19 @@ class FinancialRepository {
     return _data(response.data);
   }
 
+  Future<void> resolvePostErasureDispute(
+    int disputeId, {
+    required String decision,
+    required String resolution,
+  }) async {
+    await _dio.post<void>(
+      '/admin/finance/post-erasure-disputes/$disputeId/resolution',
+      data: {'decision': decision, 'resolution': resolution},
+      options: await _options(),
+    );
+    _bump();
+  }
+
   Future<Map<String, dynamic>> assignReceivableFollowUp(
     int receivableId,
     int employeeId,

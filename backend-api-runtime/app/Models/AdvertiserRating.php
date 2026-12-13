@@ -1,7 +1,9 @@
 <?php
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class AdvertiserRating extends Model
 {
@@ -20,6 +22,17 @@ class AdvertiserRating extends Model
                 ->whereColumn('confirmed_result.customer_user_id', 'advertiser_ratings.rater_user_id')
                 ->where('confirmed_result.status', 'confirmed');
         });
+    }
+
+    public function moderationActions(): HasMany
+    {
+        return $this->hasMany(SupportModerationAction::class);
+    }
+
+    public function scopePubliclyVisible(Builder $query): Builder
+    {
+        return $query->where('advertiser_ratings.status', 'visible')
+            ->whereDoesntHave('moderationActions', fn (Builder $action) => $action->effective());
     }
 
     protected function casts(): array

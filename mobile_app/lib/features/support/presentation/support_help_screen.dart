@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/network/api_error_message.dart';
+import '../../../core/network/content_moderation_response.dart';
 import '../../../core/offline/offline_store.dart';
 import '../../account/data/auth_controller.dart';
 import '../../messages/data/unread_inbox_repository.dart';
@@ -916,9 +917,20 @@ class _SupportDecisionScreenState extends ConsumerState<SupportDecisionScreen> {
   void _load() {
     final repository = ref.read(supportRepositoryProvider);
     _decision = widget.moderation
-        ? repository.moderationNotice(widget.id)
+        ? _loadModeration(repository)
         : widget.publicationHold ? repository.publicationHold(widget.id) : repository.listingDecision(widget.id);
     _decision?.ignore();
+  }
+
+  Future<Map<String, dynamic>> _loadModeration(SupportRepository repository) async {
+    final decision = await repository.moderationNotice(widget.id);
+    if (mounted && _scope.isCurrent && decision['scope'] == 'account' &&
+        decision['automatic'] == true && (decision['expired'] == true || decision['lifted'] == true) &&
+        ref.read(authControllerProvider).asData?.value?.temporaryAccountSuspensionId == widget.id) {
+      // Refresh authority after expiry or appeal. Another independent restriction may remain.
+      ref.read(authControllerProvider.notifier).refresh().ignore();
+    }
+    return decision;
   }
 
   Future<void> _openChat(int? existingCase) => _perform(() async {
@@ -1095,7 +1107,8 @@ class _ModerationDecision extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (data['active_account_suspension'] == true) {
+    if (data['active_account_suspension'] == true && data['scope'] == 'account') {
+      final automated = data['automatic'] == true;
       final start = formatSuspensionDate(context, data['started_at']);
       final end = formatSuspensionDate(context, data['ends_at']);
       final reason = data['reason']?.toString().trim();
@@ -1133,10 +1146,10 @@ class _ModerationDecision extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text('الوصول خلال الإيقاف', style: Theme.of(context).textTheme.titleSmall),
-              const AppListRow(
-                leading: Icon(Icons.check_circle_outline),
+              AppListRow(
+                leading: const Icon(Icons.check_circle_outline),
                 title: 'متاح',
-                subtitle: 'الرئيسية وحسابي',
+                subtitle: automated ? 'الدعم، سداد المستحقات وحذف الحساب' : 'الرئيسية وحسابي',
               ),
               const AppListRow(
                 leading: Icon(Icons.lock_outline),
@@ -1145,6 +1158,11 @@ class _ModerationDecision extends StatelessWidget {
               ),
             ],
           )),
+          if (automated) Wrap(spacing: AppSpacing.s8, children: [
+            TextButton(onPressed: () => context.push('/support'), child: const Text('المساعدة والدعم')),
+            TextButton(onPressed: () => context.push('/finance/platform-dues'), child: const Text('المستحقات والسداد')),
+            TextButton(onPressed: () => context.push('/account-safety'), child: const Text('الأمان والخصوصية')),
+          ]),
           ..._appeal(),
         ],
       );
@@ -1152,18 +1170,17 @@ class _ModerationDecision extends StatelessWidget {
     final propertyId = data['property_id'];
     final propertyTitle = data['property_title'] as String?;
     final scope = switch (data['scope']) {
-      'listing' || 'image' => propertyTitle?.trim().isNotEmpty == true
+      'listing' || 'image' || 'video' => propertyTitle?.trim().isNotEmpty == true
           ? propertyTitle
           : propertyId is int
               ? 'إعلان رقم $propertyId'
               : 'الإعلان المعني',
-      'account' => 'الحساب وإعلاناته',
-      _ => null,
+      _ => moderationScopeLabel(data['scope']),
     };
     final lifted = data['lifted'] == true;
     final expired = data['expired'] == true && !lifted;
     final title = expired
-        ? 'انتهت مدة الإيقاف'
+        ? 'انتهت مدة الإجراء'
         : data['title']?.toString() ?? 'قرار مركز الدعم';
     final reason = data['reason'];
     final until = data['until'];
@@ -1181,7 +1198,7 @@ class _ModerationDecision extends StatelessWidget {
           Card(
             child: ListTile(
               leading: const Icon(Icons.schedule_outlined),
-              title: const Text('ينتهي الإيقاف'),
+              title: const Text('ينتهي الإجراء'),
               subtitle: Text('${_formatUntil(context, until)} بتوقيت اليمن'),
             ),
           ),

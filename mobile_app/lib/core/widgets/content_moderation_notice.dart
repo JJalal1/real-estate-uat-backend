@@ -19,8 +19,9 @@ final contentModerationMessengerKeyProvider =
         (ref) => GlobalKey<ScaffoldMessengerState>());
 
 class ContentModerationNoticeHost extends ConsumerStatefulWidget {
-  const ContentModerationNoticeHost({required this.child, super.key});
+  const ContentModerationNoticeHost({required this.child, this.openRestriction, super.key});
   final Widget child;
+  final ValueChanged<int>? openRestriction;
   @override
   ConsumerState<ContentModerationNoticeHost> createState() =>
       _ContentModerationNoticeHostState();
@@ -70,6 +71,27 @@ class _ContentModerationNoticeHostState
         messenger.currentState?.showSnackBar(SnackBar(
             duration: const Duration(seconds: 20),
             content: _ReviewNoticeContent(notice)));
+      });
+    });
+    ref.listen(accountRestrictionNoticeProvider, (_, notice) {
+      if (notice == null) return;
+      final generation = ++_generation;
+      bool current() => mounted &&
+          notice.sessionEpoch == Stage6SecureSessionStore.instance.sessionEpoch &&
+          ref.read(accountRequestScopeProvider).isCurrent;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (generation != _generation || !current()) return;
+        messenger.currentState?.hideCurrentSnackBar();
+        messenger.currentState?.showSnackBar(SnackBar(
+          duration: const Duration(seconds: 10),
+          content: Text(notice.message),
+          action: widget.openRestriction == null ? null : SnackBarAction(
+            label: 'عرض القرار',
+            onPressed: () {
+              if (current()) widget.openRestriction?.call(notice.noticeId);
+            },
+          ),
+        ));
       });
     });
     ref.listen(ugcPolicyPromptProvider, (_, prompt) {

@@ -12,6 +12,7 @@ class Stage6AuthGate extends ConsumerStatefulWidget {
     required this.child,
     this.requireActive = true,
     this.allowTemporarySuspension = false,
+    this.allowAutomaticSuspension = false,
     this.requireListingEligible = false,
     this.requireListingManagement = false,
     this.requireProfessional = false,
@@ -23,6 +24,7 @@ class Stage6AuthGate extends ConsumerStatefulWidget {
   final IconData guestIcon;
   final bool requireActive;
   final bool allowTemporarySuspension;
+  final bool allowAutomaticSuspension;
   final bool requireListingEligible;
   final bool requireListingManagement;
   final bool requireProfessional;
@@ -76,14 +78,17 @@ class _Stage6AuthGateState extends ConsumerState<Stage6AuthGate> {
                 user.paymentOnlyReceivableId == widget.paymentReceivableId;
             final temporarySuspension = user.temporaryAccountSuspensionId != null;
             if (widget.requireActive && !user.isActive && !exactRestrictedPayment &&
+                !(user.hasAutomaticSuspension && widget.allowAutomaticSuspension) &&
                 !(temporarySuspension && widget.allowTemporarySuspension)) {
               if (temporarySuspension) {
+                final noticeId = user.temporaryAccountSuspensionId;
                 return _GateMessage(
                   icon: Icons.lock_clock_outlined,
                   title: 'حسابك موقوف مؤقتًا',
                   message: 'اطّلع على سبب الإيقاف ومدته من الإشعارات.',
                   button: 'عرض إشعار الإيقاف',
-                  onPressed: () => context.push('/notifications'),
+                  onPressed: () => context.push(user.hasAutomaticSuspension
+                      ? '/support/moderation/$noticeId' : '/notifications'),
                 );
               }
               return _GateMessage(

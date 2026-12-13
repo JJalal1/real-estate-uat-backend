@@ -36,6 +36,7 @@ import '../features/discovery/domain/smart_search_filters.dart';
 import '../features/discovery/presentation/marketplace_categories_screen.dart';
 import '../features/discovery/presentation/marketplace_section_screen.dart';
 import '../features/financial/presentation/receivable_payment_screen.dart';
+import '../features/financial/presentation/financial_account_screen.dart';
 import '../features/properties/presentation/add_property_wizard_screen.dart';
 import '../features/properties/presentation/favorites_screen.dart';
 import '../features/properties/presentation/my_listings_screen.dart';
@@ -65,10 +66,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final location = internalLocationForAppLink(state.uri);
       if (LegalDocumentLocation.fromUri(state.uri) != null) return location;
-      final id = ref.read(authControllerProvider).asData?.value?.paymentOnlyReceivableId;
+      final user = ref.read(authControllerProvider).asData?.value;
+      final id = user?.paymentOnlyReceivableId;
       if (id != null && id > 0) {
         final paymentPath = '/finance/receivables/$id';
-        return state.uri.toString() == paymentPath || state.uri.path == '/account-safety' ? null : paymentPath;
+        final path = state.uri.path;
+        final suspensionRights = user?.hasAutomaticSuspension == true &&
+            (path == '/support' || path == '/notifications' ||
+             RegExp(r'^/support/moderation/[1-9]\d{0,11}$').hasMatch(path));
+        return state.uri.toString() == paymentPath || path == '/account-safety' || suspensionRights ? null : paymentPath;
       }
       return location;
     },
@@ -126,10 +132,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         child: BrokerCustomersScreen(propertyId: int.tryParse(state.uri.queryParameters['property'] ?? ''), initialFilter: state.uri.queryParameters['filter'] ?? 'all'))),
       GoRoute(path: '/broker/availability', builder: (context, state) => Stage6AuthGate(requireListingManagement: true, child: BrokerAvailabilityScreen(initiallyDue: state.uri.queryParameters['due'] == '1'))),
       GoRoute(path: '/broker/finance', builder: (context, state) => const Stage6AuthGate(requireListingManagement: true, child: BrokerFinanceScreen())),
+      GoRoute(path: '/finance/platform-dues', builder: (_, __) => const Stage6AuthGate(
+        allowAutomaticSuspension: true,
+        child: FinancialAccountScreen(platformDuesOnly: true),
+      )),
       GoRoute(path: '/finance/receivables/:id', builder: (context, state) {
         final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
         if (id <= 0) return const _RouteErrorScreen();
         return Stage6AuthGate(
+          allowAutomaticSuspension: true,
           paymentReceivableId: id,
           child: ReceivablePaymentScreen(receivableId: id),
         );
@@ -310,7 +321,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/support',
         builder: (context, state) {
           final caseId = int.tryParse(state.uri.queryParameters['case'] ?? '');
-          return Stage6AuthGate(child: caseId != null
+          return Stage6AuthGate(allowAutomaticSuspension: true, child: caseId != null
               ? SupportHelpConversationScreen(key: ValueKey(caseId), caseId: caseId)
               : state.uri.queryParameters['view'] == 'cases' ? const SupportCenterScreen()
               : const SupportHelpScreen());

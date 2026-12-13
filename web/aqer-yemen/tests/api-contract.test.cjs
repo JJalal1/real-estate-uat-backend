@@ -36,6 +36,48 @@ async function signIn(env, actor = 1) {
   await flush();
   assert.equal(env.window.AqerAuth.signedIn(), true);
 }
+
+test('finance workspace opens the verified post-erasure dispute and submits only an authorized staff decision', async () => {
+  const env = environment();
+  const routes = new Map();
+  const requests = [];
+  const detail = '/admin/finance/post-erasure-disputes/19';
+  let financeManager = true;
+  env.window.AqerAdmin = {
+    register: (key, value) => routes.set(key, value), collection() {}, rootPath: '/support/workspace',
+    section: (title, body) => `${title} ${body}`, table: (rows, _, {detail, idFrom}) =>
+      rows.map(row => idFrom(row) == null ? '' : `${detail}/${idFrom(row)}`).join(' '),
+    list: (data, key) => data?.[key] ?? [], facts: (row, fields) =>
+      fields.map(([label, key]) => `${label}: ${typeof key === 'function' ? key(row) : row[key]}`).join(' '),
+    select: () => '', note: () => '', prettyDate: () => '', actionForm: (key, label) => `${key} ${label}`,
+    pages: () => ({period:'all', ledger:'disputes'}), has: key => key === 'finance.manage' && financeManager,
+    member: (input, key) => input[key], required: (input, key) => input[key],
+    change: (_ctx, _input, path, method, body) => requests.push([path, method, body]),
+  };
+  env.window.AqerPlatform = {
+    id: value => Number(value) || 0, text: (...args) => args.find(Boolean) || '', form: () => '',
+  };
+  env.run('admin-finance.js');
+  const ctx = {id:19, api: async path => {
+    if (path.startsWith('/admin/finance/workspace?')) return {disputes:[{id:19,post_erasure:true},{id:20,post_erasure:false}]};
+    assert.equal(path, detail);
+    return {reference:'DSP-19',status:'open',reason:'فرق في المستحق',can_resolve:true};
+  }};
+
+  const ledger = await routes.get('admin-finance-ledger').show(ctx);
+  assert.match(ledger, /admin-post-erasure-dispute\/19/);
+  assert.doesNotMatch(ledger, /admin-post-erasure-dispute\/20/);
+  const dispute = routes.get('admin-post-erasure-dispute');
+  assert.match(await dispute.show(ctx), /سجّل قرار الاعتراض/);
+  assert.match(await dispute.show(ctx), /فرق في المستحق/);
+  dispute.submit(ctx, 'resolution', {decision:'resolved',resolution:'رُوجع القيد'});
+  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [[detail+'/resolution','POST',{decision:'resolved',resolution:'رُوجع القيد'}]]);
+
+  financeManager = false;
+  assert.doesNotMatch(await dispute.show(ctx), /سجّل قرار الاعتراض/);
+  dispute.submit(ctx, 'resolution', {decision:'dismissed',resolution:'غير مخوّل'});
+  assert.equal(requests.length, 1);
+});
 function authReply(url) {
   if (url.endsWith('/auth/whatsapp/start')) return json({ data: {} });
   if (url.endsWith('/auth/whatsapp/verify')) return json({ data: {
@@ -140,6 +182,29 @@ test('authenticated JSON and private files use configured API and no-store, 403 
   await assert.rejects(env.window.AqerAuth.file('/listing-documents/41'), error => error.status === 401);
   assert.equal(env.window.AqerAuth.signedIn(), false);
   assert.ok(calls.every(call => call.url.startsWith('http://127.0.0.1:8765/api/')));
+});
+
+test('a scoped moderation refusal preserves the session and validates the appeal destination', async () => {
+  const env = environment({fetch: async url => authReply(url) ?? json({
+    code:'ACCOUNT_MODERATED', scope:'messaging', notice_id:27, expires_at:'2027-01-10T00:00:00Z',
+  },403)});
+  env.run('web-auth.js');
+  await signIn(env);
+  await assert.rejects(env.window.AqerAuth.request('/messages/threads/8/messages',{authorized:true,method:'POST'}), error => {
+    assert.equal(error.moderationNoticeId,27);
+    assert.match(env.window.AqerApi.restrictionMessage(error),/إرسال الرسائل/);
+    assert.doesNotMatch(env.window.AqerApi.restrictionMessage(error),/حسابك محظور|حسابك موقوف/);
+    return true;
+  });
+  assert.equal(env.window.AqerAuth.signedIn(),true);
+  for (const payload of [
+    {scope:'<unsafe>',notice_id:27}, {scope:'publication',notice_id:'27'},
+    {scope:{toString:'invalid shape'},notice_id:27},
+    {scope:'publication',notice_id:-1}, {scope:'publication',notice_id:1e13},
+  ]) {
+    const result = env.window.AqerApi.failure(json({},403),{code:'ACCOUNT_MODERATED',...payload});
+    assert.equal(result.moderationNoticeId,undefined);
+  }
 });
 
 test('private file bytes and supported MIME are returned without persistent storage', async () => {

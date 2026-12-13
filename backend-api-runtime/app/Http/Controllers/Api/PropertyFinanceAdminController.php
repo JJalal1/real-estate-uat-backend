@@ -8,6 +8,7 @@ use App\Models\PropertyPlatformReceivable;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\CurrencyTotals;
+use App\Services\PostErasureFinancialRights;
 use App\Services\PropertyGovernorates;
 use App\Services\ReceivableFollowUpService;
 use Illuminate\Database\Query\Builder;
@@ -145,12 +146,20 @@ class PropertyFinanceAdminController extends Controller
             ->orderByDesc('rf.id')->limit(250)->get()
             ->map(fn (object $refund) => $this->numericAmounts($refund, 'amount'));
 
+        $manageDisputes = $request->user()->hasPermission('finance.manage');
         $disputes=DB::table('property_financial_disputes as fd')
             ->leftJoin('users as u','u.id','=','fd.opened_by_user_id')
             ->whereIn('fd.deal_financial_term_id',$matchingTermIds)
             ->when($since, fn (Builder $q) => $q->where('fd.created_at','>=',$since))
             ->select(['fd.id','fd.reference','fd.deal_financial_term_id','fd.opened_by_user_id','u.name as opened_by_name','fd.status','fd.reason','fd.resolution','fd.resolved_at','fd.created_at'])
-            ->orderByDesc('fd.id')->limit(250)->get();
+            ->selectRaw('CASE WHEN EXISTS (SELECT 1 FROM post_erasure_financial_claims claim WHERE claim.dispute_id = fd.id) THEN 1 ELSE 0 END as post_erasure')
+            ->orderByDesc('fd.id')->limit(250)->get()
+            ->map(function (object $row) use ($manageDisputes): object {
+                $row->post_erasure = (bool) $row->post_erasure;
+                $row->can_resolve = $row->post_erasure && $row->status === 'open' && $manageDisputes;
+
+                return $row;
+            });
 
         $audit=DB::table('audit_logs as a')->leftJoin('users as u','u.id','=','a.actor_user_id')
             ->where(function(Builder $q):void{$q->where('a.action','like','finance.%')->orWhereIn('a.action',['listing.sai_attested','listing.financial_config_updated']);})
@@ -170,6 +179,30 @@ class PropertyFinanceAdminController extends Controller
     public function receivableFollowUp(Request $request, PropertyPlatformReceivable $receivable): JsonResponse
     {
         return response()->json(['data' => $this->followUp->detail($request->user(), $receivable)]);
+    }
+
+    public function resolvePostErasureDispute(Request $request, int $dispute, PostErasureFinancialRights $rights): JsonResponse
+    {
+        $values = $request->validate([
+            'decision' => ['required', 'in:resolved,dismissed'],
+            'resolution' => ['required', 'string', 'min:3', 'max:1000'],
+        ]);
+
+        return response()->json(['data' => $rights->resolveDispute($dispute, $request->user(), $values['decision'], $values['resolution'], $request)])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function postErasureDispute(Request $request, int $dispute): JsonResponse
+    {
+        $this->assertView($request->user());
+        $row = DB::table('property_financial_disputes as fd')->where('fd.id', $dispute)
+            ->whereExists(fn (Builder $claim) => $claim->selectRaw('1')->from('post_erasure_financial_claims')
+                ->whereColumn('dispute_id', 'fd.id'))
+            ->first(['fd.reference', 'fd.status', 'fd.reason', 'fd.resolution', 'fd.created_at', 'fd.resolved_at']);
+        abort_unless($row, 404);
+        $row->can_resolve = $row->status === 'open' && $request->user()->hasPermission('finance.manage');
+
+        return response()->json(['data' => $row])->header('Cache-Control', 'private, no-store');
     }
 
     public function assignReceivableFollowUp(Request $request, PropertyPlatformReceivable $receivable): JsonResponse

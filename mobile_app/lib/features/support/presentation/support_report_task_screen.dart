@@ -10,6 +10,7 @@ import '../../../core/widgets/app_components.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 import '../../messages/data/message_repository.dart';
+import '../../moderation/domain/content_moderation_models.dart';
 import '../data/support_repository.dart';
 import '../data/support_workspace_repository.dart';
 import '../domain/support_models.dart';
@@ -88,21 +89,24 @@ class _SupportReportTaskScreenState
     int? moderationId,
     int? caseId,
   }) async {
-    final sendReason = action.contains('_account') ||
-        action.contains('_listing') ||
-        action == 'lift' || action == 'hide_image' || action == 'hide_video';
+    final confirmingViolation = action == 'confirm_violation';
+    final reasonField = switch (action) {
+      'confirm_violation' => 'سبب إثبات المخالفة',
+      'hide_image' || 'hide_video' => 'السبب الذي سيظهر لصاحب الإعلان',
+      _ when action.endsWith('_listing') => 'السبب الذي سيظهر لصاحب الإعلان',
+      _ when action.endsWith('_account') || action == 'lift' =>
+        'السبب الذي سيظهر لصاحب الحساب',
+      _ => 'سبب القرار',
+    };
     final input = await _prompt(
       label,
-      field: action.endsWith('_listing') || action == 'hide_image' || action == 'hide_video'
-          ? 'السبب الذي سيظهر لصاحب الإعلان'
-          : sendReason
-              ? 'السبب الذي سيظهر لصاحب الحساب'
-              : 'سبب القرار',
+      field: reasonField,
       days: action.startsWith('suspend_'),
+      requiresSeverity: confirmingViolation,
     );
     if (input == null || !mounted || !_scope.isCurrent) return;
     final key = _requestKeys.putIfAbsent(
-      '$action/$propertyId/$moderationId/$caseId/${input.$1}/${input.$2}',
+      '$action/$propertyId/$moderationId/$caseId/${input.$1}/${input.$2}/${input.$3}',
       newClientRequestKey,
     );
     await _run(() async {
@@ -113,30 +117,33 @@ class _SupportReportTaskScreenState
         if (propertyId != null) 'property_id': propertyId,
         if (moderationId != null) 'moderation_id': moderationId,
         if (caseId != null) 'case_id': caseId,
+        if (input.$3 != null) 'severity': input.$3,
         if (input.$2 != null)
           'expires_at': DateTime.now()
               .toUtc()
               .add(Duration(days: input.$2!))
               .toIso8601String(),
       });
-      _notice('تم حفظ الإجراء.');
+      _notice(confirmingViolation ? 'سُجّل إثبات المخالفة.' : 'تم حفظ الإجراء.');
       if (action == 'resolve' || action == 'dismiss') {
         if (mounted && _scope.isCurrent) Navigator.of(context).pop();
       }
     });
   }
 
-  Future<(String, int?)?> _prompt(
+  Future<(String, int?, String?)?> _prompt(
     String title, {
     required String field,
     bool days = false,
+    bool requiresSeverity = false,
     int minimum = 3,
     int maximum = 2000,
     String submit = 'حفظ',
   }) {
     String text = '';
     String count = '';
-    return showActorDialog<(String, int?)>(
+    String? severity;
+    return showActorDialog<(String, int?, String?)>(
       context: context,
       ref: ref,
       builder: (dialog) => StatefulBuilder(builder: (_, refresh) {
@@ -162,6 +169,17 @@ class _SupportReportTaskScreenState
                     const InputDecoration(labelText: 'مدة الإيقاف بالأيام'),
                 onChanged: (value) => refresh(() => count = value.trim()),
               ),
+            if (requiresSeverity)
+              DropdownButtonFormField<String>(
+                key: const ValueKey('report-violation-severity'),
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'درجة المخالفة'),
+                items: [
+                  for (final entry in moderationViolationSeverityLabels.entries)
+                    DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+                ],
+                onChanged: (value) => refresh(() => severity = value),
+              ),
           ]),
           actions: [
             TextButton(
@@ -169,8 +187,9 @@ class _SupportReportTaskScreenState
                 child: const Text('إلغاء')),
             FilledButton(
               onPressed: text.length >= minimum &&
-                      (!days || (duration ?? 0) > 0)
-                  ? () => Navigator.pop(dialog, (text, days ? duration : null))
+                      (!days || (duration ?? 0) > 0) &&
+                      (!requiresSeverity || severity != null)
+                  ? () => Navigator.pop(dialog, (text, days ? duration : null, severity))
                   : null,
               child: Text(submit),
             ),
@@ -289,6 +308,7 @@ class _SupportReportTaskScreenState
           ],
         ),
       );
+      if (mounted && _scope.isCurrent) setState(_load);
     } catch (error) {
       _notice(friendlyApiError(error));
     }
@@ -700,6 +720,16 @@ class _SupportReportTaskScreenState
               const Text('تعذّر إثبات لقطة تاريخية لهذا البلاغ.'),
             for (final file in files)
               SupportAttachmentButton(caseId: caseId, file: file, staff: true),
+            if (rights['decide'] == true && report['can_confirm_violation'] == true)
+              TextButton.icon(
+                key: const ValueKey('report-confirm-violation'),
+                icon: const Icon(Icons.fact_check_outlined),
+                onPressed: _busy ? null : () {
+                  Navigator.of(dialog).pop();
+                  _decision('confirm_violation', 'إثبات المخالفة', caseId: caseId);
+                },
+                label: const Text('إثبات المخالفة'),
+              ),
             if (rights['content'] == true && rights['decide'] == true &&
                 contentId is int && (contentType == 'comment' || contentType == 'rating') &&
                 (contentStatus == 'visible' || contentStatus == 'hidden'))

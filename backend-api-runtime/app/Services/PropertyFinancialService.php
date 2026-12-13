@@ -434,9 +434,15 @@ class PropertyFinancialService
                 throw new ConflictHttpException('تغير رصيد المستحق بعد إنشاء عملية الدفع. راجع المبلغ قبل الاعتماد.');
             }
             $receivable->amount_paid = round((float)$receivable->amount_paid + $applied, 2);
-            $receivable->status = $receivable->amount_paid >= (float)$receivable->amount_total
-                ? 'paid'
-                : ($receivable->due_at?->isPast() ? 'overdue' : 'open');
+            $postErasureDisputeOpen = $receivable->status === 'disputed' && DB::table('post_erasure_financial_claims as claim')
+                ->join('property_financial_disputes as dispute', 'dispute.id', '=', 'claim.dispute_id')
+                ->where('claim.receivable_id', $receivable->id)->where('dispute.status', 'open')->exists();
+            $receivable->status = match (true) {
+                $receivable->amount_paid >= (float) $receivable->amount_total => 'paid',
+                $postErasureDisputeOpen => 'disputed',
+                $receivable->due_at?->isPast() => 'overdue',
+                default => 'open',
+            };
             $receivable->paid_at = $receivable->status === 'paid' ? now() : null;
             $receivable->save();
             $this->allocation($payment, 'receivable_payment', null, $applied);

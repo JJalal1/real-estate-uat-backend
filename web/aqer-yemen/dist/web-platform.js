@@ -101,6 +101,12 @@
     return 'تعذّر الاتصال بخادم الاختبار. تحقق من الاتصال وحاول مرة أخرى.';
   }
 
+  function restrictionLink(error) {
+    const key = id(error.moderationNoticeId);
+    return error.status === 403 && error.code === 'ACCOUNT_MODERATED' && key
+      ? documentLink('platform/moderation-notice/'+key,'عرض القرار والاعتراض') : '';
+  }
+
   function confirmRemoval(ctx, {title, description, label, perform, complete}) {
     let waiting = false;
     const dismiss = () => { if (!waiting) ui().dismissPanel(); };
@@ -169,7 +175,8 @@
     } catch (error) {
       if (!page.active()) return;
       slot.innerHTML = error.status === 401 ? loginPrompt()
-        : surface('تعذّر فتح الصفحة', web.notice(errorMessage(error)) + '<div class="web-actions">' + button('reload', 'أعد المحاولة') + '</div>');
+        : surface('تعذّر فتح الصفحة', web.notice(errorMessage(error)) + '<div class="web-actions">'
+          + restrictionLink(error) + button('reload', 'أعد المحاولة') + '</div>');
     } finally {
       slot.removeAttribute('aria-busy');
     }
@@ -252,6 +259,8 @@
       }
       page.status(errorMessage(error));
       if (page.active()) {
+        const link=restrictionLink(error);
+        if (link) root.querySelector('[data-platform-status]')?.insertAdjacentHTML('beforeend',' '+link);
         if (error.reviewId) showReview(root,id(error.reviewId));
         markModeratedFields(trigger,error);
       }

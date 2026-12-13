@@ -162,7 +162,9 @@ String _auditTitle(Map<String, dynamic> row, _FinancialAuditTab tab) =>
         row['released_at'] == null ? 'قيد مالي نشط' : 'قيد مالي مرفوع',
       _FinancialAuditTab.refunds =>
         'استرداد ${_financeMoney(row['amount'], row['currency'])}',
-      _FinancialAuditTab.disputes => 'نزاع مالي',
+      _FinancialAuditTab.disputes => row['post_erasure'] == true
+          ? 'اعتراض مستحق بعد حذف الحساب'
+          : 'نزاع مالي',
       _FinancialAuditTab.log => _auditAction(row['action']),
     };
 
@@ -343,8 +345,86 @@ class _AuditDetails extends StatelessWidget {
             'تاريخ الإغلاق': _financeFullDate(context,
                 row['resolved_at'] ?? row['released_at'] ?? row['refunded_at']),
           }),
+          if (tab == _FinancialAuditTab.disputes && row['can_resolve'] == true && row['id'] is int)
+            _PostErasureResolutionForm(disputeId: row['id'] as int),
         ]),
       );
+}
+
+class _PostErasureResolutionForm extends ConsumerStatefulWidget {
+  const _PostErasureResolutionForm({required this.disputeId});
+
+  final int disputeId;
+
+  @override
+  ConsumerState<_PostErasureResolutionForm> createState() => _PostErasureResolutionFormState();
+}
+
+class _PostErasureResolutionFormState extends ConsumerState<_PostErasureResolutionForm> {
+  final _form = GlobalKey<FormState>();
+  final _resolution = TextEditingController();
+  late final AccountRequestScope _scope = ref.read(accountRequestScopeProvider);
+  String? _decision;
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _resolution.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving || !_scope.isCurrent || !_form.currentState!.validate()) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref.read(financialRepositoryProvider).resolvePostErasureDispute(
+        widget.disputeId,
+        decision: _decision!,
+        resolution: _resolution.text.trim(),
+      );
+      if (mounted && _scope.isCurrent) Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted || !_scope.isCurrent) return;
+      setState(() {
+        _saving = false;
+        _error = friendlyApiError(error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(accountRequestScopeProvider);
+    if (!_scope.isCurrent) return const SizedBox.shrink();
+    return _FinanceCard(child: Form(
+      key: _form,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        DropdownButtonFormField<String>(
+          decoration: const InputDecoration(labelText: 'قرار الاعتراض'),
+          items: const [
+            DropdownMenuItem(value: 'resolved', child: Text('تمت المعالجة')),
+            DropdownMenuItem(value: 'dismissed', child: Text('رفض الاعتراض')),
+          ],
+          onChanged: _saving ? null : (value) => _decision = value,
+          validator: (value) => value == null ? 'اختر قرارًا' : null,
+        ),
+        TextFormField(
+          controller: _resolution,
+          enabled: !_saving,
+          maxLength: 1000,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: 'نتيجة المراجعة'),
+          validator: (value) => (value?.trim().length ?? 0) < 3 ? 'اكتب نتيجة المراجعة' : null,
+        ),
+        if (_error != null) Text(_error!),
+        FilledButton(onPressed: _saving ? null : _save, child: const Text('سجّل قرار الاعتراض')),
+      ]),
+    ));
+  }
 }
 
 class _FinanceFields extends StatelessWidget {

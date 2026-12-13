@@ -96,7 +96,9 @@ class AccountScreen extends ConsumerWidget {
                       icon: Icons.shield_outlined,
                     ),
                     TextButton(
-                      onPressed: () => context.push('/notifications'),
+                      onPressed: () => context.push(user.hasAutomaticSuspension
+                          ? '/support/moderation/${user.temporaryAccountSuspensionId}'
+                          : '/notifications'),
                       child: const Text('عرض إشعار الإيقاف'),
                     ),
                     const SizedBox(height: AppSpacing.s12),
@@ -160,7 +162,9 @@ class AccountScreen extends ConsumerWidget {
                       _AccountRow(
                         'مدفوعاتي',
                         Icons.payments_outlined,
-                        () => Navigator.of(context).push<void>(
+                        () => user.hasAutomaticSuspension
+                            ? context.push('/finance/platform-dues')
+                            : Navigator.of(context).push<void>(
                           MaterialPageRoute<void>(
                             builder: (_) => FinancialAccountScreen(
                               showAccountSummary: false,

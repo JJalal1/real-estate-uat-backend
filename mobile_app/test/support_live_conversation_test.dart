@@ -134,7 +134,7 @@ class _Wire {
 }
 
 Future<ProviderContainer> _open(WidgetTester tester, _Wire wire,
-    {bool fromInbox = false}) async {
+    {bool fromInbox = false, bool expectAppeal = false}) async {
   tester.view.physicalSize = const Size(390, 800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -170,8 +170,9 @@ Future<ProviderContainer> _open(WidgetTester tester, _Wire wire,
   await tester.pumpAndSettle();
   await tester.tap(fromInbox ? find.text('صاحب المحادثة') : find.text('فتح'));
   await tester.pumpAndSettle();
-  expect(find.byType(SupportCustomerChatScreen), findsOneWidget);
-  expect(find.byType(Dialog), findsNothing);
+  expect(find.byType(SupportCustomerChatScreen),
+      expectAppeal ? findsNothing : findsOneWidget);
+  expect(find.byType(Dialog), expectAppeal ? findsOneWidget : findsNothing);
   return container;
 }
 
@@ -181,6 +182,40 @@ Future<void> _advancePoll(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('a staff appeal opens the decision panel and lazily reads one message', (tester) async {
+    const evidencePath = '/admin/messages/reports/7/content';
+    final wire = _Wire((request) async {
+      if (request.path == evidencePath) {
+        expect(request.queryParameters, {'purpose': 'report_review', 'appeal_case_id': 20});
+        return _Wire.respond(request, {
+          'data': {
+            'evidence': {'mode': 'message', 'message_id': 81},
+            'messages': [{'id': 81, 'body': 'رسالة الاعتراض الاصطناعية'}],
+          },
+        });
+      }
+      expect(request.path, _casePath);
+      final data = _case([])['data'] as Map<String, dynamic>;
+      return _Wire.respond(request, {
+        'data': {
+          ...data,
+          'target_type': 'moderation_appeal',
+          'target_preview': {'private_message': {'conversation_report_id': 7, 'appeal_case_id': 20}},
+        },
+      }, tag: '"private-appeal"');
+    });
+    await _open(tester, wire, expectAppeal: true);
+    expect(find.text('أبقِ القرار'), findsOneWidget);
+    expect(find.text('ارفع الإجراء'), findsOneWidget);
+    expect(find.text('رسالة الاعتراض الاصطناعية'), findsNothing);
+    expect(wire.requests.where((request) => request.path == evidencePath), isEmpty);
+    await tester.tap(find.text('اعرض الرسالة محل الاعتراض'));
+    await tester.pumpAndSettle();
+    expect(find.text('رسالة الاعتراض الاصطناعية'), findsOneWidget);
+    expect(wire.requests.where((request) => request.path == evidencePath), hasLength(1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
       'the staff inbox opens a conditional conversation and preserves scroll',
       (tester) async {

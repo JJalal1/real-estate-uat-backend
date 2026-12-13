@@ -283,7 +283,10 @@ class SupportWorkspaceRepository {
   }
 
   Future<void> decideReportGroup(int taskId, Map<String, dynamic> decision) async {
-    await _workspaceData('POST', '/admin/workspace/tasks/$taskId/report-decision', body: decision);
+    final result = await _workspaceData('POST', '/admin/workspace/tasks/$taskId/report-decision', body: decision);
+    if (decision['action'] == 'confirm_violation' && (result is! Map || result['saved'] != true)) {
+      throw const FormatException('تعذّر تأكيد حفظ المخالفة من الخادم.');
+    }
   }
 
   Future<Map<String, dynamic>> reportedListing(int taskId, int caseId) async =>

@@ -387,6 +387,8 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
 
   @override
   Widget build(BuildContext context) {
+    final accountSuspensionId = ref.watch(authControllerProvider).asData?.value
+        ?.temporaryAccountSuspensionId;
     final unread = _serverUnread ?? _items.where((item) => !item.isRead).length;
     final canReadAll = !_actionPending && !_loading && !_loadingMore && unread > 0;
 
@@ -471,7 +473,11 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
                     separatorBuilder: (_, __) => const SizedBox(height: 7),
                     itemBuilder: (context, index) {
                       final item = _items[index];
-                      if (_suspended) {
+                      if (_suspended &&
+                          item.entityType == 'support_moderation' &&
+                          (item.data['active_account_suspension'] == true ||
+                              (accountSuspensionId != null &&
+                                  item.entityId == accountSuspensionId))) {
                         return _SuspensionNoticeCard(
                           item: item,
                           onOpen: _actionPending ? null : () => _open(item),

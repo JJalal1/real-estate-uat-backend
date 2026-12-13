@@ -7,6 +7,7 @@ use App\Services\AvailabilityReminderSchedule;
 use App\Services\BrokerAvailabilityService;
 use App\Services\CloudEventOutbox;
 use App\Services\CloudTaskTransport;
+use App\Services\ContentModeration\PenaltyEnforcement;
 use App\Services\ListingMediaIntake;
 use App\Services\ListingVideoIntake;
 use App\Services\ListingVideoWorker;
@@ -27,6 +28,7 @@ class CloudEventController
         $event = CloudTaskEvent::query()->find($input['id']);
         abort_if($event && $event->isVideo() !== $video, 404);
         abort_if($event?->kind === 'video.process' && ! config('listing_video.process'), 503);
+        abort_if($event?->kind === PenaltyEnforcement::DEADLINE_EVENT && !config('cloud_events.moderation'), 503);
 
         $done=$outbox->run($input['id'],(int)$input['delivery'],function (CloudTaskEvent $event): void {
             $upload=$event->payload['upload_id'] ?? '';
@@ -42,6 +44,7 @@ class CloudEventController
                 PropertySemanticIndex::REFRESH => app(PropertySemanticIndex::class)->refresh($event),
                 PropertySemanticIndex::VISIBILITY => app(PropertySemanticIndex::class)->reconcileVisibility($event),
                 AvailabilityReminderSchedule::EVENT => app(AvailabilityReminderSchedule::class)->deliver($event),
+                PenaltyEnforcement::DEADLINE_EVENT => app(PenaltyEnforcement::class)->reconcileDeadline((int) ($event->payload['sanction_id'] ?? 0)),
                 default => throw new RuntimeException('Unknown event type.'),
             };
         });

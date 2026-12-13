@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Concerns\SerializesSessionUser;
 use App\Models\User;
+use App\Models\SupportModerationAction;
 use App\Models\VerificationChallenge;
 use App\Services\AccessControlService;
 use App\Services\ApiTokenService;
@@ -315,7 +316,10 @@ class AuthController extends Controller
     public function me(Request $request): JsonResponse
     {
         $user = $this->userData($request->user());
-        $user['temporary_account_suspension_id'] = TemporaryAccountSuspension::forRequest($request)?->id;
+        if ($suspension = TemporaryAccountSuspension::forRequest($request)) {
+            $user['temporary_account_suspension_id'] = $suspension->id;
+            $user['automatic_account_suspension'] = $suspension->restriction_kind === SupportModerationAction::AUTOMATIC_KIND;
+        }
         return response()->json(['data' => ['user' => $user]]);
     }
 

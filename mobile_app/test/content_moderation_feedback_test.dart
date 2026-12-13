@@ -189,6 +189,70 @@ void main() {
         'عدّل النص المحدد ثم حاول مرة أخرى.');
     expect(contentModerationFailureMessage(_failure('unrelated_code')), isNull);
   });
+  test('a scoped 403 retains only the authenticated owner decision receipt', () async {
+    final receipts = <AccountRestrictionNotice>[];
+    final h = CmsHarness(reply: (_) => const CmsReply({
+      'code': 'ACCOUNT_MODERATED', 'scope': 'messaging', 'notice_id': 25,
+      'reason': 'PRIVATE_REASON',
+    }, status: 403));
+    h.dio.interceptors.add(ContentModerationInterceptor(onMasked: (_) {}, onRestricted: receipts.add));
+    await expectLater(h.dio.post('/messages/threads/8/messages',
+        options: Options(headers: {'Authorization': 'Bearer synthetic'})), throwsA(isA<DioException>()));
+    expect(receipts.single.noticeId, 25);
+    expect(receipts.single.message, contains('إرسال الرسائل'));
+    expect(receipts.single.message, isNot(contains('PRIVATE_REASON')));
+    await expectLater(h.dio.post('/messages/threads/8/messages'), throwsA(isA<DioException>()));
+    expect(receipts, hasLength(1));
+  });
+
+  test('a delayed restriction cannot give the replacement account an appeal link', () async {
+    final response = Completer<CmsReply>();
+    final started = Completer<void>();
+    final h = CmsHarness(reply: (_) {
+      started.complete();
+      return response.future;
+    });
+    h.dio.interceptors.add(ContentModerationInterceptor(
+      onMasked: (_) {}, onRestricted: (_) => fail('stale restriction'),
+    ));
+    final result = expectLater(h.dio.post('/properties',
+        options: Options(headers: {'Authorization': 'Bearer synthetic'})), throwsA(isA<DioException>()));
+    await started.future;
+    Stage6SecureSessionStore.instance.beginSessionChange();
+    response.complete(const CmsReply({
+      'code': 'ACCOUNT_MODERATED', 'scope': 'publication', 'notice_id': 26,
+    }, status: 403));
+    await result;
+  });
+
+  testWidgets('scope notice opens the existing decision without changing the input field', (tester) async {
+    final h = CmsHarness();
+    final controller = TextEditingController(text: 'تعليق اصطناعي محفوظ');
+    addTearDown(controller.dispose);
+    await h.container.read(authControllerProvider.future);
+    final opened = <int>[];
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: h.container,
+      child: MaterialApp(
+        scaffoldMessengerKey: h.container.read(contentModerationMessengerKeyProvider),
+        builder: (_, child) => ContentModerationNoticeHost(
+          openRestriction: opened.add,
+          child: Directionality(textDirection: TextDirection.rtl, child: child!),
+        ),
+        home: Scaffold(body: TextField(controller: controller)),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    h.container.read(accountRestrictionNoticeProvider.notifier).state = AccountRestrictionNotice(
+      noticeId: 32, scope: 'comments', sessionEpoch: Stage6SecureSessionStore.instance.sessionEpoch,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('التعليقات والتقييمات'), findsOneWidget);
+    await _tap(tester, find.text('عرض القرار'));
+    expect(opened, [32]);
+    expect(controller.text, 'تعليق اصطناعي محفوظ');
+    await closeUx(tester);
+  });
   for (final status in [202, 422]) {
     for (final rating in [false, true]) {
       testWidgets(

@@ -184,7 +184,11 @@ SQL);
 })->purpose('Prepare an isolated, synthetic Google Cloud load-test fixture.');
 
 Schedule::command('support:escalate-overdue')->hourly();
+Schedule::command('moderation:reconcile-enforcement')->everyFiveMinutes()
+    ->when(fn () => !config('cloud_events.worker_only') && !config('listing_video.worker_only'))->withoutOverlapping();
 Schedule::command('listings:expire-drafts')->hourly()->withoutOverlapping();
+Schedule::command('privacy:purge-erased')->everyFiveMinutes()
+    ->when(fn () => config('privacy_retention.cleanup_enabled'))->withoutOverlapping();
 
 Artisan::command('cloud-events:flush {--limit=25}', function (\App\Services\CloudEventOutbox $outbox): void {
     $this->info('Cloud events reconciled: '.$outbox->flush(max(1,min(250,(int)$this->option('limit')))));

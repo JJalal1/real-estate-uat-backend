@@ -7,11 +7,13 @@ use App\Models\ContentModerationCatalog;
 use App\Models\ContentModerationEvent;
 use App\Models\ContentModerationReviewDecision;
 use App\Models\ContentModerationRule;
+use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\ContentModeration\CatalogDefaults;
 use App\Services\ContentModeration\ContentModerationService;
 use App\Services\ContentModeration\ContentModerationEngine;
 use App\Services\ContentModeration\ModerationCatalog;
+use App\Services\ContentModeration\ViolationLedger;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
@@ -40,7 +42,8 @@ class ContentModerationAdminController extends Controller
         return response()->json(['data' => [
             'revision' => $snapshot['revision'], 'hard_enabled' => (bool) config('content_moderation.enabled', false),
             'capabilities' => ['can_read' => true, 'can_manage' => $request->user()->hasPermission('settings.manage'),
-                'can_review' => true, 'can_simulate_penalties' => $request->user()->hasPermission('settings.manage')],
+                'can_review' => true, 'can_simulate_penalties' => $request->user()->hasPermission('settings.manage'),
+                'can_manage_enforcement' => $request->user()->hasPermission('settings.manage')],
             'category_catalog_editable' => false, 'surfaces' => $surfaces, 'categories' => $categories,
             'policies' => $policies, 'languages' => CatalogDefaults::LANGUAGES, 'actions' => CatalogDefaults::ACTIONS,
             'counts' => [
@@ -175,7 +178,9 @@ class ContentModerationAdminController extends Controller
             'reviewer_id' => $decision->reviewer_id, 'created_at' => $decision->created_at?->toIso8601String(),
         ])->all();
         // Reading held public content is auditable, but the content itself is never a log field.
-        $this->audit->record($request->user(), 'content_moderation.review.opened', $current, ['event_id' => $current->id], $request);
+        $this->audit->record($request->user(), 'content_moderation.review.opened', $current, [
+            'event_id' => $current->id, 'revision' => $current->revision, 'visible_candidate' => $data['pending_fields'] !== [],
+        ], $request);
         return response()->json(['data' => $data]);
     }
 
@@ -184,10 +189,13 @@ class ContentModerationAdminController extends Controller
         $values = $request->validate([
             'expected_revision' => ['required', 'integer', 'min:1'], 'decision' => ['required', Rule::in(['approve', 'reject'])],
             'reason' => ['required', Rule::in(['false_positive', 'context_allowed', 'policy_violation', 'insufficient_context'])],
+            'severity' => ['sometimes', Rule::in(ViolationLedger::SEVERITIES)],
         ]);
         $allowed = $values['decision'] === 'approve' ? ['false_positive', 'context_allowed'] : ['policy_violation', 'insufficient_context'];
         if (!in_array($values['reason'], $allowed, true)) throw ValidationException::withMessages(['reason' => ['اختر سببًا متوافقًا مع القرار.']]);
         $current = DB::transaction(function () use ($request, $event, $values) {
+            $observed = ContentModerationEvent::query()->where('is_private', false)->findOrFail($event, ['actor_user_id']);
+            $owner = $observed->actor_user_id ? User::query()->lockForUpdate()->find($observed->actor_user_id) : null;
             $current = ContentModerationEvent::query()->where('is_private', false)->lockForUpdate()->findOrFail($event);
             if ($current->revision !== (int) $values['expected_revision']) $this->conflict($current->revision, 'moderation_event_revision_conflict');
             abort_if($current->status !== 'pending', 409, 'سبق اتخاذ قرار بشأن هذا الطلب.');
@@ -199,12 +207,15 @@ class ContentModerationAdminController extends Controller
             $current->forceFill(['status' => $values['decision'] === 'approve' ? 'approved' : 'rejected',
                 'human_decision' => $values['decision'], 'revision' => $current->revision + 1, 'resolved_at' => now(),
                 'pending_fields' => $values['decision'] === 'approve' ? $current->pending_fields : null])->save();
-            ContentModerationReviewDecision::query()->create(['event_id' => $current->id, 'reviewer_id' => $request->user()->id,
+            $decision = ContentModerationReviewDecision::query()->create(['event_id' => $current->id, 'reviewer_id' => $request->user()->id,
                 'decision' => $values['decision'], 'reason' => $values['reason'], 'event_revision' => $current->revision, 'created_at' => now()]);
+            if ($owner && $owner->account_status !== User::STATUS_DELETED) {
+                app(ViolationLedger::class)->recordPublicReview($current, $decision, $values['severity'] ?? 'minor');
+            }
             $this->audit->record($request->user(), 'content_moderation.review.decided', $current,
                 ['event_id' => $current->id, 'decision' => $values['decision'], 'reason' => $values['reason'], 'revision' => $current->revision], $request);
             return $current;
-        });
+        }, 3);
         return response()->json(['data' => $this->eventDto($current, $request)]);
     }
 

@@ -172,6 +172,7 @@ class _EventReviewState extends State<_EventReview> {
   bool _loading = true, _busy = false, _conflict = false;
   Object? _error;
   String? _reason;
+  String? _severity;
   bool get _valid => mounted && widget.repository.isCurrent;
   @override
   void initState() {
@@ -224,7 +225,10 @@ class _EventReviewState extends State<_EventReview> {
       await widget.repository.decide(widget.id,
           revision: detail!.event.revision,
           decision: decision,
-          reason: _reason!);
+          reason: _reason!,
+          severity: decision == 'reject' && _reason == 'policy_violation' &&
+                  !detail.previewRedacted && detail.pendingFields.isNotEmpty
+              ? _severity : null);
       if (mounted && widget.repository.isCurrent) Navigator.pop(context, true);
     } catch (error) {
       if (_valid) {
@@ -315,6 +319,21 @@ class _EventReviewState extends State<_EventReview> {
                                     ? null
                                     : (value) =>
                                         setState(() => _reason = value)),
+                            if (_reason == 'policy_violation' &&
+                                !detail.previewRedacted && detail.pendingFields.isNotEmpty)
+                              DropdownButtonFormField<String>(
+                                key: const ValueKey('moderation-violation-severity'),
+                                // ignore: deprecated_member_use
+                                value: _severity,
+                                isExpanded: true,
+                                decoration: const InputDecoration(labelText: 'درجة المخالفة'),
+                                hint: const Text('بسيطة إن لم تُحدّد'),
+                                items: [
+                                  for (final entry in moderationViolationSeverityLabels.entries)
+                                    DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+                                ],
+                                onChanged: _busy ? null : (value) => setState(() => _severity = value),
+                              ),
                           ],
                           if (detail.decisions.isNotEmpty) ...[
                             const Divider(),

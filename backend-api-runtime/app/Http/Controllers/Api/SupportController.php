@@ -330,7 +330,8 @@ class SupportController extends Controller
     {
         abort_unless((int) $action->user_id === (int) $request->user()->id, 404);
         $suspension = TemporaryAccountSuspension::forRequest($request);
-        abort_if($suspension !== null && (int) $suspension->id !== (int) $action->id, 404);
+        abort_if($suspension !== null && $suspension->restriction_kind !== SupportModerationAction::AUTOMATIC_KIND
+            && !$suspension->is($action), 404);
         $lifted = $action->lifted_at !== null;
         $notice = \App\Models\UserNotification::query()->where('user_id', $action->user_id)
             ->where('entity_type', 'support_moderation')->where('entity_id', $action->id)
@@ -351,7 +352,8 @@ class SupportController extends Controller
             'title' => $notice->title, 'reason' => $reason,
             'scope' => $action->scope, 'property_id' => $action->property_id, 'property_title' => $propertyTitle,
             'lifted' => $lifted, 'expired' => $expired,
-            'active_account_suspension' => $suspension !== null,
+            'active_account_suspension' => $suspension?->is($action) === true,
+            'automatic' => $action->restriction_kind === SupportModerationAction::AUTOMATIC_KIND,
             'started_at' => $action->created_at?->toIso8601String(),
             'ends_at' => $expiresAt?->toIso8601String(),
             'until' => !$lifted && !$expired ? $expiresAt?->copy()->setTimezone('Asia/Aden')->format('Y-m-d H:i') : null,
@@ -368,7 +370,8 @@ class SupportController extends Controller
         $user = $request->user();
         abort_unless((int) $action->user_id === (int) $user->id, 404);
         $suspension = TemporaryAccountSuspension::forRequest($request);
-        abort_if($suspension !== null && !$suspension->is($action), 404);
+        abort_if($suspension !== null && $suspension->restriction_kind !== SupportModerationAction::AUTOMATIC_KIND
+            && !$suspension->is($action), 404);
         $input = $request->validate(['body' => ['required', 'string', 'min:5', 'max:5000']]);
         $appeal = $this->reportGroups->requestAppeal($user, $action, trim($input['body']), $request);
 
@@ -579,6 +582,7 @@ class SupportController extends Controller
         $appealReport = app(SupportReportGroups::class)->videoAppealReport($actor, $task, $case);
         $appealVideo = $appealReport
             ? app(ListingVideoController::class)->evidencePresentation($task, $appealReport) : null;
+        $privateAppealReport = app(SupportReportGroups::class)->privateAppealReport($actor, $task, $case);
         $revision = null;
         if ($case->kind === 'support_ticket') {
             $revision = hash('sha256', json_encode([
@@ -587,6 +591,7 @@ class SupportController extends Controller
                 $case->messages()->reorder()->max('id'),
                 $case->events()->reorder()->max('id'),
                 $appealVideo,
+                $privateAppealReport?->id,
             ], JSON_THROW_ON_ERROR));
             $conditional = response('', 200, ['Cache-Control' => 'private, no-store'])->setEtag($revision);
             if ($conditional->isNotModified($request)) {
@@ -599,6 +604,11 @@ class SupportController extends Controller
         $this->audit->record($actor,'support.private_case_opened',$case,['reference'=>$case->reference,'kind'=>$case->kind],$request,$case->requester_user_id);
         $data = $this->detail($case, true);
         if ($appealVideo) $data['target_preview'] = ['video'=>$appealVideo];
+        if ($privateAppealReport) {
+            $data['target_preview'] = ['private_message' => [
+                'conversation_report_id' => $privateAppealReport->id, 'appeal_case_id' => $case->id,
+            ]];
+        }
         $response = response()->json(['data' => $data])
             ->header('Cache-Control', 'private, no-store');
 
@@ -806,13 +816,13 @@ class SupportController extends Controller
     }
     private function commentTarget(int $id): array
     {
-        $item = ListingComment::query()->where('status', 'visible')
+        $item = ListingComment::query()->publiclyVisible()
             ->whereHas('property', fn ($property) => $property->publiclyAvailable())->findOrFail($id);
         return [$item, $item->author_user_id ? (int) $item->author_user_id : null];
     }
     private function ratingTarget(int $id, User $viewer): array
     {
-        $item = AdvertiserRating::query()->where('status', 'visible')->where('advertiser_user_id', $viewer->id)
+        $item = AdvertiserRating::query()->publiclyVisible()->where('advertiser_user_id', $viewer->id)
             ->confirmedCustomerRatings()->findOrFail($id);
         return [$item, (int) $item->rater_user_id];
     }

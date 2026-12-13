@@ -556,8 +556,12 @@ class _FinanceWorkspaceState extends ConsumerState<_FinanceWorkspace> {
                   _auditActor(row, _audit),
                   _financeDate(row['created_at'] ?? row['started_at']),
                 ]),
-                onTap: () => _openFinancePage<void>(
-                    context, 'تفاصيل السجل المالي', _AuditDetails(row, _audit)),
+                onTap: () async {
+                  final saved = await _openFinancePage<bool>(
+                    context, 'تفاصيل السجل المالي', _AuditDetails(row, _audit),
+                  );
+                  if (saved == true && mounted && _scope.isCurrent) await _load();
+                },
               ),
             ],
           ])),

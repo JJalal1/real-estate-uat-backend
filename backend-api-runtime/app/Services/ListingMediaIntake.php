@@ -233,16 +233,40 @@ class ListingMediaIntake
 
     public function cleanup(string $id, bool $expire = false): void
     {
-        DB::transaction(function () use ($id,$expire) {
+        $this->cleanupUpload($id, $expire, null);
+    }
+
+    /** Called by the approved retention sweep while the erased owner is locked. */
+    public function purgeErased(string $id, User $owner): bool
+    {
+        if ($owner->account_status !== User::STATUS_DELETED) return false;
+        $this->cleanupUpload($id, true, $owner->id);
+
+        return !ListingMediaUpload::query()->whereKey($id)->exists();
+    }
+
+    private function cleanupUpload(string $id, bool $expire, ?int $approvedErasedOwner): void
+    {
+        DB::transaction(function () use ($id, $expire, $approvedErasedOwner): void {
             $row=ListingMediaUpload::query()->lockForUpdate()->find($id);
             if (!$row) return;
+            if ($approvedErasedOwner !== null && (int) $row->actor_id !== $approvedErasedOwner) return;
             if ($expire && in_array($row->state,['issued','received','processing'],true)) {
                 $row->update(['state'=>'expired']);
             }
             if (in_array($row->state,['issued','received','processing'],true)) return;
+            $erased = User::query()->whereKey($row->actor_id)->where('account_status', User::STATUS_DELETED)->exists();
+            if ($erased && (app(PrivacyRetention::class)->held('R04', $row->actor_id)
+                || ($approvedErasedOwner === null && config('privacy_retention.cleanup_enabled')))) {
+                if ($row->session_uri) {
+                    $this->storage->revokeListingIntake($row->session_uri);
+                    $row->update(['session_uri' => null]);
+                }
+                return;
+            }
             $this->storage->clearListingIntake($row->stagingPath(),$row->session_uri);
             if ($row->state !== 'ready' && $row->original_path) $this->images->removeIfUnused($row->original_path,true);
-            if (User::query()->whereKey($row->actor_id)->where('account_status', User::STATUS_DELETED)->exists()) {
+            if ($erased) {
                 $row->delete();
             } else {
                 $row->update(['session_uri'=>null]);

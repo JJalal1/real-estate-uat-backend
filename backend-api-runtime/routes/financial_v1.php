@@ -19,7 +19,7 @@ Route::middleware(['auth.api', 'account.active'])->group(function (): void {
     Route::post('/properties/{property}/submit', [FinancialPropertyController::class, 'submit'])->middleware('ugc.accepted');
     Route::patch('/properties/{property}/financial-config', [PropertyFinancialController::class, 'configureListing']);
 
-    Route::get('/finance/payments/mine', [PropertyFinancialController::class, 'paymentsMine']);
+    Route::get('/finance/payments/mine', [PropertyFinancialController::class, 'paymentsMine'])->name('finance.payments.mine');
     Route::get('/finance/sai-attestations/pending', [PropertyFinancialController::class, 'pendingSaiAttestations']);
     Route::get('/finance/account', [PropertyFinancialController::class, 'financialAccount'])->name('finance.account');
     Route::get('/finance/agreements/{agreement}', [PropertyFinancialController::class, 'deal']);
@@ -34,6 +34,10 @@ Route::middleware(['auth.api', 'account.active'])->group(function (): void {
 
     Route::get('/admin/finance/summary', [PropertyFinanceAdminController::class, 'summary'])->middleware('permission:finance.view');
     Route::get('/admin/finance/workspace', [PropertyFinanceAdminController::class, 'workspace'])->middleware('permission:finance.view');
+    Route::get('/admin/finance/post-erasure-disputes/{dispute}', [PropertyFinanceAdminController::class, 'postErasureDispute'])
+        ->whereNumber('dispute')->middleware('permission:finance.view');
+    Route::post('/admin/finance/post-erasure-disputes/{dispute}/resolution', [PropertyFinanceAdminController::class, 'resolvePostErasureDispute'])
+        ->whereNumber('dispute')->middleware(['permission:finance.manage', 'throttle:20,1,post-erasure-finance']);
 Route::post('/admin/finance/receivables/{receivable}/follow-up/conversation',
     [SupportStaffMessageController::class, 'openReceivableConversation'])
     ->middleware(['permission:finance.view', 'throttle:30,1,collection-conversation']);

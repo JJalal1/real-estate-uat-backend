@@ -74,6 +74,11 @@ const moderationDecisionReasons = {
   'policy_violation': 'مخالفة السياسة',
   'insufficient_context': 'السياق غير كافٍ'
 };
+const moderationViolationSeverityLabels = {
+  'minor': 'بسيطة',
+  'moderate': 'متوسطة',
+  'serious': 'خطيرة',
+};
 
 class ModerationSurface {
   const ModerationSurface(
@@ -116,6 +121,7 @@ class ModerationWorkspace {
       required this.canManage,
       required this.canReview,
       this.canSimulatePenalties = false,
+      this.canManageEnforcement = false,
       required this.surfaces,
       required this.categories,
       required this.policies,
@@ -124,6 +130,7 @@ class ModerationWorkspace {
       required this.pendingCount});
   final int revision, ruleCount, exceptionCount, pendingCount;
   final bool hardEnabled, canRead, canManage, canReview, canSimulatePenalties;
+  final bool canManageEnforcement;
   final List<ModerationSurface> surfaces;
   final List<ModerationCategory> categories;
   final List<ModerationPolicy> policies;
@@ -149,6 +156,7 @@ class ModerationWorkspace {
         canManage: capabilities['can_manage'] == true,
         canReview: capabilities['can_review'] == true,
         canSimulatePenalties: capabilities['can_simulate_penalties'] == true,
+        canManageEnforcement: capabilities['can_manage_enforcement'] == true,
         surfaces: moderationRows(row['surfaces'])
             .map(ModerationSurface.fromJson)
             .toList(growable: false),

@@ -67,6 +67,13 @@
     && moderationErrors[error.code][0] === error.status ? moderationErrors[error.code][1] : '';
   const maskedNotice = payload => payload?.moderation?.action === 'hide'
     ? 'أُخفيت بعض العبارات في النص الذي حفظه الخادم.' : '';
+  const restrictionScopes = {
+    comments:'التعليقات والتقييمات', messaging:'إرسال الرسائل', publication:'نشر الإعلانات',
+    account:'الحساب وإعلاناته', listing:'الإعلان المعني', image:'الصورة المعنية', video:'الفيديو المعني',
+    comment:'التعليق المعني', rating:'التقييم المعني', warning:'تنبيه بشأن المحتوى',
+  };
+  const restrictionScopeLabel = scope => typeof scope === 'string' && Object.hasOwn(restrictionScopes, scope)
+    ? restrictionScopes[scope] : '';
 
   function failure(response, payload = {}) {
     const error = Object.assign(new Error('API request failed'), { status: response.status });
@@ -86,7 +93,13 @@
     if (/^[a-zA-Z0-9._:-]{1,128}$/.test(requestId ?? '')) error.requestId = requestId;
     if (error.code === 'ACCOUNT_MODERATED' && response.status === 403) {
       error.moderationReason = typeof payload.reason === 'string' ? payload.reason.trim().slice(0,2000) : '';
-      const expires = Date.parse(payload.expires_at);
+      if (restrictionScopeLabel(payload.scope)) {
+        error.moderationScope = payload.scope;
+        if (Number.isSafeInteger(payload.notice_id) && payload.notice_id > 0 && payload.notice_id < 1e12) {
+          error.moderationNoticeId = payload.notice_id;
+        }
+      }
+      const expires = typeof payload.expires_at === 'string' ? Date.parse(payload.expires_at) : NaN;
       if (Number.isFinite(expires)) error.moderationEnds = expires;
     }
     if ((response.status === 422 || error.code === 'content_moderation_review_required')
@@ -114,7 +127,11 @@
     if (error.code === 'ACCOUNT_PAYMENT_ONLY') return 'حسابك مقيّد بالإجراءات المتعلقة بسداد المستحق المسموح.';
     if (error.code !== 'ACCOUNT_MODERATED' || error.status !== 403) return '';
     const time = error.moderationEnds && new Intl.DateTimeFormat('ar-YE',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Aden'}).format(error.moderationEnds);
-    return (time ? 'حسابك موقوف مؤقتًا حتى '+time+' (بتوقيت اليمن).' : 'حسابك محظور بقرار من الدعم.')
+    const scope = restrictionScopeLabel(error.moderationScope);
+    const message = scope && error.moderationScope !== 'account'
+      ? 'يوجد قيد على '+scope+(time ? ' حتى '+time+' (بتوقيت اليمن).' : '.')
+      : time ? 'حسابك موقوف مؤقتًا حتى '+time+' (بتوقيت اليمن).' : 'حسابك محظور بقرار من الدعم.';
+    return message
       + (error.moderationReason ? ' السبب '+error.moderationReason : '');
   };
 
@@ -132,5 +149,5 @@
   }
 
   window.AqerApi = Object.freeze({ baseUrl, webSession, publicPolicyUrl, loadListingVideo, mediaUrl, failure, validationText, retryMessage, restrictionMessage,
-    moderationMessage, maskedNotice });
+    moderationMessage, maskedNotice, restrictionScopeLabel });
 })();

@@ -56,6 +56,9 @@ class Fixture:
                        "filters": {"type": "farm", "farm_crop_type": 0, "farm_water_source": 0, "spotlight": False}}
         self.can_moderate = False
         self.can_read_conversation = False
+        self.opened_private_evidence = False
+        self.violation_attempts = 0
+        self.private_appeal_visible = False
 
     def user(self, actor):
         return {"id": actor, "name": "حساب اصطناعي " + str(actor), "roles": ["support_agent"],
@@ -147,19 +150,37 @@ class Fixture:
                 "permissions": {"decide": True, "listing": self.can_moderate, "account": False,
                                 "conversation": self.can_read_conversation},
                 "reports": [
-                    {"id": 44, "type": "listing", "reason": "incorrect",
+                    {"id": 44, "type": "listing", "reason": "incorrect", "can_confirm_violation": self.can_moderate,
                      "property": {"id": 123, "title": "الإعلان المشمول", "belongs_to_target": True}},
-                    {"id": 45, "type": "conversation_thread", "conversation_report_id": 81},
+                    {"id": 45, "type": "conversation_thread", "conversation_report_id": 81,
+                     "can_confirm_violation": self.can_read_conversation and self.opened_private_evidence},
                     {"id": 46, "type": "comment", "evidence": {"type": "comment", "target_id": 741, "body": "نص محفوظ"}},
                 ],
                 "actions": [{"id": 61, "scope": "listing", "reason": "سبب نافذ", "property_id": 123, "effective": True}],
             }
         elif path == "/api/admin/messages/reports/81/content":
             assert signed and self.can_read_conversation
-            data = {"messages": [{"body": "دليل خاص مصرح", "created_at": "2026-12-10T00:00:00Z"}]}
+            if query == "purpose=report_review&appeal_case_id=52":
+                assert self.private_appeal_visible
+                data = {"evidence": {"mode": "message", "message_id": 80},
+                        "messages": [{"id": 80, "body": "رسالة اصطناعية محل الاعتراض"}]}
+            else:
+                assert query == "purpose=report_review"
+                self.opened_private_evidence = True
+                data = {"messages": [{"body": "دليل خاص مصرح", "created_at": "2026-12-10T00:00:00Z"}]}
+        elif path == "/api/admin/support/cases/52":
+            assert signed
+            data = {"id": 52, "kind": "support_ticket", "target_type": "moderation_appeal", "status": "in_progress",
+                    "subject": "اعتراض اصطناعي", "messages": []}
+            if self.private_appeal_visible:
+                data["target_preview"] = {"private_message": {"conversation_report_id": 81, "appeal_case_id": 52}}
         elif path == "/api/admin/workspace/tasks/31/report-decision":
             assert signed
-            data = {"saved": True}
+            if payload.get("action") == "confirm_violation":
+                self.violation_attempts += 1
+                data = {"saved": self.violation_attempts > 1}
+            else:
+                data = {"saved": True}
         elif path.startswith("/api/admin/community/comments/741/"):
             assert signed
             data = {"id": 741, "status": "hidden" if path.endswith("/hide") else "visible"}
@@ -369,12 +390,33 @@ def suite(browser, fixture, api, width, check):
     decision = page.locator('[data-web-form="platform:report-decision"]')
     expect(decision.locator('option[value=ban_listing]')).to_have_count(0)
     expect(page.locator('[data-web-action="platform:evidence/45"]')).to_have_count(0)
+    listing_confirmation = page.locator('[data-web-form="platform:confirm-violation/44"]')
+    private_confirmation = page.locator('[data-web-form="platform:confirm-violation/45"]')
+    expect(listing_confirmation).to_have_count(0)
+    expect(private_confirmation).to_have_count(0)
     fixture.can_moderate = fixture.can_read_conversation = True
     page.reload()
     expect(decision.locator('option[value=ban_listing]')).to_have_count(1)
+    expect(listing_confirmation).to_have_count(1)
+    expect(private_confirmation).to_have_count(0)
     page.locator('[data-web-action="platform:evidence/45"]').click()
     expect(page.locator("#panel")).to_contain_text("دليل خاص مصرح")
     page.keyboard.press("Escape")
+    expect(private_confirmation).to_have_count(1)
+    private_confirmation.locator("xpath=..").locator("summary").click()
+    private_confirmation.locator('[name=severity]').select_option("serious")
+    private_confirmation.locator('[name=reason]').fill("سبب اصطناعي لمخالفة راجعها الموظف")
+    private_confirmation.locator('[name=confirm]').check()
+    private_confirmation.locator('button[type=submit]').click()
+    expect(page.locator('[data-platform-status]')).to_contain_text("تعذّر تأكيد قرار البلاغ")
+    private_confirmation.locator('button[type=submit]').click()
+    expect(page.locator('[data-platform-status]')).to_contain_text("سُجّل إثبات المخالفة")
+    decisions = [row["body"] for row in fixture.calls
+                 if row["path"].endswith("/report-decision") and row["body"].get("action") == "confirm_violation"]
+    assert len(decisions) == 2 and decisions[0] == decisions[1]
+    assert decisions[0]["case_id"] == 45 and decisions[0]["severity"] == "serious"
+    assert set(decisions[0]) == {"action", "case_id", "severity", "reason", "client_key"}
+    check("staff-violation-confirmation-keeps-case-and-retry-key")
     decision.locator("xpath=..").locator("summary").click()
     decision.locator('[name=action]').select_option("suspend_listing")
     decision.locator('[name=property_id]').select_option("123")
@@ -390,6 +432,18 @@ def suite(browser, fixture, api, width, check):
     hide.locator('button[type=submit]').click()
     expect(page.locator('details:has([data-web-form="platform:unhide-content/46"]) > summary')).to_be_visible()
     check("staff-permissions-evidence-and-content-receipt")
+
+    page.evaluate("location.hash = 'platform/admin-support-case/52'")
+    expect(page.get_by_role("heading", name="اعتراض اصطناعي")).to_be_visible()
+    appeal_evidence = page.locator('[data-web-action="platform:appeal-private-message"]')
+    expect(appeal_evidence).to_have_count(0)
+    fixture.private_appeal_visible = True
+    page.reload()
+    appeal_evidence.click()
+    expect(page.locator("#panel")).to_contain_text("رسالة اصطناعية محل الاعتراض")
+    expect(page.locator("#panel")).not_to_contain_text("دليل خاص مصرح")
+    page.keyboard.press("Escape")
+    check("independent-private-appeal-reads-the-exact-matched-message")
 
     page.evaluate("location.hash = 'listing-create'")
     editor.locator('[name=title]').fill("إدخال بقي من الجلسة المنتهية")
@@ -458,6 +512,111 @@ def suite(browser, fixture, api, width, check):
     context.close()
 
 
+class MemberRestrictionFixture(Fixture):
+    def __init__(self):
+        super().__init__()
+        self.automatic_suspension = False
+        self.appeal = None
+        self.proof_submitted = False
+
+    def user(self, actor):
+        result = {**super().user(actor), "account_status": "active"}
+        if self.automatic_suspension:
+            result.update(temporary_account_suspension_id=62, automatic_account_suspension=True)
+        return result
+
+    def reply(self, request, payload):
+        method, path = request["method"], request["path"]
+        if path == "/api/messages/threads/45/messages":
+            assert request["headers"].get("authorization") == SECRET_HEADER(self.actor)
+            assert payload["body"] == "نص المحادثة المحفوظ"
+            return 403, {"code": "ACCOUNT_MODERATED", "scope": "messaging", "notice_id": 61,
+                         "expires_at": "2027-01-10T00:00:00Z"}, {}
+        if path == "/api/messages/threads/45":
+            return 200, {"data": {"thread": {"title": "محادثة اختبار"}, "messages": []}}, {}
+        if path == "/api/support/moderation/61":
+            assert request["headers"].get("authorization") == SECRET_HEADER(self.actor)
+            return 200, {"data": {"title": "قرار الرسائل", "automatic": True, "scope": "messaging",
+                                  "can_request_review": self.appeal is None, "appeal": self.appeal}}, {}
+        if path == "/api/support/moderation/61/appeal":
+            assert method == "POST" and payload["body"] == "سبب الاعتراض الاصطناعي"
+            self.appeal = {"reference": "SUP-61", "status": "open"}
+            return 200, {"data": self.appeal}, {}
+        if path == "/api/support/moderation/62":
+            assert request["headers"].get("authorization") == SECRET_HEADER(self.actor)
+            self.automatic_suspension = False
+            return 200, {"data": {"title": "قرار الحساب بعد الانتهاء", "automatic": True, "scope": "account",
+                                  "active_account_suspension": False, "expired": True}}, {}
+        if path == "/api/support/cases/mine":
+            return 200, {"data": {"cases": [{"id": 57, "title": "حالة دعم مملوكة للحساب"}]}}, {}
+        if path == "/api/finance/account":
+            return 200, {"data": {"receivables": [{"id": 63, "reference": "DUE-63"}]}}, {}
+        if path == "/api/finance/receivables/63":
+            return 200, {"data": {"receivable": {"id": 63, "reference": "DUE-63", "status": "open"},
+                                   "payments": [{"id": 64, "reference": "PAY-64",
+                                                 "status": "proof_submitted" if self.proof_submitted else "waiting_payment"}]}}, {}
+        if path == "/api/finance/payments/mine" and self.automatic_suspension:
+            return 403, {"code": "ACCOUNT_PAYMENT_ONLY"}, {}
+        if path == "/api/finance/payments/64/proof":
+            assert method == "POST" and payload["proof"] == "synthetic"
+            self.proof_submitted = True
+            return 200, {"data": {"id": 64}}, {}
+        if path == "/api/account/deletion-overview":
+            return 200, {"data": {"receivables": [{"id": 63, "reference": "DUE-63", "remaining_amount": 20,
+                                                   "currency": "YER", "status": "open"}]}}, {}
+        return super().reply(request, payload)
+
+
+def member_restriction_suite(browser, fixture, api, width, check):
+    context, page, _ = setup(browser, fixture, api, width)
+    sign_in(page)
+    page.evaluate("location.hash = 'platform/message/45'")
+    form = page.locator('[data-web-form="platform:send-message"]')
+    form.locator('[name=body]').fill("نص المحادثة المحفوظ")
+    form.locator('button[type=submit]').click()
+    expect(page.locator('[data-platform-status]')).to_contain_text("قيد على إرسال الرسائل")
+    expect(form.locator('[name=body]')).to_have_value("نص المحادثة المحفوظ")
+    page.get_by_role("link", name="عرض القرار والاعتراض").click()
+    expect(page.locator('[data-platform-body]')).to_contain_text("قرار الرسائل")
+    expect(page.locator('[data-platform-body]')).to_contain_text("إرسال الرسائل")
+    appeal = page.locator('[data-web-form="platform:moderation-appeal"]')
+    appeal.locator('[name=body]').fill("سبب الاعتراض الاصطناعي")
+    appeal.locator('button[type=submit]').click()
+    expect(page.locator('[data-platform-body]')).to_contain_text("SUP-61")
+    assert page.evaluate("AqerAuth.accountId()") == 1
+    context.close()
+    check("scoped-restriction-preserves-input-and-opens-appeal")
+
+    fixture.automatic_suspension = True
+    context, page, _ = setup(browser, fixture, api, width)
+    sign_in(page)
+    card = page.locator('.auth-card')
+    expect(card.get_by_role("link", name="عرض القرار والاعتراض")).to_have_attribute("href", "#platform/moderation-notice/62")
+    card.get_by_role("link", name="طلباتي لدى الدعم").click()
+    expect(page.locator('[data-platform-body]')).to_contain_text("حالة دعم مملوكة للحساب")
+    page.evaluate("location.hash = 'account-privacy'")
+    expect(page.get_by_role("button", name="حذف الحساب نهائيًا")).to_be_visible()
+    page.evaluate("location.hash = 'platform/payment-proof/66-63'")
+    expect(page.locator('[data-platform-body]')).to_contain_text("العملية غير موجودة")
+    expect(page.locator('[data-web-form="platform:upload-proof"]')).to_have_count(0)
+    page.evaluate("location.hash = 'account-privacy'")
+    page.get_by_role("link", name="التفاصيل والسداد").click()
+    page.get_by_role("link", name="متابعة إثبات السداد · PAY-64").click()
+    proof = page.locator('[data-web-form="platform:upload-proof"]')
+    proof.locator('[name=proof]').set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": b"synthetic"})
+    proof.locator('button[type=submit]').click()
+    expect(page.locator('[data-platform-status]')).to_contain_text("أُرسل الإثبات للمراجعة")
+    expect(proof).to_have_count(0)
+    assert not any(row["path"] == "/api/finance/payments/mine" for row in fixture.calls)
+    page.evaluate("location.hash = 'platform/moderation-notice/62'")
+    expect(page.locator('[data-platform-body]')).to_contain_text("قرار الحساب بعد الانتهاء")
+    expect(page.locator('[data-platform-body]')).to_contain_text("انتهت مدة الإجراء")
+    page.wait_for_function("AqerAuth.account()?.automaticSuspensionId === null")
+    assert page.evaluate("AqerAuth.signedIn()")
+    context.close()
+    check("automatic-suspension-keeps-support-erasure-and-protected-debt-proof")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--chromium", required=True)
@@ -474,6 +633,8 @@ def main():
                     results.append({"width": width, "case": name})
                     print(f"PASS {width} {name}", flush=True)
                 suite(browser, fixture, api, width, check)
+            with local_servers(MemberRestrictionFixture) as (fixture, api):
+                member_restriction_suite(browser, fixture, api, width, check)
         browser.close()
     (args.out / "results.json").write_text(json.dumps(results, indent=2) + "\n")
     print(f"{len(results)}/{len(results)} integration browser cases passed")

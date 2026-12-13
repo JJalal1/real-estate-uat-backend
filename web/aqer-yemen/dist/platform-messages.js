@@ -180,12 +180,21 @@
     async show(ctx) {
       const notice = await ctx.api('/support/moderation/'+ctx.id);
       const appeal = notice.appeal;
+      if (ctx.active() && notice.automatic === true && notice.scope === 'account' &&
+          (notice.expired === true || notice.lifted === true) && id(auth.account()?.automaticSuspensionId) === ctx.id) {
+        void auth.refresh().catch(() => {});
+      }
+      const safeguards = notice.automatic === true && notice.scope === 'account' && notice.active_account_suspension === true
+        ? links(['help-cases','طلباتي لدى الدعم'],['account-dues','المستحقات والسداد'],['account-privacy','الأمان والخصوصية']) : '';
       return surface(text(notice.title,'قرار مركز الدعم'),details([
-        ['الإعلان',notice.property_title],['سبب القرار',notice.reason],['موعد انتهاء الإيقاف',notice.until],
+        ['نطاق القرار',window.AqerApi.restrictionScopeLabel(notice.scope) || '—'],
+        ['الإعلان',notice.property_title],['سبب القرار',notice.reason],['موعد انتهاء الإجراء',notice.until],
+        ...(notice.lifted === true ? [['حالة الإجراء','رُفع الإجراء']]
+          : notice.expired === true ? [['حالة الإجراء','انتهت مدة الإجراء']] : []),
         ...(appeal ? [['مرجع الاعتراض',appeal.reference],
           ['حالة الاعتراض',appeal.decision === 'lift' ? 'رُفع الإجراء' : appeal.decision === 'uphold' ? 'أُبقي القرار' : 'قيد المراجعة'],
           ['سبب نتيجة الاعتراض',appeal.reason]] : []),
-      ]) + (notice.can_request_review === true ? form('moderation-appeal',
+      ]) + safeguards + (notice.can_request_review === true ? form('moderation-appeal',
         p.paragraph('سبب الاعتراض','body',5000),'أرسل الاعتراض') : ''));
     },
     async submit(ctx,op,input) {

@@ -106,10 +106,14 @@
 
   function safeAccount(user) {
     const claims = list => Array.isArray(list) ? [...new Set(list.filter(value => typeof value === 'string'))] : [];
+    const decision = user.temporary_account_suspension_id;
+    const automaticSuspensionId = user.account_status === 'active' && user.automatic_account_suspension === true &&
+      Number.isSafeInteger(decision) && decision > 0 && decision < 1e12 ? decision : null;
     return {
       id: Number(user.id) || 0,
       name: typeof user.name === 'string' && user.name.trim() ? user.name.trim() : 'حساب عقاري',
       suspended: ['suspended','banned'].includes(user.account_status) || Boolean(user.temporary_account_suspension_id),
+      automaticSuspensionId,
       owner: user.is_platform_owner === true,
       roles: claims(user.roles),
       permissions: claims(user.permissions),
@@ -125,10 +129,18 @@
 
   function render() {
     if (signedIn()) {
+      const decision = session.user.automaticSuspensionId;
+      const restrictionLinks = decision ? `<div class="web-actions">
+        ${window.AqerPlatform?.documentLink('platform/moderation-notice/'+decision,'عرض القرار والاعتراض') ?? ''}
+        ${web.anchor('help-cases','طلباتي لدى الدعم','secondary')}
+        ${web.anchor('account-dues','المستحقات والسداد','secondary')}
+        ${web.anchor('account-privacy','الأمان والخصوصية','secondary')}
+      </div>` : '';
       return web.page(`<section class="web-surface auth-card">
         <h2>مرحبًا، ${esc(session.user.name)}</h2>
         <p>أنت مسجّل الدخول إلى حساب عقاري.</p>
         ${session.user.suspended ? web.notice('على الحساب قيد مؤقت صادر من الخادم.') : ''}
+        ${restrictionLinks}
         <p class="web-meta">${session.csrf ? 'يمكن استعادة جلسة هذا المتصفح حتى انتهاء صلاحيتها.' : 'جلسة الدخول تستمر أثناء فتح الصفحة. بعد إغلاقها أو إعادة تحميلها، سجّل الدخول مجددًا للوصول إلى مسوداتك المحفوظة في الحساب.'}</p>
         <div class="web-actions">${window.AqerAdmin?.entry() ?? ''}${web.anchor('account','افتح حسابي','secondary')}
           <button type="button" class="secondary" data-web-action="auth-logout" ${busy ? 'disabled' : ''}>${busy ? 'جارٍ تسجيل الخروج…' : 'تسجيل الخروج'}</button></div>
@@ -466,7 +478,9 @@
         if (captured === epoch) changeSession(null, 'invalid-account');
         throw sessionChanged();
       }
-      const previousClaims = JSON.stringify([snapshot.user.roles, snapshot.user.permissions, snapshot.user.owner, snapshot.user.suspended]);
+      const claims = ({roles, permissions, owner, suspended, automaticSuspensionId}) =>
+        JSON.stringify([roles, permissions, owner, suspended, automaticSuspensionId]);
+      const previousClaims = claims(snapshot.user);
       try {
         if (snapshot.csrf) Object.assign(snapshot,checkedCookie(result,snapshot.user.id),{recheck:false});
         else snapshot.user = safeAccount(user);
@@ -474,7 +488,7 @@
         if (captured === epoch) changeSession(null,'cookie-expired');
         throw error;
       }
-      const nextClaims = JSON.stringify([snapshot.user.roles, snapshot.user.permissions, snapshot.user.owner, snapshot.user.suspended]);
+      const nextClaims = claims(snapshot.user);
       if (previousClaims !== nextClaims) changeSession(snapshot, 'claims-changed');
       return { restored: true, accountId: snapshot.user.id };
     })();

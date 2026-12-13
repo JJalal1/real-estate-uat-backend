@@ -8,6 +8,7 @@ return [
     'availability_per_listing' => env('AQER_CLOUD_AVAILABILITY_PER_LISTING', false),
     'push' => env('AQER_CLOUD_PUSH', false),
     'availability' => env('AQER_CLOUD_AVAILABILITY', false),
+    'moderation' => env('AQER_CLOUD_MODERATION_DEADLINES', false),
     'upload_origins' => env('AQER_GCS_UPLOAD_ORIGINS', ''),
     'project' => env('AQER_CLOUD_TASKS_PROJECT'),
     'region' => env('AQER_CLOUD_TASKS_REGION', 'me-central1'),

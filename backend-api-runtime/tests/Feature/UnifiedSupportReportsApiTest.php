@@ -4,6 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\ConversationReport;
 use App\Models\ListingComment;
+use App\Models\ModerationEnforcementSanction;
+use App\Models\ModerationViolation;
+use App\Models\Permission;
 use App\Models\Property;
 use App\Models\Role;
 use App\Models\SupportCase;
@@ -14,6 +17,8 @@ use App\Models\SupportTaskEvent;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\ApiTokenService;
+use App\Services\ContentModeration\EnforcementPolicy;
+use App\Services\ContentModeration\PenaltyEnforcement;
 use App\Services\SupportReportGroups;
 use App\Services\UserNotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -103,6 +108,10 @@ class UnifiedSupportReportsApiTest extends TestCase
         $this->postJson($appealRoute, $outcome, $otherStaff)->assertOk();
         $this->getJson($notice, $ownerHeaders)->assertOk()->assertJsonPath('data.appeal.decision', 'lift');
         $this->get($publicPhoto)->assertOk();
+        $violation = ModerationViolation::query()->sole();
+        $this->assertEquals($appeal->id, $violation->appeal_case_id);
+        $this->assertNotNull($violation->voided_at);
+        $this->assertSame('appeal_accepted', $violation->void_reason);
     }
 
     public function test_video_report_scopes_evidence_and_a_revocable_native_grant_to_the_assigned_reviewer(): void
@@ -137,12 +146,20 @@ class UnifiedSupportReportsApiTest extends TestCase
         $this->get("$evidence/economy")->assertNotFound();
         $this->postJson("$base/claim", [], $staff)->assertOk();
         $this->getJson("$base/reports?type=listing", $staff)->assertOk()
-            ->assertJsonPath('data.reports.0.video_id', $video->id);
+            ->assertJsonPath('data.reports.0.video_id', $video->id)
+            ->assertJsonPath('data.reports.0.can_confirm_violation', true);
+        $this->postJson("$base/report-decision", $this->decision('confirm_violation', [
+            'case_id' => $case->id, 'severity' => 'serious',
+        ]), $staff)->assertOk();
+        $this->assertDatabaseHas('moderation_violations', [
+            'content_type' => 'video', 'content_id' => $video->id, 'severity' => 'serious',
+        ]);
         $this->postJson("$evidence/preview-grant", [], $otherStaff)->assertConflict();
         $grant = $this->postJson("$evidence/preview-grant", [], $staff)->assertOk()
             ->assertHeader('Cache-Control', 'no-store, private')->json('data.cookie');
         $native = ['aqari_video_preview'=>$grant];
         $this->postJson("$base/report-decision", $this->decision('hide_video', ['case_id'=>$case->id]), $staff)->assertOk();
+        $this->assertDatabaseCount('moderation_violations', 1);
         $this->call('HEAD', $public, [], $native)->assertNotFound();
         $this->getJson("/api/properties/$listing->id")->assertJsonMissingPath('data.video');
         $this->call('HEAD', "$evidence/economy", [], $native)->assertOk();
@@ -538,7 +555,15 @@ class UnifiedSupportReportsApiTest extends TestCase
         [$owner, $ownerHeaders] = $this->account();
         [$buyer, $buyerHeaders] = $this->account();
         [, $staff] = $this->account('support_agent');
-        [, $reviewer] = $this->account('super_admin');
+        [$firstReviewer, $reviewer] = $this->account('super_admin');
+        config(['content_moderation.enforcement_enabled' => true, 'content_moderation.enforcement_mode' => 'isolated',
+            'content_moderation.synthetic_user_ids' => [(string) $owner->id], 'ugc_policy.appeal_window_hours' => 24]);
+        $policy = app(EnforcementPolicy::class);
+        $rules = ['severities' => EnforcementPolicy::REFERENCE_SEVERITIES, 'actions' => EnforcementPolicy::REFERENCE_ACTIONS];
+        $rules['actions']['restrict_messages'] = ['enabled' => true, 'threshold' => 3, 'duration_hours' => 1];
+        $admin = Request::create('/synthetic-enforcement');
+        $admin->setUserResolver(fn () => $firstReviewer);
+        $policy->update($admin, $policy->current()->revision, $rules, true, 'Isolated synthetic message test');
         $original = $this->listing($owner);
         $original->forceFill(['title' => 'عنوان الإعلان وقت البلاغ'])->save();
         $originalThread = $this->postJson("/api/properties/{$original->id}/conversation", [], $buyerHeaders)
@@ -600,6 +625,9 @@ class UnifiedSupportReportsApiTest extends TestCase
         $this->getJson("$base/reports?type=conversation_thread", $staff)->assertOk()
             ->assertJsonPath('data.reports.0.property.id', $original->id)->assertJsonMissing(['body' => $selectedText]);
         $this->postJson("$base/escalate", ['reason' => 'مراجعة الرسالة المرتبطة بالبلاغ.'], $staff)->assertOk();
+        $confirm = $this->decision('confirm_violation', ['case_id' => $report->support_case_id, 'severity' => 'moderate']);
+        $this->assertDatabaseCount('moderation_violations', 0);
+        $this->postJson("$base/report-decision", $confirm, $reviewer)->assertConflict();
         $evidence = $this->getJson($evidenceUrl, $reviewer)->assertOk()
             ->assertJsonPath('data.evidence.mode', 'message')->assertJsonPath('data.evidence.message_id', $selectedId)
             ->assertJsonPath('data.evidence.listing.title', 'عنوان الإعلان وقت البلاغ')
@@ -607,10 +635,51 @@ class UnifiedSupportReportsApiTest extends TestCase
             ->assertJsonPath('data.messages.0.id', $selectedId)->assertJsonPath('data.messages.0.body', $selectedText);
         $this->assertNotContains($laterId, array_column($evidence->json('data.messages'), 'id'));
         $this->assertDatabaseHas('private_message_access_events', ['conversation_report_id' => $report->id]);
+        $this->postJson("$base/report-decision", $confirm, $reviewer)->assertOk();
+        $this->postJson("$base/report-decision", array_replace($confirm, ['client_key' => (string) Str::uuid()]), $reviewer)->assertOk();
+        $violation = ModerationViolation::query()->sole();
+        $this->assertSame('private_message', $violation->content_type);
+        $this->assertSame((string) $selectedId, $violation->content_id);
+        $this->assertNull($violation->content_fingerprint);
+        $this->assertStringNotContainsString($selectedText, $violation->toJson());
         $this->postJson("$base/report-decision", $this->decision('resolve'), $reviewer)->assertOk();
         $this->getJson($evidenceUrl, $reviewer)->assertConflict();
         $this->assertDatabaseHas('conversation_reports', ['id' => $report->id, 'status' => 'resolved']);
         $this->assertSame(1, DB::table('private_message_access_events')->where('conversation_report_id', $report->id)->count());
+
+        app(PenaltyEnforcement::class)->sweep();
+        $sanction = ModerationEnforcementSanction::query()->sole();
+        $this->assertSame('restrict_messages', $sanction->action);
+        $this->assertNotNull($sanction->decision);
+        $this->travel(2)->hours();
+        app(PenaltyEnforcement::class)->sweep();
+        $this->assertSame('expired', $sanction->fresh()->end_reason);
+        $notice = "/api/support/moderation/{$sanction->support_moderation_action_id}";
+        $this->postJson("$notice/appeal", ['body' => 'أطلب مراجعة الدليل على القرار الاصطناعي.'], $ownerHeaders)->assertOk();
+        $appeal = SupportCase::query()->where('target_type', 'moderation_appeal')->sole();
+        $appealTask = SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $appeal->id)->sole();
+        [$independent, $appealReviewer] = $this->account('support_agent');
+        $independent->permissionOverrides()->create([
+            'permission_id' => Permission::query()->where('key', 'conversations.review_private')->value('id'),
+            'effect' => 'allow',
+        ]);
+        $this->postJson("/api/admin/workspace/tasks/{$appealTask->id}/claim", [], $appealReviewer)->assertOk();
+        $appealEvidence = "$evidenceUrl?purpose=report_review&appeal_case_id={$appeal->id}";
+        $this->getJson($appealEvidence, $buyerHeaders)->assertForbidden();
+        $this->getJson($appealEvidence, $reviewer)->assertNotFound();
+        $this->getJson("/api/admin/support/cases/{$appeal->id}", $appealReviewer)->assertOk()
+            ->assertJsonPath('data.target_preview.private_message.conversation_report_id', $report->id);
+        $this->getJson($appealEvidence, $appealReviewer)->assertOk()
+            ->assertJsonCount(1, 'data.messages')->assertJsonPath('data.messages.0.id', $selectedId);
+        $other = ConversationReport::query()->where('reported_message_id', $laterId)->firstOrFail();
+        $this->getJson("/api/admin/messages/reports/{$other->id}/content?purpose=report_review&appeal_case_id={$appeal->id}",
+            $appealReviewer)->assertNotFound();
+        $this->postJson("/api/admin/support/cases/{$appeal->id}/moderation-appeal",
+            ['decision' => 'lift', 'reason' => 'رفع بعد المراجعة المستقلة', 'client_key' => (string) Str::uuid()],
+            $appealReviewer)->assertOk();
+        $this->assertSame('appeal_accepted', $violation->fresh()->void_reason);
+        $this->assertDatabaseHas('private_message_access_events', ['conversation_report_id' => $report->id,
+            'actor_user_id' => $independent->id, 'action' => 'opened_appeal_private_content']);
     }
 
     public function test_claimed_agent_can_restrict_an_account_but_other_staff_cannot_and_reasons_are_private(): void

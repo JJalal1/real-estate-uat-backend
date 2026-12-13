@@ -237,7 +237,7 @@ class BrokerExperienceController extends Controller
             'customers_replied_to_this_week' => (clone $threads)
                 ->whereExists($replies)->distinct()->count('message_threads.started_by_user_id'),
             'customer_ratings_count' => AdvertiserRating::query()
-                ->where('advertiser_user_id', $actor->id)->where('status', 'visible')
+                ->where('advertiser_user_id', $actor->id)->publiclyVisible()
                 ->confirmedCustomerRatings()->count(),
             'listing_inquiries_this_month' => $this->inquiryThreads(clone $threads, $monthStart, $monthEnd)->count(),
         ];
@@ -248,7 +248,7 @@ class BrokerExperienceController extends Controller
     {
         $actor = $this->professional($request);
         $ratings = AdvertiserRating::query()->where('advertiser_user_id', $actor->id)
-            ->where('status', 'visible')->confirmedCustomerRatings();
+            ->publiclyVisible()->confirmedCustomerRatings();
         $count = (clone $ratings)->count();
         $latest = (clone $ratings)->orderByDesc('created_at')->orderByDesc('id')->limit(20)->get();
         $names = User::query()->whereIn('id', $latest->pluck('rater_user_id'))->pluck('name', 'id');

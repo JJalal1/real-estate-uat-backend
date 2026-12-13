@@ -17,6 +17,7 @@ import '../../account/domain/yemen_admin_divisions.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 import '../../admin/presentation/general_manager_finance_screens.dart';
 import '../../broker/data/broker_repository.dart';
+import '../../messages/data/message_repository.dart';
 import '../../regions/presentation/governorate_picker.dart';
 import '../../reviews/domain/listing_duplicate_candidate.dart';
 import '../../reviews/presentation/listing_review_workspace_screen.dart';
@@ -675,7 +676,8 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
       if (!mounted || !scope.isCurrent || snapshot == null) return;
       ref.read(supportWorkspaceRevisionProvider.notifier).state++;
       final reason = snapshot.details.summary.reasonCode;
-      if (snapshot.details.summary.targetType == 'broker_deal_outcome' ||
+      if (const {'broker_deal_outcome', 'moderation_appeal'}
+              .contains(snapshot.details.summary.targetType) ||
           reason == 'external_listing_closure' || reason == 'deal_price_confirmation') {
         await _supportCaseDialog(task, initialSnapshot: snapshot);
         return;
@@ -1437,6 +1439,7 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
     }
     final dealStatus = d.targetPreview?['status'];
     final appealVideo = d.targetPreview?['video'];
+    final privateAppeal = d.targetPreview?['private_message'];
     final canResolve = widget.onDealResolution != null && !d.summary.isClosed;
     final canApprove = canResolve &&
         d.summary.reasonCode == 'deal_price_confirmation' &&
@@ -1486,6 +1489,17 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
                     Text(d.description),
                     if (appealVideo is Map<String, dynamic>)
                       PropertyVideoSection(video: appealVideo, authenticated: true),
+                    if (!d.summary.isClosed &&
+                        d.summary.targetType == 'moderation_appeal' &&
+                        privateAppeal is Map &&
+                        privateAppeal['appeal_case_id'] == d.summary.id &&
+                        privateAppeal['conversation_report_id'] is int)
+                      TextButton.icon(
+                        icon: const Icon(Icons.lock_outline),
+                        onPressed: _busy ? null : () => _showPrivateAppealMessage(
+                            privateAppeal['conversation_report_id'] as int, d.summary.id),
+                        label: const Text('اعرض الرسالة محل الاعتراض'),
+                      ),
                     if (title is String && (_linkedCustomerCase || widget.onDealResolution != null))
                       Text('الإعلان · $title'),
                     if (listingPrice != null)
@@ -1609,6 +1623,26 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
         ),
       ),
     );
+  }
+
+  Future<void> _showPrivateAppealMessage(int reportId, int caseId) async {
+    if (!_current || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final body = await ref.read(messageRepositoryProvider)
+          .openPrivateAppealEvidence(reportId: reportId, appealCaseId: caseId);
+      if (!mounted || !widget.isAuthorized()) return;
+      await showActorDialog<void>(context: context, ref: ref, builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: const Text('الرسالة محل الاعتراض'),
+        content: Text(body.isEmpty ? 'لا تحتوي الرسالة على نص.' : body),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إغلاق'))],
+      ));
+    } catch (error) {
+      if (_current) _showError(error);
+    } finally {
+      if (_current) setState(() => _busy = false);
+    }
   }
 
   Future<void> _suggest() async {

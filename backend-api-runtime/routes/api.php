@@ -217,15 +217,15 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::put('/advertisers/{advertiser}/rating', [CommunityController::class, 'upsertRating'])->middleware('ugc.accepted');
     Route::delete('/advertisers/{advertiser}/rating', [CommunityController::class, 'deleteRating']);
 
-    Route::post('/reports', [SupportController::class, 'report'])->middleware('throttle:10,1,content-report');
+    Route::post('/reports', [SupportController::class, 'report'])->middleware('throttle:10,1,content-report')->name('reports.user.submit');
     Route::get('/reports/{reference}/status', [SupportController::class, 'reportStatus'])
-        ->where('reference', 'SUP-[A-Z0-9-]{1,36}')->middleware('throttle:30,1,content-report-status');
-    Route::get('/support/help', [SupportController::class, 'help']);
-    Route::post('/support/interactions', [SupportController::class, 'openInteraction'])->middleware('throttle:20,1,support-interactions');
-    Route::post('/support/cases/{case}/handoff', [SupportController::class, 'handoff']);
+        ->where('reference', 'SUP-[A-Z0-9-]{1,36}')->middleware('throttle:30,1,content-report-status')->name('reports.user.status');
+    Route::get('/support/help', [SupportController::class, 'help'])->name('support.user.help');
+    Route::post('/support/interactions', [SupportController::class, 'openInteraction'])->middleware('throttle:20,1,support-interactions')->name('support.user.interactions');
+    Route::post('/support/cases/{case}/handoff', [SupportController::class, 'handoff'])->name('support.user.handoff');
     Route::post('/support/cases/{case}/assistant-reply', [SupportController::class, 'assistantReply'])
         ->middleware('throttle:30,1,support-assistant-reply');
-    Route::get('/support/cases/{case}/files/{file}', [SupportController::class, 'fileMine'])->whereNumber('file');
+    Route::get('/support/cases/{case}/files/{file}', [SupportController::class, 'fileMine'])->whereNumber('file')->name('support.user.file');
     Route::get('/support/listing-decisions/{property}', [SupportController::class, 'listingDecision']);
     Route::post('/support/listing-decisions/{property}/review', [SupportController::class, 'reviewListingDecision']);
     Route::get('/support/moderation/{action}', [SupportController::class, 'moderationNotice'])->name('support.moderation.notice');
@@ -233,10 +233,10 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
         ->middleware('throttle:10,1,ugc-appeals')->name('support.moderation.appeal');
     Route::get('/support/publication-holds/{case}', [SupportController::class, 'publicationHold']);
     Route::post('/support/publication-holds/{case}/review', [SupportController::class, 'reviewPublicationHold']);
-    Route::get('/support/cases/mine', [SupportController::class, 'mine']);
+    Route::get('/support/cases/mine', [SupportController::class, 'mine'])->name('support.user.mine');
     Route::post('/support/cases', [SupportController::class, 'retiredTicket']);
-    Route::get('/support/cases/{case}', [SupportController::class, 'showMine']);
-    Route::post('/support/cases/{case}/messages', [SupportController::class, 'replyMine']);
+    Route::get('/support/cases/{case}', [SupportController::class, 'showMine'])->name('support.user.case');
+    Route::post('/support/cases/{case}/messages', [SupportController::class, 'replyMine'])->name('support.user.reply');
 
     Route::get('/services/orders/mine', [ServicePaymentController::class, 'mineOrders']);
     Route::get('/services/entitlements/mine', [ServicePaymentController::class, 'mineEntitlements']);
@@ -283,7 +283,7 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
     Route::post('/notifications/history/read-all', [NotificationController::class, 'readAllHistory'])->name('notifications.history.read-all');
     Route::post('/notifications/{notification}/open', [NotificationController::class, 'open'])
-        ->whereNumber('notification')->middleware([\App\Http\Middleware\ObserveFirebaseAppCheck::class,'throttle:60,1,notification-open']);
+        ->whereNumber('notification')->middleware([\App\Http\Middleware\ObserveFirebaseAppCheck::class,'throttle:60,1,notification-open'])->name('notifications.open');
     Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
     Route::post('/app-check/verify',fn (\Illuminate\Http\Request $request) =>
         response()->json(['data'=>['app_check'=>$request->attributes->get('firebase_app_check')]])

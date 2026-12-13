@@ -76,6 +76,7 @@ class _ManagerFinanceRepository extends Fake implements FinancialRepository {
   final filters =
       <(String, String?, String?, int?, String?, String?, String?, String?)>[];
   final followUps = <int>[];
+  final disputeResolutions = <(int, String, String)>[];
 
   static const receivable = {
     'id': 42,
@@ -155,7 +156,26 @@ class _ManagerFinanceRepository extends Fake implements FinancialRepository {
           'actor_name': 'مستأجر تجريبي',
         },
       ],
+      'disputes': [
+        {
+          'id': 19,
+          'reference': 'DSP-19',
+          'opened_by_name': 'مستخدم محذوف',
+          'status': disputeResolutions.isEmpty ? 'open' : 'resolved',
+          'reason': 'فرق في مبلغ المستحق',
+          'post_erasure': true,
+          'can_resolve': disputeResolutions.isEmpty,
+        },
+      ],
     };
+  }
+
+  @override
+  Future<void> resolvePostErasureDispute(int disputeId, {
+    required String decision,
+    required String resolution,
+  }) async {
+    disputeResolutions.add((disputeId, decision, resolution));
   }
 
   @override
@@ -422,6 +442,17 @@ void main() {
     await tap('التدقيق المالي');
     await tap('رُفع إثبات دفع');
     expect(find.text('تفاصيل السجل المالي'), findsOneWidget);
+    await back();
+    await tap('النزاعات');
+    await tap('اعتراض مستحق بعد حذف الحساب');
+    expect(find.text('فرق في مبلغ المستحق'), findsOneWidget);
+    await tap('قرار الاعتراض');
+    await tap('تمت المعالجة');
+    await tester.enterText(find.widgetWithText(TextFormField, 'نتيجة المراجعة'), 'رُوجع المبلغ وثُبّت القرار');
+    await tap('سجّل قرار الاعتراض');
+    expect(repository.disputeResolutions, [(19, 'resolved', 'رُوجع المبلغ وثُبّت القرار')]);
+    await tap('اعتراض مستحق بعد حذف الحساب');
+    expect(find.text('سجّل قرار الاعتراض'), findsNothing);
     await closeUx(tester);
   });
 }

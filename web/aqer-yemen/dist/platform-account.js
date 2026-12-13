@@ -21,7 +21,7 @@
       if (due.due_at) fields.push(['موعد السداد', new Intl.DateTimeFormat('ar-YE', {
         timeZone:'Asia/Aden', dateStyle:'short', timeStyle:'short',
       }).format(new Date(due.due_at))]);
-      const permitted = id(due.id) && !user.temporary_account_suspension_id &&
+      const permitted = id(due.id) && (!user.temporary_account_suspension_id || user.automatic_account_suspension === true) &&
         (!user.payment_only_receivable_id || id(user.payment_only_receivable_id) === id(due.id));
       return details(fields) + (permitted ? links(['platform/receivable/' + id(due.id),'التفاصيل والسداد']) : '');
     });

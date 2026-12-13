@@ -249,6 +249,36 @@ class MessageRepository {
     return ReportedConversationContent.fromJson(_dataMap(response.data));
   }
 
+  Future<String> openPrivateAppealEvidence({
+    required int reportId,
+    required int appealCaseId,
+  }) async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/admin/messages/reports/$reportId/content',
+      queryParameters: {'purpose': 'report_review', 'appeal_case_id': appealCaseId},
+      options: await _sessionOptions(),
+    );
+    final data = _dataMap(response.data);
+    final evidence = data['evidence'];
+    final messages = data['messages'];
+    if (data.containsKey('thread') ||
+        data.containsKey('report') ||
+        evidence is! Map ||
+        evidence['mode'] != 'message' ||
+        messages is! List ||
+        messages.length != 1) {
+      throw const FormatException('تعذّر تأكيد نطاق دليل الاعتراض.');
+    }
+    final row = messages.single;
+    if (row is! Map ||
+        row['id'] is! int ||
+        row['id'] != evidence['message_id'] ||
+        row['body'] is! String) {
+      throw const FormatException('تعذّر تأكيد الرسالة محل الاعتراض.');
+    }
+    return row['body'] as String;
+  }
+
   List<Map<String, dynamic>> _list(Map<String, dynamic>? body) {
     _requestScope?.verify();
     final rows = body?['data'] as List<dynamic>? ?? const <dynamic>[];

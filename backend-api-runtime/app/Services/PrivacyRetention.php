@@ -21,8 +21,7 @@ class PrivacyRetention
         if ($this->held($category, $userId)) return ['status'=>'held'];
 
         $approval = trim((string) config('privacy_retention.approval_reference'));
-        $rules = json_decode((string) config('privacy_retention.rules'), true);
-        $days = is_array($rules) ? ($rules[$category]['days'] ?? null) : null;
+        $days = $this->rule($category)['days'] ?? null;
         if ($approval === '' || ! is_int($days) || $days < 0 || $anchor === null) {
             return ['status'=>'awaiting_policy'];
         }
@@ -30,6 +29,30 @@ class PrivacyRetention
 
         return ['status'=>$due->isFuture() ? 'retained' : 'eligible_for_review',
             'due_at'=>$due->toIso8601String(), 'approval_reference'=>$approval];
+    }
+
+    public function permitsCleanup(string $category): bool
+    {
+        $rule = $this->rule($category);
+
+        return config('privacy_retention.cleanup_enabled') === true
+            && trim((string) config('privacy_retention.approval_reference')) !== ''
+            && ($rule['purge'] ?? false) === true
+            && is_int($rule['days'] ?? null) && $rule['days'] >= 0;
+    }
+
+    public function mayPurge(string $category, int $userId, ?CarbonInterface $anchor): bool
+    {
+        return $this->permitsCleanup($category)
+            && $this->disposition($category, $userId, $anchor)['status'] === 'eligible_for_review';
+    }
+
+    private function rule(string $category): array
+    {
+        $rules = config('privacy_retention.rules');
+        $rules = is_string($rules) ? json_decode($rules, true) : $rules;
+
+        return is_array($rules[$category] ?? null) ? $rules[$category] : [];
     }
 
     public function held(string $category, int $userId): bool

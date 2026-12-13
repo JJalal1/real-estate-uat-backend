@@ -168,8 +168,11 @@ class ListingImageService
         try {
             // A flag change must not strand derivatives from before activation or rollback.
             $versions = ['v1'];
-            $approved = (string) config('listing_media.watermark.approved_sha256');
-            if (preg_match('/^[a-f0-9]{64}$/D', $approved)) $versions[] = 'v2-wm-'.substr($approved, 0, 20);
+            $watermarks = explode(',', (string) config('privacy_retention.retired_image_watermark_hashes'));
+            $watermarks[] = (string) config('listing_media.watermark.approved_sha256');
+            foreach (array_unique(array_map('trim', $watermarks)) as $approved) {
+                if (preg_match('/^[a-f0-9]{64}$/D', $approved)) $versions[] = 'v2-wm-'.substr($approved, 0, 20);
+            }
             foreach ($versions as $version) foreach (array_keys(config('listing_media.variants')) as $variant) {
                 $this->storage->deletePrivate('listing-display/'.$version.'/'.hash('sha256', $path).'/'.$variant.'.jpg');
             }

@@ -127,7 +127,8 @@ class _AccountSafetyBodyState extends ConsumerState<_AccountSafetyBody> {
       final allowedReceivable = actor?.paymentOnlyReceivableId;
       final decision = await showActorDialog<({bool confirmed, int? receivable})>(context: context, ref: ref,
         barrierDismissible: false, builder: (_) => _ErasureConfirmationDialog(
-          overview: overview, allowReceivable: (id) => allowedReceivable == id || (allowedReceivable == null && actor?.isActive == true),
+          overview: overview, allowReceivable: (id) => allowedReceivable == id ||
+              (allowedReceivable == null && (actor?.isActive == true || actor?.hasAutomaticSuspension == true)),
           fetchPage: (page) => repo.deletionOverview(page: page),
         ));
       if (!mounted || decision == null || !_valid) return;
