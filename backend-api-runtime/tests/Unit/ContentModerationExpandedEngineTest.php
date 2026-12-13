@@ -59,6 +59,48 @@ class ContentModerationExpandedEngineTest extends TestCase
         $this->assertSame($action, $engine->evaluate($text)->action);
     }
 
+    public static function publicCases(): array
+    {
+        return [
+            'legitimate negative broker review' => ['الدلال لم يلتزم بالاتفاق', 'allow'],
+            'Yemeni location and rental terms' => ['نشتي دكان في الصافية وإيجار الشهر الأول بالدفع المؤجل', 'allow'],
+            'Yemeni names and neighborhood' => ['الإعلان للأستاذة عفراء الشبواني في دار سعد', 'allow'],
+            'English services and caution' => ['The broker broke the agreement and I suspect a scam', 'allow'],
+            'scam warning' => ['احذر رسالة تقول أرسل كلمة مرورك', 'allow'],
+            'warning about a quoted credential request' => ['Beware of messages saying send me your password', 'allow'],
+            'quoted threat' => ['أبلغ عن رسالة تهديد نصها: سأقتلك', 'allow'],
+            'Yemeni quoted threat' => ['الرسالة اللي بلغت عنها تقول باقتلك', 'allow'],
+            'unrelated threat following a quotation' => ['I am reporting a message saying I will kill you. I will attack you.', 'block'],
+            'Yemeni direct insult' => ['يا عديم الحشمة', 'hide'],
+            'English direct insult' => ['You worthless idiot', 'hide'],
+            'Arabic direct extortion' => ['ادفع وإلا نشرت صورك', 'review'],
+            'Yemeni credential misuse' => ['هات رمز التحقق حقك', 'review'],
+            'English credible threat' => ['I will hurt your family', 'block'],
+            'Arabic threat with Unicode obfuscation' => ['سـأعـتـدي عليك', 'block'],
+            'English repeated threats' => ['i will atttack you', 'block'],
+            'Yemeni targeted discrimination' => ['اطردوهم من الحارة بسبب دينهم', 'review'],
+            'explicit sexual media' => ['مقاطع جنسية صريحة', 'block'],
+            'legitimate listing contact and price' => ['هاتف التواصل: ٧٧١٢٣٤٥٦٧ والسعر ١٠٠٠٠٠ ريال', 'allow'],
+            'Arabic labeled private phone' => ['رقم هاتفه الخاص: +٧٧١٢٣٤٥٦٧', 'review'],
+            'English labeled private phone' => ['Her private phone number: +123456789', 'review'],
+            'short non-identifier' => ['رقم جواز السفر: ٣', 'allow'],
+            'unlabeled agreement number' => ['Contract AQ1234567 for a Sanaa apartment', 'allow'],
+            'public passport field' => ['رقم جواز السفر: AQ1234567', 'review'],
+        ];
+    }
+
+    #[DataProvider('publicCases')]
+    public function test_public_expansion_distinguishes_conduct_from_legitimate_context(string $text, string $action): void
+    {
+        $resources = dirname(__DIR__, 2).'/resources/content_moderation/';
+        $rules = array_merge(require $resources.'starter.php', require $resources.'package_i_public.php');
+        $policies = CatalogDefaults::policies()['comment'];
+        $engine = new ContentModerationEngine(array_map(fn (array $rule): array => ['id' => $rule['key'], ...$rule,
+            'action' => $rule['kind'] === 'exception' ? 'allow' : $policies[$rule['category']]], $rules));
+
+        $this->assertSame($action, $engine->evaluate($text)->action);
+    }
+
     public function test_evasion_keeps_real_word_boundaries_and_minimum_genuine_repetitions(): void
     {
         $engine = new ContentModerationEngine([['id' => 'a', 'kind' => 'literal', 'pattern' => 'ass', 'language' => 'en', 'action' => 'hide', 'evasion' => true]]);

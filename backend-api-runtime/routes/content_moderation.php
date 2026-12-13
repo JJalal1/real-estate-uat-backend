@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\ContentModerationAdminController;
+use App\Http\Controllers\Api\ContentModerationSimulationController;
+use App\Http\Controllers\Api\ModerationEnforcementController;
 use Illuminate\Support\Facades\Route;
 
 // Registered once with the API prefix/middleware in bootstrap/app.php.
@@ -18,4 +20,14 @@ Route::prefix('admin/content-moderation')->middleware(['auth.api', 'account.acti
     Route::get('/events/{event}', [ContentModerationAdminController::class, 'event'])->whereNumber('event');
     Route::post('/events/{event}/decision', [ContentModerationAdminController::class, 'decide'])->whereNumber('event');
     Route::get('/statistics', [ContentModerationAdminController::class, 'statistics']);
+    Route::get('/penalty-simulation', [ContentModerationSimulationController::class, 'show'])->middleware('permission:settings.manage');
+    Route::post('/penalty-simulation', [ContentModerationSimulationController::class, 'simulate'])->middleware('permission:settings.manage');
+    Route::prefix('enforcement')->middleware('permission:settings.manage')->group(function (): void {
+        Route::get('/', [ModerationEnforcementController::class, 'show']);
+        Route::patch('/', [ModerationEnforcementController::class, 'update']);
+        Route::patch('/emergency', [ModerationEnforcementController::class, 'emergency']);
+        Route::get('/violations', [ModerationEnforcementController::class, 'violations']);
+        Route::get('/sanctions', [ModerationEnforcementController::class, 'sanctions']);
+        Route::get('/appeals', [ModerationEnforcementController::class, 'appeals']);
+    });
 });

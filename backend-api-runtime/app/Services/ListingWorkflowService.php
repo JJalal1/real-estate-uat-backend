@@ -418,6 +418,8 @@ class ListingWorkflowService
         $sourceText=$listing->only(\App\Services\ContentModeration\ContentModerationService::SURFACES['listing']);
         $moderatedText=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'listing',$sourceText,$listing,$owner);
         return DB::transaction(function () use ($actor, $listing, $reason, $request, $duplicateReviewReason, $sourceText, $moderatedText) {
+            $owner = User::query()->lockForUpdate()->findOrFail($listing->user_id);
+            app(\App\Services\ContentModeration\CapabilityRestriction::class)->assertAllowed($owner, 'publication');
             $locked = Property::query()->whereKey($listing->id)->lockForUpdate()->firstOrFail();
             $this->assertReviewable($locked, $actor);
 
@@ -445,7 +447,7 @@ class ListingWorkflowService
             )) {
                 throw new ConflictHttpException('راجع سلامة كل صورة وفق الإصدار الساري واستبدل الصور التي تعذّر اعتمادها قبل النشر.');
             }
-            $owner = $locked->user()->firstOrFail();
+            abort_unless((int) $locked->user_id === (int) $owner->id, 409);
             abort_unless($owner->canCreateListings(), 403);
             $this->brokerVerification->assertApprovalAllowed($locked);
 

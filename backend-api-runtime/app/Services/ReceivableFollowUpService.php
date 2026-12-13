@@ -124,7 +124,7 @@ final class ReceivableFollowUpService
 
     private function workspaceRows(\Illuminate\Database\Eloquent\Collection $rows, ?User $actor = null): \Illuminate\Support\Collection
     {
-        $rows->load(['advertiser:id,name', 'debtor:id,name']);
+        $rows->load(['advertiser:id,name,account_status', 'debtor:id,name,account_status']);
         $properties = Property::query()->whereIn('id', $rows->pluck('property_id'))->pluck('title', 'id');
         $tasks = SupportTask::query()->where('source_type', self::SOURCE_TYPE)
             ->whereIn('source_id', $rows->modelKeys())->with(['assignee:id,name', 'governorate:id,name_ar'])->get()->keyBy('source_id');
@@ -205,13 +205,16 @@ final class ReceivableFollowUpService
     {
         abort_unless($actor->isActive() && $actor->hasPermission('payments.review'), 403);
         return DB::transaction(function () use ($actor, $receivable, $message, $clientKey, $request): array {
-            $due = PropertyPlatformReceivable::query()->lockForUpdate()->findOrFail($receivable->id);
+            $debtor = User::query()->whereKey($receivable->debtorId())->lockForUpdate()->firstOrFail();
+            $due = PropertyPlatformReceivable::query()->owedBy($debtor->id)->lockForUpdate()->findOrFail($receivable->id);
             $task = $this->task($due)->lockForUpdate()->firstOrFail();
             abort_unless((int) $task->assigned_to_user_id === (int) $actor->id && $task->claimed_at
                 && $this->eligibleAgents((int) $task->support_team_id)->where('member.user_id', $actor->id)->exists(), 403);
             abort_unless($this->isOutstanding($due) && $task->isActive(), 409);
             $awaitingReview = $this->pendingPayments()->where('deal_financial_term_id', $due->deal_financial_term_id)->exists();
             abort_if($awaitingReview, 409, 'إيصال سداد هذا المستحق قيد المراجعة.');
+            abort_if($debtor->account_status === User::STATUS_DELETED || !in_array($due->status, ['open', 'overdue'], true),
+                409, 'هذا المستحق غير مؤهل لإرسال تذكير إلى الحساب.');
 
             $case = SupportCase::query()->where('review_task_id', $task->id)->where('target_type', self::SOURCE_TYPE)
                 ->where('target_id', $due->id)->lockForUpdate()->firstOrFail();
@@ -301,7 +304,7 @@ final class ReceivableFollowUpService
         $pendingPaymentId = $this->pendingPayments()->where('deal_financial_term_id', $receivable->deal_financial_term_id)
             ->latest('id')->value('id');
         $receiptTaskId = $pendingPaymentId ? $this->visibleReceiptTaskId($this->reviewTasks([$pendingPaymentId])->get($pendingPaymentId), $actor) : null;
-        $canContactDebtor = $scopedAgent && $task->claimed_at !== null && $task->isActive()
+        $canContactDebtor = !$data['debtor_account_deleted'] && $scopedAgent && $task->claimed_at !== null && $task->isActive()
             && !empty($task->metadata['conversation_case_id']);
         $candidates = [];
         if ($assignable) {
@@ -322,7 +325,8 @@ final class ReceivableFollowUpService
             'pending_payment_task_id' => $receiptTaskId,
             'can_review_receipt' => $receiptTaskId !== null,
             'can_contact_debtor' => $canContactDebtor,
-            'can_remind' => $canContactDebtor && $outstanding && $pendingPaymentId === null,
+            'can_remind' => $canContactDebtor && $outstanding && $pendingPaymentId === null
+                && in_array($receivable->status, ['open', 'overdue'], true),
             'can_assign' => $assignable && $candidates !== [],
             'assignment_unavailable' => $assignable && $candidates === [],
             'can_message' => $executive && $outstanding && $task?->isActive() && $assigned
@@ -472,11 +476,13 @@ final class ReceivableFollowUpService
 
     private function receivableData(PropertyPlatformReceivable $receivable, ?SupportTask $task): array
     {
+        $debtor = $receivable->debtor ?? $receivable->advertiser;
         return [
             'id' => $receivable->id,
             'reference' => $receivable->reference,
             'debtor_id' => $receivable->debtorId(),
-            'debtor_name' => ($receivable->debtor ?? $receivable->advertiser)?->name,
+            'debtor_name' => $debtor?->name,
+            'debtor_account_deleted' => $debtor?->account_status === User::STATUS_DELETED,
             'debtor_role' => $receivable->debtorRole(),
             'status' => $receivable->status,
             'remaining_amount' => round(max(0, $receivable->amount_total - $receivable->amount_paid), 2),

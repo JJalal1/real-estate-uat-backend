@@ -33,6 +33,7 @@ Map<String, dynamic> cmsWorkspace(
         {int revision = 4,
         bool manage = true,
         bool review = true,
+        bool simulatePenalties = false,
         bool read = true}) =>
     {
       'revision': revision,
@@ -41,7 +42,8 @@ Map<String, dynamic> cmsWorkspace(
       'capabilities': {
         'can_read': read,
         'can_manage': manage,
-        'can_review': review
+        'can_review': review,
+        'can_simulate_penalties': simulatePenalties,
       },
       'surfaces': [
         for (final e in cmsSurfaceLabels.entries)

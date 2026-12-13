@@ -18,6 +18,8 @@ import 'message_thread_card.dart';
 import 'conversation_profile_navigation.dart';
 import 'conversation_widgets.dart';
 import '../../broker/presentation/broker_activity.dart';
+import '../../community/data/community_repository.dart';
+import '../../community/presentation/community_dialogs.dart';
 import '../data/message_repository.dart';
 import '../data/message_typing_repository.dart';
 import '../data/unread_inbox_repository.dart';
@@ -351,7 +353,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     final renderObject = overlay?.context.findRenderObject();
     if (renderObject is! RenderBox) return;
     final position = renderObject.globalToLocal(anchor);
-    final copy = await showMenu<bool>(
+    final choice = await showMenu<String>(
       context: context,
       useRootNavigator: true,
       position: RelativeRect.fromSize(
@@ -359,17 +361,49 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
       ),
       items: const [
         PopupMenuItem(
-          value: true,
+          value: 'copy',
           child: Row(children: [
             Icon(Icons.copy_outlined, size: 18),
             SizedBox(width: 8),
             Flexible(child: Text('نسخ')),
           ]),
         ),
+        PopupMenuItem(value: 'report', child: Text('الإبلاغ عن هذه الرسالة')),
       ],
     );
-    if (copy == true && mounted && _scope.isCurrent) {
+    if (!mounted || !_scope.isCurrent) return;
+    if (choice == 'copy') {
       await Clipboard.setData(ClipboardData(text: message.body));
+    } else if (choice == 'report') {
+      await _report(message: message);
+    }
+  }
+
+  Future<void> _report({PrivateMessageItem? message, bool account = false}) async {
+    final thread = _details?.thread;
+    if (thread == null || thread.otherUserId <= 0 || !_scope.isCurrent) return;
+    final label = account ? 'الحساب' : (message == null ? 'المحادثة' : 'الرسالة');
+    final result = await showCommunityReportDialog(context, ref: ref,
+      label: label, target: thread.otherUserName, conversation: true, messageExcerpt: message?.body,
+    );
+    if (result == null) return;
+    try {
+      if (!mounted || !_scope.isCurrent) return;
+      final receipt = account
+          ? await ref.read(communityRepositoryProvider).report(
+              targetType: 'advertiser', targetId: thread.otherUserId, conversationId: thread.reportedId,
+              reason: result.reason, details: result.details, attachment: result.attachment,
+            )
+          : await ref.read(messageRepositoryProvider).report(thread.reportedId,
+              reason: result.reason, details: result.details, attachment: result.attachment, messageId: message?.id,
+            );
+      if (mounted && _scope.isCurrent) showReportReceipt(context, ref, receipt);
+    } catch (error) {
+      if (mounted && _scope.isCurrent) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
+      }
+    } finally {
+      await clearReportEvidence(result.attachment);
     }
   }
 
@@ -417,12 +451,18 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                   itemBuilder: (_) => [
                     if (thread.otherUserId > 0) PopupMenuItem(value: 'block',
                       child: Text(thread.blockedByMe ? 'إلغاء الحظر' : 'حظر الحساب')),
+                    if (thread.otherUserId > 0) ...const [
+                      PopupMenuItem(value: 'report-thread', child: Text('إبلاغ عن المحادثة')),
+                      PopupMenuItem(value: 'report-account', child: Text('إبلاغ عن الحساب')),
+                    ],
                     const PopupMenuItem(value: 'refresh', child: Text('تحديث')),
                   ],
                   onSelected: (action) {
                     if (!_scope.isCurrent) return;
                     switch (action) {
                       case 'block': _changeBlock();
+                      case 'report-thread': _report();
+                      case 'report-account': _report(account: true);
                       case 'refresh': _load();
                     }
                   }),

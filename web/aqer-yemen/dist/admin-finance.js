@@ -44,9 +44,10 @@
     ['العملة','currency'],['الحالة',row=>text(row.status,row.transaction_type),'status'],
     ['الوقت',row=>text(row.created_at,row.frozen_at,row.due_at),'date'],
   ];
-  const destination = key=>key==='payments'?'admin-payment':['receivables','overdue'].includes(key)?'admin-receivable':'';
+  const destination = key=>key==='payments'?'admin-payment':['receivables','overdue'].includes(key)?'admin-receivable'
+    :key==='disputes'?'admin-post-erasure-dispute':'';
   const finRows = (rows,key) => table(rows,financeColumns,{detail:destination(key),
-    idFrom:row=>key==='payments'?row.payment_id??row.id:row.receivable_id??row.id});
+    idFrom:row=>key==='payments'?row.payment_id??row.id:key==='disputes'?(row.post_erasure===true?row.id:null):row.receivable_id??row.id});
 
   register('admin-cash',{
     title:'المالية',group,requires:access,
@@ -98,6 +99,25 @@
     });
   }
 
+  register('admin-post-erasure-dispute',{
+    title:'اعتراض على مستحق بعد حذف الحساب',group,parent:'admin-finance-ledger',detail:true,requires:access,
+    async show(ctx) {
+      const dispute=await ctx.api(finance+'/post-erasure-disputes/'+ctx.id);
+      const canResolve=dispute?.can_resolve===true&&a.has('finance.manage');
+      return section(text(dispute?.reference,'اعتراض مالي'),facts(dispute,[['الحالة','status'],['السبب','reason'],
+        ['النتيجة','resolution'],['تاريخ الإغلاق',row=>a.prettyDate(row.resolved_at)]])
+        + (canResolve?actionForm('resolution','سجّل قرار الاعتراض',select('القرار','decision',[
+          ['resolved','تمت المعالجة'],['dismissed','رفض الاعتراض']])+note('النتيجة','resolution')):''));
+    },
+    submit(ctx,op,input) {
+      if(op!=='resolution'||!a.has('finance.manage'))return;
+      return a.change(ctx,input,finance+'/post-erasure-disputes/'+ctx.id+'/resolution','POST',{
+        decision:a.member(input,'decision',['resolved','dismissed']),
+        resolution:a.required(input,'resolution','اكتب نتيجة المراجعة.'),
+      },'سُجل قرار الاعتراض.');
+    },
+  });
+
   register('admin-payment',{
     title:'مراجعة إيصال السداد',group,parent:'admin-finance-ledger',detail:true,requires:['payments.review'],
     async show(ctx) {
@@ -132,7 +152,8 @@
       const payment=id(data?.pending_payment_id??data?.latest_payment_id??existing?.payment_id??data?.payment?.id);
       const thread=id(existing?.staff_thread_id??existing?.thread?.id);
       datasets.set(ctx.root,{existing,eligible});
-      return section(text(data?.reference,'المستحق'),facts(data,[['الحالة','status'],['على','debtor_name'],['المبلغ المتبقي','remaining_amount'],
+      return section(text(data?.reference,'المستحق'),facts(data,[['الحالة','status'],['على','debtor_name'],
+        ['حالة حساب المدين',row=>row.debtor_account_deleted?'محذوف':''],['المبلغ المتبقي','remaining_amount'],
         ['العملة','currency'],['موعد السداد',row=>a.prettyDate(row.due_at)],['موظف المتابعة',row=>text(row.assignee_name,existing?.assigned_to_name)]])
         + actions(payment&&a.has('payments.review')?routeLink('platform/admin-payment/'+payment,'مراجعة الإيصال'):'',
           thread?routeLink('platform/admin-staff-message/'+thread,'محادثة الفريق'):'')

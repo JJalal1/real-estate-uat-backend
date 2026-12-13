@@ -24,8 +24,60 @@ class ContentModerationReviewNotice {
 final contentModerationReviewNoticeProvider =
     StateProvider<ContentModerationReviewNotice?>((ref) => null);
 
+String? moderationScopeLabel(Object? scope) => switch (scope) {
+      'comments' => 'التعليقات والتقييمات',
+      'messaging' => 'إرسال الرسائل',
+      'publication' => 'نشر الإعلانات',
+      'account' => 'الحساب وإعلاناته',
+      'listing' => 'الإعلان المعني',
+      'image' => 'الصورة المعنية',
+      'video' => 'الفيديو المعني',
+      'comment' => 'التعليق المعني',
+      'rating' => 'التقييم المعني',
+      'warning' => 'تنبيه بشأن المحتوى',
+      _ => null,
+    };
+
+class AccountRestrictionNotice {
+  const AccountRestrictionNotice({
+    required this.noticeId,
+    required this.scope,
+    required this.sessionEpoch,
+  });
+
+  final int noticeId;
+  final String scope;
+  final int sessionEpoch;
+
+  String get message => scope == 'account'
+      ? 'يوجد قرار تقييد على حسابك. اطّلع على تفاصيله.'
+      : 'هذا الإجراء غير متاح بسبب قيد على ${moderationScopeLabel(scope)}.';
+
+  static AccountRestrictionNotice? fromFailure(Object error, int epoch) {
+    if (error is! DioException || error.response?.statusCode != 403) return null;
+    final data = error.response?.data;
+    if (data is! Map || data['code'] != 'ACCOUNT_MODERATED') return null;
+    final scope = data['scope'];
+    final id = data['notice_id'];
+    if (scope is! String ||
+        moderationScopeLabel(scope) == null ||
+        id is! int ||
+        id < 1 ||
+        id > 999999999999) {
+      return null;
+    }
+    return AccountRestrictionNotice(
+        noticeId: id, scope: scope, sessionEpoch: epoch);
+  }
+}
+
+final accountRestrictionNoticeProvider =
+    StateProvider<AccountRestrictionNotice?>((ref) => null);
+
 String? contentModerationFailureMessage(Object error) {
   if (error is! DioException) return null;
+  final restriction = AccountRestrictionNotice.fromFailure(error, 0);
+  if (restriction != null) return restriction.message;
   final data = error.response?.data;
   if (data is! Map) return null;
   final fallback = switch (data['code']) {
@@ -60,9 +112,11 @@ class ContentModerationReviewException extends DioException {
 }
 
 class ContentModerationInterceptor extends Interceptor {
-  ContentModerationInterceptor({required this.onMasked, this.onReview});
+  ContentModerationInterceptor(
+      {required this.onMasked, this.onReview, this.onRestricted});
   final void Function(ContentModerationNotice notice) onMasked;
   final void Function(ContentModerationReviewNotice notice)? onReview;
+  final void Function(AccountRestrictionNotice notice)? onRestricted;
   static const _epochKey = '_moderation_session_epoch';
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
@@ -105,5 +159,29 @@ class ContentModerationInterceptor extends Interceptor {
       onMasked(ContentModerationNotice(sessionEpoch: epoch));
     }
     handler.next(response);
+  }
+
+  @override
+  void onError(DioException err, ErrorInterceptorHandler handler) {
+    final request = err.requestOptions;
+    final epoch = request.extra[_epochKey];
+    final base = Uri.tryParse(request.baseUrl);
+    final uri = request.uri;
+    const webSchemes = {'http', 'https'};
+    if (onRestricted != null &&
+        epoch is int &&
+        epoch == Stage6SecureSessionStore.instance.sessionEpoch &&
+        base != null &&
+        base.hasAuthority &&
+        webSchemes.contains(base.scheme) &&
+        uri.hasAuthority &&
+        webSchemes.contains(uri.scheme) &&
+        uri.origin == base.origin &&
+        request.headers.keys
+            .any((name) => name.toLowerCase() == 'authorization')) {
+      final receipt = AccountRestrictionNotice.fromFailure(err, epoch);
+      if (receipt != null) onRestricted?.call(receipt);
+    }
+    handler.next(err);
   }
 }

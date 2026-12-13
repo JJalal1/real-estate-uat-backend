@@ -18,13 +18,16 @@ class ContentModerationSchemaTest extends TestCase
 
     public function test_every_moderation_table_and_sequence_is_denied_to_direct_client_roles(): void
     {
-        foreach (['content_moderation_catalogs', 'content_moderation_rules', 'content_moderation_events', 'content_moderation_review_decisions'] as $table) {
+        $withoutSequence = ['content_moderation_catalogs', 'moderation_enforcement_policies', 'moderation_enforcement_controls'];
+        $tables = [...$withoutSequence, 'content_moderation_rules', 'content_moderation_events',
+            'content_moderation_review_decisions', 'moderation_violations', 'moderation_enforcement_sanctions'];
+        foreach ($tables as $table) {
             $this->assertTrue((bool) DB::selectOne('SELECT relrowsecurity FROM pg_class WHERE oid = ?::regclass', ['public.'.$table])->relrowsecurity);
             foreach (['anon', 'authenticated'] as $role) {
                 foreach (['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'] as $privilege) {
                     $this->assertFalse((bool) DB::selectOne('SELECT has_table_privilege(?, ?, ?) AS allowed', [$role, 'public.'.$table, $privilege])->allowed, "$role $privilege $table");
                 }
-                if ($table !== 'content_moderation_catalogs') {
+                if (!in_array($table, $withoutSequence, true)) {
                     $this->assertFalse((bool) DB::selectOne('SELECT has_sequence_privilege(?, ?, ?) AS allowed', [$role, 'public.'.$table.'_id_seq', 'USAGE'])->allowed);
                 }
             }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:real_estate_mobile/core/network/report_receipt.dart';
 import 'package:real_estate_mobile/core/offline/offline_connection.dart';
 import 'package:real_estate_mobile/core/offline/offline_store.dart';
 import 'package:real_estate_mobile/core/theme/app_theme.dart';
@@ -138,7 +139,7 @@ class _Messages implements MessageRepository {
   }
 
   @override
-  Future<bool> report(
+  Future<ReportReceipt> report(
     int threadId, {
     required String reason,
     required String details,
@@ -146,7 +147,7 @@ class _Messages implements MessageRepository {
     int? messageId,
   }) async {
     reports.add((threadId: threadId, messageId: messageId, details: details));
-    return false;
+    return const ReportReceipt(reference: 'SUP-261213-FIXTURE');
   }
 
   @override
@@ -255,7 +256,7 @@ Future<GoRouter> _mount(
 }
 
 void main() {
-  testWidgets('chat actions keep copy, block and refresh without report entry points',
+  testWidgets('chat actions expose reporting on incoming messages and the safety menu',
       (tester) async {
     final broker = _Broker();
     final messages = _Messages(broker);
@@ -269,17 +270,29 @@ void main() {
     await tester.longPress(find.text('هل يتاح الموقع؟'));
     await tester.pumpAndSettle();
     expect(find.text('نسخ'), findsOneWidget);
-    expect(reportMessage, findsNothing);
+    expect(reportMessage, findsOneWidget);
     await tester.tap(find.text('نسخ'));
     await tester.pumpAndSettle();
 
+    await tester.longPress(find.text('هل يتاح الموقع؟'));
+    await tester.pumpAndSettle();
+    await tester.tap(reportMessage);
+    await tester.pumpAndSettle();
+    expect(find.text('الرسالة المحددة'), findsOneWidget);
+    final details = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+    await tester.enterText(details, 'تفاصيل بلاغ اختباري عن الرسالة.');
+    await tester.tap(find.text('إرسال البلاغ'));
+    await tester.pumpAndSettle();
+    expect(messages.reports.single.threadId, _operationalId);
+    expect(messages.reports.single.messageId, 1);
+    expect(find.textContaining('SUP-261213-FIXTURE'), findsOneWidget);
+
     await tester.tap(find.byTooltip('أمان المحادثة'));
     await tester.pumpAndSettle();
-    expect(find.text('إبلاغ عن المحادثة'), findsNothing);
-    expect(find.text('إبلاغ عن الحساب'), findsNothing);
+    expect(find.text('إبلاغ عن المحادثة'), findsOneWidget);
+    expect(find.text('إبلاغ عن الحساب'), findsOneWidget);
     expect(find.text('حظر الحساب'), findsOneWidget);
     expect(find.text('تحديث'), findsOneWidget);
-    expect(messages.reports, isEmpty);
   });
 
   for (final dark in [false, true]) {

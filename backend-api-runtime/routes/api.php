@@ -58,10 +58,13 @@ Route::get('/health', function () {
 Route::get('/release', [ReleaseController::class, 'show']);
 Route::get('/ugc-policy', [UgcPolicyController::class, 'show'])->middleware('throttle:60,1');
 Route::get('/legal-documents', [\App\Http\Controllers\LegalDocumentsController::class, 'links'])->middleware('throttle:60,1');
+Route::get('/legal-documents/{key}/{version}', [\App\Http\Controllers\LegalDocumentsController::class, 'read'])
+    ->where(['key' => '[a-z-]+', 'version' => '[A-Za-z0-9][A-Za-z0-9._-]{0,79}'])->middleware('throttle:60,1');
 Route::get('/content-moderation/submissions/{event}', [\App\Http\Controllers\Api\ContentModerationSubmissionController::class, 'show'])
     ->whereNumber('event')->middleware(['auth.api', 'throttle:60,1']);
 
 Route::prefix('auth')->group(function () {
+    Route::get('/registration-terms', [AuthController::class, 'registrationTerms'])->middleware('throttle:60,1,registration-terms');
     Route::post('/web-session', [\App\Http\Controllers\Api\WebSessionController::class, 'store'])
         ->middleware('throttle:12,1')->name('auth.web-session');
     Route::post('/whatsapp/start', [AuthController::class, 'startWhatsApp'])->middleware('throttle:6,1');
@@ -129,6 +132,13 @@ Route::get('/developments/{development}', [DevelopmentController::class, 'show']
 Route::get('/services/catalog', [ServicePaymentController::class, 'catalog']);
 Route::get('/properties/{property}/services', [ServicePaymentController::class, 'propertyServices']);
 
+Route::middleware('auth.api')->group(function (): void {
+    Route::get('/account/deletion-overview', [\App\Http\Controllers\Api\AccountSafetyController::class, 'deletionOverview'])
+        ->middleware('throttle:30,1,account-erasure-overview')->name('account.erasure.overview');
+    Route::delete('/account', [\App\Http\Controllers\Api\AccountSafetyController::class, 'erase'])
+        ->middleware('throttle:2,60,account-erasure')->name('account.erasure.perform');
+});
+
 Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::put('/ai/privacy/{purpose}', [\App\Http\Controllers\Api\AiPrivacyController::class, 'decide'])->middleware('throttle:24,1');
     Route::post('/ai/feedback/{receipt}', [\App\Services\AiAnswerFeedback::class, 'report'])
@@ -140,7 +150,6 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::delete('/users/{user}/messaging-block',[\App\Http\Controllers\Api\AccountSafetyController::class,'unblock'])->middleware('throttle:30,1,messaging-block');
     Route::get('/account/deletion-request',[\App\Http\Controllers\Api\AccountSafetyController::class,'deletionStatus']);
     Route::post('/account/deletion-request',[\App\Http\Controllers\Api\AccountSafetyController::class,'requestDeletion'])->middleware('throttle:5,1,account-deletion');
-    Route::delete('/account',[\App\Http\Controllers\Api\AccountSafetyController::class,'erase'])->middleware('throttle:2,60,account-erasure');
 
     Route::post('/brokers/{broker}/conversation', [\App\Http\Controllers\Api\MessagingController::class,'startForBroker'])->middleware('throttle:12,1')->middleware('ugc.accepted');
     Route::get('/listing-editor-drafts', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'index']);
@@ -208,13 +217,15 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::put('/advertisers/{advertiser}/rating', [CommunityController::class, 'upsertRating'])->middleware('ugc.accepted');
     Route::delete('/advertisers/{advertiser}/rating', [CommunityController::class, 'deleteRating']);
 
-    Route::post('/reports', [SupportController::class, 'report'])->middleware('throttle:10,1,content-report');
-    Route::get('/support/help', [SupportController::class, 'help']);
-    Route::post('/support/interactions', [SupportController::class, 'openInteraction'])->middleware('throttle:20,1,support-interactions');
-    Route::post('/support/cases/{case}/handoff', [SupportController::class, 'handoff']);
+    Route::post('/reports', [SupportController::class, 'report'])->middleware('throttle:10,1,content-report')->name('reports.user.submit');
+    Route::get('/reports/{reference}/status', [SupportController::class, 'reportStatus'])
+        ->where('reference', 'SUP-[A-Z0-9-]{1,36}')->middleware('throttle:30,1,content-report-status')->name('reports.user.status');
+    Route::get('/support/help', [SupportController::class, 'help'])->name('support.user.help');
+    Route::post('/support/interactions', [SupportController::class, 'openInteraction'])->middleware('throttle:20,1,support-interactions')->name('support.user.interactions');
+    Route::post('/support/cases/{case}/handoff', [SupportController::class, 'handoff'])->name('support.user.handoff');
     Route::post('/support/cases/{case}/assistant-reply', [SupportController::class, 'assistantReply'])
         ->middleware('throttle:30,1,support-assistant-reply');
-    Route::get('/support/cases/{case}/files/{file}', [SupportController::class, 'fileMine'])->whereNumber('file');
+    Route::get('/support/cases/{case}/files/{file}', [SupportController::class, 'fileMine'])->whereNumber('file')->name('support.user.file');
     Route::get('/support/listing-decisions/{property}', [SupportController::class, 'listingDecision']);
     Route::post('/support/listing-decisions/{property}/review', [SupportController::class, 'reviewListingDecision']);
     Route::get('/support/moderation/{action}', [SupportController::class, 'moderationNotice'])->name('support.moderation.notice');
@@ -222,10 +233,10 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
         ->middleware('throttle:10,1,ugc-appeals')->name('support.moderation.appeal');
     Route::get('/support/publication-holds/{case}', [SupportController::class, 'publicationHold']);
     Route::post('/support/publication-holds/{case}/review', [SupportController::class, 'reviewPublicationHold']);
-    Route::get('/support/cases/mine', [SupportController::class, 'mine']);
+    Route::get('/support/cases/mine', [SupportController::class, 'mine'])->name('support.user.mine');
     Route::post('/support/cases', [SupportController::class, 'retiredTicket']);
-    Route::get('/support/cases/{case}', [SupportController::class, 'showMine']);
-    Route::post('/support/cases/{case}/messages', [SupportController::class, 'replyMine']);
+    Route::get('/support/cases/{case}', [SupportController::class, 'showMine'])->name('support.user.case');
+    Route::post('/support/cases/{case}/messages', [SupportController::class, 'replyMine'])->name('support.user.reply');
 
     Route::get('/services/orders/mine', [ServicePaymentController::class, 'mineOrders']);
     Route::get('/services/entitlements/mine', [ServicePaymentController::class, 'mineEntitlements']);
@@ -272,7 +283,7 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
     Route::post('/notifications/history/read-all', [NotificationController::class, 'readAllHistory'])->name('notifications.history.read-all');
     Route::post('/notifications/{notification}/open', [NotificationController::class, 'open'])
-        ->whereNumber('notification')->middleware([\App\Http\Middleware\ObserveFirebaseAppCheck::class,'throttle:60,1,notification-open']);
+        ->whereNumber('notification')->middleware([\App\Http\Middleware\ObserveFirebaseAppCheck::class,'throttle:60,1,notification-open'])->name('notifications.open');
     Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
     Route::post('/app-check/verify',fn (\Illuminate\Http\Request $request) =>
         response()->json(['data'=>['app_check'=>$request->attributes->get('firebase_app_check')]])

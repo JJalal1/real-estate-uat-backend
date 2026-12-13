@@ -55,7 +55,7 @@ class Stage11MessagingNotificationsApiTest extends TestCase
         $report = \App\Models\ConversationReport::query()->sole();
         $url = "/api/admin/messages/reports/{$report->id}/content";
         $this->withHeaders($agentHeaders)->getJson($url)->assertForbidden();
-        $this->withHeaders($managerHeaders)->getJson($url)->assertNotFound();
+        $this->withHeaders($managerHeaders)->getJson($url)->assertConflict();
         foreach (range(40, 44) as $suffix) {
             [, $reporterHeaders] = $this->user("s11-reporter-$suffix@example.test", '+9677300000'.$suffix);
             $this->withHeaders($reporterHeaders)->postJson('/api/reports', [

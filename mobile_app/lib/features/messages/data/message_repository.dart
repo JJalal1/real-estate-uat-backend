@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/network/report_receipt.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../account/data/auth_repository.dart';
 import '../../account/data/auth_controller.dart';
@@ -164,7 +165,7 @@ class MessageRepository {
     _requestScope?.verify();
   }
 
-  Future<bool> report(
+  Future<ReportReceipt> report(
     int threadId, {
     required String reason,
     required String details,
@@ -179,20 +180,21 @@ class MessageRepository {
     final payload = attachment == null ? fields : FormData.fromMap({
       ...fields, 'attachment': await MultipartFile.fromFile(attachment),
     });
-    var alreadyReceived = false;
+    ReportReceipt receipt;
     try {
-      await _dio.post<void>('/messages/threads/$threadId/report',
+      final response = await _dio.post<Map<String, dynamic>>('/messages/threads/$threadId/report',
           data: payload, options: await _sessionOptions());
+      receipt = ReportReceipt.fromJson(response.data);
     } on DioException catch (error) {
       final body = error.response?.data;
       if (error.response?.statusCode != 409 || body is! Map<String, dynamic> ||
           body['code'] != 'report_already_received') {
         rethrow;
       }
-      alreadyReceived = true;
+      receipt = ReportReceipt.fromJson(body, alreadyReceived: true);
     }
     _requestScope?.verify();
-    return alreadyReceived;
+    return receipt;
   }
 
   Future<List<AppNotificationItem>> notifications() async {
@@ -245,6 +247,36 @@ class MessageRepository {
         queryParameters: const {'purpose': 'report_review'},
         options: await _sessionOptions());
     return ReportedConversationContent.fromJson(_dataMap(response.data));
+  }
+
+  Future<String> openPrivateAppealEvidence({
+    required int reportId,
+    required int appealCaseId,
+  }) async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/admin/messages/reports/$reportId/content',
+      queryParameters: {'purpose': 'report_review', 'appeal_case_id': appealCaseId},
+      options: await _sessionOptions(),
+    );
+    final data = _dataMap(response.data);
+    final evidence = data['evidence'];
+    final messages = data['messages'];
+    if (data.containsKey('thread') ||
+        data.containsKey('report') ||
+        evidence is! Map ||
+        evidence['mode'] != 'message' ||
+        messages is! List ||
+        messages.length != 1) {
+      throw const FormatException('تعذّر تأكيد نطاق دليل الاعتراض.');
+    }
+    final row = messages.single;
+    if (row is! Map ||
+        row['id'] is! int ||
+        row['id'] != evidence['message_id'] ||
+        row['body'] is! String) {
+      throw const FormatException('تعذّر تأكيد الرسالة محل الاعتراض.');
+    }
+    return row['body'] as String;
   }
 
   List<Map<String, dynamic>> _list(Map<String, dynamic>? body) {

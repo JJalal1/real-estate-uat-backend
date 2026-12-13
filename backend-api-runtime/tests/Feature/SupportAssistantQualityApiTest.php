@@ -48,7 +48,10 @@ class SupportAssistantQualityApiTest extends TestCase
         [, $headers] = $this->account();
         $zero = $this->open($headers, 'سعي الإيجار ٠٪ على إيجار شهر واحد 200,000. كم حصتي وكم تأخذون؟');
         $this->assertSplit($zero, '40,000', '100', '40,000', '0');
-        $this->assertStringContainsString('يطبّق التطبيق سعي المنصة', $this->latestBody($zero));
+        $this->assertStringContainsString('يستحق للمنصة 20% على المستأجر', $this->latestBody($zero));
+
+        $ambiguousZero = $this->open($headers, 'كم حصتي من السعي إذا المبلغ مليون والنسبة 0%؟');
+        $this->assertSame('هل تقصد السعي في صفقة بيع أم إيجار؟', $this->latestBody($ambiguousZero));
 
         $opened = $this->open($headers, 'كم حصتي من السعي إذا المبلغ مليون والنسبة 20%؟');
         $this->assertSame('هل تقصد السعي في صفقة بيع أم إيجار؟', $this->latestBody($opened));
@@ -99,6 +102,28 @@ class SupportAssistantQualityApiTest extends TestCase
         $outsider = $this->latestBody($this->open($otherHeaders, $question));
         $this->assertStringContainsString('تعذّر العثور على هذا الإعلان في حسابك', $outsider);
         $this->assertStringNotContainsString('1,230,000', $outsider);
+    }
+
+    public function test_modern_listing_estimate_uses_the_public_fallback_and_leaves_the_term_frozen(): void
+    {
+        config(['gemini.enabled' => false]);
+        [$owner, $headers] = $this->account();
+        $listing = Property::query()->create([
+            'user_id'=>$owner->id, 'title'=>'إيجار تجريبي', 'type'=>'apartment', 'purpose'=>'rent',
+            'price'=>100000, 'monthly_rent'=>100000, 'rental_term_months'=>12, 'advance_months'=>1,
+            'currency'=>'YER', 'latitude'=>15.35, 'longitude'=>44.19, 'status'=>'draft', 'review_status'=>'draft',
+        ]);
+        $term = PropertySaiTerm::query()->create([
+            'property_id'=>$listing->id, 'version'=>1, 'sai_policy_version'=>2, 'advertiser_type'=>'broker',
+            'purpose'=>'rent', 'source_mode'=>'platform_fallback', 'sai_rate_percent'=>0.5,
+            'sai_amount_type'=>'percentage', 'payer'=>'broker', 'calculation_basis'=>'first_month_rent',
+            'platform_share_percent'=>100,'broker_share_percent'=>0,'platform_terms_status'=>'not_required',
+        ]);
+        $listing->forceFill(['current_sai_term_id'=>$term->id])->save();
+
+        $answer = $this->open($headers, 'كم حصتي من سعي إعلان رقم '.$listing->id.'؟');
+        $this->assertSplit($answer, '20,000', '100', '20,000', '0');
+        $this->assertDatabaseHas('property_sai_terms', ['id'=>$term->id, 'sai_rate_percent'=>0.5]);
     }
 
     public function test_provider_receives_recent_public_context_and_verified_app_policy(): void

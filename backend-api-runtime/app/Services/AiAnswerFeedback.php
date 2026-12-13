@@ -56,8 +56,9 @@ class AiAnswerFeedback
             if ($answer->support_case_id !== null) {
                 return SupportCase::query()->findOrFail($answer->support_case_id)->reference;
             }
+            $priority = $input['reason'] === 'unsafe' ? 'high' : 'normal';
             $case = $support->create($locked, 'support_ticket', 'بلاغ عن إجابة المساعد',
-                $reasons[$input['reason']], 'ai_answer', (int) $answer->id, 'ai_answer', 'normal', $request, channel:'human');
+                $reasons[$input['reason']], 'ai_answer', (int) $answer->id, 'ai_answer', $priority, $request, channel:'human');
             DB::table('ai_answer_receipts')->where('id', $answer->id)->update(['support_case_id'=>$case->id]);
 
             return $case->reference;

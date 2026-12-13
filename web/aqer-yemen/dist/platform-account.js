@@ -10,6 +10,29 @@
   };
   const verifyLinks = () => links(['verify-phone','تأكيد الجوال'], ['verify-email','تأكيد البريد'], ['account-verification','متابعة التوثيق']);
 
+  const erasurePages = new WeakMap();
+  const dueStates = {open:'مفتوح', overdue:'متأخر', under_review:'قيد المراجعة', disputed:'قيد النزاع'};
+  function erasureOverview(data, user) {
+    const totals = (values, label) => Object.entries(values ?? {}).map(([currency, amount]) => [label, `${amount} ${currency}`]);
+    const dues = list(data, ['receivables']).map(due => {
+      const fields = [[due.reference, `${due.remaining_amount} ${due.currency}`], ['السبب',due.reason],
+        ['الحالة',dueStates[due.status] ?? due.status]];
+      if (due.proof_under_review) fields.push(['الدفع','إثبات سداد قيد المراجعة']);
+      if (due.due_at) fields.push(['موعد السداد', new Intl.DateTimeFormat('ar-YE', {
+        timeZone:'Asia/Aden', dateStyle:'short', timeStyle:'short',
+      }).format(new Date(due.due_at))]);
+      const permitted = id(due.id) && (!user.temporary_account_suspension_id || user.automatic_account_suspension === true) &&
+        (!user.payment_only_receivable_id || id(user.payment_only_receivable_id) === id(due.id));
+      return details(fields) + (permitted ? links(['platform/receivable/' + id(due.id),'التفاصيل والسداد']) : '');
+    });
+    return details([
+      ...totals(data.outstanding_by_currency,'إجمالي المتبقي للمنصة'),
+      ...totals(data.pending_payouts_by_currency,'دفعات مستحقة لك قيد التسوية'),
+    ]) + dues.join('') + '<div class="web-actions">'
+      + (data.page > 1 ? button('erasure-previous','المستحقات السابقة') : '')
+      + (data.has_more ? button('erasure-next','المستحقات التالية') : '') + '</div>';
+  }
+
   register('account-profile', {
     title: 'الملف الشخصي', parent: 'account',
     async show(ctx) {
@@ -87,32 +110,49 @@
   register('account-privacy', {
     title:'أمان الحساب والخصوصية', parent:'account',
     async show(ctx) {
-      const [blocked, ticket] = await Promise.all([ctx.api('/account/blocked-users'),ctx.api('/account/deletion-request')]);
+      const user = await readUser(ctx);
+      const limited = user.payment_only_receivable_id || user.temporary_account_suspension_id ||
+        user.account_status && user.account_status !== 'active';
+      const [overview, blocked, ticket] = await Promise.all([
+        ctx.api('/account/deletion-overview?page=' + (erasurePages.get(ctx.root) ?? 1)),
+        limited ? null : ctx.api('/account/blocked-users'),
+        limited ? null : ctx.api('/account/deletion-request'),
+      ]);
       const content = list(blocked,['users']).map(user => `<div class="web-row"><span>${esc(text(user.name,'حساب محظور'))}</span>
         ${id(user.id) ? button('unblock/' + id(user.id),'إلغاء الحظر') : ''}</div>`);
-      return surface('الحسابات المحظورة',rows(content))
-        + surface('حذف الحساب','<div class="web-actions">'+button('erase-account','حذف الحساب نهائيًا','primary destructive')+web.publicPolicyLinks()+'</div>')
-        + '<button type="button" class="secondary" data-ai-privacy>خصوصية المساعد الذكي</button>'
+      return (limited ? '' : surface('الحسابات المحظورة',rows(content)))
+        + surface('حذف الحساب','<p>الحذف مجاني. تبقى المستحقات والعقود قائمة، ويمكنك متابعة الحذف قبل السداد.</p>'
+          + erasureOverview(overview, user)
+          + '<div class="web-actions">'+button('erase-account','حذف الحساب نهائيًا','primary destructive')+web.publicPolicyLinks()+'</div>')
+        + (limited ? '' : '<button type="button" class="secondary" data-ai-privacy>خصوصية المساعد الذكي</button>'
         + surface('طلب مراجعة حذف الحساب', ticket?.case_id
           ? details([['رقم الطلب',ticket.reference],['الحالة',ticket.status]]) + links(['platform/help-case/' + id(ticket.case_id),'تابع الطلب'])
           : form('deletion-review','<label>ملاحظة للدعم<textarea name="note" rows="3" maxlength="1000"></textarea></label>'
             + '<label class="platform-toggle"><input type="checkbox" name="confirmed" required> أطلب من الدعم مراجعة حذف حسابي</label>',
-            'أرسل طلب المراجعة','إرسال الطلب يفتح مراجعة لدى الدعم.'));
+            'أرسل طلب المراجعة','إرسال الطلب يفتح مراجعة لدى الدعم.')));
     },
     async action(ctx, op) {
+      if (op === 'erasure-previous' || op === 'erasure-next') {
+        const current = erasurePages.get(ctx.root) ?? 1;
+        erasurePages.set(ctx.root, Math.max(1, current + (op === 'erasure-next' ? 1 : -1)));
+        return {reload:true};
+      }
       if (op === 'erase-account') {
+        let reference;
         p.confirmRemoval(ctx,{
           title:'حذف الحساب نهائيًا',label:'تأكيد حذف الحساب',
-          description:'سيلغى دخولك وتزال بيانات هويتك وتؤرشف إعلاناتك. قد تبقى الوثائق الخاضعة للحفظ والسجلات المالية والعقود وسجل التدقيق والرسائل المشتركة.',
+          description:'سيلغى دخولك وتزال بيانات هويتك من الحساب وتختفي إعلاناتك من العرض. تبقى المستحقات والعقود والحقوق القائمة بعد الحذف.',
           async perform() {
             const receipt=await ctx.api('/account',{method:'DELETE',body:{confirm_phrase:'حذف حسابي نهائيًا'}});
             if (!['account_deleted','access_revoked','personal_identity_erased','public_listings_archived'].every(key=>receipt?.[key] === true)) {
               throw p.valueError('تعذّر تأكيد حذف الحساب. تحقق من الاتصال ثم أعد المحاولة.');
             }
+            reference = receipt.receipt_reference;
           },
           complete(current) {
             if (window.AqerAuth.endErasedAccount(ctx.scope) && current) window.aqUI.open('تم حذف حسابك نهائيًا',
-              '<div class="web-actions">'+web.anchor('home','العودة للرئيسية','primary')+'</div>');
+              (reference ? '<p>مرجع الحذف <bdi>'+esc(reference)+'</bdi></p>' : '')
+              + '<div class="web-actions">'+web.anchor('home','العودة للرئيسية','primary')+'</div>');
           },
         });
         return;

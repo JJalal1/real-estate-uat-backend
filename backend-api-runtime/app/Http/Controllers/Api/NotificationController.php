@@ -137,10 +137,11 @@ class NotificationController extends Controller
         $title = $isListingReminder ? BrokerAvailabilityService::REMINDER_TITLE : $n->title;
         $body = $isListingReminder ? BrokerAvailabilityService::REMINDER_BODY : $n->body;
         $data = $n->data;
-        if ($suspension !== null) {
+        if ($suspension !== null && $n->entity_type === 'support_moderation' && (int) $n->entity_id === (int) $suspension->id) {
             $title = 'تم إيقاف حسابك مؤقتًا';
             $body = 'افتح تفاصيل الإيقاف لمعرفة السبب والمدة.';
-            $data = array_merge($data ?? [], ['ends_at' => $suspension->expires_at?->toIso8601String()]);
+            $data = array_merge($data ?? [], ['ends_at' => $suspension->expires_at?->toIso8601String(),
+                'active_account_suspension' => true]);
         }
         return ['id'=>$n->id,'type'=>$n->type,
             'title'=>$title,'body'=>$body,

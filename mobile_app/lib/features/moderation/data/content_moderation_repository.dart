@@ -72,6 +72,35 @@ class ContentModerationRepository {
   Future<ModerationWorkspace> workspace() async => ModerationWorkspace.fromJson(
       moderationMap((await _request('GET', '/workspace'))['data']));
 
+  Future<Map<String, dynamic>> penaltySimulationProposal() async =>
+      moderationMap((await _request('GET', '/penalty-simulation'))['data']);
+
+  Future<Map<String, dynamic>> enforcement({String? records, int page = 1, int? userId}) async {
+    if (records != null && !const {'violations', 'sanctions', 'appeals'}.contains(records)) {
+      throw ArgumentError('Invalid enforcement records.');
+    }
+    final path = records == null ? '/enforcement' : '/enforcement/$records';
+    return moderationMap((await _request('GET', path, query: {
+      'page': page,
+      if (records != null && userId != null) 'user_id': userId,
+    }))['data']);
+  }
+
+  Future<void> saveEnforcement(Map<String, Object> values) async {
+    await _request('PATCH', '/enforcement', data: values);
+  }
+
+  Future<void> setEnforcementEmergency(int revision, bool stopped, String reason) async {
+    await _request('PATCH', '/enforcement/emergency', data: {
+      'expected_revision': revision, 'stopped': stopped, 'reason': reason,
+    });
+  }
+
+  Future<Map<String, dynamic>> simulatePenalties(
+      List<Map<String, Object>> cases) async => moderationMap(
+      (await _request('POST', '/penalty-simulation', data: {'cases': cases}))[
+          'data']);
+
   Future<ModerationPage<ModerationRule>> rules(
       {required String kind,
       int page = 1,
@@ -170,15 +199,22 @@ class ContentModerationRepository {
   Future<void> decide(int id,
       {required int revision,
       required String decision,
-      required String reason}) async {
+      required String reason,
+      String? severity}) async {
     if (!const {'approve', 'reject'}.contains(decision) ||
         !moderationDecisionReasons.containsKey(reason)) {
       throw ArgumentError('Invalid moderation decision.');
     }
+    if (severity != null &&
+        (decision != 'reject' || reason != 'policy_violation' ||
+            !moderationViolationSeverityLabels.containsKey(severity))) {
+      throw ArgumentError('Invalid moderation violation severity.');
+    }
     await _request('POST', '/events/$id/decision', data: {
       'expected_revision': revision,
       'decision': decision,
-      'reason': reason
+      'reason': reason,
+      if (severity != null) 'severity': severity,
     });
   }
 }

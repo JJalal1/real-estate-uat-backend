@@ -95,14 +95,29 @@ class User extends Authenticatable
 
     public function supportAccountRestriction(): ?SupportModerationAction
     {
+        $columns = config('cloud_events.worker_only')
+            ? ['id', 'user_id', 'scope', 'restriction_kind', 'lifted_at', 'expires_at'] : ['*'];
         return $this->moderationActions()->where('scope', 'account')->effective()
-            ->orderByRaw('CASE WHEN expires_at IS NULL THEN 0 ELSE 1 END')->orderByDesc('expires_at')->latest('id')->first();
+            ->orderByRaw('CASE WHEN restriction_kind = ? THEN 1 ELSE 0 END', [SupportModerationAction::AUTOMATIC_KIND])
+            ->orderByRaw('CASE WHEN expires_at IS NULL THEN 0 ELSE 1 END')->orderByDesc('expires_at')->latest('id')->first($columns);
+    }
+
+    public function automaticAccountSuspension(?SupportModerationAction $effective = null): ?SupportModerationAction
+    {
+        $effective ??= $this->supportAccountRestriction();
+        if ($effective?->restriction_kind === SupportModerationAction::AUTOMATIC_KIND && $effective->expires_at?->isFuture()) return $effective;
+        if ($effective?->restriction_kind !== 'debt_payment_only' || !$this->paymentOnlyRestriction()) return null;
+
+        return $this->moderationActions()->where('scope', 'account')->where('restriction_kind', SupportModerationAction::AUTOMATIC_KIND)
+            ->effective()->orderByDesc('expires_at')->latest('id')->first();
     }
 
     public function paymentOnlyRestriction(): ?SupportModerationAction
     {
         if ($this->account_status !== self::STATUS_ACTIVE || $this->phone_verified_at === null) return null;
-        $active = $this->moderationActions()->where('scope', 'account')->effective()->limit(2)->get();
+        $active = $this->moderationActions()->where('scope', 'account')->effective()
+            ->where(fn (Builder $query) => $query->whereNull('restriction_kind')
+                ->orWhere('restriction_kind', '<>', SupportModerationAction::AUTOMATIC_KIND))->limit(2)->get();
         if ($active->count() !== 1) return null;
         $restriction = $active->first();
 

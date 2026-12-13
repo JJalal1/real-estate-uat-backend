@@ -6,16 +6,19 @@ use App\Models\AccountVerificationProfile;
 use App\Models\ListingEditorDraft;
 use App\Models\ListingMediaUpload;
 use App\Models\Property;
+use App\Models\PropertyPayment;
 use App\Models\User;
 use App\Models\VerificationChallenge;
 use App\Services\AccountErasureService;
 use App\Services\ApiTokenService;
 use App\Services\CloudAssetStorageService;
 use App\Services\CloudEventOutbox;
+use App\Services\DeadlineReminderService;
 use App\Services\ListingImageService;
 use App\Services\ListingMediaIntake;
 use App\Services\PrivacyRetention;
 use App\Services\PropertySemanticIndex;
+use App\Services\SupportTaskService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -63,6 +66,8 @@ class AccountErasureLaunchTest extends TestCase
 
         $fresh=$user->fresh();
         $this->assertTrue($result['account_deleted']);
+        $this->assertTrue(Str::isUuid($result['receipt_reference']));
+        $this->assertSame($result['receipt_reference'], app(AccountErasureService::class)->erase($user, $request)['receipt_reference']);
         $this->assertSame(User::STATUS_DELETED,$fresh->account_status);
         $this->assertSame('مستخدم محذوف',$fresh->name);
         $this->assertNull($fresh->phone);
@@ -107,15 +112,19 @@ class AccountErasureLaunchTest extends TestCase
             ->latest('id')->firstOrFail();
         $challenge->forceFill(['code_hash'=>Hash::make('123456')])->save();
 
+        $this->post('/account-deletion/verify', ['code'=>'123456'])->assertRedirect('/account-deletion');
+        $this->get('/account-deletion')->assertOk()->assertSee('وضعك المالي قبل الحذف');
+        $this->assertSame(User::STATUS_ACTIVE, $user->fresh()->account_status);
+
         $this->post('/account-deletion/confirm',[
-            'code'=>'123456',
             'confirm_phrase'=>'حذف حسابي نهائيًا',
         ])->assertRedirect('/account-deletion');
 
         $this->assertSame(User::STATUS_DELETED,$user->fresh()->account_status);
         $this->get('/account-deletion')
             ->assertOk()
-            ->assertSee('تم حذف الحساب ومسح بيانات الهوية الشخصية');
+            ->assertSee('تم حذف الحساب ومسح بيانات الهوية الشخصية')
+            ->assertSee(DB::table('account_erasure_receipts')->where('user_id', $user->id)->value('id'));
     }
 
     public function test_erasure_deletes_unused_draft_media_but_preserves_listing_and_other_account_references(): void
@@ -214,10 +223,8 @@ class AccountErasureLaunchTest extends TestCase
             ->assertSessionHas('account_deletion_started',true)
             ->assertSessionMissing('account_deletion_user_id');
 
-        $this->post('/account-deletion/confirm',[
-            'code'=>'123456',
-            'confirm_phrase'=>'حذف حسابي نهائيًا',
-        ])->assertSessionHasErrors('code');
+        $this->post('/account-deletion/verify', ['code'=>'123456'])->assertSessionHasErrors('code');
+        $this->post('/account-deletion/confirm', ['confirm_phrase'=>'حذف حسابي نهائيًا'])->assertSessionHasErrors('code');
     }
 
     public function test_suspended_owner_can_confirm_from_public_web_with_a_verified_channel(): void
@@ -227,10 +234,92 @@ class AccountErasureLaunchTest extends TestCase
         VerificationChallenge::where('user_id',$user->id)->latest('id')->firstOrFail()
             ->forceFill(['code_hash'=>Hash::make('123456')])->save();
 
-        $this->post('/account-deletion/confirm', [
-            'code'=>'123456', 'confirm_phrase'=>'حذف حسابي نهائيًا',
-        ])->assertRedirect('/account-deletion');
+        $this->post('/account-deletion/verify', ['code'=>'123456'])->assertRedirect('/account-deletion');
+        $this->post('/account-deletion/confirm', ['confirm_phrase'=>'حذف حسابي نهائيًا'])->assertRedirect('/account-deletion');
         $this->assertSame(User::STATUS_DELETED,$user->fresh()->account_status);
+    }
+
+    public function test_financial_overview_is_private_and_erasure_preserves_partial_disputed_and_reviewing_balances(): void
+    {
+        $user = $this->user();
+        $other = $this->user(['email'=>'other-finance@example.invalid', 'phone'=>'+967711223345']);
+        $property = $this->property($user);
+        $term = $this->receivable($property, $user, $other, 'DUE-LOCAL', 'YER', 450, 150, 'open');
+        $usd = $this->receivable($property, $user, $other, 'DUE-USD', 'USD', 40, 10, 'disputed');
+        $this->receivable($property, $user, $other, 'DUE-LATE', 'YER', 20, 0, 'overdue');
+        $this->receivable($property, $other, $user, 'DUE-OTHER', 'USD', 100, 0, 'open', explicitDebtor: true);
+        $review = DB::table('property_payments')->insertGetId([
+            'reference'=>'PAY-REVIEW', 'deal_financial_term_id'=>$term, 'property_id'=>$property->id,
+            'payer_user_id'=>$user->id, 'advertiser_user_id'=>$user->id, 'mode'=>'platform_receivable',
+            'status'=>'proof_submitted', 'required_amount'=>30, 'currency'=>'YER', 'proof_path'=>'financial/private/synthetic.jpg',
+        ]);
+        $payout = DB::table('property_payouts')->insertGetId([
+            'reference'=>'PAYOUT-TEST', 'deal_financial_term_id'=>$usd, 'advertiser_user_id'=>$user->id,
+            'status'=>'pending', 'amount'=>200, 'currency'=>'USD',
+        ]);
+        DB::table('ugc_policy_acceptances')->insert([
+            'user_id'=>$user->id, 'policy_id'=>str_repeat('a', 64), 'policy'=>json_encode(['kind'=>'registration_terms']),
+            'approval_reference'=>'synthetic', 'accepted_at'=>now(),
+        ]);
+        $this->getJson('/api/account/deletion-overview')->assertUnauthorized();
+        $this->get('/account-deletion')->assertOk()->assertDontSee('DUE-USD');
+
+        $token = app(ApiTokenService::class)->issue($user, request())['plain_text_token'];
+        $this->withToken($token)->getJson('/api/account/deletion-overview?user_id='.$other->id)
+            ->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+            ->assertJsonPath('data.outstanding_by_currency.YER', 320)
+            ->assertJsonPath('data.outstanding_by_currency.USD', 30)
+            ->assertJsonPath('data.pending_payouts_by_currency.USD', 200)
+            ->assertJsonPath('data.receivables.0.reference', 'DUE-LOCAL')
+            ->assertJsonPath('data.receivables.0.proof_under_review', true)
+            ->assertJsonPath('data.receivables.1.status', 'disputed')
+            ->assertJsonCount(3, 'data.receivables')->assertDontSee('DUE-OTHER')->assertDontSee('financial/private');
+
+        $this->withToken($token)->deleteJson('/api/account', ['confirm_phrase'=>'حذف حسابي نهائيًا'])
+            ->assertOk()->assertJsonPath('data.account_deleted', true)->assertJsonStructure(['data'=>['receipt_reference']]);
+        $this->withToken($token)->getJson('/api/account/deletion-overview')->assertUnauthorized();
+
+        $this->assertDatabaseHas('property_platform_receivables', ['reference'=>'DUE-LOCAL','amount_paid'=>150,'status'=>'open']);
+        $this->assertDatabaseHas('property_platform_receivables', ['reference'=>'DUE-USD','amount_paid'=>10,'status'=>'disputed']);
+        $this->assertDatabaseHas('property_payments', ['id'=>$review,'status'=>'proof_submitted']);
+        $this->assertDatabaseHas('property_payouts', ['id'=>$payout,'status'=>'pending']);
+        $this->assertDatabaseHas('ugc_policy_acceptances', ['user_id'=>$user->id]);
+
+        app(DeadlineReminderService::class)->receivables();
+        $this->assertDatabaseMissing('user_notifications', ['user_id'=>$user->id]);
+
+        $reviewer = $this->user(['email'=>'reviewer-finance@example.invalid', 'phone'=>'+967711223346', 'is_platform_owner'=>true]);
+        $payment = PropertyPayment::query()->findOrFail($review);
+        app(SupportTaskService::class)->projectPayment($payment);
+        $reviewerToken = app(ApiTokenService::class)->issue($reviewer, request())['plain_text_token'];
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $this->withToken($reviewerToken)->postJson('/api/admin/finance/payments/'.$review.'/review', ['decision'=>'confirm'])
+                ->assertOk()->assertJsonPath('data.status', 'confirmed');
+        }
+        $this->assertDatabaseHas('property_platform_receivables', ['reference'=>'DUE-LOCAL','amount_paid'=>180]);
+        $this->assertDatabaseCount('property_payment_allocations', 1);
+        $this->assertDatabaseMissing('user_notifications', ['user_id'=>$user->id]);
+        $this->assertSame(User::STATUS_DELETED, $user->fresh()->account_status);
+    }
+
+    private function receivable(Property $property, User $debtor, User $other, string $reference, string $currency,
+        int $total, int $paid, string $status, bool $explicitDebtor = false): int
+    {
+        $advertiser = $explicitDebtor ? $other : $debtor;
+        $buyer = $explicitDebtor ? $debtor : $other;
+        $term = DB::table('property_deal_financial_terms')->insertGetId([
+            'property_id'=>$property->id,'buyer_user_id'=>$buyer->id,'advertiser_user_id'=>$advertiser->id,
+            'transaction_type'=>'sale','advertiser_type'=>'broker','sai_payer'=>'buyer','currency'=>$currency,
+            'base_amount'=>100000,'sai_total_amount'=>1000,'platform_share_amount'=>$total,'advertiser_sai_share_amount'=>900,
+        ]);
+        DB::table('property_platform_receivables')->insert([
+            'reference'=>$reference,'deal_financial_term_id'=>$term,'property_id'=>$property->id,
+            'advertiser_user_id'=>$advertiser->id,'debtor_user_id'=>$explicitDebtor ? $debtor->id : null,
+            'debtor_role'=>$explicitDebtor ? 'buyer' : null,'currency'=>$currency,'amount_total'=>$total,'amount_paid'=>$paid,
+            'status'=>$status,'confirmed_direct_at'=>now()->subDays(2),'due_at'=>now()->subDay(),
+        ]);
+
+        return $term;
     }
 
     public function test_erasure_fences_pending_uploads_and_semantic_jobs_and_can_verify_a_restored_ledger(): void

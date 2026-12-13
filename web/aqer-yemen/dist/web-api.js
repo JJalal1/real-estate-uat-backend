@@ -20,7 +20,14 @@
     }));
 
   function publicPolicyUrl(path) {
-    return ['/legal', '/legal#financial', '/account-deletion'].includes(path) ? new URL(path, endpoint.origin).href : '';
+    const policy = /^\/legal(?:\/(?:privacy|terms|ugc|reports|intellectual-property|deletion|support|financial|ai|about)(?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,79})?)?(?:\?locale=en)?(?:#[a-z][a-z0-9-]{0,63})?$/;
+    const retiredHost = /(?:^|\.)(?:onrender\.com|supabase\.co)\.?$/;
+    const siteOrigin = window.location.origin;
+    const origin = retiredHost.test(endpoint.hostname)
+      ? (/^https:\/\/(?:www\.)?aqariye\.com$/.test(siteOrigin) ? siteOrigin : null)
+      : endpoint.origin;
+    return typeof path === 'string' && (path === '/account-deletion' || policy.test(path))
+      && origin ? new URL(path, origin).href : '';
   }
   // This is deployment input from the approved HTTPS origin. No shipped page
   // supplies it. Origin cannot be set by our fetch code.
@@ -60,12 +67,19 @@
     && moderationErrors[error.code][0] === error.status ? moderationErrors[error.code][1] : '';
   const maskedNotice = payload => payload?.moderation?.action === 'hide'
     ? 'أُخفيت بعض العبارات في النص الذي حفظه الخادم.' : '';
+  const restrictionScopes = {
+    comments:'التعليقات والتقييمات', messaging:'إرسال الرسائل', publication:'نشر الإعلانات',
+    account:'الحساب وإعلاناته', listing:'الإعلان المعني', image:'الصورة المعنية', video:'الفيديو المعني',
+    comment:'التعليق المعني', rating:'التقييم المعني', warning:'تنبيه بشأن المحتوى',
+  };
+  const restrictionScopeLabel = scope => typeof scope === 'string' && Object.hasOwn(restrictionScopes, scope)
+    ? restrictionScopes[scope] : '';
 
   function failure(response, payload = {}) {
     const error = Object.assign(new Error('API request failed'), { status: response.status });
     error.code = ['ACCOUNT_SUSPENDED','ACCOUNT_BANNED','ACCOUNT_MODERATED','ACCOUNT_PAYMENT_ONLY','WEB_SESSION_DISABLED',
       'WEB_SESSION_CSRF_INVALID','WEB_SESSION_HTTPS_REQUIRED','WEB_SESSION_ORIGIN_REJECTED','draft_revision_conflict','ai_unavailable',
-      'report_already_received'].includes(payload?.code) ? payload.code : '';
+      'report_already_received','registration_terms_required','registration_terms_changed','registration_terms_unavailable'].includes(payload?.code) ? payload.code : '';
     if (error.code === 'report_already_received') error.reference = payload.reference;
     if (Object.hasOwn(moderationErrors,payload?.code) && moderationErrors[payload.code][0] === response.status) {
       error.code=payload.code;
@@ -79,7 +93,13 @@
     if (/^[a-zA-Z0-9._:-]{1,128}$/.test(requestId ?? '')) error.requestId = requestId;
     if (error.code === 'ACCOUNT_MODERATED' && response.status === 403) {
       error.moderationReason = typeof payload.reason === 'string' ? payload.reason.trim().slice(0,2000) : '';
-      const expires = Date.parse(payload.expires_at);
+      if (restrictionScopeLabel(payload.scope)) {
+        error.moderationScope = payload.scope;
+        if (Number.isSafeInteger(payload.notice_id) && payload.notice_id > 0 && payload.notice_id < 1e12) {
+          error.moderationNoticeId = payload.notice_id;
+        }
+      }
+      const expires = typeof payload.expires_at === 'string' ? Date.parse(payload.expires_at) : NaN;
       if (Number.isFinite(expires)) error.moderationEnds = expires;
     }
     if ((response.status === 422 || error.code === 'content_moderation_review_required')
@@ -107,7 +127,11 @@
     if (error.code === 'ACCOUNT_PAYMENT_ONLY') return 'حسابك مقيّد بالإجراءات المتعلقة بسداد المستحق المسموح.';
     if (error.code !== 'ACCOUNT_MODERATED' || error.status !== 403) return '';
     const time = error.moderationEnds && new Intl.DateTimeFormat('ar-YE',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Aden'}).format(error.moderationEnds);
-    return (time ? 'حسابك موقوف مؤقتًا حتى '+time+' (بتوقيت اليمن).' : 'حسابك محظور بقرار من الدعم.')
+    const scope = restrictionScopeLabel(error.moderationScope);
+    const message = scope && error.moderationScope !== 'account'
+      ? 'يوجد قيد على '+scope+(time ? ' حتى '+time+' (بتوقيت اليمن).' : '.')
+      : time ? 'حسابك موقوف مؤقتًا حتى '+time+' (بتوقيت اليمن).' : 'حسابك محظور بقرار من الدعم.';
+    return message
       + (error.moderationReason ? ' السبب '+error.moderationReason : '');
   };
 
@@ -125,5 +149,5 @@
   }
 
   window.AqerApi = Object.freeze({ baseUrl, webSession, publicPolicyUrl, loadListingVideo, mediaUrl, failure, validationText, retryMessage, restrictionMessage,
-    moderationMessage, maskedNotice });
+    moderationMessage, maskedNotice, restrictionScopeLabel });
 })();

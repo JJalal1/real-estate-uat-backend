@@ -146,6 +146,11 @@
   });
 
   const caseStatuses = [['in_progress','قيد المعالجة'],['waiting_requester','بانتظار المستخدم'],['resolved','تم الحل'],['closed','مغلقة']];
+  function privateAppealReport(item,caseId) {
+    const evidence=item?.target_preview?.private_message;
+    return item?.target_type === 'moderation_appeal' && id(evidence?.appeal_case_id) === caseId
+      && a.has('conversations.review_private') ? id(evidence.conversation_report_id) : null;
+  }
   register('admin-support-case',{
     title:'محادثة الدعم',group:'admin-support-messages',parent:'admin-support-messages',detail:true,requires:supportAccess,
     async show(ctx) {
@@ -160,6 +165,7 @@
           ['الرسالة',row=>text(row.body,row.message)],['الوقت','created_at','date']])
         + (files.length ? actions(...files.map(f=>button('file/'+id(f.id),text(f.original_name,f.name,'مرفق')))) : '')
         + (item.target_preview?.video ? actions(button('appeal-video','شاهد فيديو الاعتراض')) : '')
+        + (active && privateAppealReport(item,ctx.id) ? actions(button('appeal-private-message','اعرض الرسالة محل الاعتراض')) : '')
         + (active ? form('reply',note('الرسالة للمستخدم','body'),'أرسل الرسالة') : ''))
         + section('معالجة الحالة', actionForm('note','أضف ملاحظة داخلية',note('الملاحظة','body'))
           + (item?.target_type === 'moderation_appeal' ? (active ? actionForm('appeal-decision','سجّل نتيجة الاعتراض',
@@ -169,7 +175,22 @@
           + (a.mode()==='manager' && item?.kind==='publication_hold' ? actionForm('restore-publication','رفع تعليق النشر',note('سبب الإجراء')) : ''));
     },
     async action(ctx,op) {
-      const video = cases.get(ctx.root)?.item?.target_preview?.video;
+      const item=cases.get(ctx.root)?.item;
+      if (op === 'appeal-private-message') {
+        const report=privateAppealReport(item,ctx.id);
+        if (!report) throw valueError('راجع حالة الاعتراض لتأكيد صلاحية عرض الرسالة.');
+        const data=await ctx.api('/admin/messages/reports/'+report+'/content?purpose=report_review&appeal_case_id='+ctx.id);
+        if (!ctx.active()) return;
+        const messages=list(data,'messages');
+        const message=messages[0];
+        if (data?.thread || data?.report || data?.evidence?.mode !== 'message' || messages.length !== 1
+          || !id(message?.id) || id(message.id) !== id(data.evidence.message_id) || typeof message.body !== 'string') {
+          throw valueError('تعذّر تأكيد الرسالة محل الاعتراض.');
+        }
+        a.webPreview('الرسالة محل الاعتراض',facts(message,[['نص الرسالة',row=>row.body || 'لا تحتوي الرسالة على نص.']]));
+        return;
+      }
+      const video = item?.target_preview?.video;
       if (op === 'appeal-video' && video) {
         const videoModule = await window.AqerApi.loadListingVideo();
         if (!ctx.active()) return;
@@ -248,6 +269,7 @@
   const reportDecisions = [['resolve','إغلاق بعد المعالجة'],['dismiss','رفض البلاغ'],['ban_listing','حظر الإعلان'],['suspend_listing','تعليق الإعلان'],
     ['ban_account','حظر الحساب'],['suspend_account','إيقاف الحساب مؤقتًا'],['hide_image','إخفاء الصورة'],['hide_video','إخفاء الفيديو'],['lift','رفع إجراء سابق']];
   const reportTypes = {listing:'إعلان',listing_image:'صورة إعلان',listing_video:'فيديو إعلان',advertiser:'معلن',conversation_thread:'محادثة',comment:'تعليق',rating:'تقييم'};
+  const violationSeverities = [['minor','بسيطة'],['moderate','متوسطة'],['serious','خطيرة']];
   const contentReceipts = new WeakMap();
   function reportedContent(report) {
     if (!['comment','rating'].includes(report.type) || report.evidence?.type !== report.type) return null;
@@ -285,6 +307,7 @@
         ? data.permissions?.conversation === true && a.has('conversations.review_private') && id(row.conversation_report_id)
         : row.property || row.evidence));
       const contributions=data.permissions?.decide === true && a.has('content.moderate') ? evidence.filter(reportedContent) : [];
+      const confirmable=data.permissions?.decide === true ? reports.filter(row=>row.can_confirm_violation === true && id(row.id)) : [];
       const receipts=contentReceipts.get(ctx.root);
       return section('ملف البلاغ',facts(data,[['الحالة','status'],['الحساب المعني',row=>row.target?.name],['عدد البلاغات','total_reports']])
         + table(reports,[['نوع البلاغ',row=>reportTypes[row.type] ?? 'بلاغ'],['السبب','reason'],['المبلّغ','reporter_name'],['تاريخ البلاغ','created_at','date']])
@@ -301,6 +324,10 @@
           return section(label+' وارد في بلاغ '+id(report.id),facts(report,[['المحتوى وقت البلاغ',item=>item.evidence.body]])
             + actionForm(action+'-content/'+id(report.id),hidden ? 'أعد إظهار '+label : 'أخفِ '+label,hidden ? '' : p.paragraph('سبب الإخفاء','reason',500)));
         }).join('')
+        + (confirmable.length ? section('إثبات المخالفات',confirmable.map(report=>actionForm(
+          'confirm-violation/'+id(report.id),'إثبات مخالفة البلاغ '+id(report.id),
+          select('درجة المخالفة','severity',[['','اختر الدرجة'],...violationSeverities])+note('سبب إثبات المخالفة')
+        )).join('')) : '')
         + (choices.length ? section('قرار البلاغ',actionForm('report-decision','سجّل قرار المراجعة',
           select('القرار','action',[['','اختر الإجراء'],...choices]) + note('السبب')
           + (properties.size ? select('الإعلان المعني','property_id',[['','اختر الإعلان'],...properties]) : '')
@@ -341,6 +368,7 @@
         ['الظهور للزوار',row=>typeof row.visible === 'boolean' ? row.visible ? 'ظاهر' : 'مخفي' : '—'],
         ['البلاغ',()=>text(report.details)],['المحتوى وقت البلاغ',()=>text(snapshot?.body)]])
         + table(list(data,'messages','evidence'),[['المحتوى',row=>text(row.body,row.description)],['الوقت','created_at','date']]));
+      if (conversation) return {reload:true};
     },
     async submit(ctx,op,input) {
       const contentOp=/^(hide|unhide)-content\/([1-9]\d{0,11})$/.exec(op);
@@ -366,6 +394,17 @@
           contentReceipts.set(ctx.root,receipts);
         }
         return {reload:true,message:status === 'hidden' ? 'أُخفي المحتوى عن الزوار.' : 'أُعيد إظهار المحتوى.'};
+      }
+      const violation=/^confirm-violation\/([1-9]\d{0,11})$/.exec(op);
+      if (violation) {
+        const data=reportData.get(ctx.root);
+        if (data?.permissions?.decide !== true || !list(data,'reports').some(row=>id(row.id)===violation[1] && row.can_confirm_violation===true)) {
+          throw valueError('راجع الملف لتأكيد صلاحية إثبات هذه المخالفة.');
+        }
+        const body={action:'confirm_violation',case_id:Number(violation[1]),
+          severity:a.member(input,'severity',violationSeverities.map(([key])=>key)),
+          reason:a.required(input,'reason','اكتب سبب إثبات المخالفة.')};
+        return saveReportDecision(ctx,input,body,'سُجّل إثبات المخالفة.');
       }
       if(op!=='report-decision')return;
       const {properties,photos,videos,liftable,choices}=reportOptions(reportData.get(ctx.root));
@@ -393,13 +432,17 @@
         if (!liftable.has(moderation)) throw valueError('اختر إجراءً نافذًا من سجل البلاغ.');
         body.moderation_id=Number(moderation);
       }
-      a.assertConfirm(input);
-      const receipt=await ctx.api(tasks+'/'+ctx.id+'/report-decision',{method:'POST',body:{...body,client_key:clientKey(ctx,JSON.stringify(body))}});
-      if (receipt?.saved !== true) throw valueError('تعذّر تأكيد قرار البلاغ. حدّث الملف قبل إعادة المحاولة.');
-      keys.delete(ctx.root);
-      return {reload:true,message:'سُجّل قرار البلاغ.'};
+      return saveReportDecision(ctx,input,body,'سُجّل قرار البلاغ.');
     },
   });
+
+  async function saveReportDecision(ctx,input,body,message) {
+    a.assertConfirm(input);
+    const receipt=await ctx.api(tasks+'/'+ctx.id+'/report-decision',{method:'POST',body:{...body,client_key:clientKey(ctx,JSON.stringify(body))}});
+    if (receipt?.saved !== true) throw valueError('تعذّر تأكيد قرار البلاغ. حدّث الملف قبل إعادة المحاولة.');
+    keys.delete(ctx.root);
+    return {reload:true,message};
+  }
 
   collection('admin-team',{title:'حسابات فريق الدعم',group:'admin-support',parent:'admin-support',requires:supportAccess,path:root+'/staff',
     slots:['staff','users','items'],columns:[['الموظف',caption],['الفريق','team_name'],['الدور','role'],['الحالة','status','status']]});

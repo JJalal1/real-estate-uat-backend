@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
 import '../data/auth_controller.dart';
+import '../data/auth_repository.dart';
 import '../data/auth_return_intent.dart';
 
 class PhoneVerificationScreen extends ConsumerStatefulWidget {
@@ -97,16 +98,16 @@ class _PhoneVerificationScreenState
     setState(() => _busy = true);
     try {
       final auth = ref.read(authControllerProvider.notifier);
-      if (pending.isEmail) { await auth.startEmail(email: pending.email!, name: pending.name); }
-      else { await auth.startWhatsApp(phone: pending.phone, name: pending.name); }
+      if (pending.isEmail) {
+        await auth.startEmail(email: pending.email!, name: pending.name, registrationTerms: pending.registrationTerms);
+      } else {
+        await auth.startWhatsApp(phone: pending.phone, name: pending.name, registrationTerms: pending.registrationTerms);
+      }
       if (mounted) {
         setState(() {});
       }
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
-      }
+      _showVerificationError(error);
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -124,10 +125,7 @@ class _PhoneVerificationScreenState
         setState(() => _legacyDebugCode = code);
       }
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
-      }
+      _showVerificationError(error);
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -167,15 +165,26 @@ class _PhoneVerificationScreenState
         context.go(takeAuthReturnLocation(ref));
       }
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
-      }
+      _showVerificationError(error);
     } finally {
       if (mounted) {
         setState(() => _busy = false);
       }
     }
+  }
+
+  void _showVerificationError(Object error) {
+    if (!mounted) return;
+    if (needsCurrentRegistrationTerms(error)) {
+      ref.read(whatsAppAuthPendingProvider.notifier).state = null;
+      ref.invalidate(registrationTermsProvider);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('راجع شروط الاستخدام الحالية ثم أعد تأكيد موافقتك.'),
+      ));
+      context.go('/auth?register=1');
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
   }
 }
 

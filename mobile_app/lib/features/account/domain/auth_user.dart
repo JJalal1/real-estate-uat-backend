@@ -1,3 +1,5 @@
+import 'registration_terms.dart';
+
 class VerificationProfileSummary {
   const VerificationProfileSummary({
     required this.type,
@@ -88,6 +90,7 @@ class AuthUser {
     this.listingManagementEligible,
     this.publicationHoldCaseId,
     this.temporaryAccountSuspensionId,
+    this.automaticAccountSuspension = false,
     this.paymentOnlyReceivableId,
     this.paymentOnlyReason,
   });
@@ -114,6 +117,7 @@ class AuthUser {
   final bool? listingManagementEligible;
   final int? publicationHoldCaseId;
   final int? temporaryAccountSuspensionId;
+  final bool automaticAccountSuspension;
   final int? paymentOnlyReceivableId;
   final String? paymentOnlyReason;
   final bool isPlatformOwner;
@@ -122,6 +126,8 @@ class AuthUser {
 
   bool get isPhoneVerified => phoneVerifiedAt != null;
   bool get isActive => accountStatus == 'active' && isPhoneVerified && temporaryAccountSuspensionId == null;
+  bool get hasAutomaticSuspension => accountStatus == 'active' &&
+      isPhoneVerified && (temporaryAccountSuspensionId ?? 0) > 0 && automaticAccountSuspension;
   bool get needsPhoneVerification =>
       accountStatus == 'pending_verification' || !isPhoneVerified;
   bool get needsProfileCompletion => profileCompletedAt == null &&
@@ -206,6 +212,7 @@ class AuthUser {
         listingManagementEligible: json['can_manage_existing_listings'] as bool?,
         publicationHoldCaseId: int.tryParse(json['publication_hold_case_id']?.toString() ?? ''),
         temporaryAccountSuspensionId: int.tryParse(json['temporary_account_suspension_id']?.toString() ?? ''),
+        automaticAccountSuspension: json['automatic_account_suspension'] == true,
         paymentOnlyReceivableId: int.tryParse(json['payment_only_receivable_id']?.toString() ?? ''),
         paymentOnlyReason: _nullable(json['payment_only_reason']),
         isPlatformOwner: json['is_platform_owner'] == true,
@@ -232,6 +239,7 @@ class WhatsAppAuthPending {
     this.email,
     required this.isNewAccount,
     this.debugCode,
+    this.registrationTerms,
   });
 
   final String phone;
@@ -240,6 +248,7 @@ class WhatsAppAuthPending {
   String get destination => email ?? phone;
   final bool isNewAccount;
   final String? debugCode;
+  final RegistrationTerms? registrationTerms;
 }
 
 String? _nullable(dynamic value) {

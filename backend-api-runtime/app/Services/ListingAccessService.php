@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Property;
 use App\Models\User;
+use App\Services\ContentModeration\CapabilityRestriction;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 
@@ -34,6 +35,7 @@ class ListingAccessService
     /** Called with the account locked in the same transaction as submission. */
     public function authorizePublication(User $user, Property $listing, Request $request): void
     {
+        app(CapabilityRestriction::class)->assertAllowed($user, 'publication');
         abort_if($user->support_publication_hold_case_id !== null, 403, 'النشر موقوف مؤقتًا. راجع الدعم.');
         abort_unless($user->canManageExistingListings(), 403);
         abort_if($listing->first_listed_at === null && $listing->published_at === null && $user->hasPublicationRestriction(),

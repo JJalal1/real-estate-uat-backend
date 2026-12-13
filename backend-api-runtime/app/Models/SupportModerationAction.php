@@ -9,11 +9,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class SupportModerationAction extends Model
 {
     public const LIFT_NOTICE_TITLE = 'رُفع الإجراء';
+    public const AUTOMATIC_KIND = 'automatic_moderation';
 
     protected $fillable = [
         'task_id', 'actor_user_id', 'user_id', 'property_id', 'property_image_id', 'listing_video_id', 'scope', 'reason',
         'expires_at', 'lifted_at', 'lifted_by_user_id',
-        'restriction_kind', 'financial_receivable_id', 'lift_reason',
+        'restriction_kind', 'financial_receivable_id', 'lift_reason', 'listing_comment_id', 'advertiser_rating_id',
     ];
 
     protected $casts = ['expires_at' => 'datetime', 'lifted_at' => 'datetime', 'lifted_automatically' => 'boolean'];

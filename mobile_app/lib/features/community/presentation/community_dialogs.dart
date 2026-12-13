@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_error_message.dart';
+import '../../../core/network/report_receipt.dart';
 import '../../../core/platform/stage5_media_picker.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import '../../account/presentation/actor_scoped_page.dart';
+import '../data/community_repository.dart';
 
 class CommunityRatingDialogResult {
   const CommunityRatingDialogResult({
@@ -106,10 +108,57 @@ Future<CommunityReportDialogResult?> showCommunityReportDialog(
   return result;
 }
 
-void showReportReceipt(BuildContext context, {required bool alreadyReceived}) {
+void showReportReceipt(BuildContext context, WidgetRef ref, ReportReceipt receipt) {
+  final message = receipt.alreadyReceived ? 'وصل بلاغك سابقًا' : 'وصل بلاغك';
+  final reference = receipt.reference;
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    content: Text(alreadyReceived ? 'وصل بلاغك سابقًا' : 'وصل بلاغك'),
+    content: Text(reference == null ? message : '$message. رقم البلاغ $reference'),
+    action: reference == null ? null : SnackBarAction(
+      label: 'متابعة',
+      onPressed: () {
+        if (context.mounted) showReportTracking(context, ref, reference);
+      },
+    ),
   ));
+}
+
+Future<void> showReportTracking(BuildContext context, WidgetRef ref, String reference) async {
+  final status = ref.read(communityRepositoryProvider).reportStatus(reference);
+  await showActorDialog<void>(context: context, ref: ref, builder: (dialog) => AlertDialog(
+    title: const Text('متابعة البلاغ'),
+    content: FutureBuilder<String?>(future: status, builder: (_, snapshot) {
+      final label = switch (snapshot.data) {
+        'received' => 'تم استلام البلاغ',
+        'in_review' => 'البلاغ قيد المراجعة',
+        'reviewed' => 'اكتملت مراجعة البلاغ',
+        _ => snapshot.connectionState == ConnectionState.waiting
+            ? 'جارٍ الاستعلام…' : 'تعذّر عرض حالة البلاغ',
+      };
+      return SelectableText('$reference\n$label');
+    }),
+    actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إغلاق'))],
+  ));
+}
+
+Future<void> enterReportReference(BuildContext context, WidgetRef ref) async {
+  var input = '';
+  final reference = await showActorDialog<String>(context: context, ref: ref, builder: (dialog) => AlertDialog(
+    title: const Text('متابعة البلاغ'),
+    content: TextField(
+      decoration: const InputDecoration(labelText: 'رقم البلاغ'),
+      maxLength: 40, textDirection: TextDirection.ltr, onChanged: (value) => input = value.trim().toUpperCase(),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+      FilledButton(onPressed: () => Navigator.pop(dialog, input), child: const Text('عرض الحالة')),
+    ],
+  ));
+  if (!context.mounted || reference == null) return;
+  if (!RegExp(r'^SUP-[A-Z0-9-]{1,36}$').hasMatch(reference)) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('أدخل رقم البلاغ كما ظهر في الإيصال.')));
+    return;
+  }
+  await showReportTracking(context, ref, reference);
 }
 
 Future<void> clearReportEvidence(String? path) async {
@@ -383,6 +432,8 @@ class _CommunityReportDialogState extends State<_CommunityReportDialog> {
     'impersonation': 'انتحال الصفة',
     'dangerous_content': 'تهديد أو محتوى خطر',
     'child_safety': 'سلامة القاصرين',
+    'extortion': 'ابتزاز',
+    'threat': 'تهديد مباشر',
     'intellectual_property': 'انتهاك حقوق المحتوى',
     'harassment': 'مضايقة',
     'other': 'سبب آخر',

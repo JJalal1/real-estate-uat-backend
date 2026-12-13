@@ -11,6 +11,7 @@ trait SerializesSessionUser
     {
         $user->loadMissing(['roles','permissionOverrides.permission','accountVerificationProfile.documents']);
         $paymentOnly = $user->paymentOnlyRestriction();
+        $automaticSuspension = $user->automaticAccountSuspension();
         return [
             'id'=>(int)$user->id,
             'name'=>$user->name,
@@ -32,6 +33,8 @@ trait SerializesSessionUser
             'publication_hold_case_id'=>$user->support_publication_hold_case_id,
             'payment_only_receivable_id'=>$paymentOnly?->financial_receivable_id,
             'payment_only_reason'=>$paymentOnly?->reason,
+            'automatic_account_suspension'=>$automaticSuspension !== null,
+            'temporary_account_suspension_id'=>$automaticSuspension?->id,
             'broker_verification_note'=>$user->broker_verification_note,
             'last_login_at'=>$user->last_login_at?->toIso8601String(),
             'created_at'=>$user->created_at?->toIso8601String(),

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../../core/widgets/app_components.dart';
+import '../../../core/widgets/public_policy_links.dart';
 import '../../financial/presentation/financial_account_screen.dart';
 import '../../messages/data/unread_inbox_repository.dart';
 import '../../messages/presentation/notification_preferences_screen.dart';
@@ -95,7 +96,9 @@ class AccountScreen extends ConsumerWidget {
                       icon: Icons.shield_outlined,
                     ),
                     TextButton(
-                      onPressed: () => context.push('/notifications'),
+                      onPressed: () => context.push(user.hasAutomaticSuspension
+                          ? '/support/moderation/${user.temporaryAccountSuspensionId}'
+                          : '/notifications'),
                       child: const Text('عرض إشعار الإيقاف'),
                     ),
                     const SizedBox(height: AppSpacing.s12),
@@ -159,7 +162,9 @@ class AccountScreen extends ConsumerWidget {
                       _AccountRow(
                         'مدفوعاتي',
                         Icons.payments_outlined,
-                        () => Navigator.of(context).push<void>(
+                        () => user.hasAutomaticSuspension
+                            ? context.push('/finance/platform-dues')
+                            : Navigator.of(context).push<void>(
                           MaterialPageRoute<void>(
                             builder: (_) => FinancialAccountScreen(
                               showAccountSummary: false,
@@ -243,6 +248,11 @@ class AccountScreen extends ConsumerWidget {
                     },
                   ),
                 ],
+                const SizedBox(height: AppSpacing.s12),
+                _AccountGroup(rows: [
+                  _AccountRow('السياسات والمعلومات القانونية', Icons.policy_outlined,
+                    () => PublicPolicyLinks.open(context, '/legal')),
+                ]),
                 ])),
             ]));
           },

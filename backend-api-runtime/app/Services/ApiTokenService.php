@@ -18,7 +18,10 @@ class ApiTokenService
         return DB::transaction(function () use ($user,$request,$name,$restoreFingerprint): array {
         $user=User::query()->whereKey($user->id)->lockForUpdate()->first();
         abort_if(!$user || in_array($user->account_status,[User::STATUS_SUSPENDED,User::STATUS_BANNED,User::STATUS_DELETED],true),403,'هذا الحساب غير متاح.');
-        if ($user->supportAccountRestriction() && !$user->paymentOnlyRestriction()) $this->requireUnrestrictedAccount($user);
+        $restriction = $user->supportAccountRestriction();
+        if ($restriction && !$user->paymentOnlyRestriction() && !$user->automaticAccountSuspension($restriction)) {
+            $this->requireUnrestrictedAccount($user);
+        }
         if ($name === AndroidRestoreEligibility::TOKEN_NAME) {
             abort_if($restoreFingerprint === null, 403);
         }
@@ -94,7 +97,8 @@ class ApiTokenService
 
         if ($restriction = $user->supportAccountRestriction()) {
             if (!$required) return null;
-            if (!TemporaryAccountSuspension::allow($request, $user, $restriction)
+            $suspension = $user->automaticAccountSuspension($restriction) ?? $restriction;
+            if (!TemporaryAccountSuspension::allow($request, $user, $suspension)
                 && !app(PaymentOnlyAccountAccess::class)->allows($request, $user)) {
                 $this->requireUnrestrictedAccount($user);
             }
@@ -132,6 +136,7 @@ class ApiTokenService
         throw new HttpResponseException(response()->json([
             'code' => 'ACCOUNT_MODERATED', 'message' => $title.".\n".$restriction->reason,
             'reason' => $restriction->reason, 'expires_at' => $until?->toIso8601String(),
+            'scope' => $restriction->scope, 'notice_id' => $restriction->id,
         ], 403));
     }
 

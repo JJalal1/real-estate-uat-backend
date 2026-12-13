@@ -5,11 +5,13 @@ namespace Tests\Feature;
 use App\Models\ContentModerationCatalog;
 use App\Models\ContentModerationEvent;
 use App\Models\ContentModerationRule;
+use App\Models\ModerationViolation;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\ContentModeration\ContentModerationService;
 use App\Services\ContentModeration\ContentModerationTargetService;
+use App\Services\ContentModeration\EnforcementPolicy;
 use App\Services\ContentModeration\ModerationCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -43,6 +45,26 @@ class ContentModerationAdminTest extends TestCase
         $this->assertFalse(config('web_session.enabled'));
     }
 
+    public function test_package_i_catalog_installation_is_repeatable_and_public_only(): void
+    {
+        $catalog = app(ModerationCatalog::class);
+        $snapshot = $catalog->snapshot();
+        $publicRules = $catalog->rulesFor($snapshot, 'comment');
+        $privateRules = $catalog->rulesFor($snapshot, 'private_message');
+        $keys = array_column(require resource_path('content_moderation/package_i_public.php'), 'key');
+        $this->assertSame($keys, array_values(array_intersect(array_column($publicRules, 'id'), $keys)));
+        $this->assertSame([], array_intersect(array_column($privateRules, 'id'), $keys));
+
+        $customized = ContentModerationRule::query()->where('key', $keys[0])->firstOrFail();
+        $customized->forceFill(['enabled' => false])->save();
+        $migration = require database_path('migrations/2026_12_13_010010_extend_public_content_moderation_catalog.php');
+        $migration->up();
+
+        $this->assertFalse($customized->fresh()->enabled);
+        $this->assertSame($snapshot['revision'], ContentModerationCatalog::query()->findOrFail(1)->revision);
+        $this->assertSame(count($keys), ContentModerationRule::query()->whereIn('key', $keys)->count());
+    }
+
     public function test_existing_permissions_control_read_review_and_global_configuration_without_new_roles(): void
     {
         [, $normal] = $this->actor('normal');
@@ -56,8 +78,8 @@ class ContentModerationAdminTest extends TestCase
             ->assertJsonPath('data.category_catalog_editable', false)->assertJsonCount(7, 'data.categories')
             ->assertJsonCount(6, 'data.surfaces')->assertJsonCount(42, 'data.policies');
         $this->postJson(self::API.'/rules', $this->rulePayload())->assertForbidden();
-        $this->patchJson(self::API.'/surfaces/comment', ['expected_revision' => 1, 'enabled' => true])->assertForbidden();
-        $this->assertSame(1, ContentModerationCatalog::query()->find(1)->revision);
+        $this->patchJson(self::API.'/surfaces/comment', ['expected_revision' => 2, 'enabled' => true])->assertForbidden();
+        $this->assertSame(2, ContentModerationCatalog::query()->find(1)->revision);
     }
 
     public function test_suspended_accounts_cannot_use_admin_permissions(): void
@@ -68,23 +90,160 @@ class ContentModerationAdminTest extends TestCase
         $this->postJson(self::API.'/rules', $this->rulePayload())->assertForbidden();
     }
 
+    public function test_penalty_simulation_ignores_unproven_reversed_expired_and_replayed_cases(): void
+    {
+        $path = self::API.'/penalty-simulation';
+        [, $reviewer] = $this->actor('simulation-reviewer', ['content.moderate']);
+        [, $manager] = $this->actor('simulation-manager', ['content.moderate', 'settings.manage']);
+        $this->getJson($path)->assertUnauthorized();
+        $this->withHeaders($reviewer)->getJson($path)->assertForbidden();
+        $this->withHeaders($manager)->getJson($path)->assertOk()->assertJsonPath('data.enforcement_enabled', false);
+
+        $cases = [
+            ['reference' => 1, 'severity' => 'serious', 'state' => 'unproven', 'age_days' => 0],
+            ['reference' => 2, 'severity' => 'moderate', 'state' => 'confirmed', 'age_days' => 59],
+            ['reference' => 2, 'severity' => 'moderate', 'state' => 'confirmed', 'age_days' => 59],
+            ['reference' => 3, 'severity' => 'minor', 'state' => 'confirmed', 'age_days' => 30],
+            ['reference' => 4, 'severity' => 'serious', 'state' => 'confirmed', 'age_days' => 0],
+            ['reference' => 4, 'severity' => 'serious', 'state' => 'reversed', 'age_days' => 0],
+        ];
+        $this->postJson($path, ['cases' => $cases])->assertOk()
+            ->assertJsonPath('data.mode', 'simulation')->assertJsonPath('data.enforcement_enabled', false)
+            ->assertJsonPath('data.total_points', 3)->assertJsonPath('data.result', 'notice')
+            ->assertJsonPath('data.entries.0.result', 'unproven')->assertJsonPath('data.entries.2.result', 'duplicate')
+            ->assertJsonPath('data.entries.3.result', 'expired')->assertJsonPath('data.entries.4.result', 'reversed');
+        $this->postJson($path, ['cases' => $cases, 'user_id' => 123])->assertUnprocessable();
+        $this->postJson($path, ['cases' => $cases, 'thresholds' => ['notice' => 3, 'capability_review' => 2, 'senior_review' => 9]])
+            ->assertUnprocessable()->assertJsonValidationErrors('thresholds.capability_review');
+        $this->postJson($path, ['cases' => $cases, 'thresholds' => ['notice' => 1, 'capability_review' => 3, 'senior_review' => 9],
+            'capability_duration_days' => 2])->assertOk()->assertJsonPath('data.result', 'capability_review')->assertJsonPath('data.duration_days', 2);
+        $this->assertDatabaseCount('support_moderation_actions', 0);
+        $this->assertDatabaseCount('content_moderation_events', 0);
+    }
+
+    public function test_enforcement_policy_changes_are_versioned_audited_and_stopped_without_enabling_deployment(): void
+    {
+        $path = self::API.'/enforcement';
+        config(['content_moderation.enforcement_enabled' => false]);
+        [, $reviewer] = $this->actor('enforcement-review', ['content.moderate']);
+        [, $settings] = $this->actor('enforcement-settings', ['settings.manage']);
+        [$manager, $admin] = $this->actor('enforcement-admin', ['content.moderate', 'settings.manage']);
+        $this->getJson($path)->assertUnauthorized();
+        $this->withHeaders($reviewer)->getJson($path)->assertForbidden();
+        $this->patchJson($path.'/emergency', ['expected_revision' => 1, 'stopped' => true, 'reason' => 'Unauthorized emergency'])->assertForbidden();
+        $this->withHeaders($settings)->getJson($path.'/violations')->assertForbidden();
+
+        $this->withHeaders($admin)->getJson($path)->assertOk()->assertJsonPath('data.policy.revision', 1)
+            ->assertJsonPath('data.policy.rules', null)->assertJsonPath('data.armed', false);
+        $rules = ['severities' => EnforcementPolicy::REFERENCE_SEVERITIES, 'actions' => EnforcementPolicy::REFERENCE_ACTIONS];
+        $rules['actions']['warning']['enabled'] = true;
+        $request = ['expected_revision' => 1, 'rules' => $rules, 'enabled' => true, 'reason' => 'Approved synthetic configuration'];
+        $this->patchJson($path, $request)->assertOk()->assertJsonPath('data.policy.revision', 2)
+            ->assertJsonPath('data.policy.enabled', true)->assertJsonPath('data.armed', false);
+        $this->patchJson($path, $request)->assertConflict()->assertJsonPath('meta.current_revision', 2);
+
+        config(['content_moderation.enforcement_enabled' => true]);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.armed', true);
+        $this->patchJson($path.'/emergency', ['expected_revision' => 2, 'stopped' => true, 'reason' => 'Pause synthetic enforcement'])
+            ->assertOk()->assertJsonPath('data.policy.revision', 3)->assertJsonPath('data.policy.rules_revision', 2)->assertJsonPath('data.armed', false);
+        $this->getJson($path)->assertOk()->assertJsonCount(3, 'data.history.items')
+            ->assertJsonPath('data.history.items.0.actor_user_id', $manager->id)
+            ->assertJsonPath('data.history.items.1.emergency_stopped', false)
+            ->assertJsonPath('data.history.items.1.rules.actions.warning.enabled', true);
+        $this->patchJson($path.'/emergency', ['expected_revision' => 3, 'stopped' => false, 'reason' => 'Resume synthetic enforcement'])
+            ->assertOk()->assertJsonPath('data.armed', true);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'content_moderation.enforcement.settings_updated', 'subject_id' => 2]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'content_moderation.enforcement.emergency_stopped', 'subject_id' => 3]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'content_moderation.enforcement.emergency_resumed', 'subject_id' => 4]);
+
+        foreach (['update', 'delete'] as $operation) {
+            try {
+                DB::transaction(function () use ($operation): void {
+                    $query = DB::table('moderation_enforcement_policies')->where('revision', 2);
+                    $operation === 'update' ? $query->update(['enabled' => false]) : $query->delete();
+                });
+                $this->fail('Policy revisions must be immutable.');
+            } catch (\Illuminate\Database\QueryException $exception) {
+                $this->assertStringContainsString('moderation enforcement policy history is immutable', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_enforcement_policy_rejects_permanent_actions_and_unbounded_temporary_durations(): void
+    {
+        $path = self::API.'/enforcement';
+        [, $admin] = $this->actor('enforcement-validation', ['content.moderate', 'settings.manage']);
+        $rules = ['severities' => EnforcementPolicy::REFERENCE_SEVERITIES, 'actions' => EnforcementPolicy::REFERENCE_ACTIONS];
+        $input = ['expected_revision' => 1, 'rules' => $rules, 'enabled' => false, 'reason' => 'Adjust synthetic thresholds'];
+        $input['rules']['actions']['permanent_ban'] = $rules['actions']['suspend_account'];
+        $this->withHeaders($admin)->patchJson($path, $input)->assertUnprocessable()->assertJsonValidationErrors('rules.actions');
+        $input['rules'] = $rules;
+        $input['rules']['actions']['suspend_account']['duration_hours'] = 0;
+        $this->patchJson($path, $input)->assertUnprocessable()->assertJsonValidationErrors('rules.actions.suspend_account.duration_hours');
+        $input['rules'] = $rules;
+        $input['rules']['actions']['suspend_account']['duration_hours'] = 8761;
+        $this->patchJson($path, $input)->assertUnprocessable()->assertJsonValidationErrors('rules.actions.suspend_account.duration_hours');
+        $this->assertDatabaseCount('moderation_enforcement_policies', 1);
+    }
+
+    public function test_enforcement_records_show_decisions_without_private_evidence_or_retry_identifiers(): void
+    {
+        $path = self::API.'/enforcement';
+        [$manager, $admin] = $this->actor('enforcement-records', ['content.moderate', 'settings.manage']);
+        [$account] = $this->actor('enforcement-subject');
+        $violation = DB::table('moderation_violations')->insertGetId([
+            'user_id' => $account->id, 'confirmed_by_user_id' => $manager->id, 'content_type' => 'private_message',
+            'source_type' => 'support_report', 'source_id' => 7, 'content_id' => '6', 'fingerprint' => str_repeat('a', 64),
+            'content_fingerprint' => str_repeat('b', 64), 'severity' => 'serious', 'confirmed_at' => now(),
+            'points' => 3, 'expires_at' => now()->addDay(),
+        ]);
+        $action = \App\Models\SupportModerationAction::query()->create([
+            'actor_user_id' => $manager->id, 'user_id' => $account->id, 'scope' => 'account',
+            'reason' => 'Unexposed private evidence.', 'expires_at' => now()->addHour(),
+        ]);
+        $sanction = DB::table('moderation_enforcement_sanctions')->insertGetId([
+            'user_id' => $account->id, 'violation_id' => $violation, 'support_moderation_action_id' => $action->id,
+            'policy_revision' => 1, 'action' => 'suspend_account', 'threshold' => 3, 'basis_violation_ids' => json_encode([$violation], JSON_THROW_ON_ERROR),
+            'started_at' => now(), 'expires_at' => now()->addHour(), 'basis_expires_at' => now()->addDay(),
+        ]);
+        $appeal = \App\Models\SupportCase::query()->create([
+            'requester_user_id' => $account->id, 'reference' => 'SYNTH-APPEAL', 'kind' => 'support_ticket', 'subject' => 'Synthetic appeal',
+            'description' => 'Unexposed private evidence.', 'reason_code' => 'moderation_appeal', 'target_type' => 'moderation_appeal',
+            'target_id' => $action->id, 'status' => 'resolved', 'sla_due_at' => now()->addDay(),
+        ]);
+        $appeal->events()->create([
+            'event' => 'moderation_appeal_decided', 'actor_user_id' => $manager->id,
+            'metadata' => ['decision' => 'uphold', 'client_key' => 'unexposed-retry', 'reason' => 'Unexposed private evidence.'], 'created_at' => now(),
+        ]);
+
+        $this->withHeaders($admin)->getJson($path.'/violations?user_id='.$account->id)->assertOk()
+            ->assertJsonPath('data.items.0.id', $violation)->assertJsonPath('data.items.0.points', 3)
+            ->assertJsonPath('data.behavior.confirmed_by_type.private_message', 1)->assertJsonPath('data.behavior.repeated_confirmed', false)
+            ->assertJsonMissingPath('data.items.0.fingerprint')->assertJsonMissingPath('data.items.0.content_fingerprint')
+            ->assertJsonMissingPath('data.items.0.source_id')->assertJsonMissingPath('data.items.0.content_id');
+        $this->getJson($path.'/sanctions')->assertOk()->assertJsonPath('data.items.0.id', $sanction)
+            ->assertJsonPath('data.items.0.state', 'active')->assertDontSee('Unexposed private evidence.');
+        $this->getJson($path.'/appeals')->assertOk()->assertJsonPath('data.items.0.reference', 'SYNTH-APPEAL')
+            ->assertJsonPath('data.items.0.outcome', 'uphold')->assertDontSee('Unexposed private evidence.')->assertDontSee('unexposed-retry');
+    }
+
     public function test_rule_crud_uses_global_revision_and_archive_preserves_history_without_pattern_in_audit(): void
     {
         [, $headers] = $this->actor('owner-crud', owner: true);
         $created = $this->withHeaders($headers)->postJson(self::API.'/rules', $this->rulePayload())
-            ->assertCreated()->assertJsonPath('data.revision', 2)->assertJsonPath('data.rule.pattern', 'synthetic-dictionary-marker');
+            ->assertCreated()->assertJsonPath('data.revision', 3)->assertJsonPath('data.rule.pattern', 'synthetic-dictionary-marker');
         $id = $created->json('data.rule.id');
-        $this->getJson(self::API.'/rules/'.$id)->assertOk()->assertJsonPath('data.revision', 2)->assertJsonPath('data.rule.id', $id);
-        $this->patchJson(self::API.'/rules/'.$id, ['expected_revision' => 1, 'pattern' => 'lost update'])
-            ->assertConflict()->assertJsonPath('code', 'moderation_revision_conflict')->assertJsonPath('meta.current_revision', 2);
+        $this->getJson(self::API.'/rules/'.$id)->assertOk()->assertJsonPath('data.revision', 3)->assertJsonPath('data.rule.id', $id);
+        $this->patchJson(self::API.'/rules/'.$id, ['expected_revision' => 2, 'pattern' => 'lost update'])
+            ->assertConflict()->assertJsonPath('code', 'moderation_revision_conflict')->assertJsonPath('meta.current_revision', 3);
         $this->assertDatabaseHas('content_moderation_rules', ['id' => $id, 'pattern' => 'synthetic-dictionary-marker']);
-        $this->patchJson(self::API.'/rules/'.$id, ['expected_revision' => 2, 'pattern' => 'replacement-marker'])
-            ->assertOk()->assertJsonPath('data.revision', 3);
-        $this->deleteJson(self::API.'/rules/'.$id, ['expected_revision' => 3])->assertOk()->assertJsonPath('data.revision', 4)
+        $this->patchJson(self::API.'/rules/'.$id, ['expected_revision' => 3, 'pattern' => 'replacement-marker'])
+            ->assertOk()->assertJsonPath('data.revision', 4);
+        $this->deleteJson(self::API.'/rules/'.$id, ['expected_revision' => 4])->assertOk()->assertJsonPath('data.revision', 5)
             ->assertJsonPath('data.rule.enabled', false);
         $this->assertNotNull(ContentModerationRule::query()->find($id)->archived_at);
         $this->getJson(self::API.'/rules?archived=1')->assertOk()->assertJsonPath('data.0.id', $id);
-        $this->patchJson(self::API.'/rules/'.$id, ['expected_revision' => 4, 'enabled' => true])->assertConflict();
+        $this->patchJson(self::API.'/rules/'.$id, ['expected_revision' => 5, 'enabled' => true])->assertConflict();
         $audit = DB::table('audit_logs')->where('action', 'like', 'content_moderation.%')->pluck('metadata')->implode(' ');
         $this->assertStringNotContainsString('marker', $audit);
         $this->assertDatabaseHas('audit_logs', ['action' => 'content_moderation.rule.archived']);
@@ -99,8 +258,8 @@ class ContentModerationAdminTest extends TestCase
                 ->assertUnprocessable()->assertJsonValidationErrors('pattern');
         }
         $this->assertDatabaseCount('content_moderation_rules', $count);
-        $this->assertSame(1, ContentModerationCatalog::query()->find(1)->revision);
-        $this->patchJson(self::API.'/policies', ['expected_revision' => 1, 'policies' => [
+        $this->assertSame(2, ContentModerationCatalog::query()->find(1)->revision);
+        $this->patchJson(self::API.'/policies', ['expected_revision' => 2, 'policies' => [
             ['category' => 'insults', 'surface' => 'comment', 'action' => 'block'],
             ['category' => 'insults', 'surface' => 'comment', 'action' => 'allow'],
         ]])->assertUnprocessable()->assertJsonValidationErrors('policies');
@@ -111,13 +270,13 @@ class ContentModerationAdminTest extends TestCase
         [, $headers] = $this->actor('owner-cache', owner: true);
         config(['content_moderation.enabled' => true]); $service = app(ContentModerationService::class);
         $this->assertSame('surface_disabled', $service->inspect('comment', ['body' => 'يا غبي'])->decision->reason);
-        $this->withHeaders($headers)->patchJson(self::API.'/surfaces/comment', ['expected_revision' => 1, 'enabled' => true])->assertOk();
+        $this->withHeaders($headers)->patchJson(self::API.'/surfaces/comment', ['expected_revision' => 2, 'enabled' => true])->assertOk();
         $this->assertSame('hide', $service->inspect('comment', ['body' => 'يا غبي'])->decision->action);
-        $this->patchJson(self::API.'/policies', ['expected_revision' => 2, 'policies' => [['category' => 'insults', 'surface' => 'comment', 'action' => 'block']]])
-            ->assertOk()->assertJsonPath('data.revision', 3);
+        $this->patchJson(self::API.'/policies', ['expected_revision' => 3, 'policies' => [['category' => 'insults', 'surface' => 'comment', 'action' => 'block']]])
+            ->assertOk()->assertJsonPath('data.revision', 4);
         $this->assertSame('block', $service->inspect('comment', ['body' => 'يا غبي'])->decision->action);
-        $this->postJson(self::API.'/rules', array_replace($this->rulePayload(), ['expected_revision' => 3, 'kind' => 'exception', 'pattern' => 'يا غبي اختبار مسموح', 'language' => 'ar', 'surfaces' => ['comment']]))
-            ->assertCreated()->assertJsonPath('data.revision', 4);
+        $this->postJson(self::API.'/rules', array_replace($this->rulePayload(), ['expected_revision' => 4, 'kind' => 'exception', 'pattern' => 'يا غبي اختبار مسموح', 'language' => 'ar', 'surfaces' => ['comment']]))
+            ->assertCreated()->assertJsonPath('data.revision', 5);
         $this->assertSame('allow', $service->inspect('comment', ['body' => 'يا غبي اختبار مسموح'])->decision->action);
         $this->assertSame('block', $service->inspect('comment', ['body' => 'يا غبي اختبار مسموح ثم يا غبي'])->decision->action);
     }
@@ -315,6 +474,50 @@ class ContentModerationAdminTest extends TestCase
         $this->assertDatabaseHas('content_moderation_review_decisions', ['event_id' => $event->id, 'reason' => 'policy_violation']);
     }
 
+    public function test_ledger_counts_only_confirmed_evidence_once_across_submission_and_review_retries(): void
+    {
+        [$sender] = $this->actor('confirmed-author');
+        [$reviewer, $staff] = $this->actor('confirmed-reviewer', ['content.moderate']);
+        config(['ugc_policy.enabled' => true, 'ugc_policy.version' => 'synthetic-review-policy']);
+        $review = fn (ContentModerationEvent $event, string $reason, string $severity = 'minor') => $this->postJson(
+            self::API."/events/{$event->id}/decision",
+            ['expected_revision' => 1, 'decision' => 'reject', 'reason' => $reason, 'severity' => $severity],
+            $staff,
+        );
+
+        $review($this->pending($sender), 'insufficient_context')->assertOk();
+        $review($this->pending($sender), 'policy_violation')->assertOk();
+        $service = app(ContentModerationService::class);
+        $redacted = $service->record($sender, $service->inspect('comment', ['body' => 'national id: 12345678']));
+        $this->getJson(self::API."/events/{$redacted->id}", $staff)->assertOk()->assertJsonPath('data.preview_redacted', true);
+        $review($redacted, 'policy_violation')->assertOk();
+        $this->assertDatabaseCount('moderation_violations', 0);
+        $event = $this->pending($sender);
+        $this->getJson(self::API."/events/{$event->id}", $staff)->assertOk()->assertJsonPath('data.preview_redacted', false);
+        $review($event, 'policy_violation', 'serious')->assertOk();
+        $review($event, 'policy_violation')->assertConflict();
+        $duplicate = $this->pending($sender);
+        $this->getJson(self::API."/events/{$duplicate->id}", $staff)->assertOk();
+        $review($duplicate, 'policy_violation')->assertOk();
+
+        $record = ModerationViolation::query()->sole();
+        $this->assertEquals($sender->id, $record->user_id);
+        $this->assertEquals($reviewer->id, $record->confirmed_by_user_id);
+        $this->assertEquals($event->id, $record->source_event_id);
+        $this->assertSame('serious', $record->severity);
+        $this->assertSame('synthetic-review-policy', $record->policy_version);
+        $this->assertFalse($record->published_evidence);
+        $this->assertSame(0, $record->points);
+        $this->assertNull($record->expires_at);
+        $this->assertStringNotContainsString('public-unique-marker', $record->toJson());
+        try {
+            DB::transaction(fn () => DB::table('moderation_violations')->where('id', $record->id)->update(['points' => 99]));
+            $this->fail('The adjudicated score must not change after recording.');
+        } catch (\Illuminate\Database\QueryException $exception) {
+            $this->assertStringContainsString('moderation violation facts are immutable', $exception->getMessage());
+        }
+    }
+
     public function test_removing_reviewer_does_not_erase_or_rewrite_immutable_decision_history(): void
     {
         [$sender] = $this->actor('reviewer-removal-author');
@@ -373,12 +576,12 @@ class ContentModerationAdminTest extends TestCase
         $this->withHeaders($headers)->postJson('/api/admin/content-moderation/rules', $payload)
             ->assertUnprocessable()->assertJsonValidationErrors('surfaces');
         $this->postJson('/api/admin/content-moderation/rules', $payload + ['surfaces' => []])
-            ->assertCreated()->assertJsonPath('data.revision', 2)->assertJsonPath('data.rule.surfaces', []);
+            ->assertCreated()->assertJsonPath('data.revision', 3)->assertJsonPath('data.rule.surfaces', []);
     }
 
     private function rulePayload(): array
     {
-        return ['expected_revision' => 1, 'kind' => 'literal', 'category' => 'insults', 'pattern' => 'synthetic-dictionary-marker',
+        return ['expected_revision' => 2, 'kind' => 'literal', 'category' => 'insults', 'pattern' => 'synthetic-dictionary-marker',
             'language' => 'en', 'surfaces' => ['comment'], 'enabled' => true, 'evasion' => false];
     }
 

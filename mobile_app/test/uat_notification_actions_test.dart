@@ -28,10 +28,15 @@ class _Authenticated extends AuthController {
 }
 
 class _NotificationsRepository implements MessageRepository {
-  _NotificationsRepository({this.notification, this.activeAccountSuspension = false});
+  _NotificationsRepository({
+    this.notification,
+    this.activeAccountSuspension = false,
+    this.additional = const [],
+  });
 
   final AppNotificationItem? notification;
   final bool activeAccountSuspension;
+  final List<AppNotificationItem> additional;
   Object? failure;
   Completer<void>? pending;
   int singleReads = 0;
@@ -45,7 +50,9 @@ class _NotificationsRepository implements MessageRepository {
     if (pendingList != null) return pendingList!.future;
     final custom = notification;
     if (custom != null) {
-      return read && !activeAccountSuspension ? const [] : [read ? custom.withReadReceipt() : custom];
+      return read && !activeAccountSuspension
+          ? additional
+          : [read ? custom.withReadReceipt() : custom, ...additional];
     }
     return [
         AppNotificationItem(
@@ -163,6 +170,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('property-107'), findsOneWidget);
     expect(repository.singleReads, 1);
+  });
+
+  testWidgets('suspended inbox keeps distinct notice titles and appeal destinations',
+      (tester) async {
+    final repository = _NotificationsRepository(
+      activeAccountSuspension: true,
+      notification: AppNotificationItem.fromJson({
+        'id': 10,
+        'type': 'support_moderation',
+        'title': 'تم إيقاف حسابك مؤقتًا',
+        'entity_type': 'support_moderation',
+        'entity_id': 42,
+        'data': {'active_account_suspension': true, 'scope': 'account'},
+      }),
+      additional: [
+        AppNotificationItem.fromJson({
+          'id': 11,
+          'type': 'support_moderation',
+          'title': 'قُيّدت المراسلة مؤقتًا',
+          'entity_type': 'support_moderation',
+          'entity_id': 43,
+          'data': {'automatic': true, 'scope': 'messaging'},
+        }),
+      ],
+    );
+    await _mount(tester, repository, auth: _Authenticated(suspensionId: 42));
+    expect(find.text('تم إيقاف حسابك مؤقتًا'), findsOneWidget);
+    expect(find.text('قُيّدت المراسلة مؤقتًا'), findsOneWidget);
+    await tester.tap(find.text('قُيّدت المراسلة مؤقتًا'));
+    await tester.pumpAndSettle();
+    expect(find.text('moderation-43'), findsOneWidget);
   });
 
   testWidgets('duplicate rejection displays the exact reason and opens the previous listing', (tester) async {

@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_estate_mobile/core/network/report_receipt.dart';
 import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
@@ -286,7 +287,7 @@ class _FakeCommunityRepository extends CommunityRepository {
   }
 
   @override
-  Future<bool> report({
+  Future<ReportReceipt> report({
     required String targetType,
     required int targetId,
     required String reason,
@@ -296,6 +297,6 @@ class _FakeCommunityRepository extends CommunityRepository {
     int? conversationId,
   }) async {
     reports.add((targetType, targetId, propertyId));
-    return false;
+    return const ReportReceipt();
   }
 }

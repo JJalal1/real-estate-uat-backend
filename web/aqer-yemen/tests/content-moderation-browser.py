@@ -161,6 +161,7 @@ def exercise(browser, origin, api, ids, db, otp, width, checked):
     draft_route = f"platform/listing-edit/{ids['draft']}"
 
     go(author, "register")
+    expect(author.get_by_role("link", name="الخصوصية والسياسات")).to_be_visible()
     author.locator('[name=contact]').fill("+967770000005")
     author.locator('[name=name]').fill("fixturereview اسم اصطناعي")
     with author.expect_response(lambda r: r.url.endswith("/api/auth/whatsapp/start") and r.request.method == "POST") as response:
@@ -180,9 +181,20 @@ def exercise(browser, origin, api, ids, db, otp, width, checked):
     go(reviewer, DASH)
     expect(reviewer.get_by_role("heading", name="تشغيل النظام")).to_be_visible()
     expect(reviewer.get_by_role("button", name="احفظ إعداد الموضع")).to_have_count(0)
+    expect(reviewer.get_by_role("heading", name="محاكاة النقاط")).to_have_count(0)
     go(manager, DASH)
     expect(manager.get_by_role("button", name="احفظ إعداد الموضع").first).to_be_visible()
     checked("real-administration-permissions")
+
+    expect(manager.get_by_role("heading", name="محاكاة النقاط")).to_be_visible()
+    simulation = editor(manager, "simulate-penalties")
+    simulation.locator("[name=state_moderate]").select_option("reversed")
+    payload = submit(manager, "simulate-penalties", "POST", f"{MOD}/penalty-simulation", 200)["data"]
+    assert payload["total_points"] == 5 and payload["result"] == "notice" and not payload["enforcement_enabled"]
+    expect(status(manager)).to_contain_text("تنبيه مقترح")
+    with sqlite3.connect(db) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM support_moderation_actions").fetchone()[0] == 0
+    checked("penalty-simulation-reversals-and-no-account-mutations")
 
     go(author, engagement)
     comment = editor(author, "comment").locator("[name=body]")
@@ -236,11 +248,59 @@ def exercise(browser, origin, api, ids, db, otp, width, checked):
     go(reviewer, f"platform/admin-moderation-event/{data_event}")
     expect(reviewer.locator("#other-view")).to_contain_text("حُجبت البيانات الشخصية")
     expect(reviewer.locator("#other-view")).not_to_contain_text("fixturepersonal")
-    editor(reviewer, "decision/reject").locator("[name=reason]").select_option("policy_violation")
-    editor(reviewer, "decision/reject").locator("[name=confirm]").check()
-    submit(reviewer, "decision/reject", "POST", f"{MOD}/events/{data_event}/decision", 200)
+    rejection = editor(reviewer, "decision/reject")
+    rejection.locator("[name=reason]").select_option("insufficient_context")
+    expect(rejection.locator("[name=severity]")).to_have_count(0)
+    rejection.locator("[name=reason]").select_option("policy_violation")
+    expect(rejection.locator("[name=severity]")).to_have_count(0)
+    rejection.locator("[name=confirm]").check()
+    decision_path = f"{MOD}/events/{data_event}/decision"
+    with reviewer.expect_request(lambda r: r.method == "POST" and r.url.endswith(decision_path)) as decision_request:
+        submit(reviewer, "decision/reject", "POST", decision_path, 200)
+    body = decision_request.value.post_data_json
+    assert set(body) == {"expected_revision", "decision", "reason"} and body["reason"] == "policy_violation"
     expect(reviewer.locator("#other-view")).to_contain_text("مخالفة السياسة")
     checked("human-rejection-and-personal-data-redaction")
+
+    evidence = "fixturereview تعليق اصطناعي ظاهر للمراجع"
+    comment.fill(evidence)
+    verified_event = submit(author, "comment", "POST", property_path, 202)["moderation"]["event_id"]
+    go(reviewer, f"platform/admin-moderation-event/{verified_event}")
+    expect(reviewer.locator("#other-view")).to_contain_text(evidence)
+    verified_decision = editor(reviewer, "decision/reject")
+    verified_decision.locator("[name=reason]").select_option("insufficient_context")
+    expect(verified_decision.locator("[name=severity]")).to_be_hidden()
+    verified_decision.locator("[name=reason]").select_option("policy_violation")
+    verified_decision.locator("[name=severity]").select_option("moderate")
+    verified_decision.locator("[name=confirm]").check()
+    submit(reviewer, "decision/reject", "POST", f"{MOD}/events/{verified_event}/decision", 200)
+
+    assert wire(reviewer, "/admin/content-moderation/enforcement")["status"] == 403
+    go(manager, "admin-moderation-enforcement")
+    enforcement = editor(manager, "save-enforcement")
+    expect(enforcement).to_be_visible()
+    enforcement.locator("[name=enabled]").select_option("1")
+    enforcement.locator("[name=action_warning]").select_option("1")
+    enforcement.locator("[name=points_minor]").fill("٢")
+    enforcement.locator("[name=reason]").fill("إعداد اختباري للإنفاذ المعزول")
+    policy = submit(manager, "save-enforcement", "PATCH", f"{MOD}/enforcement", 200)["data"]
+    assert policy["policy"]["revision"] == 2 and policy["policy"]["enabled"] and not policy["armed"]
+    assert policy["policy"]["rules"]["severities"]["minor"]["points"] == 2
+    stop = editor(manager, "stop")
+    expect(stop.locator("[name=expected_revision]")).to_have_value("2")
+    stop.locator("[name=reason]").fill("أوقف إعداد التجربة")
+    stop.locator("[name=confirm]").check()
+    policy = submit(manager, "stop", "PATCH", f"{MOD}/enforcement/emergency", 200)["data"]
+    assert policy["policy"]["revision"] == 3 and policy["policy"]["rules_revision"] == 2
+    assert policy["policy"]["emergency_stopped"] and not policy["armed"]
+    expect(manager.locator("#other-view")).to_contain_text("الإيقاف الطارئ مفعّل")
+    selector = editor(manager, "enforcement-filter")
+    selector.locator("[name=panel]").select_option("violations")
+    selector.locator("button[type=submit]").click()
+    expect(manager.get_by_role("heading", name="المخالفات", exact=True)).to_be_visible()
+    expect(manager.get_by_role("table")).to_contain_text("مثبتة")
+    expect(manager.locator("#other-view")).not_to_contain_text("fixturepersonal")
+    checked("versioned-enforcement-controls-and-redacted-violation-register")
 
     go(author, f"platform/advertiser/{ids['owner']}")
     rating = editor(author, "rating")

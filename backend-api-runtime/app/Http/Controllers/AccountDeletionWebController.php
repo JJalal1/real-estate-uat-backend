@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Models\VerificationChallenge;
+use App\Services\AccountErasureFinancialOverview;
 use App\Services\AccountErasureService;
 use App\Services\EmailVerificationSender;
 use App\Services\LegalDocuments;
@@ -18,12 +19,19 @@ use Illuminate\View\View;
 
 class AccountDeletionWebController extends Controller
 {
-    public function show(Request $request, LegalDocuments $legal): View
+    public function show(Request $request, LegalDocuments $legal, AccountErasureFinancialOverview $finances): View
     {
+        $validated = $request->validate(['page' => ['sometimes', 'integer', 'min:1', 'max:100000']]);
+        $verified = $this->verifiedAccount($request);
+        $documents = collect($legal->index())->keyBy('key');
+
         return view('account-deletion', [
             'otpStarted' => (bool) $request->session()->get('account_deletion_started', false),
-            'completed' => (bool) $request->session()->pull('account_deletion_completed', false),
-            'supportUrl' => collect($legal->index())->firstWhere('key', 'support')['url'] ?? null,
+            'receipt' => $request->session()->pull('account_deletion_receipt'),
+            'overview' => $verified ? $finances->forOwner($verified, (int) ($validated['page'] ?? 1)) : null,
+            'deletionPolicyUrl' => $documents->get('deletion')['url'] ?? null,
+            'financialPolicyUrl' => $documents->get('financial')['url'] ?? null,
+            'supportUrl' => $documents->get('support')['url'] ?? null,
         ]);
     }
 
@@ -44,6 +52,8 @@ class AccountDeletionWebController extends Controller
             'account_deletion_user_id',
             'account_deletion_destination',
             'account_deletion_started',
+            'account_deletion_verified_until',
+            'account_deletion_receipt',
         ]);
         $request->session()->put('account_deletion_started', true);
 
@@ -70,15 +80,9 @@ class AccountDeletionWebController extends Controller
         return back()->with('status','إذا كان الحساب موجودًا ومؤهلًا، أرسلنا رمز تحقق إلى وسيلة الدخول المسجلة.');
     }
 
-    public function confirm(
-        Request $request,
-        VerificationCodeService $verification,
-        AccountErasureService $erasure,
-    ): RedirectResponse {
-        $v=$request->validate([
-            'code'=>['required','digits:6'],
-            'confirm_phrase'=>['required','in:حذف حسابي نهائيًا'],
-        ]);
+    public function verify(Request $request, VerificationCodeService $verification): RedirectResponse
+    {
+        $v = $request->validate(['code'=>['required','digits:6']]);
 
         $userId=(int)$request->session()->get('account_deletion_user_id',0);
         $destination=(string)$request->session()->get('account_deletion_destination','');
@@ -97,13 +101,40 @@ class AccountDeletionWebController extends Controller
             $destination,
             (string)$v['code'],
         );
-        $erasure->erase($user,$request,verifiedDestination:$destination);
+        $request->session()->regenerate(true);
+        $request->session()->put('account_deletion_verified_until', now()->addMinutes(10)->timestamp);
+
+        return redirect()->route('account-deletion.show');
+    }
+
+    public function confirm(Request $request, AccountErasureService $erasure): RedirectResponse
+    {
+        $user = $this->verifiedAccount($request);
+        if (! $user) {
+            throw ValidationException::withMessages(['code' => ['أعد التحقق من وسيلة الدخول قبل تأكيد الحذف.']]);
+        }
+        $request->validate(['confirm_phrase'=>['required','in:حذف حسابي نهائيًا']]);
+
+        $result = $erasure->erase($user, $request,
+            verifiedDestination: (string) $request->session()->get('account_deletion_destination'));
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();
-        $request->session()->put('account_deletion_completed',true);
+        $request->session()->put('account_deletion_receipt', $result['receipt_reference']);
 
-        return redirect('/account-deletion');
+        return redirect()->route('account-deletion.show');
+    }
+
+    private function verifiedAccount(Request $request): ?User
+    {
+        if ((int) $request->session()->get('account_deletion_verified_until') <= now()->timestamp) return null;
+
+        $user = User::query()->find((int) $request->session()->get('account_deletion_user_id'));
+        $destination = (string) $request->session()->get('account_deletion_destination');
+        if (! $user || $user->account_status === User::STATUS_DELETED || $destination === '') return null;
+
+        return ($user->phone_verified_at && $user->phone === $destination)
+            || ($user->email_verified_at && $user->email === $destination) ? $user : null;
     }
 
     private function resolveUser(string $login): array

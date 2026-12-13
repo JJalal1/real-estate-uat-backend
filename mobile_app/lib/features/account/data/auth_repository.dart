@@ -9,11 +9,22 @@ import '../../../core/local/stage5_device_store.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/network/api_client.dart';
 import '../domain/auth_user.dart';
+import '../domain/registration_terms.dart';
 import 'android_restore_bridge.dart';
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   return AuthRepository(ref.watch(dioProvider), offlineStore: ref.watch(offlineStoreProvider));
 });
+
+final registrationTermsProvider = FutureProvider.autoDispose<RegistrationTerms?>((ref) {
+  final cancel = CancelToken();
+  ref.onDispose(cancel.cancel);
+  return ref.watch(authRepositoryProvider).registrationTerms(cancelToken: cancel);
+});
+
+bool needsCurrentRegistrationTerms(Object error) => error is DioException &&
+    error.response?.data is Map && const {'registration_terms_changed', 'registration_terms_required'}
+      .contains((error.response!.data as Map)['code']);
 
 class AuthRepository {
   AuthRepository(this._dio, {
@@ -193,7 +204,19 @@ class AuthRepository {
     unawaited(flushAndroidRestoreRevocations());
   }
 
-  Future<WhatsAppAuthPending> startWhatsApp({required String phone, String? name}) async {
+  Future<RegistrationTerms?> registrationTerms({CancelToken? cancelToken}) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>('/auth/registration-terms',
+        queryParameters: {'locale': 'ar'}, cancelToken: cancelToken);
+      final data = response.data!['data'];
+      return data == null ? null : RegistrationTerms.fromJson(Map<String, dynamic>.from(data as Map));
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  Future<WhatsAppAuthPending> startWhatsApp({required String phone, String? name, RegistrationTerms? registrationTerms}) async {
     final epoch = _store.beginSessionChange();
     final response = await _dio.post<Map<String, dynamic>>(
       '/auth/whatsapp/start',
@@ -201,6 +224,7 @@ class AuthRepository {
         'intent': name?.trim().isNotEmpty == true ? 'continue' : 'login',
         'phone': phone.trim(),
         if (name?.trim().isNotEmpty == true) 'name': name!.trim(),
+        ...?registrationTerms?.acceptedPayload(),
       },
     );
     _requireSession(epoch);
@@ -213,6 +237,7 @@ class AuthRepository {
       name: name,
       isNewAccount: data['is_new_account'] == true || data['is_new_account'] == 1,
       debugCode: _nullableText(data['debug_code']),
+      registrationTerms: registrationTerms,
     );
   }
 
@@ -222,6 +247,7 @@ class AuthRepository {
     if (pending.isEmail) {
       final response = await _dio.post<Map<String, dynamic>>('/auth/email/login', data: {
         'email': pending.email, 'code': code.trim(), if (pending.name != null) 'name': pending.name!.trim(),
+        ...?pending.registrationTerms?.acceptedPayload(),
       });
       return _acceptLoginResponse(response.data, epoch);
     }
@@ -234,22 +260,24 @@ class AuthRepository {
         if (pending.name != null) 'name': pending.name!.trim(),
         'code': code.trim(),
         'legacy_owner_key': legacyKey,
+        ...?pending.registrationTerms?.acceptedPayload(),
       },
     );
     return _acceptLoginResponse(response.data, epoch);
   }
 
-  Future<WhatsAppAuthPending> startEmail({required String email, String? name}) async {
+  Future<WhatsAppAuthPending> startEmail({required String email, String? name, RegistrationTerms? registrationTerms}) async {
     final epoch = _store.beginSessionChange();
     final response = await _dio.post<Map<String, dynamic>>('/auth/email/start', data: {
       'intent': name?.trim().isNotEmpty == true ? 'continue' : 'login',
       'email': email.trim(), if (name?.trim().isNotEmpty == true) 'name': name!.trim(),
+      ...?registrationTerms?.acceptedPayload(),
     });
     _requireSession(epoch);
     final data = response.data?['data'];
     if (data is! Map<String, dynamic>) throw StateError('Invalid email authentication response.');
     return WhatsAppAuthPending(phone: '', email: data['email']?.toString() ?? email.trim(), name: name,
-      isNewAccount: false, debugCode: _nullableText(data['debug_code']));
+      isNewAccount: false, debugCode: _nullableText(data['debug_code']), registrationTerms: registrationTerms);
   }
 
   Future<void> requestEmailVerification() async {

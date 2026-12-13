@@ -56,6 +56,22 @@ void main(){
       requireListingEligible: true, child: Scaffold(body: Text('Listing editor'))));
     expect(find.text('Listing editor'), findsOneWidget);
   });
+  for (final (automatic, allowed, visible) in [
+    (true, true, true), (true, false, false), (false, true, false),
+  ]) {
+    testWidgets('only designated routes admit automatic suspension, automatic=$automatic allowed=$allowed', (t) async {
+      final auth = _Auth(_user(1, changes: {
+        'temporary_account_suspension_id': 25,
+        'automatic_account_suspension': automatic,
+      }));
+      await _mount(t, auth, Stage6AuthGate(
+        allowAutomaticSuspension: allowed,
+        child: const Scaffold(body: Text('Protected financing')),
+      ));
+      expect(find.text('Protected financing'), visible ? findsOneWidget : findsNothing);
+      expect(find.text('حسابك موقوف مؤقتًا'), visible ? findsNothing : findsOneWidget);
+    });
+  }
   for(final same in [false,true]){
     testWidgets('protected route cannot reuse preloaded private child after logout and login same=$same',(t) async{
       final auth=_Auth(_user(1));

@@ -29,6 +29,15 @@ def verify(root=ROOT):
     assert measurements['mark_components'] == 5 and measurements['word_components'] == 8
     assert measurements['mark_contour_overlap'] > .995 and measurements['word_contour_overlap'] > .995
     assert measurements['adaptive_max_radius_dp'] <= 33
+    brand = root / 'mobile_app/assets/brand'
+    wordmark = brand / 'aqer-wordmark.svg'
+    assert wordmark.read_bytes() == (root / 'web/aqer-yemen/dist/assets/aqer-wordmark.svg').read_bytes()
+    mark = ET.parse(brand / 'aqer-mark.svg').getroot()
+    full = ET.parse(wordmark).getroot()
+    icon = full.find('{*}g')
+    assert icon is not None and icon.attrib['transform'] == 'translate(1736,0)'
+    assert [element.attrib for element in icon.findall('{*}path')] == [element.attrib for element in mark.findall('{*}path')]
+    assert ET.tostring(full.find('{*}defs')) == ET.tostring(mark.find('{*}defs'))
     for density, size in [('mdpi', 48), ('hdpi', 72), ('xhdpi', 96), ('xxhdpi', 144), ('xxxhdpi', 192)]:
         b = (root / f'mobile_app/android/app/src/main/res/mipmap-{density}/ic_launcher.png').read_bytes()
         assert b[:8] == b'\x89PNG\r\n\x1a\n' and struct.unpack('>II', b[16:24]) == (size, size)

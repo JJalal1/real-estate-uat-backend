@@ -48,11 +48,14 @@ class RealEstateApp extends ConsumerWidget {
       routerConfig: router,
       scaffoldMessengerKey: ref.watch(contentModerationMessengerKeyProvider),
       builder: (context, child) {
-        final content = ContentModerationNoticeHost(child: OfflineCoordinator(child: PushLaunchCoordinator(
-          child: ReleaseGate(
-            child: child ?? const SizedBox.shrink(),
+        final content = ContentModerationNoticeHost(
+          openRestriction: (id) => router.push<void>('/support/moderation/$id'),
+          child: OfflineCoordinator(
+            child: PushLaunchCoordinator(
+              child: ReleaseGate(child: child ?? const SizedBox.shrink()),
+            ),
           ),
-        )));
+        );
         return acceptanceWrapper?.call(context, content) ?? content;
       },
     );

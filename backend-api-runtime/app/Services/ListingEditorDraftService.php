@@ -182,6 +182,8 @@ class ListingEditorDraftService
 
     public function cleanRetiredMedia(ListingEditorDraft $draft): void
     {
+        $retention = app(PrivacyRetention::class);
+        if ($retention->held('R04', $draft->user_id) || $retention->held('R06', $draft->user_id)) return;
         foreach ($draft->payload['cleanup_paths'] ?? [] as $path) app(ListingImageService::class)->removeIfUnused($path, true);
         foreach ($draft->payload['cleanup_documents'] ?? [] as $path) {
             if (!\App\Models\ListingDocument::where('path', $path)->exists()) app(CloudAssetStorageService::class)->deletePrivate($path);

@@ -673,6 +673,7 @@ class PropertyController extends Controller
         try{
             $property=DB::transaction(function()use($request,$validated,$user,$cell,$asset,&$storedPublic,&$storedPrivate){
                 $lockedUser=User::query()->lockForUpdate()->findOrFail($user->id);
+                app(\App\Services\ContentModeration\CapabilityRestriction::class)->lockAndAssert($lockedUser, 'publication');
                 if ($request->input('editor_draft_key')) {
                     $lockedDraft=app(\App\Services\ListingEditorDraftService::class)->owned($lockedUser,$request->input('editor_draft_key'),true);
                     // The initial lookup happens before this account lock. Recheck after waiting for a concurrent create.
@@ -1382,6 +1383,7 @@ class PropertyController extends Controller
 
     private function assertAdvertiserCanCreateDraft(User $user): void
     {
+        app(\App\Services\ContentModeration\CapabilityRestriction::class)->assertAllowed($user, 'publication');
         abort_unless($user->canCreateListings(), 403);
     }
 
@@ -1503,8 +1505,8 @@ class PropertyController extends Controller
 
         if (! $catalogOnly) {
             $property->loadMissing('user.accountVerificationProfile.documents');
-            $ratingQuery = AdvertiserRating::query()->confirmedCustomerRatings()
-                ->where('advertiser_user_id', $property->user_id)->where('status', 'visible');
+            $ratingQuery = AdvertiserRating::query()->publiclyVisible()->confirmedCustomerRatings()
+                ->where('advertiser_user_id', $property->user_id);
             $ratingCount = (clone $ratingQuery)->count();
             $data['advertiser'] = array_merge([
                 'id' => (int) $property->user_id,
@@ -1513,7 +1515,7 @@ class PropertyController extends Controller
                 'rating_count' => $ratingCount,
             ], $this->advertiserVerificationData($property));
             $data['community'] = ['comments_count' => ListingComment::query()
-                ->where('property_id', $property->id)->where('status', 'visible')->count()];
+                ->where('property_id', $property->id)->publiclyVisible()->count()];
         }
 
         if ($isOwner === null) {

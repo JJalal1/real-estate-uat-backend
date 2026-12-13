@@ -79,6 +79,8 @@
                     android:scheme="https"
                     android:host="${aqerAppLinkHost}"
                     android:pathPrefix="/l/properties" />
+                <data android:scheme="https" android:host="${aqerAppLinkHost}" android:path="/legal" />
+                <data android:scheme="https" android:host="${aqerAppLinkHost}" android:pathPrefix="/legal/" />
             </intent-filter>
         </activity>
         <provider

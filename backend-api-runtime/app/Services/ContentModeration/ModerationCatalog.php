@@ -22,16 +22,24 @@ final class ModerationCatalog
         // new dictionary together with old policies, even across Cloud Run nodes.
         $snapshot = DB::transaction(function (): array {
             $catalog = ContentModerationCatalog::query()->whereKey(1)->sharedLock()->firstOrFail();
-            return ['revision' => $catalog->revision, 'surfaces' => $catalog->surfaces, 'policies' => $catalog->policies,
-                'rules' => ContentModerationRule::query()->whereNull('archived_at')->where('enabled', true)->orderBy('id')->get()
-                    ->map(fn ($rule) => [
-                        'id' => $rule->key, 'kind' => $rule->kind, 'category' => $rule->category,
-                        'pattern' => $rule->pattern, 'language' => $rule->language,
-                        'surfaces' => $rule->surfaces, 'evasion' => $rule->evasion,
-                    ])->all()];
+            return $this->readCatalog($catalog);
         });
         Cache::put(self::CACHE_KEY, $snapshot, max(1, (int) config('content_moderation.catalog_cache_seconds', 300)));
         return $snapshot;
+    }
+
+    /** The caller holds a lock on the catalog row. This never reads or writes cache. */
+    public function readCatalog(ContentModerationCatalog $catalog): array
+    {
+        return [
+            'revision' => $catalog->revision, 'surfaces' => $catalog->surfaces, 'policies' => $catalog->policies,
+            'rules' => ContentModerationRule::query()->whereNull('archived_at')->where('enabled', true)->orderBy('id')->get()
+                ->map(fn (ContentModerationRule $rule): array => [
+                    'id' => $rule->key, 'kind' => $rule->kind, 'category' => $rule->category,
+                    'pattern' => $rule->pattern, 'language' => $rule->language,
+                    'surfaces' => $rule->surfaces, 'evasion' => $rule->evasion,
+                ])->all(),
+        ];
     }
 
     public function rulesFor(array $snapshot, string $surface): array

@@ -37,6 +37,11 @@ class SupportCaseService
         ?int $sourceThreadId = null,
     ): SupportCase {
         return DB::transaction(function () use ($requester,$kind,$subject,$description,$targetType,$targetId,$reasonCode,$priority,$request,$initiator,$channel,$intakeKey,$contextPropertyId,$reviewTaskId,$sourceThreadId): SupportCase {
+            $reviewHours = match (true) {
+                $targetType === 'moderation_appeal' => 7 * 24,
+                $targetType === 'ai_answer' && $priority === 'high' => 24,
+                default => (int) $this->settings->get('support.sla_hours', 48),
+            };
             $case=SupportCase::query()->create([
                 'reference'=>$this->reference(),
                 'review_task_id'=>$reviewTaskId,
@@ -55,7 +60,7 @@ class SupportCaseService
                 'reason_code'=>$reasonCode,
                 'status'=>'open',
                 'priority'=>$priority,
-                'sla_due_at'=>now()->addHours((int)$this->settings->get('support.sla_hours',48)),
+                'sla_due_at'=>now()->addHours($reviewHours),
                 'last_activity_at'=>now(),
             ]);
             $actor = $initiator ?? $requester;

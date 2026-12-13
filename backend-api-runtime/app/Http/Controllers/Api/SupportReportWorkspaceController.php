@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\ContentModeration\ViolationLedger;
 use App\Models\PropertyImage;
 use App\Models\SupportCase;
 use App\Models\SupportTask;
@@ -81,11 +82,12 @@ class SupportReportWorkspaceController extends Controller
     public function decide(Request $request, SupportTask $task): JsonResponse
     {
         $input = $request->validate([
-            'action' => ['required', Rule::in(['resolve', 'dismiss', 'ban_listing', 'suspend_listing', 'ban_account', 'suspend_account', 'hide_image', 'hide_video', 'lift'])],
+            'action' => ['required', Rule::in(['resolve', 'dismiss', 'ban_listing', 'suspend_listing', 'ban_account', 'suspend_account', 'hide_image', 'hide_video', 'lift', 'confirm_violation'])],
             'reason' => ['required', 'string', 'min:3', 'max:2000'],
             'client_key' => ['required', 'uuid'],
             'property_id' => ['required_if:action,ban_listing,suspend_listing', 'integer', 'min:1'],
-            'case_id' => ['required_if:action,hide_image,hide_video', 'integer', 'min:1'],
+            'case_id' => ['required_if:action,hide_image,hide_video,confirm_violation', 'integer', 'min:1'],
+            'severity' => ['required_if:action,confirm_violation', Rule::in(ViolationLedger::SEVERITIES)],
             'expires_at' => ['required_if:action,suspend_listing,suspend_account', 'date'],
             'moderation_id' => ['required_if:action,lift', 'integer', 'min:1'],
         ]);

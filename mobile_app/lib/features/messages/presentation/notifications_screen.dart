@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/widgets/public_policy_links.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_components.dart';
@@ -386,6 +387,8 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
 
   @override
   Widget build(BuildContext context) {
+    final accountSuspensionId = ref.watch(authControllerProvider).asData?.value
+        ?.temporaryAccountSuspensionId;
     final unread = _serverUnread ?? _items.where((item) => !item.isRead).length;
     final canReadAll = !_actionPending && !_loading && !_loadingMore && unread > 0;
 
@@ -470,7 +473,11 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
                     separatorBuilder: (_, __) => const SizedBox(height: 7),
                     itemBuilder: (context, index) {
                       final item = _items[index];
-                      if (_suspended) {
+                      if (_suspended &&
+                          item.entityType == 'support_moderation' &&
+                          (item.data['active_account_suspension'] == true ||
+                              (accountSuspensionId != null &&
+                                  item.entityId == accountSuspensionId))) {
                         return _SuspensionNoticeCard(
                           item: item,
                           onOpen: _actionPending ? null : () => _open(item),
@@ -544,7 +551,11 @@ class _SuspensionNoticeCard extends StatelessWidget {
         ),
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: TextButton(onPressed: onOpen, child: const Text('عرض التفاصيل')),
+          child: Wrap(spacing: 8, children: [
+            TextButton(onPressed: onOpen, child: const Text('عرض التفاصيل')),
+            TextButton(onPressed: () => PublicPolicyLinks.open(context, '/legal/reports#appeal'),
+              child: const Text('سياسة الاعتراض')),
+          ]),
         ),
       ],
     ));

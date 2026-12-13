@@ -11,10 +11,11 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-Artisan::command('support:escalate-overdue', function (SupportCaseService $support) {
+Artisan::command('support:escalate-overdue', function (SupportCaseService $support, \App\Services\SupportReportGroups $reports) {
     $count=$support->escalateOverdue();
     $this->info("Escalated {$count} overdue support case(s).");
-})->purpose('Escalate Stage 10 support cases that exceeded the 48-hour SLA.');
+    $this->info('Flagged '.$reports->flagOverdue().' overdue report review task(s).');
+})->purpose('Escalate overdue support cases and prioritize overdue report reviews.');
 
 
 Artisan::command('uat:video-storage-probe', function (CloudAssetStorageService $storage): int {
@@ -183,7 +184,11 @@ SQL);
 })->purpose('Prepare an isolated, synthetic Google Cloud load-test fixture.');
 
 Schedule::command('support:escalate-overdue')->hourly();
+Schedule::command('moderation:reconcile-enforcement')->everyFiveMinutes()
+    ->when(fn () => !config('cloud_events.worker_only') && !config('listing_video.worker_only'))->withoutOverlapping();
 Schedule::command('listings:expire-drafts')->hourly()->withoutOverlapping();
+Schedule::command('privacy:purge-erased')->everyFiveMinutes()
+    ->when(fn () => config('privacy_retention.cleanup_enabled'))->withoutOverlapping();
 
 Artisan::command('cloud-events:flush {--limit=25}', function (\App\Services\CloudEventOutbox $outbox): void {
     $this->info('Cloud events reconciled: '.$outbox->flush(max(1,min(250,(int)$this->option('limit')))));

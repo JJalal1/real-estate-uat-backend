@@ -7,6 +7,8 @@ use App\Models\ConversationReport;
 use App\Models\ListingComment;
 use App\Models\ListingVideo;
 use App\Models\MessageThread;
+use App\Models\ModerationEnforcementSanction;
+use App\Models\ModerationViolation;
 use App\Models\Property;
 use App\Models\PropertyImage;
 use App\Models\SupportCase;
@@ -15,6 +17,7 @@ use App\Models\SupportReportGroup;
 use App\Models\SupportTask;
 use App\Models\SupportTaskEvent;
 use App\Models\User;
+use App\Services\ContentModeration\ViolationLedger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -23,7 +26,11 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class SupportReportGroups
 {
-    public const REQUIRED_ACCOUNTS = 6;
+    public const PRIORITY_ESCALATION_ACCOUNTS = 6;
+
+    private const CRITICAL_REASONS = ['child_safety', 'dangerous_content'];
+    private const SERIOUS_REASONS = ['fraud', 'scam', 'impersonation', 'suspicious_documents', 'extortion', 'threat'];
+    private const SEVERITY_RANK = ['low' => 0, 'medium' => 1, 'high' => 2, 'critical' => 3];
 
     private const FEEDBACK_TARGETS = ['comment', 'rating'];
 
@@ -36,15 +43,33 @@ class SupportReportGroups
         private readonly UserNotificationService $notifications,
     ) {}
 
-    public function backfill(SupportCase $case): void
+    public function backfill(SupportCase $case): bool
     {
         $targetId = $this->targets->reportedUserId($case);
-        if ($targetId === null || $targetId === (int) $case->requester_user_id) return;
+        if ($targetId === null || $targetId === (int) $case->requester_user_id) return false;
 
-        DB::transaction(function () use ($case, $targetId): void {
+        return DB::transaction(function () use ($case, $targetId): bool {
             $target = User::query()->lockForUpdate()->find($targetId);
-            if ($target) $this->register($case, $target, false);
-        });
+            $case = SupportCase::query()->find($case->id);
+            if (!$target || !$case || $case->report_group_id !== null
+                || !in_array($case->status, SupportCaseService::ACTIVE_STATUSES, true)
+                || $this->targets->reportedUserId($case) !== $targetId) return false;
+            $this->register($case, $target, false);
+
+            return true;
+        }, 3);
+    }
+
+    public function backfillGroup(SupportReportGroup $group): bool
+    {
+        return DB::transaction(function () use ($group): bool {
+            $target = User::query()->lockForUpdate()->find($group->reported_user_id);
+            $group = SupportReportGroup::query()->whereNull('closed_at')->lockForUpdate()->find($group->id);
+            if (!$target || !$group || $this->taskQuery($group)->exists() || !$group->reports()->exists()) return false;
+            $this->routeGroup($group, $target, false);
+
+            return true;
+        }, 3);
     }
 
     // Intake locks the reported account before checking duplicates and calling this method.
@@ -58,31 +83,80 @@ class SupportReportGroups
             $context = MessageThread::query()->whereKey($case->target_id)->value('property_id');
         }
         $case->forceFill(['report_group_id' => $group->id, 'context_property_id' => $context])->save();
-        $reporters = $group->reports()->whereNotNull('requester_user_id')->distinct()->count('requester_user_id');
-        $immediateReasons = config('ugc_policy.immediate_review_reasons', []);
-        $immediate = $immediateReasons !== [] && $group->reports()->whereIn('reason_code', $immediateReasons)->exists();
-        if ($reporters < self::REQUIRED_ACCOUNTS && !$immediate) return;
 
-        $task = SupportTask::query()->where('source_type', 'report')->where('source_id', $group->id)->lockForUpdate()->first();
-        $critical = $immediate || $group->reports()->whereIn('reason_code', ['fraud', 'scam', 'impersonation', 'suspicious_documents', 'dangerous_content'])->exists();
+        $this->routeGroup($group, $target, $notify);
+    }
+
+    private function taskQuery(SupportReportGroup $group): \Illuminate\Database\Eloquent\Builder
+    {
+        return SupportTask::query()->where('source_type', 'report')->where('source_id', $group->id);
+    }
+
+    public function flagOverdue(int $limit = 100): int
+    {
+        $due = now();
+        $candidates = SupportTask::query()->where('source_type', 'report')
+            ->whereIn('status', SupportTaskService::ACTIVE_STATUSES)->where('sla_due_at', '<=', $due)
+            ->whereNull('metadata->report_sla_overdue_at')->orderBy('sla_due_at')->orderBy('id')->limit($limit)->pluck('id');
+        $flagged = 0;
+        foreach ($candidates as $id) {
+            $flagged += DB::transaction(function () use ($id, $due): int {
+                $task = SupportTask::query()->lockForUpdate()->find($id);
+                if (!$task || !$task->isActive() || !$task->sla_due_at?->lte($due)
+                    || !empty($task->metadata['report_sla_overdue_at'])) return 0;
+                $task->forceFill([
+                    'priority' => 'urgent',
+                    'metadata' => array_merge($task->metadata ?? [], ['report_sla_overdue_at' => $due->toIso8601String()]),
+                ])->save();
+                SupportTaskEvent::query()->create([
+                    'support_task_id' => $task->id, 'event' => 'report_sla_overdue',
+                    'from_status' => $task->status, 'to_status' => $task->status,
+                    'metadata' => ['sla_due_at' => $task->sla_due_at->toIso8601String()], 'created_at' => $due,
+                ]);
+
+                return 1;
+            }, 3);
+        }
+
+        return $flagged;
+    }
+
+    private function routeGroup(SupportReportGroup $group, User $target, bool $notify): void
+    {
+        $reporters = $group->reports()->whereNotNull('requester_user_id')->distinct()->count('requester_user_id');
+        $criticalReasons = array_unique([...self::CRITICAL_REASONS, ...config('ugc_policy.immediate_review_reasons', [])]);
+        $firstReport = $group->reports()->oldest('created_at')->oldest('id')->firstOrFail(['id', 'created_at']);
+        $criticalReport = $group->reports()->whereIn('reason_code', $criticalReasons)
+            ->oldest('created_at')->oldest('id')->first(['id', 'created_at']);
+        $seriousReport = $group->reports()->whereIn('reason_code', self::SERIOUS_REASONS)
+            ->oldest('created_at')->oldest('id')->first(['id', 'created_at']);
+        $severity = $criticalReport ? 'critical' : ($seriousReport ? 'high' : 'medium');
+        $urgent = $severity !== 'medium' || $reporters >= self::PRIORITY_ESCALATION_ACCOUNTS;
+        $task = $this->taskQuery($group)->lockForUpdate()->first();
+        $due = $firstReport->created_at->copy()->addHours(48);
+        $seriousDue = $seriousReport?->created_at?->copy()->addHours(24);
+        $criticalDue = $criticalReport?->created_at;
+        foreach ([$seriousDue, $criticalDue, $task?->sla_due_at] as $earlierDue) {
+            if ($earlierDue?->lt($due)) $due = $earlierDue;
+        }
         $task ??= new SupportTask([
             'source_type' => 'report', 'source_id' => $group->id, 'source_reference' => 'R-'.$group->id,
             'subject' => 'بلاغات عن حساب', 'status' => 'new',
-            'priority' => $critical ? 'urgent' : 'normal', 'severity' => $critical ? 'critical' : 'medium',
+            'priority' => $urgent ? 'urgent' : 'normal', 'severity' => $severity,
             'support_team_id' => app(SupportTeamRoutingService::class)->fallbackTeamId(),
-            'sla_due_at' => now()->addHours((int) app(PlatformSettingsService::class)->get('support.sla_hours', 48)),
         ]);
-        if ($critical && empty($task->metadata['manual_classification'])) {
-            $task->forceFill(['priority' => 'urgent', 'severity' => 'critical']);
-        }
+        if ($urgent) $task->priority = 'urgent';
+        if (($severity !== 'medium' || empty($task->metadata['manual_classification']))
+            && self::SEVERITY_RANK[$severity] > (self::SEVERITY_RANK[$task->severity] ?? -1)) $task->severity = $severity;
         $task->forceFill([
+            'sla_due_at' => $due,
             'last_activity_at' => now(),
             'metadata' => array_merge($task->metadata ?? [], [
                 'reported_user_id' => $target->id, 'distinct_reporters' => $reporters,
-                'total_reports' => $group->reports()->count(),
+                'total_reports' => $group->reports()->count(), 'first_report_at' => $firstReport->created_at->toIso8601String(),
             ]),
         ])->save();
-        if ($notify && $critical) $this->tasks->notifyCriticalReportManagers($task);
+        if ($notify && $criticalReport) $this->tasks->notifyCriticalReportManagers($task);
     }
 
     public function detail(User $actor, SupportTask $task, Request $request): array
@@ -91,7 +165,7 @@ class SupportReportGroups
         $this->assertReview($actor, $task);
         $input = $request->validate([
             'page' => ['sometimes', 'integer', 'min:1'],
-            'type' => ['nullable', Rule::in(['listing', 'listing_image', 'advertiser', 'conversation_thread', 'comment', 'rating', 'feedback'])],
+            'type' => ['nullable', Rule::in(['listing', 'listing_image', 'listing_video', 'advertiser', 'conversation_thread', 'comment', 'rating', 'feedback'])],
         ]);
         $target = User::query()->with('accountVerificationProfile')->findOrFail($group->reported_user_id);
         $type = $input['type'] ?? null;
@@ -134,6 +208,10 @@ class SupportReportGroups
             ->selectRaw('MIN(id) as message_id, support_case_id')->pluck('message_id', 'support_case_id');
         $files = $this->files->forMessages($messageIds->values()->all());
         $threads = ConversationReport::query()->whereIn('support_case_id', $reports->pluck('id'))->pluck('id', 'support_case_id');
+        $violations = app(ViolationLedger::class);
+        $canConfirm = $task->isActive() && $group->closed_at === null && !$this->protected($actor, $target);
+        $reviewedMessages = $violations->reviewedPrivateReports($actor, $canConfirm
+            ? $reports->where('target_type', 'conversation_thread')->pluck('id') : collect());
         $this->audit->record($actor, 'support.report_group_opened', $task, ['group_id' => $group->id], $request, $target->id);
 
         return [
@@ -164,7 +242,7 @@ class SupportReportGroups
                 'account' => $this->canModerate($actor, 'account') && !$this->protected($actor, $target),
                 'conversation' => $actor->hasPermission('conversations.review_private'),
             ],
-            'reports' => $reports->map(function (SupportCase $case) use ($actor, $target, $listings, $messageIds, $files, $threads, $evidence, $contributionStatuses): array {
+            'reports' => $reports->map(function (SupportCase $case) use ($actor, $target, $listings, $messageIds, $files, $threads, $evidence, $contributionStatuses, $violations, $canConfirm, $reviewedMessages): array {
                 $property = $listings->get($case->target_type === 'listing' ? $case->target_id : $case->context_property_id);
                 $snapshot = $evidence->get($case->id);
                 return [
@@ -182,6 +260,8 @@ class SupportReportGroups
                         'belongs_to_target' => (int) $property->user_id === (int) $target->id,
                     ] : null,
                     'conversation_report_id' => $threads[$case->id] ?? null,
+                    'can_confirm_violation' => $canConfirm && $violations->canReviewReport($actor, $case)
+                        && ($snapshot !== null || $reviewedMessages->has($case->id)),
                     'contacted' => $case->report_contacted_at !== null,
                     'can_open_chat' => $case->report_contacted_at !== null && (
                         (int) $case->assigned_to_user_id === (int) $actor->id || $actor->is_platform_owner || $actor->hasRole('super_admin')
@@ -253,7 +333,20 @@ class SupportReportGroups
                 return;
             }
             if ($group->closed_at !== null || !$task->isActive()) throw new ConflictHttpException('مراجعة البلاغات مغلقة.');
+            $ledger = app(ViolationLedger::class);
+            if ($action === 'confirm_violation') {
+                $case = $group->reports()->findOrFail($decision['case_id']);
+                abort_unless(!$this->protected($actor, $target) && $ledger->canReviewReport($actor, $case), 403);
+                $evidence = $ledger->evidenceFor($actor, $target, $case);
+                abort_unless($evidence !== null, 409, 'يتطلب تثبيت المخالفة دليلاً مطابقًا ومصرحًا بمراجعته.');
+                $event = $this->recordDecision($actor, $task, $action, $reason, $decision['client_key'], $request,
+                    null, case: $case, severity: $decision['severity']);
+                $ledger->recordSupportReview($actor, $target, $case, $event, $evidence, $decision['severity']);
+                return;
+            }
             $moderation = null;
+            $case = null;
+            $evidence = null;
             $propertyTitle = null;
             if (!in_array($action, ['resolve', 'dismiss'], true)) {
                 $scope = match (true) {
@@ -290,7 +383,12 @@ class SupportReportGroups
                         ->where(fn ($listing) => $listing->where('target_type', 'listing')->where('target_id', $property->id))
                         ->orWhere('context_property_id', $property->id))->exists(), 404);
                     $propertyTitle = $property->title;
+                    $case = $group->reports()->where('target_type', 'listing')->where('target_id', $property->id)
+                        ->when(isset($decision['case_id']), fn ($query) => $query->whereKey($decision['case_id']))->latest('id')->first();
+                } elseif (isset($decision['case_id'])) {
+                    $case = $group->reports()->findOrFail($decision['case_id']);
                 }
+                $evidence = $case ? $ledger->evidenceFor($actor, $target, $case) : null;
                 $moderation = SupportModerationAction::query()->create([
                     'task_id' => $task->id, 'actor_user_id' => $actor->id, 'user_id' => $target->id,
                     'scope' => $scope, 'property_id' => $property?->id, 'property_image_id' => $image?->id, 'reason' => $reason,
@@ -307,7 +405,11 @@ class SupportReportGroups
                 };
                 $this->notify($target, $moderation, $title);
             }
-            $this->recordDecision($actor, $task, $action, $reason, $decision['client_key'], $request, $moderation?->id, $propertyTitle);
+            $event = $this->recordDecision($actor, $task, $action, $reason, $decision['client_key'], $request,
+                $moderation?->id, $propertyTitle, $case, $evidence === null ? null : ($decision['severity'] ?? 'minor'));
+            if ($moderation && $case && $evidence !== null) {
+                $ledger->recordSupportReview($actor, $target, $case, $event, $evidence, $decision['severity'] ?? 'minor', $moderation);
+            }
             if ($moderation) return;
 
             $dismissed = $action === 'dismiss';
@@ -366,6 +468,33 @@ class SupportReportGroups
             ->where('report_group_id', $source->source_id)->oldest('id')->first();
     }
 
+    public function privateAppealReport(User $actor, SupportTask $task, SupportCase $appeal): ?ConversationReport
+    {
+        if ($task->source_type !== 'support_ticket' || (int) $task->source_id !== (int) $appeal->id
+            || $appeal->target_type !== 'moderation_appeal' || !$task->isActive()
+            || !in_array($appeal->status, SupportCaseService::ACTIVE_STATUSES, true)
+            || !$actor->hasPermission('support.handle_reports') || !$actor->hasPermission('conversations.review_private')
+            || !$task->claimed_at || (int) $task->assigned_to_user_id !== (int) $actor->id) return null;
+
+        $action = SupportModerationAction::query()->where('user_id', $appeal->requester_user_id)
+            ->where('restriction_kind', SupportModerationAction::AUTOMATIC_KIND)->find($appeal->target_id);
+        if (!$action || (int) $action->actor_user_id === (int) $actor->id) return null;
+        $violation = $this->appealViolation($action, lock: false);
+        if (!$violation || $violation->content_type !== 'private_message' || !$violation->support_case_id
+            || (int) $violation->confirmed_by_user_id === (int) $actor->id) return null;
+        $target = User::query()->find($action->user_id);
+        if (!$target || $this->protected($actor, $target)) return null;
+        $permission = $action->scope === 'warning' ? 'content.moderate' : 'support.moderate_reported_accounts';
+        if (!$actor->hasPermission($permission)) return null;
+        $evidence = SupportCase::query()->whereKey($violation->support_case_id)
+            ->whereHas('events', fn ($event) => $event->where('event', SupportReportEvidence::CAPTURE_EVENT)
+                ->whereNotNull('metadata->encrypted_snapshot'))->exists();
+        if (!$evidence) return null;
+
+        return ConversationReport::query()->where('support_case_id', $violation->support_case_id)
+            ->where('reported_message_id', $violation->content_id)->first();
+    }
+
     public function appealFor(SupportModerationAction $action): ?SupportCase
     {
         return SupportCase::query()->where('requester_user_id', $action->user_id)
@@ -379,10 +508,15 @@ class SupportReportGroups
             'options' => ['min_range' => 1],
         ]);
 
-        return $hours !== false && !$action->lifted_at
-            && in_array($action->scope, ['image', 'video', 'listing', 'account'], true)
-            && SupportTask::query()->whereKey($action->task_id)->where('source_type', 'report')->exists()
-            && $action->created_at?->copy()->addHours($hours)->isFuture() === true;
+        if ($hours === false || $action->created_at?->copy()->addHours($hours)->isFuture() !== true) return false;
+        if ($action->restriction_kind === SupportModerationAction::AUTOMATIC_KIND) {
+            // Finishing the restriction does not erase the underlying points or the right to challenge them.
+            return ModerationEnforcementSanction::query()->where('support_moderation_action_id', $action->id)
+                ->where('user_id', $action->user_id)->exists();
+        }
+
+        return !$action->lifted_at && in_array($action->scope, ['image', 'video', 'listing', 'account'], true)
+            && SupportTask::query()->whereKey($action->task_id)->where('source_type', 'report')->exists();
     }
 
     public function requestAppeal(User $owner, SupportModerationAction $action, string $body, Request $request): SupportCase
@@ -394,9 +528,13 @@ class SupportReportGroups
             if ($appeal !== null) return $appeal;
             abort_unless($this->appealOpen($decision), 409, 'طلب المراجعة غير متاح لهذا القرار.');
 
-            return $this->cases->create($owner, 'support_ticket', 'اعتراض على قرار المحتوى',
+            $appeal = $this->cases->create($owner, 'support_ticket', 'اعتراض على قرار المحتوى',
                 $body, 'moderation_appeal', $action->id, 'moderation_appeal', 'normal', $request,
                 channel: 'human', contextPropertyId: $action->property_id);
+            $violation = $this->appealViolation($decision);
+            if ($violation && !$violation->appeal_case_id) $violation->forceFill(['appeal_case_id' => $appeal->id])->save();
+
+            return $appeal;
         }, 3);
     }
 
@@ -408,8 +546,8 @@ class SupportReportGroups
         DB::transaction(function () use ($actor, $case, $input, $request): void {
             $target = User::query()->lockForUpdate()->findOrFail($case->requester_user_id);
             $action = SupportModerationAction::query()->where('user_id', $target->id)->lockForUpdate()->findOrFail($case->target_id);
-            $this->assertModeration($actor, $target, $action->scope);
-            abort_if((int) $action->actor_user_id === (int) $actor->id, 403, 'يُراجع الاعتراض موظف مخوّل آخر.');
+            $violation = $this->appealViolation($action);
+            $this->assertAppealReviewer($actor, $target, $action, $violation);
             $appeal = SupportCase::query()->lockForUpdate()->findOrFail($case->id);
             $this->tasks->assertCaseAccess($actor, $appeal);
             $prior = $appeal->events()->where('event', 'moderation_appeal_decided')->first();
@@ -421,8 +559,9 @@ class SupportReportGroups
                 return;
             }
             abort_unless(in_array($appeal->status, SupportCaseService::ACTIVE_STATUSES, true), 409);
-            if ($input['decision'] === 'lift' && !$action->lifted_at) {
-                $this->liftAction($actor, $target, $action, $input['reason']);
+            if ($input['decision'] === 'lift') {
+                if (!$action->lifted_at) $this->liftAction($actor, $target, $action, $input['reason']);
+                if ($violation) app(ViolationLedger::class)->void($violation, $actor, $appeal);
             }
             $this->cases->setStatus($actor, $appeal, 'resolved', $request, $input['reason']);
             $appeal->events()->create([
@@ -434,6 +573,38 @@ class SupportReportGroups
                 'moderation_id' => $action->id, 'decision' => $input['decision'],
             ], $request, $target->id);
         }, 3);
+    }
+
+    private function appealViolation(SupportModerationAction $action, bool $lock = true): ?ModerationViolation
+    {
+        $id = $action->restriction_kind === SupportModerationAction::AUTOMATIC_KIND
+            ? ModerationEnforcementSanction::query()->where('support_moderation_action_id', $action->id)
+                ->where('user_id', $action->user_id)->value('violation_id')
+            : $action->verified_violation_id;
+
+        return $id ? ModerationViolation::query()->where('user_id', $action->user_id)
+            ->when($lock, fn ($query) => $query->lockForUpdate())->find($id) : null;
+    }
+
+    private function assertAppealReviewer(User $actor, User $target, SupportModerationAction $action, ?ModerationViolation $violation): void
+    {
+        $automatic = $action->restriction_kind === SupportModerationAction::AUTOMATIC_KIND;
+        if ($automatic) {
+            abort_unless($violation && !$this->protected($actor, $target) && $actor->hasPermission('support.handle_reports'), 403);
+            $permission = match ($action->scope) {
+                'listing', 'image', 'video' => 'listings.moderate',
+                'comment', 'rating', 'warning' => 'content.moderate',
+                default => 'support.moderate_reported_accounts',
+            };
+            abort_unless($actor->hasPermission($permission), 403);
+            if ($violation->content_type === 'private_message') {
+                abort_unless($actor->hasPermission('conversations.review_private'), 403);
+            }
+        } else {
+            $this->assertModeration($actor, $target, $action->scope);
+        }
+        abort_if((int) $action->actor_user_id === (int) $actor->id
+            || ($violation && (int) $violation->confirmed_by_user_id === (int) $actor->id), 403, 'يُراجع الاعتراض موظف مخوّل آخر.');
     }
 
     private function groupFor(SupportTask $task): SupportReportGroup
@@ -513,16 +684,20 @@ class SupportReportGroups
         return $history;
     }
 
-    private function recordDecision(User $actor, SupportTask $task, string $action, string $reason, string $clientKey, Request $request, ?int $moderationId, ?string $propertyTitle = null): void
+    private function recordDecision(User $actor, SupportTask $task, string $action, string $reason, string $clientKey, Request $request, ?int $moderationId, ?string $propertyTitle = null, ?SupportCase $case = null, ?string $severity = null): SupportTaskEvent
     {
         $metadata = ['action' => $action, 'reason' => $reason, 'moderation_id' => $moderationId, 'client_key' => $clientKey];
         if ($propertyTitle !== null) $metadata['property_title'] = $propertyTitle;
-        SupportTaskEvent::query()->create([
+        if ($case !== null) $metadata['case_id'] = $case->id;
+        if ($severity !== null) $metadata['severity'] = $severity;
+        $event = SupportTaskEvent::query()->create([
             'support_task_id' => $task->id, 'actor_user_id' => $actor->id, 'actor_name_snapshot' => $actor->name,
             'event' => 'report_group_decision', 'from_status' => $task->status,
             'to_status' => match ($action) { 'resolve' => 'completed', 'dismiss' => 'rejected', default => $task->status },
             'metadata' => $metadata, 'created_at' => now(),
         ]);
         $this->audit->record($actor, 'support.report_group_decision', $task, $metadata, $request, $task->metadata['reported_user_id']);
+
+        return $event;
     }
 }

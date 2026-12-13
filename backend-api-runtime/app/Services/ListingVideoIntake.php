@@ -213,6 +213,8 @@ final class ListingVideoIntake
     public function reconcile(int $limit): int
     {
         $ids = ListingVideo::query()->whereNull('cleaned_at')
+            ->where(fn ($query) => $query->whereNotNull('session_uri')->orWhereNotIn('actor_id',
+                User::query()->where('account_status', User::STATUS_DELETED)->select('id')))
             ->where(fn ($query) => $query->whereNull('work_until')->orWhere('work_until', '<=', now()))
             ->where(fn ($query) => $query->where('active', false)
                 ->orWhere(fn ($stale) => $stale->whereIn('state', ['issued', 'failed', 'expired'])->where('expires_at', '<=', now()))
@@ -259,28 +261,59 @@ final class ListingVideoIntake
                 $this->storage->revokeListingIntake($row->session_uri);
                 $row->update(['session_uri'=>null]);
             }
-            if ($this->retention->held('R05', $row->actor_id) || $this->retention->held('R07', $row->actor_id)
-                || $this->retention->held('R04', $row->actor_id)) return;
-            $reports = \App\Models\SupportCase::query()->where('listing_video_id', $row->id);
-            if ((clone $reports)->whereNull('resolved_at')->exists()) return;
-            $activeAppeal = \App\Models\SupportCase::query()->where('target_type', 'moderation_appeal')
-                ->whereIn('status', SupportCaseService::ACTIVE_STATUSES)
-                ->whereIn('target_id', \App\Models\SupportModerationAction::query()
-                    ->where('listing_video_id', $row->id)->select('id'))->exists();
-            if ($activeAppeal) return;
-            $lastReport = $reports->latest('resolved_at')->first();
-            if ($lastReport && $this->retention->disposition('R07', $row->actor_id, $lastReport->resolved_at)['status'] !== 'eligible_for_review') return;
+            // The video worker intentionally cannot inspect financing or ownership
+            // evidence. Erased accounts are handed to the API-role retention sweep.
             if (User::query()->whereKey($row->actor_id)->where('account_status', User::STATUS_DELETED)->exists()
-                && $this->retention->disposition($row->property_id ? 'R05' : 'R04', $row->actor_id, $row->retired_at)['status'] !== 'eligible_for_review') return;
-
-            $this->storage->clearListingIntake($row->sourcePath(), null);
-            foreach (range(1, max(1, $row->attempt)) as $attempt) {
-                foreach (['economy.mp4', 'standard.mp4', 'poster.jpg'] as $name) {
-                    $this->storage->deletePrivate($row->derivativePath($name, $attempt));
-                }
-            }
-            $row->update(['cleaned_at'=>now()]);
+                || $this->retainedAsEvidence($row)) return;
+            $this->removeStoredVideo($row);
         });
+    }
+
+    /** Called by the approved retention sweep while the owner row is locked. */
+    public function purgeErased(string $id, User $owner): bool
+    {
+        $row = ListingVideo::query()->where('actor_id', $owner->id)->lockForUpdate()->findOrFail($id);
+        if ($row->cleaned_at) return true;
+        if ($owner->account_status !== User::STATUS_DELETED || $row->active || $row->work_until?->isFuture()
+            || !$this->retention->mayPurge($row->property_id ? 'R05' : 'R04', $owner->id, $row->retired_at)
+            || $this->retainedAsEvidence($row, centrallyApproved: true)) return false;
+        if ($row->property_id && app(ErasureCleanupRights::class)->listingIsProtected($owner,
+            Property::withoutGlobalScopes()->lockForUpdate()->find($row->property_id))) return false;
+
+        if ($row->session_uri) $this->storage->revokeListingIntake($row->session_uri);
+        $this->removeStoredVideo($row);
+
+        return true;
+    }
+
+    private function retainedAsEvidence(ListingVideo $row, bool $centrallyApproved = false): bool
+    {
+        if ($this->retention->held('R05', $row->actor_id) || $this->retention->held('R07', $row->actor_id)
+            || $this->retention->held('R04', $row->actor_id)) return true;
+        $reports = \App\Models\SupportCase::query()->where('listing_video_id', $row->id);
+        if ((clone $reports)->where(fn ($query) => $query->whereNull('resolved_at')
+            ->orWhereIn('status', SupportCaseService::ACTIVE_STATUSES))->exists()) return true;
+        if (\App\Models\SupportCase::query()->where('target_type', 'moderation_appeal')
+            ->whereIn('status', SupportCaseService::ACTIVE_STATUSES)
+            ->whereIn('target_id', \App\Models\SupportModerationAction::query()
+                ->where('listing_video_id', $row->id)->select('id'))->exists()) return true;
+        $last = $reports->latest('resolved_at')->first();
+        if (!$last) return false;
+
+        return $centrallyApproved
+            ? !$this->retention->mayPurge('R07', $row->actor_id, $last->resolved_at)
+            : $this->retention->disposition('R07', $row->actor_id, $last->resolved_at)['status'] !== 'eligible_for_review';
+    }
+
+    private function removeStoredVideo(ListingVideo $row): void
+    {
+        $this->storage->clearListingIntake($row->sourcePath(), null);
+        foreach (range(1, max(1, $row->attempt)) as $attempt) {
+            foreach (['economy.mp4', 'standard.mp4', 'poster.jpg'] as $name) {
+                $this->storage->deletePrivate($row->derivativePath($name, $attempt));
+            }
+        }
+        $row->update(['cleaned_at'=>now(), 'session_uri'=>null]);
     }
 
     private function retire(ListingVideo $row): void

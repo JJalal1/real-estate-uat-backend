@@ -114,11 +114,15 @@
         if (saving || !current()) return;
         saving = true;
         try {
-          await window.AqerAuth.request('/ai/feedback/'+reference,
+          const receipt = await window.AqerAuth.request('/ai/feedback/'+reference,
             {authorized:true, scope, signal, method:'POST', body:{reason}});
           if (!current()) return;
           body.replaceChildren();
           status.textContent = 'وصل البلاغ إلى الدعم.';
+          const reportReference = receipt?.data?.reference;
+          if (typeof reportReference === 'string' && /^SUP-[A-Z0-9-]{1,36}$/.test(reportReference)) {
+            status.textContent += ' رقم البلاغ '+reportReference;
+          }
         } catch {
           if (current()) status.textContent = 'تعذّر إرسال البلاغ. أعد المحاولة.';
         } finally { saving = false; }

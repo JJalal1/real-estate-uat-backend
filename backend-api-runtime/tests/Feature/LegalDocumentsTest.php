@@ -41,13 +41,48 @@ class LegalDocumentsTest extends TestCase
         $this->getJson('/api/ugc-policy')->assertServiceUnavailable();
     }
 
+    public function test_retired_hosts_are_never_emitted_as_public_policy_links(): void
+    {
+        $document = $this->document('privacy', 'v1', 'نص اصطناعي.');
+        config(['legal_documents.catalog' => [$document]]);
+        foreach (['https://retired.onrender.com', 'https://retired.supabase.co'] as $host) {
+            config(['legal_documents.origin' => $host]);
+            $this->getJson('/api/legal-documents')->assertOk()->assertJsonPath('data', []);
+            $this->get('/legal/privacy/v1')->assertNotFound();
+        }
+    }
+
+    public function test_current_and_archived_documents_share_bilingual_anchors_and_safe_links_with_clients(): void
+    {
+        $ar = $this->document('privacy', 'v2', "## حقوق المستخدم {#rights}\n\nنص اصطناعي.");
+        $en = array_replace($this->document('privacy', 'v2', "## Your rights {#rights}\n\nSynthetic text."), ['locale' => 'en']);
+        $terms = $this->document('terms', 'v2', "## The terms {#summary}\n\n[Your privacy rights](privacy.md#rights) and [deletion](/account-deletion). [Unsafe](javascript:alert)");
+        $config = [
+            $this->document('privacy', 'v1', 'الإصدار السابق'),
+            ...array_map(static fn (array $row): array => $row + ['format' => 'aqari-markdown-v1'], [$ar, $en,
+                array_replace($terms, ['locale' => 'en']), $this->document('terms', 'v2', "## ملخص {#summary}\n\nنص اصطناعي.")]),
+        ];
+        config(['legal_documents.catalog' => $config]);
+
+        $this->get('/legal/terms?locale=en')->assertOk()
+            ->assertSee('href="/legal/privacy?locale=en#rights"', false)->assertSee('href="/account-deletion"', false)
+            ->assertDontSee('javascript:', false)->assertSee('id="summary"', false);
+        $this->get('/legal/privacy/v1')->assertOk()->assertSee('الإصدار السابق');
+        $this->getJson('/api/legal-documents?locale=en')->assertOk()->assertJsonCount(2, 'data')->assertJsonCount(3, 'archive');
+        $this->getJson('/api/legal-documents/privacy/v2?locale=en')->assertOk()
+            ->assertJsonPath('data.sha256', $en['sha256'])->assertJsonPath('data.locale', 'en')
+            ->assertJsonPath('data.sections.0.id', 'rights')->assertJsonPath('data.sections.0.paragraphs.0.0.text', 'Synthetic text.');
+        $this->getJson('/api/legal-documents/terms/v2?locale=en')->assertOk()
+            ->assertJsonPath('data.sections.0.paragraphs.0.0.url', '/legal/privacy?locale=en#rights');
+    }
+
     private function document(string $key, string $version, string $text): array
     {
         config(['legal_documents.origin' => 'https://example.test']);
 
         return [
             'key' => $key, 'version' => $version, 'locale' => 'ar',
-            'effective_at' => '2026-01-01T00:00:00+03:00',
+            'effective_at' => $version === 'v2' ? '2026-02-01T00:00:00+03:00' : '2026-01-01T00:00:00+03:00',
             'approval_reference' => 'synthetic-review', 'text' => $text, 'sha256' => hash('sha256', $text),
         ];
     }

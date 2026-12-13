@@ -15,7 +15,10 @@ import 'package:real_estate_mobile/features/account/presentation/account_safety_
 
 import 'support/phase23_widget_tools.dart';
 
-AuthUser _user(int id) => AuthUser.fromJson({'id': id, 'name': 'Synthetic erasure test', 'account_status': 'active'});
+AuthUser _user(int id) => AuthUser.fromJson({
+  'id': id, 'name': 'Synthetic erasure test', 'account_status': 'active',
+  'phone_verified_at': '2026-12-01T00:00:00Z',
+});
 class _Auth extends AuthController {
   int logouts = 0;
   @override
@@ -27,12 +30,21 @@ class _Auth extends AuthController {
 class _Safety implements AccountSafetyRepository {
   var pending = Completer<void>();
   int erasures = 0;
+  AccountDeletionOverview overview = const AccountDeletionOverview(
+    outstanding: {}, pendingPayouts: {}, receivables: [], hasMore: false,
+  );
   @override
   Future<BlockedAccountPage> blocked({int page = 1}) async => const BlockedAccountPage([], false);
   @override
   Future<DeletionRequestStatus> deletionStatus() async => const DeletionRequestStatus(status: 'not_requested');
   @override
-  Future<void> eraseAccount() async { erasures++; await pending.future; }
+  Future<AccountDeletionOverview> deletionOverview({int page = 1}) async => overview;
+  @override
+  Future<String?> eraseAccount() async {
+    erasures++;
+    await pending.future;
+    return '7fa4669e-743a-4742-818d-1e749c6d2c36';
+  }
   @override
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError('$invocation');
 }
@@ -54,6 +66,9 @@ Future<(_Auth, ProviderContainer)> _open(WidgetTester tester, _Safety repository
   final router = GoRouter(initialLocation: '/safety', routes: [
     GoRoute(path: '/', builder: (_, __) => const Scaffold(body: Text('Synthetic guest home'))),
     GoRoute(path: '/safety', builder: (_, __) => const AccountSafetyScreen()),
+    GoRoute(path: '/finance/receivables/:id', builder: (_, state) => Scaffold(
+      body: Text('Synthetic payment ${state.pathParameters['id']}'),
+    )),
     GoRoute(path: '/account-deleted', builder: (_, __) => const AccountDeletedScreen()),
   ]);
   addTearDown(() { router.dispose(); c.dispose(); });
@@ -89,6 +104,7 @@ void main() {
     repository.pending.complete(); await tester.pumpAndSettle();
     expect(auth.logouts, 1); expect(tester.takeException(), isNull);
     expect(find.text('تم حذف حسابك نهائيًا'), findsOneWidget);
+    expect(find.text('7fa4669e-743a-4742-818d-1e749c6d2c36'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('account-deleted-home')));
     await tester.pumpAndSettle();
     expect(find.text('Synthetic guest home'), findsOneWidget);
@@ -105,6 +121,27 @@ void main() {
     await tester.tap(find.text('إلغاء')); await tester.pumpAndSettle();
     expect(repository.erasures, 0); expect(auth.logouts, 0);
     expect(tester.takeException(), isNull);
+  });
+
+  phase23WidgetTest('erasure shows separate currencies and offers existing payment details without erasing', (tester) async {
+    final repository = _Safety()..overview = const AccountDeletionOverview(
+      outstanding: {'YER': 300, 'USD': 20}, pendingPayouts: {'USD': 60}, hasMore: false,
+      receivables: [AccountDeletionReceivable(id: 15, reference: 'DUE-FIXTURE', reason: 'حصة المنصة',
+        amount: 300, currency: 'YER', status: 'disputed', proofUnderReview: true)],
+    );
+    final (auth, _) = await _open(tester, repository);
+    expect(find.textContaining('300 YER'), findsNWidgets(2));
+    expect(find.textContaining('20 USD'), findsOneWidget);
+    expect(find.textContaining('60 USD'), findsOneWidget);
+    expect(find.text('قيد النزاع'), findsOneWidget);
+    expect(find.text('إثبات سداد قيد المراجعة'), findsOneWidget);
+    final pay = find.text('التفاصيل والسداد');
+    await tester.ensureVisible(pay);
+    await tester.tap(pay);
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic payment 15'), findsOneWidget);
+    expect(repository.erasures, 0);
+    expect(auth.logouts, 0);
   });
 
   phase23WidgetTest('failed erasure retains the session and allows an explicit retry', (tester) async {
@@ -177,7 +214,7 @@ void main() {
       child: MaterialApp.router(routerConfig: router, theme: AppTheme.light)));
     await tester.pumpAndSettle();
     expect(find.text('تم حذف حسابك نهائيًا'), findsNothing);
-    container.read(accountErasureReceiptProvider.notifier).state = 66;
+    container.read(accountErasureReceiptProvider.notifier).state = (actor: 66, reference: null);
     auth.change(7);
     await tester.pumpAndSettle();
     expect(find.text('تم حذف حسابك نهائيًا'), findsNothing);

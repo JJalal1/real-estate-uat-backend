@@ -497,7 +497,7 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
         targetId: image?.id ?? property.id, propertyId: image == null ? null : property.id,
         reason: result.reason, details: result.details, attachment: result.attachment);
       if (mounted && scope.isCurrent) {
-        showReportReceipt(context, alreadyReceived: receipt);
+        showReportReceipt(context, ref, receipt);
       }
     } catch (error) {
       if (mounted && scope.isCurrent) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(error))));

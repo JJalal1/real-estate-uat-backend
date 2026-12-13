@@ -101,6 +101,7 @@ final class ContentModerationService
             'rule_ids' => $inspection->decision->ruleIds, 'categories' => $inspection->categories,
             'fields' => $inspection->decision->fields, 'reason' => $inspection->decision->reason,
             'catalog_revision' => $inspection->catalogRevision, 'revision' => 1,
+            'ugc_policy_version' => $private ? null : ViolationLedger::currentUgcVersion(),
             'subject_type' => $private ? null : $type, 'subject_id' => $private ? null : ($context['subject_id'] ?? null),
             'expected_subject_hash' => $private ? null : ($context['expected_subject_hash'] ?? null),
             'input_hash' => $private ? null : $this->fingerprint($pending),

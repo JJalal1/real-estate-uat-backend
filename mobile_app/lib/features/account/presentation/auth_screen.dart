@@ -7,6 +7,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/branding/aqer_brand.dart';
 import '../../../core/widgets/public_policy_links.dart';
 import '../data/auth_controller.dart';
+import '../data/auth_repository.dart';
+import '../domain/registration_terms.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
   const AuthScreen({super.key, this.startWithRegister = false});
@@ -22,6 +24,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   late bool _register;
   bool _useEmail = false;
   bool _busy = false;
+  String? _agreedTermsId;
+  bool _ageConfirmed = false;
   String? _error;
   @override
   void initState() { super.initState(); _register = widget.startWithRegister; }
@@ -67,6 +71,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     final scheme = theme.colorScheme;
     final submitColor = theme.brightness == Brightness.dark ? scheme.primary : AppTheme.brandMint;
     final onSubmit = theme.brightness == Brightness.dark ? scheme.onPrimary : AppTheme.brandStrong;
+    final registration = _register ? ref.watch(registrationTermsProvider) : null;
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -197,6 +202,15 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                   color: scheme.onSurfaceVariant, height: 1.7,
                                 ),
                               ),
+                              if (registration?.isLoading == true)
+                                const LinearProgressIndicator()
+                              else if (registration?.hasError == true)
+                                TextButton(
+                                  onPressed: () => ref.invalidate(registrationTermsProvider),
+                                  child: const Text('تعذّر تحميل شروط التسجيل. أعد المحاولة.'),
+                                )
+                              else if (registration?.asData?.value case final terms?)
+                                _registrationConsent(terms),
                               if (_error != null)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 12),
@@ -233,6 +247,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 key: ValueKey(_register ? 'auth-mode-login' : 'auth-mode-register'),
                                 onPressed: _busy ? null : () => setState(() {
                                   _register = !_register; _error = null;
+                                  _agreedTermsId = null;
+                                  _ageConfirmed = false;
                                 }),
                                 style: TextButton.styleFrom(
                                   foregroundColor: scheme.primary,
@@ -287,21 +303,74 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     );
   }
 
+  Widget _registrationConsent(RegistrationTerms terms) => Column(
+    children: [
+      Wrap(spacing: 8, children: [
+        TextButton(onPressed: () => PublicPolicyLinks.open(context, terms.url),
+          child: Text('${terms.title} (${terms.version})')),
+        TextButton(onPressed: () => PublicPolicyLinks.open(context, terms.privacyUrl),
+          child: const Text('اقرأ سياسة الخصوصية')),
+      ]),
+      CheckboxListTile(
+        key: const ValueKey('auth-terms-accepted'),
+        contentPadding: EdgeInsets.zero,
+        value: _agreedTermsId == terms.id,
+        onChanged: _busy ? null : (checked) => setState(() {
+          _agreedTermsId = checked == true ? terms.id : null;
+          _error = null;
+        }),
+        title: const Text('قرأت شروط الاستخدام وأوافق عليها'),
+      ),
+      CheckboxListTile(
+        key: const ValueKey('auth-age-confirmed'),
+        contentPadding: EdgeInsets.zero,
+        value: _ageConfirmed,
+        onChanged: _busy ? null : (checked) => setState(() {
+          _ageConfirmed = checked == true;
+          _error = null;
+        }),
+        title: const Text('أؤكد أن عمري 18 عامًا أو أكثر'),
+      ),
+    ],
+  );
+
   Future<void> _submit() async {
     if (_busy) return;
     FocusScope.of(context).unfocus();
     if (_register && _name.text.trim().split(RegExp(r'\s+')).length != 4) {
       setState(() => _error = 'أدخل الاسم الرباعي كما هو في وثيقة الهوية.'); return;
     }
+    final registration = _register ? ref.read(registrationTermsProvider) : null;
+    if (registration != null && (registration.isLoading || registration.hasError)) {
+      setState(() => _error = 'انتظر تحميل شروط التسجيل ثم أعد المحاولة.');
+      return;
+    }
+    final terms = registration?.asData?.value;
+    if (terms != null && (_agreedTermsId != terms.id || !_ageConfirmed)) {
+      setState(() => _error = 'وافق على الشروط الحالية وأكد بلوغ السن المطلوبة للمتابعة.');
+      return;
+    }
     setState(() { _busy = true; _error = null; });
     try {
       final auth = ref.read(authControllerProvider.notifier);
       final name = _register ? _name.text.trim() : null;
-      if (_useEmail) { await auth.startEmail(email: _email.text, name: name); }
-      else { await auth.startWhatsApp(phone: _phone.text, name: name); }
+      if (_useEmail) {
+        await auth.startEmail(email: _email.text, name: name, registrationTerms: terms);
+      } else {
+        await auth.startWhatsApp(phone: _phone.text, name: name, registrationTerms: terms);
+      }
       if (mounted) context.push('/verify-phone');
     } catch (error) {
-      if (mounted) setState(() => _error = friendlyApiError(error));
+      if (mounted && needsCurrentRegistrationTerms(error)) {
+        ref.invalidate(registrationTermsProvider);
+        setState(() {
+          _agreedTermsId = null;
+          _ageConfirmed = false;
+          _error = 'راجع شروط الاستخدام الحالية ثم أعد تأكيد موافقتك.';
+        });
+      } else if (mounted) {
+        setState(() => _error = friendlyApiError(error));
+      }
     } finally { if (mounted) setState(() => _busy = false); }
   }
 }

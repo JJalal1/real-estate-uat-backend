@@ -36,6 +36,7 @@ import '../features/discovery/domain/smart_search_filters.dart';
 import '../features/discovery/presentation/marketplace_categories_screen.dart';
 import '../features/discovery/presentation/marketplace_section_screen.dart';
 import '../features/financial/presentation/receivable_payment_screen.dart';
+import '../features/financial/presentation/financial_account_screen.dart';
 import '../features/properties/presentation/add_property_wizard_screen.dart';
 import '../features/properties/presentation/favorites_screen.dart';
 import '../features/properties/presentation/my_listings_screen.dart';
@@ -54,6 +55,8 @@ import '../features/support/presentation/support_tasks_screen.dart';
 import '../features/support/presentation/support_users_screen.dart';
 import '../features/support/presentation/support_work_log_screen.dart';
 import '../features/support/presentation/support_workspace_screen.dart';
+import '../core/network/legal_documents.dart';
+import '../core/widgets/public_policy_links.dart';
 import 'app_deep_links.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
@@ -61,16 +64,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     observers: [ref.watch(accountPopupObserverProvider)],
     initialLocation: '/',
     redirect: (context, state) {
-      final id = ref.read(authControllerProvider).asData?.value?.paymentOnlyReceivableId;
+      final location = internalLocationForAppLink(state.uri);
+      if (LegalDocumentLocation.fromUri(state.uri) != null) return location;
+      final user = ref.read(authControllerProvider).asData?.value;
+      final id = user?.paymentOnlyReceivableId;
       if (id != null && id > 0) {
         final paymentPath = '/finance/receivables/$id';
-        return state.uri.toString() == paymentPath ? null : paymentPath;
+        final path = state.uri.path;
+        final suspensionRights = user?.hasAutomaticSuspension == true &&
+            (path == '/support' || path == '/notifications' ||
+             RegExp(r'^/support/moderation/[1-9]\d{0,11}$').hasMatch(path));
+        return state.uri.toString() == paymentPath || path == '/account-safety' || suspensionRights ? null : paymentPath;
       }
-      return internalLocationForAppLink(state.uri);
+      return location;
     },
     errorBuilder: (context, state) => const _RouteErrorScreen(),
     routes: [
       GoRoute(path: '/', builder: (context, state) => const AppShellScreen(), routes: [
+        GoRoute(path: 'legal', builder: _publicLegalScreen),
+        GoRoute(path: 'legal/:key', builder: _publicLegalScreen),
+        GoRoute(path: 'legal/:key/:version', builder: _publicLegalScreen),
         // Keep a home page below a directly opened property link as well as
         // normal pushes, so dragging the sheet closed always has a destination.
         GoRoute(path: 'properties/:id', pageBuilder: (context, state) {
@@ -119,10 +132,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         child: BrokerCustomersScreen(propertyId: int.tryParse(state.uri.queryParameters['property'] ?? ''), initialFilter: state.uri.queryParameters['filter'] ?? 'all'))),
       GoRoute(path: '/broker/availability', builder: (context, state) => Stage6AuthGate(requireListingManagement: true, child: BrokerAvailabilityScreen(initiallyDue: state.uri.queryParameters['due'] == '1'))),
       GoRoute(path: '/broker/finance', builder: (context, state) => const Stage6AuthGate(requireListingManagement: true, child: BrokerFinanceScreen())),
+      GoRoute(path: '/finance/platform-dues', builder: (_, __) => const Stage6AuthGate(
+        allowAutomaticSuspension: true,
+        child: FinancialAccountScreen(platformDuesOnly: true),
+      )),
       GoRoute(path: '/finance/receivables/:id', builder: (context, state) {
         final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
         if (id <= 0) return const _RouteErrorScreen();
         return Stage6AuthGate(
+          allowAutomaticSuspension: true,
           paymentReceivableId: id,
           child: ReceivablePaymentScreen(receivableId: id),
         );
@@ -161,7 +179,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         redirect: (_, __) => ref.read(accountErasureReceiptProvider) == null ||
             ref.read(authControllerProvider).asData?.value != null ? '/' : null,
         builder: (_, __) => const AccountDeletedScreen()),
-      GoRoute(path: '/account-safety', builder: (context, state) => const Stage6AuthGate(child: AccountSafetyScreen())),
+      GoRoute(path: '/account-safety', builder: (context, state) => const Stage6AuthGate(requireActive: false, child: AccountSafetyScreen())),
       GoRoute(
         path: '/profile',
         builder: (context, state) => const Stage6AuthGate(
@@ -303,7 +321,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/support',
         builder: (context, state) {
           final caseId = int.tryParse(state.uri.queryParameters['case'] ?? '');
-          return Stage6AuthGate(child: caseId != null
+          return Stage6AuthGate(allowAutomaticSuspension: true, child: caseId != null
               ? SupportHelpConversationScreen(key: ValueKey(caseId), caseId: caseId)
               : state.uri.queryParameters['view'] == 'cases' ? const SupportCenterScreen()
               : const SupportHelpScreen());
@@ -432,6 +450,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   });
   return router;
 });
+
+Widget _publicLegalScreen(BuildContext context, GoRouterState state) {
+  final location = LegalDocumentLocation.fromUri(state.uri);
+  return location == null ? const _RouteErrorScreen() : PublicLegalScreen(location: location);
+}
 
 class _RouteErrorScreen extends StatelessWidget {
   const _RouteErrorScreen();

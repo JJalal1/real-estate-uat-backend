@@ -11,6 +11,7 @@ import 'deal_financial_screen.dart';
 import 'receivable_payment_screen.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 import '../../account/data/account_request_scope.dart';
+import '../../account/data/auth_controller.dart';
 
 class FinancialAccountScreen extends StatelessWidget {
   const FinancialAccountScreen({
@@ -124,7 +125,8 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
 
   Widget _platformDues() {
     final items = _account?.receivables ?? const [];
-    final lastOpenDeal = items.where((row) =>
+    final restricted = ref.watch(authControllerProvider).asData?.value?.hasAutomaticSuspension == true;
+    final lastOpenDeal = restricted ? null : items.where((row) =>
         _int(row['broker_deal_outcome_id']) > 0 &&
         const {'buyer', 'renter'}.contains(row['debtor_role']) &&
         !const {'paid', 'waived', 'cancelled'}.contains(row['status'])).firstOrNull;

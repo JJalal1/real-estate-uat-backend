@@ -103,6 +103,8 @@ final dioProvider = Provider<Dio>((ref) {
     ref.read(contentModerationNoticeProvider.notifier).state = notice;
   }, onReview: (notice) {
     ref.read(contentModerationReviewNoticeProvider.notifier).state = notice;
+  }, onRestricted: (notice) {
+    ref.read(accountRestrictionNoticeProvider.notifier).state = notice;
   }));
   if (FirebaseSignals.telemetry || FirebaseSignals.appCheck) {
     dio.interceptors.add(FirebaseSignalsInterceptor(Uri.parse(dio.options.baseUrl)));

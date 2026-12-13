@@ -26,11 +26,18 @@ class CheckRestoredErasureLedger extends Command
         foreach (array_chunk(array_unique($receipts), 200) as $chunk) {
             $found = DB::table('account_erasure_receipts as receipts')
                 ->join('users', 'users.id', '=', 'receipts.user_id')
-                ->where('users.account_status', User::STATUS_DELETED)->whereIn('receipts.id', $chunk)->count();
+                ->where('users.account_status', User::STATUS_DELETED)
+                ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('api_tokens')
+                    ->whereColumn('api_tokens.user_id', 'users.id'))
+                ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('user_push_devices')
+                    ->whereColumn('user_push_devices.user_id', 'users.id'))
+                ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('properties')
+                    ->whereColumn('properties.user_id', 'users.id')->where('properties.status', 'published'))
+                ->whereIn('receipts.id', $chunk)->count();
             $missing += count($chunk) - $found;
         }
         if ($missing > 0) {
-            $this->error("Erasure receipts missing from the restored database: $missing");
+            $this->error("Erasure receipts missing or inconsistent in the restored database: $missing");
             return self::FAILURE;
         }
         $this->info('All supplied erasure receipts match deleted accounts.');

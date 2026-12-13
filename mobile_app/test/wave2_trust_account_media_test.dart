@@ -87,10 +87,11 @@ void main() {
   test('a duplicate report gets a simple acknowledgment and unrelated conflicts remain errors',() async {
     var known = true;
     final dio=Dio();dio.interceptors.add(InterceptorsWrapper(onRequest:(options,handler)=>handler.reject(DioException(requestOptions:options, type:DioExceptionType.badResponse,
-      response:Response(requestOptions:options,statusCode:409, data:{'code':known ? 'report_already_received' : 'unrelated_conflict','data':{'id':7,'reference':'SUP-7','status':'open'}})))));
+      response:Response(requestOptions:options,statusCode:409, data:{'code':known ? 'report_already_received' : 'unrelated_conflict','reference':'SUP-7'})))));
     final repo=CommunityRepository(dio,_AuthOptions(dio));
     final receipt=await repo.report(targetType:'listing',targetId:1,reason:'misleading',details:'تفاصيل للمراجعة');
-    expect(receipt,isTrue);
+    expect(receipt.alreadyReceived,isTrue);
+    expect(receipt.reference,'SUP-7');
     known=false;await expectLater(repo.report(targetType:'listing',targetId:1,reason:'misleading',details:'تفاصيل للمراجعة'),throwsA(isA<DioException>()));dio.close();
   });
   test('session-bound account operations refuse a changed identity before sending HTTP',() async {

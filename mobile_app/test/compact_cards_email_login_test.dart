@@ -14,6 +14,7 @@ import 'package:real_estate_mobile/core/widgets/property_card_gallery.dart';
 import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
+import 'package:real_estate_mobile/features/account/domain/registration_terms.dart';
 import 'package:real_estate_mobile/features/account/presentation/auth_screen.dart';
 import 'package:real_estate_mobile/features/account/presentation/phone_verification_screen.dart';
 import 'package:real_estate_mobile/features/properties/domain/property_details.dart';
@@ -39,17 +40,17 @@ class _Auth extends AuthController {
   @override
   Future<AuthUser?> build() async => null;
   @override
-  Future<WhatsAppAuthPending> startEmail({required String email, String? name}) async {
+  Future<WhatsAppAuthPending> startEmail({required String email, String? name, RegistrationTerms? registrationTerms}) async {
     await _request();
     channel='email'; this.name=name; destination=email;
-    final pending=WhatsAppAuthPending(phone:'',email:email,name:name,isNewAccount:true);
+    final pending=WhatsAppAuthPending(phone:'',email:email,name:name,isNewAccount:true,registrationTerms:registrationTerms);
     ref.read(whatsAppAuthPendingProvider.notifier).state=pending; return pending;
   }
   @override
-  Future<WhatsAppAuthPending> startWhatsApp({required String phone, String? name}) async {
+  Future<WhatsAppAuthPending> startWhatsApp({required String phone, String? name, RegistrationTerms? registrationTerms}) async {
     await _request();
     channel='whatsapp'; this.name=name; destination=phone;
-    final pending=WhatsAppAuthPending(phone:phone,name:name,isNewAccount:true);
+    final pending=WhatsAppAuthPending(phone:phone,name:name,isNewAccount:true,registrationTerms:registrationTerms);
     ref.read(whatsAppAuthPendingProvider.notifier).state=pending; return pending;
   }
 }
@@ -77,7 +78,7 @@ Future<void> _pump(WidgetTester tester, Widget child,{double width=412,double sc
   await tester.pumpAndSettle();
 }
 
-Future<void> _pumpAuth(WidgetTester tester, _Auth auth, {double scale=1, bool register=false, double width=412, GlobalKey? boundary}) async {
+Future<void> _pumpAuth(WidgetTester tester, _Auth auth, {double scale=1, bool register=false, double width=412, GlobalKey? boundary, RegistrationTerms? terms}) async {
   tester.view.physicalSize=Size(width,915); tester.view.devicePixelRatio=1;
   addTearDown(tester.view.resetPhysicalSize); addTearDown(tester.view.resetDevicePixelRatio);
   final router=GoRouter(routes:[
@@ -85,7 +86,8 @@ Future<void> _pumpAuth(WidgetTester tester, _Auth auth, {double scale=1, bool re
     GoRoute(path:'/verify-phone',builder:(_,__)=>const PhoneVerificationScreen()),
   ]);
   addTearDown(router.dispose);
-  await tester.pumpWidget(ProviderScope(overrides:[authControllerProvider.overrideWith(()=>auth)],
+  await tester.pumpWidget(ProviderScope(overrides:[authControllerProvider.overrideWith(()=>auth),
+    registrationTermsProvider.overrideWith((_) async => terms)],
     child:MaterialApp.router(theme:AppTheme.light,routerConfig:router,
       builder:(context,child)=>MediaQuery(data:MediaQuery.of(context).copyWith(textScaler:TextScaler.linear(scale)),
         child:RepaintBoundary(key:boundary,child:child!)))));
@@ -110,6 +112,35 @@ void main() {
     final icons=await File('${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf').readAsBytes();
     await (FontLoader('MaterialIcons')..addFont(Future.value(icons.buffer.asByteData()))).load();
   });
+  testWidgets('signup requires explicit current terms and age before starting either OTP channel', (tester) async {
+    const terms = RegistrationTerms(id: 'synthetic-id', title: 'شروط الاستخدام', version: 'fixture-v1',
+      locale: 'ar', url: '/legal/terms/fixture-v1', privacyUrl: '/legal/privacy/fixture-v1');
+    final auth = _Auth();
+    await _pumpAuth(tester, auth, register: true, terms: terms);
+    final name = find.byKey(const ValueKey('auth-name'));
+    await _show(tester, name);
+    await tester.enterText(name, _name);
+    final agreed = find.byKey(const ValueKey('auth-terms-accepted'));
+    final age = find.byKey(const ValueKey('auth-age-confirmed'));
+    final submit = find.byKey(const ValueKey('auth-submit'));
+    expect(tester.widget<CheckboxListTile>(agreed).value, isFalse);
+    expect(tester.widget<CheckboxListTile>(age).value, isFalse);
+    await _show(tester, submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(auth.requests, 0);
+    await _show(tester, agreed);
+    await tester.tap(agreed);
+    await _show(tester, age);
+    await tester.tap(age);
+    await _show(tester, submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(auth.requests, 1);
+    final context = tester.element(find.byType(PhoneVerificationScreen));
+    final pending = ProviderScope.containerOf(context).read(whatsAppAuthPendingProvider);
+    expect(pending?.registrationTerms?.id, terms.id);
+  });
   test('verified email does not satisfy the phone or publishing gates',() {
     final user=_user(); expect(user.isEmailVerified,isTrue); expect(user.isActive,isFalse);
     expect(user.needsPhoneVerification,isTrue); expect(user.canCreateListing,isFalse);
@@ -131,6 +162,32 @@ void main() {
     expect(calls.map((c)=>c.path),['/auth/email/start','/auth/email/login']);
     expect(calls.last.data,{'email':'person@example.test','code':'123456','name':_name});
     expect(writes,['synthetic-session-token']);
+  });
+  test('accepted signup version is submitted with a resend and the email code', () async {
+    const terms = RegistrationTerms(id: 'fixture-current-terms', title: 'شروط الاستخدام', version: 'fixture-v2',
+      locale: 'ar', url: '/legal/terms/fixture-v2', privacyUrl: '/legal/privacy/fixture-v2');
+    final requests = <RequestOptions>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('real_estate/secure_store'), (_) async => null);
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('real_estate/secure_store'), null));
+    final dio = Dio()..interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      requests.add(request);
+      handler.resolve(Response(requestOptions: request, data: {'data': request.path.endsWith('/start')
+        ? {'email': 'person@example.test'}
+        : {'token': 'isolated-token', 'user': {'id': 11, 'name': _name, 'email': 'person@example.test'}}}));
+    }));
+    final repo = AuthRepository(dio);
+    final pending = await repo.startEmail(email: 'person@example.test', name: _name, registrationTerms: terms);
+    final resent = await repo.startEmail(email: pending.destination, name: pending.name, registrationTerms: pending.registrationTerms);
+    await repo.verifyWhatsApp(resent, '123456');
+    expect(requests.map((request) => request.path), ['/auth/email/start', '/auth/email/start', '/auth/email/login']);
+    for (final request in requests) {
+      expect(request.data, containsPair('terms_id', terms.id));
+      expect(request.data, containsPair('terms_locale', 'ar'));
+      expect(request.data, containsPair('terms_accepted', true));
+      expect(request.data, containsPair('age_confirmed', true));
+    }
   });
   for(final email in [false,true]) {
     test('existing-account ${email ? 'email' : 'WhatsApp'} requests omit the name and use login intent',() async {
