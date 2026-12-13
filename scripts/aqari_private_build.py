@@ -74,7 +74,9 @@ def verify_source(root=ROOT, env=None):
     for path, expected in TREES.items():
         if output(['git', 'rev-parse', f'HEAD:{path}'], root) != expected:
             raise BuildError('unapproved_software_tree')
-    if output(['git', 'diff', '--name-only', 'HEAD', '--', *TREES], root):
+    changed = output(['git', 'diff', '--name-only', 'HEAD', '--', *TREES], root)
+    if changed:
+        print(json.dumps({'unexpected_tracked_paths': changed.splitlines()}), flush=True)
         raise BuildError('dirty_software_before_build')
     return head
 
@@ -150,11 +152,27 @@ def android_build_settings(original):
 
 
 def configure_android():
+    restore_tool_metadata()
     verify_source(env=os.environ)
     target = ROOT / 'mobile_app/android/settings.gradle'
     target.write_text(android_build_settings(target.read_text()), newline='\n')
     print(json.dumps({'android_build_tool_overlay': 'Kotlin_2.2.20',
                       'settings_sha256': sha256(target), 'application_code_changed': False}))
+
+
+def restore_tool_metadata():
+    # Flutter pub get refreshes this unused macOS registry and SDK bookkeeping
+    # even in an Android job. Keep the owner's tracked files at approved HEAD;
+    # these two files do not compile into the Android/iPhone applications.
+    allowed = {'mobile_app/macos/Flutter/GeneratedPluginRegistrant.swift', 'mobile_app/.metadata'}
+    changed = set(output(['git', 'diff', '--name-only', 'HEAD', '--', *TREES]).splitlines())
+    restored = []
+    for relative in sorted(changed & allowed):
+        approved = output(['git', 'show', 'HEAD:' + relative])
+        (ROOT / relative).write_text(approved + '\n', newline='\n')
+        restored.append(relative)
+    if restored:
+        print(json.dumps({'flutter_metadata_restored_to_approved_source': restored}), flush=True)
 
 
 def ios_simulator():
@@ -224,6 +242,7 @@ def android_identity(badging, build):
 
 def seal_android(env):
     verify_context(env)
+    restore_tool_metadata()
     original = output(['git', 'show', 'HEAD:mobile_app/android/settings.gradle'])
     settings = ROOT / 'mobile_app/android/settings.gradle'
     if settings.read_text().strip() != android_build_settings(original).strip():
