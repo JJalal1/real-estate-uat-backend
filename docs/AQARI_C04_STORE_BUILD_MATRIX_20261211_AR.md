@@ -2,6 +2,8 @@
 
 هذا ملحق تحضيري لـ[الجرد](AQARI_DOHA_PRIVATE_PREPARATION_20261211_AR.md)، لا بديل لوصفة C04 المحفوظة ولا إذن بناء/نشر. المرفق الخاص بقي محليًا؛ المصفوفة التالية تلخص فقط التسليم المطلوب من البنية والبناء. المصدر `73e2c8ad149ab21d72fdca1998d1c414317f8c74` في #261، والاسم الظاهر المطلوب **عقاري** دون تغيير package/bundle المسجل.
 
+تحديث13 ديسمبر: أُنجز البناء الشخصي المسموح دون متاجر في [إيصال التجربة الخاصة](AQARI_PRIVATE_PERSONAL_BUILDS_20261213_AR.md). حسابات المتاجر والتوزيع عبرها مؤجلة وليست مانعًا للقبول الخاص. نتائج هذا الملحق المؤرخة11 ديسمبر لا تُستعمل بدل metadata الثنائيات الأحدث؛ خصوصًا أن APK الفعلي مع Flutter3.38.10 يطلب minSdk24، لا23. يحتاج دعمAPI23 مراجعة Work قبل الإطلاق.
+
 ## ما ثبت وما بقي
 
 أشجار المصدر: backend `4eaf92b511a05e401ca916d6da1f199aa5196313`، mobile `7d09ad435790b6e5a7f43cc61fda5086085b9389`، web `79fd9436f272f7c4d697e8fe9cabd61a99ff21f4`. تظل C04 القديمة مرجع تاريخي مصدره #250، بينما manifest الجديد يثبت ملفات #261. لا يُعد خلط SHA المصدر مع آخر APK أو نجاح Simulator دليل حزمة متجر موقعة.
@@ -10,7 +12,7 @@
 
 | المجال | الحالة من المصدر/الموارد | الدليل اللازم قبل وصفه مقبولًا | المسؤول/الاعتماد |
 |---|---|---|---|
-| Android SDK | compile/target36، min23، JDK17، AGP8.10.1، Gradle8.11.1، Kotlin1.8.22، NDK28.1.13356709، Build Tools36.0.0 | AAB manifest فعلي، versionCode/versionName بلا تراجع، dependency/native inventory | نحن للبناء؛ Work لأي تعديل توافق |
+| Android SDK | compile/target36، حد Gradle الأدنى23 لكن الفعلي مع Flutter3.38.10 هو24؛ JDK17، AGP8.10.1، Gradle8.11.1، Kotlin1.8.22، NDK28.1.13356709، Build Tools36.0.0 | AAB manifest فعلي، versionCode/versionName بلا تراجع، dependency/native inventory؛ تسوية دعمAPI23 مع Work | نحن للبناء؛ Work لأي تعديل توافق |
 | هوية Android | UAT offline وشهادته معروفتان؛ SHA256 `8d878aa972d1b101025b2f1b6b8c60c0783f5f80d901e1e57de97b718f6726f3` | production applicationId المسجل، شهادة upload، شهادة Play App Signing، أرقام آخر إصدار من الحساب | المالك يوفر المرجع/الصلاحية، لا مفاتيح جديدة |
 | Android AAB/64-bit/16KB | إعداد NDK حديث وحده لا يكفي؛ لا AAB جديد في الجولة | `arm64-v8a`، ELF alignment لكل `.so` بما فيها Flutter/plugins، ZIP alignment/APK مولّد من AAB، تشغيل حقيقي على16KB وقبول كل المسارات الأصلية | نحن للتحقق؛ Work لإصلاح مكتبة غير متوافقة |
 | Flutter/Dart | Android التاريخي3.27.3/3.6.1؛ iOS وWork3.38.10/3.10.9؛ SDK PATH محلي غير معتمد | اختيار موحد مرشح3.38.10/3.10.9، effective pubspec.lock معتمد، lock hash وتسجيل resolution/override، دون ترقية تلقائية | Work تعتمد الحسم، نحن ننفذ وصفة البناء |

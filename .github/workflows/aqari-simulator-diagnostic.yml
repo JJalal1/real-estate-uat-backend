@@ -1,0 +1,31 @@
+name: Aqari iPhone Simulator environment diagnostic
+
+on:
+  push:
+    branches: [work/aqari-doha-private-preparation-20261211]
+    paths:
+      - '.github/workflows/aqari-simulator-diagnostic.yml'
+      - 'scripts/aqari_simulator_diagnostic.py'
+
+permissions:
+  contents: read
+
+jobs:
+  simulator-environment:
+    if: github.actor == github.repository_owner && github.event_name == 'push'
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Diagnose installed Simulator without app rebuild or credentials
+        timeout-minutes: 12
+        run: python3 -B scripts/aqari_simulator_diagnostic.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: aqari-simulator-environment-${{ github.run_number }}
+          path: aqari-simulator-environment.json
+          retention-days: 1
+          if-no-files-found: error
