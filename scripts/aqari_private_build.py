@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+import sys
 import time
 import zipfile
 
@@ -146,11 +147,19 @@ def seal_file(path, target):
     certificate = ROOT / policy['recipient_certificate']
     if certificate.is_symlink() or sha256(certificate) != policy['recipient_sha256']:
         raise BuildError('recipient_certificate_mismatch')
-    output(['openssl', 'cms', '-encrypt', '-binary', '-aes-256-gcm', '-outform', 'DER',
+    output([openssl_binary(), 'cms', '-encrypt', '-binary', '-aes-256-gcm', '-outform', 'DER',
             '-recip', certificate, '-keyopt', 'rsa_padding_mode:oaep',
             '-keyopt', 'rsa_oaep_md:sha256', '-in', path, '-out', target])
     return {'file': target.name, 'bytes': target.stat().st_size, 'sha256': sha256(target),
             'cipher': 'CMS-AES256GCM-RSAOAEP-SHA256', 'recipient_sha256': policy['recipient_sha256']}
+
+
+def openssl_binary():
+    # macOS's system LibreSSL is not the archive contract. Prefer the existing
+    # runner Homebrew OpenSSL3; Ubuntu already supplies OpenSSL3 on PATH.
+    choices = (('/usr/local/opt/openssl@3/bin/openssl', '/opt/homebrew/opt/openssl@3/bin/openssl')
+               if sys.platform == 'darwin' else ())
+    return next((path for path in choices if Path(path).is_file()), 'openssl')
 
 
 def base_receipt(env):
@@ -262,6 +271,13 @@ def ios_simulator():
 
 
 def prepare_ios():
+    version = output([openssl_binary(), 'version'])
+    if not version.startswith('OpenSSL 3.'):
+        raise BuildError('openssl3_required_for_private_archive_delivery')
+    dummy = Path(os.environ['RUNNER_TEMP']) / 'aqari-cms-preflight.txt'
+    dummy.write_text('Non-secret archive tool preflight only.\n')
+    seal_file(dummy, dummy.with_suffix('.cms'))
+    print(json.dumps({'archive_encryption_preflight_passed': True, 'openssl': version}), flush=True)
     device = ios_simulator()
     if device['state'] != 'Booted':
         output(['xcrun', 'simctl', 'boot', device['udid']], timeout=90)

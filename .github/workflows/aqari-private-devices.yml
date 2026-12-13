@@ -200,7 +200,7 @@ jobs:
         with:
           flutter-version: '3.38.10'
           channel: stable
-          cache: true
+          cache: false
       - name: Resolve dependencies and build unsigned iPhone
         env:
           AQER_IOS_MAPS_API_KEY: ${{ secrets.AQER_UAT_GOOGLE_MAPS_IOS_KEY }}
