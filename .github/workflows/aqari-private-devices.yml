@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: aqari-private-personal-devices
+  group: aqari-private-personal-devices-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[android-only]') && 'android' || 'all' }}
   cancel-in-progress: false
 
 env:
@@ -77,6 +77,7 @@ jobs:
           flutter --version
           flutter pub get --enforce-lockfile
           git diff --exit-code -- pubspec.lock
+          python3 -B ../scripts/aqari_private_build.py configure-android
       - name: Build private APK with preserved feature flags
         working-directory: mobile_app
         env:
@@ -116,7 +117,7 @@ jobs:
 
   ios:
     name: Unsigned iPhone and Simulator, no Apple account
-    if: github.actor == github.repository_owner && github.event_name == 'push'
+    if: github.actor == github.repository_owner && github.event_name == 'push' && !contains(github.event.head_commit.message, '[android-only]')
     runs-on: macos-26-intel
     timeout-minutes: 55
     steps:

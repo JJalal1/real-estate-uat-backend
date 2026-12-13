@@ -141,6 +141,22 @@ def ios_configuration(key):
             f'AQER_IOS_MAPS_API_KEY = {key}\n')
 
 
+def android_build_settings(original):
+    requested = 'id "org.jetbrains.kotlin.android" version "1.8.22" apply false'
+    selected = 'id "org.jetbrains.kotlin.android" version "2.2.20" apply false'
+    if original.count(requested) != 1:
+        raise BuildError('approved_android_settings_overlay_required')
+    return original.replace(requested, selected)
+
+
+def configure_android():
+    verify_source(env=os.environ)
+    target = ROOT / 'mobile_app/android/settings.gradle'
+    target.write_text(android_build_settings(target.read_text()), newline='\n')
+    print(json.dumps({'android_build_tool_overlay': 'Kotlin_2.2.20',
+                      'settings_sha256': sha256(target), 'application_code_changed': False}))
+
+
 def ios_simulator():
     devices = json.loads(output(['xcrun', 'simctl', 'list', 'devices', 'available', '-j']))['devices']
     candidates = [device for runtime, rows in sorted(devices.items(), reverse=True)
@@ -208,6 +224,12 @@ def android_identity(badging, build):
 
 def seal_android(env):
     verify_context(env)
+    original = output(['git', 'show', 'HEAD:mobile_app/android/settings.gradle'])
+    settings = ROOT / 'mobile_app/android/settings.gradle'
+    if settings.read_text().strip() != android_build_settings(original).strip():
+        raise BuildError('unexpected_android_build_overlay')
+    if output(['git', 'diff', '--name-only', 'HEAD', '--', *TREES]).splitlines() != ['mobile_app/android/settings.gradle']:
+        raise BuildError('unexpected_software_change_during_android_build')
     apk = ROOT / 'mobile_app/build/app/outputs/flutter-apk/app-uat-release.apk'
     tools = Path(env['ANDROID_HOME']) / 'build-tools/36.0.0'
     badging = output([tools / 'aapt', 'dump', 'badging', apk])
@@ -238,6 +260,8 @@ def seal_android(env):
                'target_sdk': 36, 'min_sdk': int(actual['min_sdk']),
                'android7_minimum_approved': True,
                'minimum_sdk_decision': 'owner_approved_Android7_API24',
+               'build_overlay': {'kotlin': '2.2.20', 'gradle': '8.11.1', 'agp': '8.10.1',
+                                 'settings_sha256': sha256(settings), 'software_code_unchanged': True},
                'native_16kb_verified': native_count,
                'installer': seal_file(apk, dist / 'AQARI-PRIVATE.apk.cms')}
     (dist / 'BUILD_RECEIPT.json').write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + '\n')
@@ -251,7 +275,7 @@ def seal_android(env):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['guard', 'prepare-ios', 'configure-ios', 'smoke-ios', 'seal-android', 'seal-ios'])
+    parser.add_argument('command', choices=['guard', 'configure-android', 'prepare-ios', 'configure-ios', 'smoke-ios', 'seal-android', 'seal-ios'])
     args = parser.parse_args()
     env = dict(os.environ)
     try:
@@ -261,6 +285,8 @@ def main():
                               'component_trees': TREES, 'api': ORIGIN + '/api'}))
         elif args.command == 'seal-android':
             seal_android(env)
+        elif args.command == 'configure-android':
+            configure_android()
         elif args.command == 'configure-ios':
             key = env.get('AQER_IOS_MAPS_API_KEY', '')
             (ROOT / 'mobile_app/ios/Flutter/Aqer.local.xcconfig').write_text(ios_configuration(key))

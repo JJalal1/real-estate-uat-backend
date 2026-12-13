@@ -24,6 +24,13 @@ def environment():
 
 
 class PrivateBuildGuardTests(unittest.TestCase):
+    def test_kotlin_tool_overlay_is_one_explicit_build_setting_only(self):
+        line = 'id "org.jetbrains.kotlin.android" version "1.8.22" apply false'
+        self.assertEqual(build.android_build_settings(line), line.replace('1.8.22', '2.2.20'))
+        for changed in (line + '\n' + line, line.replace('1.8.22', '1.9.0')):
+            with self.assertRaises(build.BuildError):
+                build.android_build_settings(changed)
+
     def test_261_software_and_owner_reference_package_are_rejected(self):
         self.assertEqual(build.SOFTWARE_SHA, 'd12e38606db3b1c082e8486e16fe7edbbbc7ef72')
         self.assertNotEqual(build.PACKAGE, 'com.aqer.yemen.uat.offline')
