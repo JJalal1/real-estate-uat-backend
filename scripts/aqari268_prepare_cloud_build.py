@@ -14,7 +14,8 @@ BASES = {
     'composer:2': 'composer@sha256:7300b1d7254fa3d1db0d6b30f006f7898fc768f28db6720607cb66e59566032f',
 }
 OVERLAYS = ('infra/doha/Dockerfile.acceptance-site', 'infra/doha/web-acceptance-runtime.js',
-            'infra/doha/acceptance-site.conf')
+            'infra/doha/acceptance-site.conf', 'infra/doha/Dockerfile.source-snapshot',
+            'scripts/aqari268_source_snapshot.py')
 BUILDER = 'projects/aqer-yemen/serviceAccounts/aqer-doha-builder@aqer-yemen.iam.gserviceaccount.com'
 
 
@@ -70,12 +71,13 @@ def prepare(destination):
     build_dir.mkdir()
     (build_dir / 'Dockerfile.backend').write_text(rendered, newline='\n')
     prefix = 'me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/'
-    images = {name: prefix + 'aqari268-' + name + ':r' + recipe[:12] for name in ('backend', 'api-site', 'video')}
+    images = {name: prefix + 'aqari268-' + name + ':r' + recipe[:12] for name in ('backend', 'api-site', 'video', 'snapshot')}
     config = {
         'steps': [
             {'name': 'gcr.io/cloud-builders/docker', 'args': ['build', '-f', '_build/Dockerfile.backend', '-t', images['backend'], 'backend-api-runtime']},
             {'name': 'gcr.io/cloud-builders/docker', 'args': ['build', '-f', 'infra/doha/Dockerfile.acceptance-site', '--build-arg', 'AQARI_API_RUNTIME_IMAGE=' + images['backend'], '-t', images['api-site'], '.']},
             {'name': 'gcr.io/cloud-builders/docker', 'args': ['build', '-f', 'backend-api-runtime/Dockerfile.video-worker', '--build-arg', 'AQARI_API_RUNTIME_IMAGE=' + images['api-site'], '-t', images['video'], 'backend-api-runtime']},
+            {'name': 'gcr.io/cloud-builders/docker', 'args': ['build', '-f', 'infra/doha/Dockerfile.source-snapshot', '-t', images['snapshot'], '.']},
         ],
         'images': list(images.values()), 'timeout': '2400s', 'serviceAccount': BUILDER,
         'options': {'logging': 'GCS_ONLY'},

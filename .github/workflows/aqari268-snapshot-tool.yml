@@ -1,0 +1,35 @@
+name: Aqari268 read-only snapshot tool preflight
+on:
+  push:
+    branches: [work/aqari-268-doha-private-20261214]
+    paths:
+      - '.github/workflows/aqari268-snapshot-tool.yml'
+      - 'infra/doha/Dockerfile.source-snapshot'
+      - 'scripts/aqari268_source_snapshot.py'
+      - 'scripts/tests/test_aqari268_source_snapshot.py'
+permissions:
+  contents: read
+jobs:
+  tools:
+    if: github.actor == github.repository_owner && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify unchanged approved software before tooling tests
+        run: python3 -B -c 'import sys; sys.path.insert(0,"scripts"); import aqari_private_build as p; p.verify_source(env=dict(__import__("os").environ))'
+      - name: Check boundaries without network or credentials
+        run: python3 -B -m unittest discover -s scripts/tests -p test_aqari268_source_snapshot.py
+      - name: Build PostgreSQL 17 tool without cloud authentication
+        shell: bash
+        run: |
+          set -euo pipefail
+          context="$RUNNER_TEMP/aqari-snapshot-tool"
+          mkdir -p "$context/scripts"
+          cp infra/doha/Dockerfile.source-snapshot "$context/Dockerfile"
+          cp scripts/aqari268_source_snapshot.py "$context/scripts/"
+          docker build -t aqari268-snapshot-tool:ci "$context"
+      - name: Check tools in a container without network
+        run: docker run --rm --network=none aqari268-snapshot-tool:ci self-check

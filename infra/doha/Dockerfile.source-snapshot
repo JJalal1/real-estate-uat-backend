@@ -1,0 +1,9 @@
+# Official PostgreSQL 17 bookworm manifest, resolved 2026-12-14.
+FROM postgres@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-psycopg2 ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && pg_dump --version | grep -E '^pg_dump .* 17\.'
+COPY scripts/aqari268_source_snapshot.py /opt/aqari268_source_snapshot.py
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENTRYPOINT ["python3", "-B", "/opt/aqari268_source_snapshot.py"]
+CMD ["self-check"]
