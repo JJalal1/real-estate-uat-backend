@@ -8,13 +8,21 @@ from urllib.parse import unquote, urlsplit
 from aqari_private_build import ROOT, SOFTWARE_SHA, verify_context, verify_source
 
 
+PROJECTS = {'android_frankfurt': 'ipxsgxsqzthpgthwvdno',
+            'independent_ios': 'uyqgopubhdegqtnxtcwj',
+            'inactive_legacy': 'xjoeikrzvpnblyiknpdb'}
+
+
 def database_reference(name, project):
     raw = os.environ.get(name, '')
     if not raw:
         return {'present': False, 'project_matches': False}
     try:
         uri = urlsplit(raw)
-        matches = project in (uri.hostname or '') or project in unquote(uri.username or '')
+        host = uri.hostname or ''
+        user = unquote(uri.username or '')
+        matches = (host == 'db.' + project + '.supabase.co' or
+                   (host.endswith('.pooler.supabase.com') and user == 'postgres.' + project))
         return {'present': True, 'project_matches': matches,
                 'postgres_url': uri.scheme in ('postgres', 'postgresql'),
                 'password_present': bool(uri.password), 'session_port_available': uri.port in (None, 5432, 6543),
@@ -23,20 +31,39 @@ def database_reference(name, project):
         return {'present': True, 'project_matches': False, 'valid': False}
 
 
+def storage_reference(name, project):
+    raw = os.environ.get(name, '')
+    result = {'present': bool(raw), 'project_matches': False, 'service_role': False}
+    try:
+        encoded = raw.split('.')[1]
+        payload = json.loads(base64.urlsafe_b64decode(encoded + '=' * (-len(encoded) % 4)))
+        result.update(project_matches=payload.get('ref') == project,
+                      service_role=payload.get('role') == 'service_role')
+    except (ValueError, IndexError, TypeError):
+        pass
+    return result
+
+
 def main():
     verify_context(os.environ)
     recipe = verify_source(env=os.environ)
-    source = database_reference('OLD_SUPABASE_DB_URL', 'ipxsgxsqzthpgthwvdno')
-    ios = database_reference('NEW_SUPABASE_DB_URL', 'uyqgopubhdegqtnxtcwj')
+    matrix = {}
+    for slot in ('OLD', 'NEW'):
+        matrix[slot] = {label: {'database': database_reference(slot + '_SUPABASE_DB_URL', project),
+                               'storage': storage_reference(slot + '_SUPABASE_SERVICE_KEY', project)}
+                        for label, project in PROJECTS.items()}
+    required = ('present', 'project_matches', 'postgres_url', 'password_present', 'session_port_available')
+    selected = {}
+    for label in ('android_frankfurt', 'independent_ios'):
+        selected[label] = next((slot for slot, projects in matrix.items()
+                                if all(projects[label]['database'].get(field) for field in required)), None)
     receipt = {'software_commit': SOFTWARE_SHA, 'recipe_commit': recipe,
-               'source_android': source, 'independent_ios': ios,
-               'source_storage_reference_present': bool(os.environ.get('OLD_SUPABASE_SERVICE_KEY')),
-               'independent_ios_storage_reference_present': bool(os.environ.get('NEW_SUPABASE_SERVICE_KEY')),
+               'known_project_routing_matrix': matrix, 'matching_database_secret_slot': selected,
+               'no_slot_name_assumed_to_be_source_identity': True,
                'database_connected': False, 'data_exported': False, 'secret_values_exported': False}
     (ROOT / 'aqari268-source-references.json').write_text(json.dumps(receipt, indent=2) + '\n')
     print(json.dumps(receipt))
-    required = ('present', 'project_matches', 'postgres_url', 'password_present', 'session_port_available')
-    if not all(source.get(field) for field in required):
+    if selected['android_frankfurt'] is None:
         raise ValueError('existing_android_source_reference_requires_review')
 
 
