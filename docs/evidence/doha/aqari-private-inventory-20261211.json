@@ -1,0 +1,1172 @@
+{
+  "date_as_client": "2026-12-11",
+  "checked_at_utc": "2026-12-11T20:37:10.059715+00:00",
+  "source_sha": "73e2c8ad149ab21d72fdca1998d1c414317f8c74",
+  "actions": "read-only inventory and local preparation",
+  "cloud_mutations": false,
+  "builds_started": false,
+  "data_copied": false,
+  "secret_payloads_read": false,
+  "messages_or_otp_sent": false,
+  "pdf_pages": 32,
+  "private_attachment_uploaded": false,
+  "source_ci_runs_on_sha": 0,
+  "project": "aqer-yemen",
+  "region": "me-central1",
+  "sql_test_sdk": {
+    "name": "aqer-doha-load-pg",
+    "state": "STOPPED",
+    "activationPolicy": "NEVER"
+  },
+  "budget": {
+    "displayName": "Aqer Doha project monthly budget",
+    "budgetFilter": {
+      "projects": [
+        "projects/982331876719"
+      ],
+      "creditTypesTreatment": "INCLUDE_ALL_CREDITS",
+      "calendarPeriod": "MONTH"
+    },
+    "amount": {
+      "specifiedAmount": {
+        "currencyCode": "USD",
+        "units": "250"
+      }
+    },
+    "thresholdRules": [
+      {
+        "thresholdPercent": 0.5,
+        "spendBasis": "CURRENT_SPEND"
+      },
+      {
+        "thresholdPercent": 0.8,
+        "spendBasis": "CURRENT_SPEND"
+      },
+      {
+        "thresholdPercent": 1,
+        "spendBasis": "CURRENT_SPEND"
+      },
+      {
+        "thresholdPercent": 1,
+        "spendBasis": "FORECASTED_SPEND"
+      }
+    ],
+    "notificationsRule": {
+      "monitoringNotificationChannels": [
+        "projects/aqer-yemen/notificationChannels/15974594111113429880"
+      ],
+      "disableDefaultIamRecipients": true
+    }
+  },
+  "resources": {
+    "aqer-doha-preview": {
+      "uri": "https://aqer-doha-preview-focs2w5m6q-ww.a.run.app",
+      "template_revision": "aqer-doha-preview-phase1-perf-a2",
+      "cpu": "2",
+      "memory": "4Gi",
+      "min": 0,
+      "revision_max": 8,
+      "service_max": 3,
+      "concurrency": 20,
+      "request_based": true,
+      "public_iam": false,
+      "database": "aqer_doha_handset_test",
+      "sql_host": "/cloudsql/aqer-yemen:me-central1:aqer-doha-load-pg",
+      "traffic": [
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-doha-preview-00003-wkz",
+          "percent": 100
+        },
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-doha-preview-phase1-accept",
+          "tag": "phase1-accept"
+        },
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-doha-preview-phase1-perf-b",
+          "tag": "phase1-perf-b"
+        },
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-doha-preview-phase1-perf-a2",
+          "tag": "phase1-perf-a"
+        }
+      ],
+      "serving_and_tagged_revision_profiles": [
+        {
+          "name": "aqer-doha-preview-phase1-perf-a2",
+          "serviceAccount": "aqer-handset-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 8
+          },
+          "concurrency": 20,
+          "resources": {
+            "limits": {
+              "cpu": "2",
+              "memory": "4Gi"
+            },
+            "cpuIdle": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:4e6b7df8d301b65172cb8e197a897444beb62e769de8dafbc7dae35076d3b7d5",
+          "createTime": "2026-12-09T23:10:46.408839Z"
+        },
+        {
+          "name": "aqer-doha-preview-phase1-perf-b",
+          "serviceAccount": "aqer-handset-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 8
+          },
+          "concurrency": 20,
+          "resources": {
+            "limits": {
+              "cpu": "2",
+              "memory": "4Gi"
+            },
+            "cpuIdle": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:f3879b2a3d8301e121c6659910802e7732247b95b1ff9a1cf14338e23c038eb9",
+          "createTime": "2026-12-09T23:06:50.409954Z"
+        },
+        {
+          "name": "aqer-doha-preview-phase1-accept",
+          "serviceAccount": "aqer-handset-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 8
+          },
+          "concurrency": 20,
+          "resources": {
+            "limits": {
+              "cpu": "2",
+              "memory": "4Gi"
+            },
+            "cpuIdle": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:6abcc9669deed6a44ca96d0badbe47f9f60386587b6070dcd5163d608f7d0504",
+          "createTime": "2026-12-09T01:45:31.689997Z"
+        },
+        {
+          "name": "aqer-doha-preview-00003-wkz",
+          "serviceAccount": "aqer-handset-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 2
+          },
+          "concurrency": 8,
+          "resources": {
+            "limits": {
+              "cpu": "2",
+              "memory": "4Gi"
+            },
+            "cpuIdle": true,
+            "startupCpuBoost": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:8801e94b34e35696bc319a0e3e2829782099d25ae13d50552c565a6be04cd61d",
+          "createTime": "2026-12-08T01:08:53.749663Z"
+        }
+      ],
+      "serving_or_tagged_min_gt_zero": false,
+      "apache_controls": {
+        "DB_PERSISTENT": "false",
+        "AQER_APACHE_MAX_REQUEST_WORKERS": "20"
+      }
+    },
+    "aqer-handset-test": {
+      "uri": "https://aqer-handset-test-focs2w5m6q-ww.a.run.app",
+      "template_revision": "aqer-handset-test-00042-yed",
+      "cpu": "2",
+      "memory": "4Gi",
+      "min": 0,
+      "revision_max": 2,
+      "service_max": 8,
+      "concurrency": 12,
+      "request_based": true,
+      "public_iam": false,
+      "database": "aqer_doha_handset_test",
+      "sql_host": "/cloudsql/aqer-yemen:me-central1:aqer-doha-load-pg",
+      "traffic": [
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-handset-test-fixture-isolated",
+          "percent": 100
+        },
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-handset-test-gh-47716282254-1",
+          "tag": "github-staging"
+        },
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-handset-test-scale-timing-fix-3-idle",
+          "tag": "scale-doha"
+        },
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-handset-test-00042-yed",
+          "tag": "launch-rehearsal"
+        }
+      ],
+      "serving_and_tagged_revision_profiles": [
+        {
+          "name": "aqer-handset-test-00042-yed",
+          "serviceAccount": "aqer-handset-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 2
+          },
+          "concurrency": 12,
+          "resources": {
+            "limits": {
+              "cpu": "2",
+              "memory": "4Gi"
+            },
+            "cpuIdle": true,
+            "startupCpuBoost": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:f6ac0a5ed7c5acb94e032dfe64ce9cdc1b0c8b3fe583444a669f4cd0cdcf9cdc",
+          "createTime": "2026-12-07T23:06:23.180556Z"
+        },
+        {
+          "name": "aqer-handset-test-scale-timing-fix-3-idle",
+          "serviceAccount": "aqer-handset-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 8
+          },
+          "concurrency": 12,
+          "resources": {
+            "limits": {
+              "cpu": "2",
+              "memory": "2Gi"
+            },
+            "cpuIdle": true,
+            "startupCpuBoost": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:0793b20d09b1076df0f2a2d494c6c30cff155610b49c05b60ba0eac7f2209cf8",
+          "createTime": "2026-12-07T02:27:00.504983Z"
+        },
+        {
+          "name": "aqer-handset-test-fixture-isolated",
+          "serviceAccount": "aqer-handset-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 6
+          },
+          "concurrency": 24,
+          "resources": {
+            "limits": {
+              "cpu": "2",
+              "memory": "2Gi"
+            },
+            "cpuIdle": true,
+            "startupCpuBoost": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:e0d97d087697bcbabf0d98ae276610e70e8c324e982baa7f437825c876bfb686",
+          "createTime": "2026-12-07T00:49:51.664153Z"
+        },
+        {
+          "name": "aqer-handset-test-gh-47716282254-1",
+          "serviceAccount": "aqer-handset-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 6
+          },
+          "concurrency": 4,
+          "resources": {
+            "limits": {
+              "cpu": "1",
+              "memory": "1Gi"
+            },
+            "cpuIdle": true,
+            "startupCpuBoost": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:fcd2fc287805b054cea082cdb6196c87f008688c816bbe43e0d459a5b0f77ced",
+          "createTime": "2026-12-06T23:28:06.576544Z"
+        }
+      ],
+      "serving_or_tagged_min_gt_zero": false,
+      "apache_controls": null
+    },
+    "aqer-api": {
+      "uri": "https://aqer-api-focs2w5m6q-ww.a.run.app",
+      "template_revision": "aqer-api-phase1-read",
+      "cpu": "2",
+      "memory": "4Gi",
+      "min": 0,
+      "revision_max": 8,
+      "service_max": 8,
+      "concurrency": 20,
+      "request_based": true,
+      "public_iam": false,
+      "database": "aqer_candidate_restore",
+      "sql_host": "/cloudsql/aqer-yemen:me-central1:aqer-posttgres",
+      "traffic": [
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-api-00001-7rw",
+          "percent": 100
+        },
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-api-00002-dun",
+          "tag": "source-key-check"
+        },
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-api-00004-buy",
+          "tag": "doha-discovery"
+        },
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-api-00006-zin",
+          "tag": "doha-wire"
+        },
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-api-00007-big",
+          "tag": "doha-handset-read"
+        },
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-api-00008-xav",
+          "tag": "doha-bounded-read"
+        },
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-api-00009-paw",
+          "tag": "doha-release-read"
+        },
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-api-00010-soj",
+          "tag": "doha-release-read-r2"
+        },
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-api-00011-riw",
+          "tag": "doha-release-sizing"
+        },
+        {
+          "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+          "revision": "aqer-api-phase1-read",
+          "tag": "phase1-read"
+        }
+      ],
+      "serving_and_tagged_revision_profiles": [
+        {
+          "name": "aqer-api-phase1-read",
+          "serviceAccount": "aqer-api-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 8
+          },
+          "concurrency": 20,
+          "resources": {
+            "limits": {
+              "cpu": "2",
+              "memory": "4Gi"
+            },
+            "cpuIdle": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:abb5d608fad60faf315566f37e9493a4b8c7c0f3d7adf94ffed46e5876569561",
+          "createTime": "2026-12-09T01:10:11.506473Z"
+        },
+        {
+          "name": "aqer-api-00011-riw",
+          "serviceAccount": "aqer-api-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 8
+          },
+          "concurrency": 12,
+          "resources": {
+            "limits": {
+              "cpu": "2",
+              "memory": "4Gi"
+            },
+            "cpuIdle": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:f6ac0a5ed7c5acb94e032dfe64ce9cdc1b0c8b3fe583444a669f4cd0cdcf9cdc",
+          "createTime": "2026-12-07T22:57:09.120406Z"
+        },
+        {
+          "name": "aqer-api-00010-soj",
+          "serviceAccount": "aqer-api-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 2
+          },
+          "concurrency": 4,
+          "resources": {
+            "limits": {
+              "cpu": "1",
+              "memory": "1Gi"
+            },
+            "cpuIdle": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:f6ac0a5ed7c5acb94e032dfe64ce9cdc1b0c8b3fe583444a669f4cd0cdcf9cdc",
+          "createTime": "2026-12-07T21:48:31.017012Z"
+        },
+        {
+          "name": "aqer-api-00009-paw",
+          "serviceAccount": "aqer-api-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 2
+          },
+          "concurrency": 4,
+          "resources": {
+            "limits": {
+              "cpu": "1",
+              "memory": "1Gi"
+            },
+            "cpuIdle": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:5bf3818d80d1c544caeb5e95e20360220911d3172ee523ea7002ac49a7f365c6",
+          "createTime": "2026-12-07T21:36:51.348117Z"
+        },
+        {
+          "name": "aqer-api-00008-xav",
+          "serviceAccount": "aqer-api-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 2
+          },
+          "concurrency": 4,
+          "resources": {
+            "limits": {
+              "cpu": "1",
+              "memory": "1Gi"
+            },
+            "cpuIdle": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:5faf965ccb4d680c919fcab9083eab46064101f408f1ed8647907394c8d8c1a9",
+          "createTime": "2026-12-06T01:20:57.525706Z"
+        },
+        {
+          "name": "aqer-api-00007-big",
+          "serviceAccount": "aqer-api-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 2
+          },
+          "concurrency": 8,
+          "resources": {
+            "limits": {
+              "cpu": "1",
+              "memory": "1Gi"
+            },
+            "cpuIdle": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:5faf965ccb4d680c919fcab9083eab46064101f408f1ed8647907394c8d8c1a9",
+          "createTime": "2026-12-06T01:15:34.789182Z"
+        },
+        {
+          "name": "aqer-api-00006-zin",
+          "serviceAccount": "aqer-api-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 2
+          },
+          "concurrency": 8,
+          "resources": {
+            "limits": {
+              "cpu": "1",
+              "memory": "1Gi"
+            },
+            "cpuIdle": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:d56ca5dacbdbc40bcc8adc85fd016b057180db75e7e62306ec220c2871a7f396",
+          "createTime": "2026-12-06T00:56:08.384052Z"
+        },
+        {
+          "name": "aqer-api-00004-buy",
+          "serviceAccount": "aqer-api-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 2
+          },
+          "concurrency": 8,
+          "resources": {
+            "limits": {
+              "cpu": "1",
+              "memory": "1Gi"
+            },
+            "cpuIdle": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:4dc4a9e47a01afd8387e198c4589cb919c0318039db3757126f38b95cbc34a0a",
+          "createTime": "2026-12-06T00:01:34.989187Z"
+        },
+        {
+          "name": "aqer-api-00002-dun",
+          "serviceAccount": "aqer-api-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 2
+          },
+          "concurrency": 8,
+          "resources": {
+            "limits": {
+              "cpu": "1",
+              "memory": "1Gi"
+            },
+            "cpuIdle": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:099c83df19ec5810139a516faa0046e445936bf6307df9d2bb53f484949c6ba6",
+          "createTime": "2026-12-05T23:07:36.237311Z"
+        },
+        {
+          "name": "aqer-api-00001-7rw",
+          "serviceAccount": "aqer-api-runtime@aqer-yemen.iam.gserviceaccount.com",
+          "scaling": {
+            "maxInstanceCount": 2
+          },
+          "concurrency": 8,
+          "resources": {
+            "limits": {
+              "cpu": "1",
+              "memory": "1Gi"
+            },
+            "cpuIdle": true
+          },
+          "image": "me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/aqer-api@sha256:099c83df19ec5810139a516faa0046e445936bf6307df9d2bb53f484949c6ba6",
+          "createTime": "2026-12-05T22:55:39.393854Z"
+        }
+      ],
+      "serving_or_tagged_min_gt_zero": false,
+      "apache_controls": {
+        "AQER_APACHE_MAX_REQUEST_WORKERS": "20"
+      }
+    },
+    "aqer-posttgres": {
+      "state_rest": "RUNNABLE",
+      "engine": "POSTGRES_17",
+      "settings": {
+        "tier": "db-custom-2-8192",
+        "edition": "ENTERPRISE",
+        "activationPolicy": "ALWAYS",
+        "dataDiskSizeGb": "10",
+        "dataDiskType": "PD_SSD",
+        "storageAutoResize": true,
+        "availabilityType": "ZONAL",
+        "deletionProtectionEnabled": true,
+        "databaseFlags": [
+          {
+            "name": "cloudsql.iam_authentication",
+            "value": "on"
+          }
+        ],
+        "backupConfiguration": {
+          "startTime": "13:00",
+          "kind": "sql#backupConfiguration",
+          "location": "eu",
+          "backupRetentionSettings": {
+            "retentionUnit": "COUNT",
+            "retainedBackups": 7
+          },
+          "enabled": true,
+          "replicationLogArchivingEnabled": true,
+          "pointInTimeRecoveryEnabled": true,
+          "transactionLogRetentionDays": 7,
+          "transactionalLogStorageState": "CLOUD_STORAGE",
+          "backupTier": "STANDARD"
+        }
+      }
+    },
+    "aqer-doha-load-pg": {
+      "state_rest": "RUNNABLE",
+      "engine": "POSTGRES_17",
+      "settings": {
+        "tier": "db-custom-2-8192",
+        "edition": "ENTERPRISE",
+        "activationPolicy": "NEVER",
+        "dataDiskSizeGb": "10",
+        "dataDiskType": "PD_SSD",
+        "storageAutoResize": false,
+        "availabilityType": "ZONAL",
+        "deletionProtectionEnabled": false,
+        "backupConfiguration": {
+          "startTime": "00:00",
+          "kind": "sql#backupConfiguration",
+          "backupRetentionSettings": {
+            "retentionUnit": "COUNT",
+            "retainedBackups": 7
+          },
+          "enabled": false,
+          "transactionLogRetentionDays": 7,
+          "transactionalLogStorageState": "TRANSACTIONAL_LOG_STORAGE_STATE_UNSPECIFIED",
+          "backupTier": "STANDARD"
+        }
+      }
+    },
+    "queues": [
+      {
+        "name": "projects/aqer-yemen/locations/me-central1/queues/aqer-doha-events",
+        "state": "PAUSED",
+        "rateLimits": {
+          "maxDispatchesPerSecond": 2,
+          "maxBurstSize": 10,
+          "maxConcurrentDispatches": 2
+        },
+        "retryConfig": {
+          "maxAttempts": 5,
+          "maxRetryDuration": "3600s",
+          "minBackoff": "10s",
+          "maxBackoff": "300s",
+          "maxDoublings": 5
+        }
+      }
+    ],
+    "scheduler": [
+      {
+        "name": "projects/aqer-yemen/locations/me-central1/jobs/aqer-doha-reminders",
+        "state": "PAUSED",
+        "schedule": "* * * * *",
+        "timeZone": "Asia/Aden",
+        "attemptDeadline": "90s",
+        "retryConfig": {
+          "maxRetryDuration": "0s",
+          "minBackoffDuration": "5s",
+          "maxBackoffDuration": "3600s",
+          "maxDoublings": 5
+        },
+        "httpTarget": {
+          "httpMethod": "POST",
+          "oauthToken": {
+            "serviceAccountEmail": "aqer-doha-scheduler@aqer-yemen.iam.gserviceaccount.com",
+            "scope": "https://www.googleapis.com/auth/cloud-platform"
+          },
+          "uri": "https://run.googleapis.com/v2/projects/aqer-yemen/locations/me-central1/jobs/aqer-doha-reminders:run"
+        },
+        "has_request_body": false
+      }
+    ],
+    "worker_pool": [
+      {
+        "name": "projects/aqer-yemen/locations/me-central1/workerPools/aqer-doha-push",
+        "scaling": {
+          "scalingMode": "MANUAL",
+          "manualInstanceCount": 0
+        }
+      }
+    ],
+    "jobs": [
+      {
+        "name": "aqer-doha-scale-load",
+        "last_execution": {
+          "name": "aqer-doha-scale-load-nl744",
+          "createTime": "2026-12-07T02:50:20.254509Z",
+          "completionTime": "2026-12-07T02:53:38.515861Z",
+          "completionStatus": "EXECUTION_FAILED"
+        },
+        "sql_hosts": [
+          null
+        ]
+      },
+      {
+        "name": "aqer-doha-scale-seed",
+        "last_execution": {
+          "name": "aqer-doha-scale-seed-tjj2b",
+          "createTime": "2026-12-06T23:31:58.695925Z",
+          "completionTime": "2026-12-06T23:33:20.683831Z",
+          "completionStatus": "EXECUTION_SUCCEEDED"
+        },
+        "sql_hosts": [
+          "/cloudsql/aqer-yemen:me-central1:aqer-doha-load-pg"
+        ]
+      },
+      {
+        "name": "aqer-handset-fixture-loader",
+        "last_execution": {
+          "name": "aqer-handset-fixture-loader-bn4dq",
+          "createTime": "2026-12-06T01:11:34.277257Z",
+          "completionTime": "2026-12-06T01:11:49.446703Z",
+          "completionStatus": "EXECUTION_SUCCEEDED"
+        },
+        "sql_hosts": [
+          "/cloudsql/aqer-yemen:me-central1:aqer-posttgres"
+        ]
+      },
+      {
+        "name": "aqer-doha-reminders",
+        "last_execution": {
+          "name": "aqer-doha-reminders-qwjlv",
+          "createTime": "2026-12-07T23:13:00.893635Z",
+          "completionTime": "2026-12-07T23:13:10.128937Z",
+          "completionStatus": "EXECUTION_SUCCEEDED"
+        },
+        "sql_hosts": [
+          "/cloudsql/aqer-yemen:me-central1:aqer-posttgres"
+        ]
+      }
+    ],
+    "buckets": [
+      {
+        "name": "aqer-yemen-doha-build-sources",
+        "location": "ME-CENTRAL1",
+        "storageClass": "STANDARD",
+        "iamConfiguration": {
+          "bucketPolicyOnly": {
+            "enabled": true,
+            "lockedTime": "2027-03-05T22:37:40.114Z"
+          },
+          "uniformBucketLevelAccess": {
+            "enabled": true,
+            "lockedTime": "2027-03-05T22:37:40.114Z"
+          },
+          "publicAccessPrevention": "enforced"
+        },
+        "softDeletePolicy": {
+          "retentionDurationSeconds": "604800",
+          "effectiveTime": "2026-12-05T22:37:40.114Z"
+        }
+      },
+      {
+        "name": "aqer-yemen-doha-handset-test",
+        "location": "ME-CENTRAL1",
+        "storageClass": "STANDARD",
+        "iamConfiguration": {
+          "bucketPolicyOnly": {
+            "enabled": true,
+            "lockedTime": "2027-03-06T00:51:22.845Z"
+          },
+          "uniformBucketLevelAccess": {
+            "enabled": true,
+            "lockedTime": "2027-03-06T00:51:22.845Z"
+          },
+          "publicAccessPrevention": "enforced"
+        },
+        "softDeletePolicy": {
+          "retentionDurationSeconds": "604800",
+          "effectiveTime": "2026-12-06T00:51:22.845Z"
+        }
+      },
+      {
+        "name": "aqer-yemen-media",
+        "location": "ME-CENTRAL1",
+        "storageClass": "STANDARD",
+        "iamConfiguration": {
+          "bucketPolicyOnly": {
+            "enabled": true,
+            "lockedTime": "2027-03-05T22:30:51.095Z"
+          },
+          "uniformBucketLevelAccess": {
+            "enabled": true,
+            "lockedTime": "2027-03-05T22:30:51.095Z"
+          },
+          "publicAccessPrevention": "enforced"
+        },
+        "softDeletePolicy": {
+          "retentionDurationSeconds": "604800",
+          "effectiveTime": "2026-12-05T22:30:51.095Z"
+        }
+      },
+      {
+        "name": "aqer-yemen_cloudbuild",
+        "location": "US",
+        "storageClass": "STANDARD",
+        "iamConfiguration": {
+          "bucketPolicyOnly": {
+            "enabled": false
+          },
+          "uniformBucketLevelAccess": {
+            "enabled": false
+          },
+          "publicAccessPrevention": "inherited"
+        },
+        "softDeletePolicy": {
+          "retentionDurationSeconds": "604800",
+          "effectiveTime": "2026-12-05T22:38:03.805Z"
+        }
+      }
+    ],
+    "artifact_registry": [
+      {
+        "name": "projects/aqer-yemen/locations/me-central1/repositories/aqer-containers",
+        "format": "DOCKER",
+        "createTime": "2026-12-05T22:32:56.348291Z",
+        "updateTime": "2026-12-09T23:25:07.216945Z",
+        "mode": "STANDARD_REPOSITORY",
+        "sizeBytes": "1121766590",
+        "satisfiesPzs": true,
+        "vulnerabilityScanningConfig": {
+          "lastEnableTime": "2026-12-05T22:32:43.785130275Z",
+          "enablementState": "SCANNING_DISABLED",
+          "enablementStateReason": "API containerscanning.googleapis.com is not enabled."
+        },
+        "satisfiesPzi": true,
+        "dockerConfig": {
+          "immutableTags": true
+        }
+      }
+    ]
+  },
+  "source_aggregate_counts": {
+    "ipxsgxsqzthpgthwvdno": [
+      {
+        "users": 58,
+        "properties": 144,
+        "property_images": 257,
+        "drafts": 58,
+        "migrations": 76,
+        "last_migration": "2026_12_02_000001_add_platform_receivable_debtors",
+        "queued_jobs": 0,
+        "push_devices": 0,
+        "storage_objects": 1194,
+        "storage_bytes": "180438006",
+        "vector_available": 1,
+        "vector_installed": 0,
+        "rls_tables": 96
+      }
+    ],
+    "uyqgopubhdegqtnxtcwj": [
+      {
+        "users": 0,
+        "properties": 0,
+        "property_images": 0,
+        "drafts": 0,
+        "migrations": 76,
+        "last_migration": "2026_12_02_000001_add_platform_receivable_debtors",
+        "queued_jobs": 0,
+        "push_devices": 0,
+        "storage_objects": 0,
+        "storage_bytes": "0",
+        "vector_available": 1,
+        "vector_installed": 0,
+        "rls_tables": 96
+      }
+    ]
+  },
+  "source_render": {
+    "render-android": {
+      "id": "srv-dahj3vlg1s2s73bdqhtg",
+      "name": "real-estate-uat-api-frankfurt",
+      "branch": "العزي",
+      "repo": "https://github.com/JJalal1/real-estate-uat-backend",
+      "rootDir": "backend-api-runtime",
+      "autoDeploy": "no",
+      "suspended": "not_suspended",
+      "plan": "free",
+      "region": "frankfurt",
+      "url": "https://real-estate-uat-api-frankfurt.onrender.com"
+    },
+    "render-ios": {
+      "id": "srv-dc7lmam7bikc73am3tl0",
+      "name": "aqer-ios-uat-api-0f8y",
+      "branch": "apple",
+      "repo": "https://github.com/JJalal1/real-estate-uat-backend",
+      "rootDir": "backend-api-runtime",
+      "autoDeploy": "no",
+      "suspended": "not_suspended",
+      "plan": "free",
+      "region": "frankfurt",
+      "url": "https://aqer-ios-uat-api-0f8y.onrender.com"
+    },
+    "render-legacy": {
+      "id": "srv-da7nfo9srm7s739mum00",
+      "name": "real-estate-uat-api",
+      "branch": "audit/system-stabilization",
+      "repo": "https://github.com/JJalal1/real-estate-uat-backend",
+      "rootDir": "backend-api-runtime",
+      "autoDeploy": "no",
+      "suspended": "not_suspended",
+      "plan": "free",
+      "region": "oregon",
+      "url": "https://real-estate-uat-api.onrender.com"
+    }
+  },
+  "remaining_blockers": [
+    "approved operating window and cost",
+    "single effective Flutter/Dart/lock and iOS Podfile.lock accepted with Work",
+    "private HTTPS transport for browser and signed devices",
+    "one-time source snapshot and isolated restore approval",
+    "reviewed SQL grants and measured connection limits",
+    "task HMAC Secret Manager entry and OIDC actAs bindings approval",
+    "Apple identities and signing/APNs verification before physical iOS build",
+    "exact CI ref/environment/WIF binding before execution"
+  ],
+  "sql_backups": {
+    "test_backups": [
+      {
+        "id": "1796776014853",
+        "status": "SUCCESSFUL",
+        "type": "ON_DEMAND",
+        "startTime": "2026-12-09T00:26:54.854Z",
+        "endTime": "2026-12-09T00:28:05.777Z",
+        "location": "me-central1",
+        "backupKind": "SNAPSHOT"
+      }
+    ],
+    "main_backups": [
+      {
+        "id": "1796994000000",
+        "status": "SUCCESSFUL",
+        "type": "AUTOMATED",
+        "startTime": "2026-12-11T13:24:23.243Z",
+        "endTime": "2026-12-11T13:25:54.424Z",
+        "location": "eu",
+        "backupKind": "SNAPSHOT"
+      },
+      {
+        "id": "1796907600000",
+        "status": "SUCCESSFUL",
+        "type": "AUTOMATED",
+        "startTime": "2026-12-10T15:11:16.011Z",
+        "endTime": "2026-12-10T15:12:47.188Z",
+        "location": "eu",
+        "backupKind": "SNAPSHOT"
+      },
+      {
+        "id": "1796821200000",
+        "status": "SUCCESSFUL",
+        "type": "AUTOMATED",
+        "startTime": "2026-12-09T15:34:30.935Z",
+        "endTime": "2026-12-09T15:36:02.145Z",
+        "location": "eu",
+        "backupKind": "SNAPSHOT"
+      },
+      {
+        "id": "1796734800000",
+        "status": "SUCCESSFUL",
+        "type": "AUTOMATED",
+        "startTime": "2026-12-08T15:13:55.928Z",
+        "endTime": "2026-12-08T15:15:27.133Z",
+        "location": "eu",
+        "backupKind": "SNAPSHOT"
+      },
+      {
+        "id": "1796683961596",
+        "status": "SUCCESSFUL",
+        "type": "ON_DEMAND",
+        "startTime": "2026-12-07T22:52:41.596Z",
+        "endTime": "2026-12-07T22:54:12.801Z",
+        "location": "me-central1",
+        "backupKind": "SNAPSHOT"
+      },
+      {
+        "id": "1796648400000",
+        "status": "SUCCESSFUL",
+        "type": "AUTOMATED",
+        "startTime": "2026-12-07T15:33:30.441Z",
+        "endTime": "2026-12-07T15:37:03.136Z",
+        "location": "eu",
+        "backupKind": "SNAPSHOT"
+      },
+      {
+        "id": "1796562000000",
+        "status": "SUCCESSFUL",
+        "type": "AUTOMATED",
+        "startTime": "2026-12-06T13:49:14.194Z",
+        "endTime": "2026-12-06T13:50:45.425Z",
+        "location": "eu",
+        "backupKind": "SNAPSHOT"
+      },
+      {
+        "id": "1796475600000",
+        "status": "SUCCESSFUL",
+        "type": "AUTOMATED",
+        "startTime": "2026-12-05T15:18:45.778Z",
+        "endTime": "2026-12-05T15:20:37.224Z",
+        "location": "eu",
+        "backupKind": "SNAPSHOT"
+      }
+    ]
+  },
+  "secret_version_states": {
+    "aqer-doha-candidate-app-key": [
+      {
+        "name": "projects/982331876719/secrets/aqer-doha-candidate-app-key/versions/1",
+        "state": "ENABLED",
+        "createTime": "2026-12-05T23:05:56.431886Z"
+      }
+    ],
+    "aqer-doha-candidate-db-password": [
+      {
+        "name": "projects/982331876719/secrets/aqer-doha-candidate-db-password/versions/1",
+        "state": "ENABLED",
+        "createTime": "2026-12-05T22:49:19.952320Z"
+      }
+    ],
+    "aqer-doha-handset-api-db": [
+      {
+        "name": "projects/982331876719/secrets/aqer-doha-handset-api-db/versions/1",
+        "state": "ENABLED",
+        "createTime": "2026-12-06T00:42:42.108492Z"
+      }
+    ],
+    "aqer-doha-handset-app-key": [
+      {
+        "name": "projects/982331876719/secrets/aqer-doha-handset-app-key/versions/1",
+        "state": "ENABLED",
+        "createTime": "2026-12-06T00:43:00.310148Z"
+      }
+    ],
+    "aqer-doha-handset-loader-db": [
+      {
+        "name": "projects/982331876719/secrets/aqer-doha-handset-loader-db/versions/1",
+        "state": "ENABLED",
+        "createTime": "2026-12-06T00:42:32.164971Z"
+      }
+    ],
+    "aqer-doha-handset-otp": [
+      {
+        "name": "projects/982331876719/secrets/aqer-doha-handset-otp/versions/1",
+        "state": "ENABLED",
+        "createTime": "2026-12-06T00:43:06.994903Z"
+      }
+    ],
+    "aqer-doha-health-app-key": [
+      {
+        "name": "projects/982331876719/secrets/aqer-doha-health-app-key/versions/1",
+        "state": "ENABLED",
+        "createTime": "2026-12-05T22:53:04.619209Z"
+      }
+    ],
+    "aqer-doha-load-pg-admin": [
+      {
+        "name": "projects/982331876719/secrets/aqer-doha-load-pg-admin/versions/1",
+        "state": "ENABLED",
+        "createTime": "2026-12-06T23:09:14.190090Z"
+      }
+    ],
+    "aqer-doha-load-token-seed": [
+      {
+        "name": "projects/982331876719/secrets/aqer-doha-load-token-seed/versions/1",
+        "state": "ENABLED",
+        "createTime": "2026-12-06T23:16:27.709143Z"
+      }
+    ],
+    "aqer-doha-reminder-db-password": [
+      {
+        "name": "projects/982331876719/secrets/aqer-doha-reminder-db-password/versions/1",
+        "state": "ENABLED",
+        "createTime": "2026-12-05T23:45:25.279036Z"
+      }
+    ],
+    "aqer-doha-shared-preview-db": [
+      {
+        "name": "projects/982331876719/secrets/aqer-doha-shared-preview-db/versions/1",
+        "state": "ENABLED",
+        "createTime": "2026-12-08T00:21:41.456202Z"
+      }
+    ]
+  },
+  "iam_summary": {
+    "wif_providers": [
+      {
+        "name": "projects/982331876719/locations/global/workloadIdentityPools/aqer-github-doha/providers/doha-staging",
+        "displayName": "Aqer staging workflow",
+        "state": "ACTIVE",
+        "attributeMapping": {
+          "attribute.repository_id": "assertion.repository_id",
+          "attribute.workflow_ref": "assertion.workflow_ref",
+          "attribute.repository_owner_id": "assertion.repository_owner_id",
+          "google.subject": "assertion.sub",
+          "attribute.environment": "assertion.environment",
+          "attribute.ref": "assertion.ref"
+        },
+        "attributeCondition": "assertion.repository_owner_id == '214177754' && assertion.repository_id == '1346677714' && assertion.ref == 'refs/heads/work/doha-verification-20261206' && assertion.workflow_ref == 'JJalal1/real-estate-uat-backend/.github/workflows/doha-staging.yml@refs/heads/work/doha-verification-20261206' && assertion.environment == 'doha-staging' && assertion.event_name in ['push', 'workflow_dispatch']",
+        "oidc": {
+          "issuerUri": "https://token.actions.githubusercontent.com"
+        }
+      }
+    ],
+    "handset_publisher_permissions": [
+      "run.operations.get",
+      "run.services.get",
+      "run.services.getIamPolicy",
+      "run.services.update"
+    ],
+    "legacy_default_compute_editor_present": true,
+    "iam_changed": false
+  },
+  "monitoring": {
+    "channels": [
+      {
+        "name": "projects/aqer-yemen/notificationChannels/15974594111113429880",
+        "type": "email",
+        "enabled": true,
+        "delivery_tested": false
+      }
+    ],
+    "alerts": [
+      {
+        "name": "projects/aqer-yemen/alertPolicies/15823224839464498892",
+        "displayName": "Aqer Doha API 5xx rate",
+        "enabled": true
+      },
+      {
+        "name": "projects/aqer-yemen/alertPolicies/720184528094535485",
+        "displayName": "Aqer Doha Cloud SQL resources",
+        "enabled": true
+      }
+    ],
+    "dashboards": [
+      {
+        "name": "projects/982331876719/dashboards/aqer-doha-launch",
+        "displayName": "Aqer Doha launch",
+        "etag": "ea6977196cdd37b7409ae94cfaf81f9f",
+        "widget_count": 8
+      }
+    ],
+    "logging_metrics_count": 0,
+    "request_metrics_series_in_last24h": 0,
+    "actual_billing_export_datasets": 0,
+    "invoice_total_available": false
+  },
+  "storage_latest": {
+    "aqer-yemen-doha-build-sources": {
+      "media_bytes": 76343101,
+      "media_objects": "63"
+    },
+    "aqer-yemen-doha-handset-test": {
+      "media_bytes": 24012921,
+      "media_objects": "291"
+    },
+    "aqer-yemen-media": {
+      "media_bytes": 183014007,
+      "media_objects": "1222"
+    },
+    "aqer-yemen_cloudbuild": {
+      "media_bytes": 7059725,
+      "media_objects": "3"
+    }
+  },
+  "maps_key_restrictions": [
+    {
+      "label": "Aqer iPhone",
+      "has_restrictions": true,
+      "client_restrictions": {
+        "iosKeyRestrictions": {
+          "allowedBundleIds": [
+            "com.aqer.yemen.ios.uat"
+          ]
+        }
+      },
+      "restricted_api_services": [
+        "maps-ios-backend.googleapis.com"
+      ]
+    },
+    {
+      "label": "Aqer Geocoding Server UAT",
+      "has_restrictions": true,
+      "client_restrictions": {},
+      "restricted_api_services": [
+        "geocoding-backend.googleapis.com"
+      ]
+    },
+    {
+      "label": "Aqer Maps Android UAT",
+      "has_restrictions": true,
+      "client_restrictions": {
+        "androidKeyRestrictions": {
+          "allowedApplications": [
+            {
+              "sha1Fingerprint": "8716d831c2102bd72dd8c90b18b19b5acaa25ad4",
+              "packageName": "com.aqer.yemen.uat.offline"
+            }
+          ]
+        }
+      },
+      "restricted_api_services": [
+        "maps-android-backend.googleapis.com"
+      ]
+    }
+  ],
+  "cors_present": {
+    "aqer-yemen-media": false,
+    "aqer-yemen-doha-handset-test": false
+  },
+  "static_tests": {
+    "receipt": "aqari-private-checks-20261211.json",
+    "passed": true,
+    "runtime_acceptance_claimed": false
+  }
+}

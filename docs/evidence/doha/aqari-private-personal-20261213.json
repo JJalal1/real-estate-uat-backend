@@ -1,0 +1,153 @@
+{
+  "schema": 1,
+  "date": "2026-12-13",
+  "mode": "private_personal_preparation_no_cloud_deployment",
+  "approved_software": "73e2c8ad149ab21d72fdca1998d1c414317f8c74",
+  "component_trees": {
+    "mobile_app": "7d09ad435790b6e5a7f43cc61fda5086085b9389",
+    "backend-api-runtime": "4eaf92b511a05e401ca916d6da1f199aa5196313",
+    "web/aqer-yemen": "79fd9436f272f7c4d697e8fe9cabd61a99ff21f4"
+  },
+  "android": {
+    "ci_run": 49152529549,
+    "ci_job": 151202473854,
+    "recipe": "fbbfb60a321c42e0b6d3fe782de20a9e41d8c6bf",
+    "artifact": 16693205167,
+    "artifact_zip_sha256": "93494dcc9246ab46215a51c9af9696bed69f77ab4d1207e137c6916b837d836b",
+    "build": 2103,
+    "package": "com.aqer.yemen.uat.offline",
+    "display_name": "عقاري",
+    "apk_sha256": "9eafd452ca32e9bbe90bde7ed5c5e9c94669c9346b086837cf7a1d229d93717a",
+    "local_signature_sdk_api_16kb_verified": true,
+    "certificate_sha256": "8d878aa972d1b101025b2f1b6b8c60c0783f5f80d901e1e57de97b718f6726f3",
+    "maps_certificate_sha1_matches": true,
+    "target_sdk": 36,
+    "min_sdk": 24,
+    "api23_compatibility_accepted": false,
+    "owner_1868_phone_untouched": true,
+    "owner_package_collision_requires_side_by_side_identity_review": true,
+    "emulator_smoke": {
+      "serial": "emulator-5558",
+      "avd": "AqerDohaQa",
+      "read_only_avd": true,
+      "build": 2103,
+      "package": "com.aqer.yemen.uat.offline",
+      "apk_sha256": "9eafd452ca32e9bbe90bde7ed5c5e9c94669c9346b086837cf7a1d229d93717a",
+      "installed": true,
+      "launched": true,
+      "process_alive_after_seconds": 8,
+      "runtime_page_size": 4096,
+      "runtime_16kb_tested": false,
+      "personal_phone_untouched": true,
+      "login_or_write_tested": false,
+      "startup_screenshot": "ANDROID_EMULATOR_STARTUP.png",
+      "initial_screen": "home_visible_behind_location_permission_dialog",
+      "location_permission_granted": false,
+      "cloud_runtime_acceptance": false,
+      "real_notifications_tested": false
+    }
+  },
+  "ios": {
+    "successful_compile_run": 49152529549,
+    "artifact": 16693445627,
+    "recipe": "fbbfb60a321c42e0b6d3fe782de20a9e41d8c6bf",
+    "build": 2103,
+    "bundle": "com.aqer.yemen.ios.uat",
+    "device_signed": false,
+    "device_installable": false,
+    "xcode": "26.6",
+    "iphoneos_sdk": "26.5",
+    "effective_lock_sha256": "6cb45ef002d4eb1442ef71011db31d6b86082344931f1ce343ae641e4d76b02b",
+    "native_app_smoke": {
+      "run": 49155051917,
+      "job": 151210535741,
+      "reason": "TimeoutExpired",
+      "maps_configured": true,
+      "device_compiled": true,
+      "simulator_compiled": true,
+      "simulator_launch_accepted": false
+    },
+    "isolated_simulator_environment": {
+      "software_commit": "73e2c8ad149ab21d72fdca1998d1c414317f8c74",
+      "recipe_commit": "347f10045d18445aab65a8505851666217bfd409",
+      "application_rebuilt": false,
+      "application_tested": false,
+      "secrets_used": false,
+      "cloud_runtime_acceptance": false,
+      "simulator_boot_ready": true,
+      "steps": [
+        {
+          "stage": "available_devices",
+          "ok": true,
+          "exit_code": 0,
+          "seconds": 4.21
+        },
+        {
+          "stage": "headless_boot",
+          "ok": true,
+          "exit_code": 0,
+          "seconds": 4.03
+        },
+        {
+          "stage": "headless_bootstatus",
+          "ok": true,
+          "exit_code": 0,
+          "seconds": 130.75
+        },
+        {
+          "stage": "shutdown",
+          "ok": true,
+          "exit_code": 0,
+          "seconds": 28.77
+        }
+      ],
+      "device": "iPhone 17 Pro",
+      "runtime": "com.apple.CoreSimulator.SimRuntime.iOS-26-5"
+    },
+    "ios_maps_existing_restricted_key_reference_configured": true,
+    "actual_ios_maps_provider_acceptance": false,
+    "simulator_environment_run": 49157759449,
+    "simulator_environment_artifact": 16694267450,
+    "simulator_environment_artifact_zip_sha256": "51088890f6c17e7a78ff849a74ef3c6ea7d225c40666950653768d19c6ed0d66"
+  },
+  "site": {
+    "project": "appgprj_6b132692c5f88191aaad4ef78420ba68",
+    "connected_role": "owner",
+    "audience": "custom",
+    "live_version": 10,
+    "saved_unpublished_version": 11,
+    "source_commit": "ce2d3bed92bf47d5dd8f5ca18ae4e1479f294278",
+    "deployment_created": false,
+    "api_meta_only_change": true,
+    "source_files_unchanged": 105,
+    "source_files_total": 106,
+    "archive_sha256": "3f7328a78cc2732ed505ab342253c16285763d93581debce9f376efdd6b4b14f"
+  },
+  "tests": {
+    "node_passed": 112,
+    "chromium_basic_passed": 46,
+    "chromium_binding_passed": 33,
+    "browser_tests_use_synthetic_routes": true,
+    "build_guard_passed": 9,
+    "actionlint_passed": true,
+    "live_sql_login_otp_write_media_acceptance": false,
+    "safari_acceptance": false,
+    "real_notifications_tested": false
+  },
+  "preserved": {
+    "test_sql": "STOPPED/NEVER",
+    "main_sql": "RUNNABLE/ALWAYS 2vCPU 8GiB PG17 SSD10 ZONAL",
+    "queue": "PAUSED",
+    "scheduler": "PAUSED",
+    "preview_iam_private": true,
+    "preview_limits": "2vCPU/4GiB/concurrency20/min0/revisionmax8/servicemax3",
+    "cloud_mutations": false,
+    "source_data_migrated": false,
+    "stores_or_testflight_used": false,
+    "paid_accounts_created": false,
+    "dns_changed": false
+  },
+  "cloud_runtime_acceptance": false,
+  "fixed_gcp_cost_added": false,
+  "artifact_retention_days": 1
+}
