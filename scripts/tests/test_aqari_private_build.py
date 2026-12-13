@@ -24,6 +24,15 @@ def environment():
 
 
 class PrivateBuildGuardTests(unittest.TestCase):
+    def test_podspec_recovery_preserves_sdk_version_and_rejects_unknown_podfile(self):
+        source = "target 'Runner' do\n  pod 'FirebaseMessaging', '11.15.0'\nend\n"
+        value = build.ios_podfile_overlay(source)
+        self.assertIn("pod 'FirebaseMessaging', '11.15.0'", value)
+        self.assertIn("FirebaseCoreInternal-11.15.0.podspec.json", value)
+        for changed in (value, source.replace('11.15.0', '11.16.0'), source + source):
+            with self.assertRaises(build.BuildError):
+                build.ios_podfile_overlay(changed)
+
     def test_kotlin_tool_overlay_is_one_explicit_build_setting_only(self):
         line = 'id "org.jetbrains.kotlin.android" version "1.8.22" apply false'
         self.assertEqual(build.android_build_settings(line), line.replace('1.8.22', '2.2.20'))

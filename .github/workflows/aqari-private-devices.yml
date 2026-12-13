@@ -12,6 +12,7 @@ on:
       - 'infra/doha/Dockerfile.acceptance-site'
       - 'infra/doha/web-acceptance-runtime.js'
       - 'infra/doha/acceptance-site.conf'
+      - 'infra/doha/pods/**'
 
 permissions:
   contents: read
@@ -222,6 +223,9 @@ jobs:
           flutter pub get --enforce-lockfile
           git diff --exit-code -- pubspec.lock
           python3 -B ../scripts/aqari_private_build.py configure-ios
+          # Resolve once before Flutter: the pinned official fallback spec only
+          # replaces the stale catalog entry, never a Firebase SDK version.
+          (cd ios && pod install --repo-update)
           flutter build ios --release --no-codesign --no-pub --build-number="$AQER_BUILD" \
             --dart-define=APP_ENVIRONMENT=uat --dart-define=APP_BUILD_NUMBER="$AQER_BUILD" \
             --dart-define=APP_PACKAGE_ID="$IOS_BUNDLE" \

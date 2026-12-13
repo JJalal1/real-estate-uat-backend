@@ -28,6 +28,10 @@ TREES = {
 ORIGIN = 'https://aqer-doha-preview-focs2w5m6q-ww.a.run.app'
 PACKAGE = 'com.aqer.yemen.uat'
 IOS_BUNDLE = 'com.aqer.yemen.ios.uat'
+PODSPEC_SHA = '5402fcd309d79e896cc53288c9ca1c1b2629680f5463616f37c9dadd0fcb8eb0'
+PODSPEC_SOURCE = ('https://github.com/CocoaPods/Specs/blob/'
+                  'af9844056036df213f8f6acdb1f7a265f250fbfc/Specs/7/9/1/'
+                  'FirebaseCoreInternal/11.15.0/FirebaseCoreInternal.podspec.json')
 
 
 class BuildError(ValueError):
@@ -158,6 +162,35 @@ def configure_android():
     target.write_text(android_build_settings(target.read_text()), newline='\n')
     print(json.dumps({'android_build_tool_overlay': 'Kotlin_2.2.20',
                       'settings_sha256': sha256(target), 'application_code_changed': False}))
+
+
+def ios_podfile_overlay(original):
+    # The CDN's 7_9_1 version catalog omitted this existing Firebase 11.15
+    # transitive dependency. Use its verbatim official spec, without changing
+    # the SDK version or the owner's tracked Podfile/Flutter lock in Git.
+    anchor = "  pod 'FirebaseMessaging', '11.15.0'\n"
+    if original.count(anchor) != 1 or 'FirebaseCoreInternal' in original:
+        raise BuildError('approved_ios_podfile_overlay_required')
+    return original.replace(anchor, anchor +
+        "  pod 'FirebaseCoreInternal', :podspec => '../../infra/doha/pods/FirebaseCoreInternal-11.15.0.podspec.json'\n")
+
+
+def configure_ios(env):
+    restore_tool_metadata()
+    verify_source(env=env)
+    spec = ROOT / 'infra/doha/pods/FirebaseCoreInternal-11.15.0.podspec.json'
+    metadata = json.loads(spec.read_text())
+    if sha256(spec) != PODSPEC_SHA or metadata['name'] != 'FirebaseCoreInternal' or metadata['version'] != '11.15.0':
+        raise BuildError('official_firebase_podspec_mismatch')
+    podfile = ROOT / 'mobile_app/ios/Podfile'
+    original = podfile.read_text()
+    podfile.write_text(ios_podfile_overlay(original), newline='\n')
+    key = env.get('AQER_IOS_MAPS_API_KEY', '')
+    (ROOT / 'mobile_app/ios/Flutter/Aqer.local.xcconfig').write_text(ios_configuration(key))
+    print(json.dumps({'ios_maps_client_configured': bool(key), 'bundle': IOS_BUNDLE,
+                      'official_podspec_source': PODSPEC_SOURCE, 'podspec_sha256': PODSPEC_SHA,
+                      'podfile_build_overlay_sha256': sha256(podfile),
+                      'software_code_and_sdk_versions_changed': False}))
 
 
 def restore_tool_metadata():
@@ -307,20 +340,30 @@ def main():
         elif args.command == 'configure-android':
             configure_android()
         elif args.command == 'configure-ios':
-            key = env.get('AQER_IOS_MAPS_API_KEY', '')
-            (ROOT / 'mobile_app/ios/Flutter/Aqer.local.xcconfig').write_text(ios_configuration(key))
-            print(json.dumps({'ios_maps_client_configured': bool(key), 'bundle': IOS_BUNDLE}))
+            configure_ios(env)
         elif args.command == 'smoke-ios':
             smoke_ios(env)
         elif args.command == 'prepare-ios':
             prepare_ios()
         else:
+            restore_tool_metadata()
+            original_podfile = output(['git', 'show', 'HEAD:mobile_app/ios/Podfile']) + '\n'
+            podfile = ROOT / 'mobile_app/ios/Podfile'
+            if podfile.read_text() != ios_podfile_overlay(original_podfile):
+                raise BuildError('unexpected_ios_podfile_overlay')
+            changed = output(['git', 'diff', '--name-only', 'HEAD', '--', *TREES]).splitlines()
+            if changed != ['mobile_app/ios/Podfile']:
+                raise BuildError('unexpected_software_change_during_ios_build')
             dist = ROOT / 'aqari-private-ios-artifact'
             dist.mkdir(mode=0o700)
             receipt = {**base_receipt(env), 'bundle': IOS_BUNDLE, 'device_signed': False,
                        'device_installable': False, 'owner_local_install_requirement': 'Mac_with_Xcode',
                        'xcode': output(['xcodebuild', '-version']),
                        'iphoneos_sdk': output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-version']),
+                       'podfile_sha256': sha256(podfile),
+                       'effective_pod_lock_sha256': sha256(ROOT / 'mobile_app/ios/Podfile.lock'),
+                       'podspec_catalog_recovery': {'source': PODSPEC_SOURCE, 'sha256': PODSPEC_SHA,
+                                                   'sdk_version_changed': False},
                        'archives': []}
             smoke = ROOT / 'aqari-ios-simulator-smoke.json'
             receipt['simulator_smoke'] = json.loads(smoke.read_text()) if smoke.exists() else {'launched': False}
@@ -328,6 +371,7 @@ def main():
                 source = Path(env['RUNNER_TEMP']) / filename
                 with zipfile.ZipFile(source, 'a', zipfile.ZIP_DEFLATED) as archive:
                     archive.write(ROOT / 'mobile_app/pubspec.lock', 'EFFECTIVE_PUBSPEC.lock')
+                    archive.write(ROOT / 'mobile_app/ios/Podfile.lock', 'EFFECTIVE_PODFILE.lock')
                 receipt['archives'].append({'plaintext_sha256': sha256(source),
                                            **seal_file(source, dist / (filename + '.cms'))})
             (dist / 'BUILD_RECEIPT.json').write_text(json.dumps(receipt, indent=2) + '\n')
