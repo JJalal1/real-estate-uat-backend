@@ -6,8 +6,8 @@
 
 | الإعداد | العقد |
 | --- | --- |
-| `AQARI_LEGAL_ORIGIN` | أصل HTTPS العام المعتمد الذي يقدّم Laravel عند `/legal`. بلا مسار أو بيانات دخول. يستخدم الموقع والتطبيقان أصل API المعتمد في البيئة. حافظ على توافق الأصل العام مع مسارات المستندات وصفحة الحذف. |
-| `AQARI_LEGAL_CATALOG` | مصفوفة JSON من سجلات معتمدة. يحتوي السجل على `key` و`version` و`locale` و`effective_at` بصيغة RFC 3339 ذات إزاحة و`approval_reference` و`text` و`sha256` لبايتات UTF-8 بالضبط. اضبط `format` إلى `aqari-markdown-v1` للنصوص ذات العناوين والروابط. يبقى النص القديم بدون `format` مقروءًا. |
+| `AQARI_LEGAL_ORIGIN` | أصل HTTPS العام المعتمد الذي يقدّم Laravel عند `/legal`. بلا مسار أو بيانات دخول. يستبعد السجل مضيفي Render وSupabase المتقاعدين. يستخدم الموقع والتطبيقان أصل API المعتمد في البيئة. حافظ على توافق الأصل العام مع مسارات المستندات وصفحة الحذف. |
+| `AQARI_LEGAL_CATALOG` | مصفوفة JSON من سجلات معتمدة. يحتوي السجل على `key` و`version` و`locale` و`effective_at` بصيغة RFC 3339 ذات إزاحة و`approval_reference` و`text` و`sha256` لبايتات UTF-8 بالضبط. اضبط `format` إلى `aqari-markdown-v1` للنصوص ذات العناوين والروابط. يدعم `updated_at` الاختياري الصيغة الزمنية نفسها. يبقى النص القديم بدون `format` مقروءًا. |
 | `AQARI_LEGAL_REGISTRATION_REQUIRED` | افتراضيًا `false`. فعّله بعد اعتماد شروط الاستخدام والخصوصية وتوفر عميل التسجيل المتوافق. يطلب الخادم نسخة الشروط السارية، والقبول الصريح، وإقرار السن عند إنشاء حساب، ويوثّق الإقرار بعد إثبات القناة. |
 | `AQARI_LEGAL_USE_FOR_UGC` | اربط بوابة النشر بسجل الوثائق بعد اعتماد الإصدارين المتطابقين. عيّن `AQER_UGC_POLICY_ENABLED` و`AQER_UGC_POLICY_VERSION` و`AQER_UGC_POLICY_LOCALE` و`AQER_UGC_POLICY_EFFECTIVE_AT` و`AQER_UGC_POLICY_APPROVAL_REFERENCE` وفق السجل. إصدار النشر الساري يلزم شروط الاستخدام وقواعد النشر معًا. |
 

@@ -21,8 +21,13 @@
 
   function publicPolicyUrl(path) {
     const policy = /^\/legal(?:\/(?:privacy|terms|ugc|reports|intellectual-property|deletion|support|financial|ai|about)(?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,79})?)?(?:\?locale=en)?(?:#[a-z][a-z0-9-]{0,63})?$/;
+    const retiredHost = /(?:^|\.)(?:onrender\.com|supabase\.co)\.?$/;
+    const siteOrigin = window.location.origin;
+    const origin = retiredHost.test(endpoint.hostname)
+      ? (/^https:\/\/(?:www\.)?aqariye\.com$/.test(siteOrigin) ? siteOrigin : null)
+      : endpoint.origin;
     return typeof path === 'string' && (path === '/account-deletion' || policy.test(path))
-      ? new URL(path, endpoint.origin).href : '';
+      && origin ? new URL(path, origin).href : '';
   }
   // This is deployment input from the approved HTTPS origin. No shipped page
   // supplies it. Origin cannot be set by our fetch code.

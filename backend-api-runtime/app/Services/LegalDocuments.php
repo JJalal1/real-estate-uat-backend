@@ -37,7 +37,9 @@ final class LegalDocuments
         $origin = rtrim((string) config('legal_documents.origin'), '/');
 
         return preg_match('#\Ahttps://[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?\z#i', $origin)
-            && filter_var($origin, FILTER_VALIDATE_URL) ? $origin : null;
+            && filter_var($origin, FILTER_VALIDATE_URL)
+            && !preg_match('/(?:^|\.)(?:onrender\.com|supabase\.co)\.?$/i', (string) parse_url($origin, PHP_URL_HOST))
+            ? $origin : null;
     }
 
     public function index(string $language = 'ar'): array

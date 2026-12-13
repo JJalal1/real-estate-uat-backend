@@ -7,7 +7,7 @@
 - بنية الرقابة والويب في [#256](https://github.com/JJalal1/real-estate-uat-backend/pull/256) و[#257](https://github.com/JJalal1/real-estate-uat-backend/pull/257) و[تسليم الرقابة](MODERATION_SYSTEM_DELIVERY_20261210_AR.md) و[عقدها](CONTENT_MODERATION_API_20261210_AR.md).
 - قبول النشر في [#262](https://github.com/JJalal1/real-estate-uat-backend/pull/262) و[تسليم A](AQARI_PACKAGE_A_HANDOFF_AR.md). تعالج [#264](https://github.com/JJalal1/real-estate-uat-backend/pull/264) و[وثيقة B–E](AQARI_B_E_RELEASE_REPORT_AR.md) الخصوصية والحذف والهوية والإفصاح. استكملت F أدلة الأصول والحجم.
 - [#266](https://github.com/JJalal1/real-estate-uat-backend/pull/266) و[مصفوفة G](AQARI_G_FINAL_MATRIX_AR.md) للفيديو، و[مصفوفة H](AQARI_H_FINAL_MATRIX_AR.md) لتحصين الخصوصية واستعادة الدخول.
-- [تعديلات المالك الستة](OWNER_C_DELIVERY_20261210_AR.md) ومرجع انتقال Android 1868 في B–E. يلزم لاحقًا اختبار ترقية فعلية من الأثر الموقّع للمستخدم على أجهزة قبول.
+- [تعديلات المالك الستة](OWNER_C_DELIVERY_20261210_AR.md) ومرجع Android 1868 عند `16e13f4406780c88290284095e3cb8d5bce42d80`. يلزم لاحقًا اختبار ترقية فعلية من الأثر الموقّع للمستخدم على أجهزة قبول.
 
 ملفات `AQARI_POLICY_DRAFTS_AR.md` و`AQARI_STORE_HANDOFF_AR_EN.md` و`AQARI_STORE_READINESS_TRACKER.xlsx` من Work الثانية لم تُرفق بهذه المهمة ولم تظهر في شجرة H. طابق المسودات الداخلية الجديدة معها عند ورودها، وأثبت الاختلافات قبل اعتماد أي إصدار. كتالوج Laravel العام يقبل النصوص ذات الاعتماد فقط. تبقى مسودات السياسات في تسليم داخلي مستقل عن المستودع العام.
 

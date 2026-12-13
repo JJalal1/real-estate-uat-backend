@@ -119,7 +119,8 @@ void main() {
     expect(find.text('أرسل طلب للدعم'), findsNothing);
     expect(find.text('طلباتي'), findsNothing);
     expect(find.widgetWithText(AppButton, 'فتح المساعد الذكي'), findsOneWidget);
-    expect(find.byType(ListTile), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'الأسئلة الشائعة'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'متابعة بلاغ'), findsOneWidget);
   });
 
   testWidgets('support history labels unread staff replies and keeps the preview',

@@ -41,6 +41,17 @@ class LegalDocumentsTest extends TestCase
         $this->getJson('/api/ugc-policy')->assertServiceUnavailable();
     }
 
+    public function test_retired_hosts_are_never_emitted_as_public_policy_links(): void
+    {
+        $document = $this->document('privacy', 'v1', 'نص اصطناعي.');
+        config(['legal_documents.catalog' => [$document]]);
+        foreach (['https://retired.onrender.com', 'https://retired.supabase.co'] as $host) {
+            config(['legal_documents.origin' => $host]);
+            $this->getJson('/api/legal-documents')->assertOk()->assertJsonPath('data', []);
+            $this->get('/legal/privacy/v1')->assertNotFound();
+        }
+    }
+
     public function test_current_and_archived_documents_share_bilingual_anchors_and_safe_links_with_clients(): void
     {
         $ar = $this->document('privacy', 'v2', "## حقوق المستخدم {#rights}\n\nنص اصطناعي.");

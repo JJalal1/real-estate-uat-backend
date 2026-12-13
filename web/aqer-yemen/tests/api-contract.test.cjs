@@ -95,6 +95,16 @@ test('deployment URL is shared and loopback HTTP is restricted to local previews
   assert.throws(() => environment({ hostname: 'site.example' }), /Invalid Aqer API/);
 });
 
+test('public policy links stay on an approved origin when the API uses a retired host', () => {
+  for (const base of ['https://retired.onrender.com/api','https://retired.supabase.co/api']) {
+    const official = environment({base, hostname:'aqariye.com'});
+    assert.equal(official.window.AqerApi.publicPolicyUrl('/legal/reports#appeal'), 'https://aqariye.com/legal/reports#appeal');
+    assert.equal(official.window.AqerApi.publicPolicyUrl('/account-deletion'), 'https://aqariye.com/account-deletion');
+    const preview = environment({base, hostname:'preview.example.test'});
+    assert.equal(preview.window.AqerApi.publicPolicyUrl('/legal'), '');
+  }
+});
+
 test('validation preserves individual nested field messages and retry headers', () => {
   const { window } = environment();
   const failure = window.AqerApi.failure(json({},422), { errors: {

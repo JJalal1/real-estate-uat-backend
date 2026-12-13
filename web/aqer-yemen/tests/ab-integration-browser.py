@@ -42,6 +42,7 @@ class Fixture:
         self.calls = []
         self.cookies = False
         self.active_actor = 0
+        self.registration_terms = None
         self.expire = False
         self.csrf_error = False
         self.actor = 1
@@ -73,7 +74,22 @@ class Fixture:
         signed = bearer or cookie and bool(self.active_actor) and not self.expire
         data = {}
         status = 200
-        if path == "/api/auth/whatsapp/verify":
+        if path == "/api/auth/registration-terms":
+            if self.registration_terms is None:
+                return 200, {"data": None}, headers
+            origin = self.api_origin
+            data = {"id": self.registration_terms * 64,
+                    "url": f"{origin}/legal/terms/{self.registration_terms}",
+                    "privacy_url": origin + "/legal/privacy/current"}
+        elif path == "/api/auth/whatsapp/start" and payload.get("intent") == "continue" and self.registration_terms:
+            if not payload.get("terms_accepted") or not payload.get("age_confirmed"):
+                return 422, {"code": "registration_terms_required"}, headers
+            if payload.get("terms_id") != self.registration_terms * 64:
+                return 409, {"code": "registration_terms_changed"}, headers
+        elif path == "/api/auth/whatsapp/verify":
+            if self.registration_terms:
+                assert payload.get("terms_id") == self.registration_terms * 64
+                assert payload.get("terms_locale") == "ar" and payload.get("terms_accepted") and payload.get("age_confirmed")
             data = {"token": SECRET + str(self.actor), "user": self.user(self.actor)}
         elif path == "/api/auth/web-session":
             assert self.cookies and bearer and connection.get("origin") == self.origin
@@ -223,6 +239,7 @@ def local_servers(fixture_factory=Fixture):
                 server.socket = tls.wrap_socket(server.socket, server_side=True)
                 Thread(target=server.serve_forever, daemon=True).start()
             fixture.origin = f"https://127.0.0.1:{site.server_port}"
+            fixture.api_origin = f"https://127.0.0.1:{api.server_port}"
             api.fixture = fixture
             try:
                 yield fixture, f"https://127.0.0.1:{api.server_port}"
@@ -407,6 +424,37 @@ def suite(browser, fixture, api, width, check):
     storage = page.evaluate("JSON.stringify([Object.entries(localStorage),Object.entries(sessionStorage)])")
     assert all(value not in storage for value in (SECRET, PROOF, COOKIE, "إدخال بقي"))
     check("offline-logout-reload-and-tab-isolation-without-secrets")
+    context.close()
+
+    fixture.registration_terms = "a"
+    context, page, _ = setup(browser, fixture, api, width)
+    page.evaluate("location.hash = 'register'")
+    form = page.locator('[data-web-form="auth-start"]')
+    terms = form.locator('[name="terms_accepted"]')
+    age = form.locator('[name="age_confirmed"]')
+    expect(terms).to_be_visible()
+    expect(terms).not_to_be_checked()
+    expect(age).not_to_be_checked()
+    expect(page.get_by_role("link", name="سياسة الخصوصية")).to_have_attribute("href", api + "/legal/privacy/current")
+    form.locator('[name="name"]').fill("حساب تجريبي لاختبار الشروط")
+    form.locator('[name="contact"]').fill("+967700000009")
+    assert not form.evaluate("form => form.checkValidity()")
+    terms.check()
+    age.check()
+    fixture.registration_terms = "b"
+    with page.expect_response(lambda r: r.url.endswith("/api/auth/whatsapp/start") and r.status == 409):
+        form.locator('button[type="submit"]').click()
+    expect(page.get_by_role("link", name="اتفاقية المستخدم")).to_have_attribute("href", api + "/legal/terms/b")
+    expect(terms).not_to_be_checked()
+    expect(age).not_to_be_checked()
+    expect(form.locator('[name="contact"]')).to_have_value("+967700000009")
+    terms.check()
+    age.check()
+    form.locator('button[type="submit"]').click()
+    page.locator('[name="code"]').fill("123456")
+    page.locator('[data-web-form="auth-verify"] button[type="submit"]').click()
+    page.wait_for_function("AqerAuth.signedIn()")
+    check("registration-explicit-consent-and-version-conflict")
     context.close()
 
 

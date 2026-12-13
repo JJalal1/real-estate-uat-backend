@@ -205,8 +205,9 @@
     if (!api?.publicPolicyUrl) return '';
     const section = {privacy:'privacy','site-use':'terms',contact:'support',about:'about'}[view];
     const catalog = section ? '/legal#' + section : '/legal';
-    return `<a class="secondary" href="${api.publicPolicyUrl(catalog)}" target="_blank" rel="noopener">السياسات المعتمدة</a>
-      <a class="secondary" href="${api.publicPolicyUrl('/account-deletion')}" target="_blank" rel="noopener">حذف الحساب والبيانات</a>`;
+    const policies = api.publicPolicyUrl(catalog), deletion = api.publicPolicyUrl('/account-deletion');
+    return policies && deletion ? `<a class="secondary" href="${policies}" target="_blank" rel="noopener">السياسات المعتمدة</a>
+      <a class="secondary" href="${deletion}" target="_blank" rel="noopener">حذف الحساب والبيانات</a>` : '';
   }
 
   function financialDisclosureLink() {

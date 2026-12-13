@@ -193,12 +193,12 @@
       : '<p role="status">جارٍ تحميل اتفاقية المستخدم…</p>';
     if (registrationTerms === null) {
       const policies = window.AqerApi.publicPolicyUrl('/legal#privacy');
-      return `<p><a href="${esc(policies)}" target="_blank" rel="noopener">الخصوصية والسياسات</a></p>`;
+      return policies ? `<p><a href="${esc(policies)}" target="_blank" rel="noopener">الخصوصية والسياسات</a></p>` : '';
     }
     return `<p><a href="${esc(registrationTerms.terms)}" target="_blank" rel="noopener">اتفاقية المستخدم</a> ·
       <a href="${esc(registrationTerms.privacy)}" target="_blank" rel="noopener">سياسة الخصوصية</a></p>
-      <label><input type="checkbox" name="terms_accepted" value="1" required> قرأت اتفاقية المستخدم وأوافق عليها.</label>
-      <label><input type="checkbox" name="age_confirmed" value="1" required> أؤكد أنني أتممت 18 عامًا.</label>`;
+      <label class="auth-terms-option"><input type="checkbox" name="terms_accepted" value="1" required> قرأت اتفاقية المستخدم وأوافق عليها.</label>
+      <label class="auth-terms-option"><input type="checkbox" name="age_confirmed" value="1" required> أؤكد أنني أتممت 18 عامًا.</label>`;
   }
 
   async function loadRegistrationTerms() {

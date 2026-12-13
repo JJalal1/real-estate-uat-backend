@@ -29,7 +29,9 @@ final class RegistrationTerms
 
     public function requireDecision(Request $request): ?array
     {
-        $policy = $this->current($request->input('terms_locale') === 'en' ? 'en' : 'ar');
+        $locale = $request->input('terms_locale');
+        $language = is_string($locale) && preg_match('/\Aen(?:-[A-Z]{2})?\z/', $locale) ? 'en' : 'ar';
+        $policy = $this->current($language);
         if (!$policy) return null;
 
         $id = $request->input('terms_id');

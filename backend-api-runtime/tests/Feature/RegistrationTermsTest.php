@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Services\RegistrationTerms;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -44,6 +46,23 @@ class RegistrationTermsTest extends TestCase
         $code = $this->postJson('/api/auth/whatsapp/start', ['intent' => 'login', 'phone' => $existing->phone])->assertOk()->json('data.debug_code');
         $this->postJson('/api/auth/whatsapp/verify', ['phone' => $existing->phone, 'code' => $code])->assertOk();
         $this->assertDatabaseCount('ugc_policy_acceptances', 1);
+    }
+
+    public function test_regional_english_locale_preserves_the_same_approved_terms_during_acceptance(): void
+    {
+        config(['legal_documents.registration_required' => true, 'legal_documents.origin' => 'https://example.test']);
+        $this->catalog('v1');
+        $rows = config('legal_documents.catalog');
+        $translation = 'Synthetic English terms.';
+        $rows[] = array_replace($rows[0], ['locale' => 'en-US', 'text' => $translation, 'sha256' => hash('sha256', $translation)]);
+        config(['legal_documents.catalog' => $rows]);
+        $policy = $this->getJson('/api/auth/registration-terms?locale=en')->assertOk()
+            ->assertJsonPath('data.locale', 'en-US')->json('data');
+
+        $request = Request::create('/', 'POST', [
+            'terms_id' => $policy['id'], 'terms_locale' => 'en-US', 'terms_accepted' => true, 'age_confirmed' => true,
+        ]);
+        $this->assertSame($policy, app(RegistrationTerms::class)->requireDecision($request));
     }
 
     private function catalog(string $version): void
