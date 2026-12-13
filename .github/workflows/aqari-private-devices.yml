@@ -1,0 +1,200 @@
+name: Aqari 268 private acceptance builds
+
+on:
+  push:
+    branches: [work/aqari-268-doha-private-20261214]
+    paths:
+      - '.github/workflows/aqari-private-devices.yml'
+      - 'scripts/aqari_private_build.py'
+      - 'scripts/import_ci_uat_signing.py'
+      - 'scripts/tests/test_aqari_private_build.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aqari-private-personal-devices
+  cancel-in-progress: false
+
+env:
+  DOHA_ORIGIN: https://aqer-doha-preview-focs2w5m6q-ww.a.run.app
+  ANDROID_PACKAGE: com.aqer.yemen.uat
+  IOS_BUNDLE: com.aqer.yemen.ios.uat
+  AQER_SIGNING_ENVIRONMENT: uat
+
+jobs:
+  android:
+    name: Signed personal APK, recipient encrypted
+    # A recipe-only iOS correction can retain the already-running Android proof.
+    if: github.actor == github.repository_owner && github.event_name == 'push' && !contains(github.event.head_commit.message, '[ios-only]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify approved software before accessing signing secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AQER_BUILD="$((2200 + GITHUB_RUN_NUMBER))"
+          echo "AQER_BUILD=$AQER_BUILD" >> "$GITHUB_ENV"
+          python3 -B scripts/aqari_private_build.py guard
+          python3 -B -m unittest discover -s scripts/tests -p test_aqari_private_build.py
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: false
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Install pinned Android SDK
+        shell: bash
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.1.13356709' >/dev/null
+      - name: Import the existing approved signer
+        env:
+          AQER_UAT_KEYSTORE_BASE64: ${{ secrets.AQER_UAT_KEYSTORE_BASE64 }}
+          AQER_RELEASE_STORE_PASSWORD: ${{ secrets.AQER_RELEASE_STORE_PASSWORD }}
+          AQER_RELEASE_KEY_ALIAS: ${{ secrets.AQER_RELEASE_KEY_ALIAS }}
+          AQER_RELEASE_KEY_PASSWORD: ${{ secrets.AQER_RELEASE_KEY_PASSWORD }}
+          AQER_UAT_SIGNING_CERT_SHA256: ${{ secrets.AQER_UAT_SIGNING_CERT_SHA256 }}
+        run: python3 -B scripts/import_ci_uat_signing.py --required
+      - name: Import matching existing Firebase client
+        env:
+          AQER_UAT_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.AQER_UAT_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: python3 -B scripts/import_ci_uat_firebase.py --package com.aqer.yemen.uat
+      - name: Verify the approved dependency lock
+        working-directory: mobile_app
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter --version
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
+      - name: Build private APK with preserved feature flags
+        working-directory: mobile_app
+        env:
+          AQER_RELEASE_STORE_PASSWORD: ${{ secrets.AQER_RELEASE_STORE_PASSWORD }}
+          AQER_RELEASE_KEY_ALIAS: ${{ secrets.AQER_RELEASE_KEY_ALIAS }}
+          AQER_RELEASE_KEY_PASSWORD: ${{ secrets.AQER_RELEASE_KEY_PASSWORD }}
+          AQER_UAT_GOOGLE_MAPS_ANDROID_KEY: ${{ secrets.AQER_UAT_GOOGLE_MAPS_ANDROID_KEY }}
+          ORG_GRADLE_PROJECT_AQER_UAT_APPLICATION_ID: com.aqer.yemen.uat
+          ORG_GRADLE_PROJECT_AQER_UAT_APP_NAME: عقاري
+          ORG_GRADLE_PROJECT_AQER_UAT_COMPRESS_NATIVE_LIBS: 'true'
+          ORG_GRADLE_PROJECT_AQER_APP_LINK_HOST: aqer-doha-preview-focs2w5m6q-ww.a.run.app
+          ORG_GRADLE_PROJECT_AQER_APP_LINK_AUTO_VERIFY: 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter build apk --no-pub --release --flavor uat --build-number="$AQER_BUILD" \
+            --target-platform=android-arm,android-arm64,android-x64 \
+            --dart-define=APP_ENVIRONMENT=uat --dart-define=APP_BUILD_NUMBER="$AQER_BUILD" \
+            --dart-define=APP_PACKAGE_ID="$ANDROID_PACKAGE" \
+            --dart-define=API_BASE_URL="$DOHA_ORIGIN/api" --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN" \
+            --dart-define=AQER_GOOGLE_MAPS_UAT=true --dart-define=AQER_GOOGLE_MAPS_IOS=true \
+            --dart-define=AQER_RANKED_DISCOVERY=true --dart-define=AQER_TRACE_HTTP=false \
+            --dart-define=AQER_FIREBASE_TELEMETRY=false --dart-define=AQER_FIREBASE_APP_CHECK=false
+      - name: Verify API, signature, API 36 and 16KB; seal installer
+        run: python3 -B scripts/aqari_private_build.py seal-android
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: aqari-private-android-${{ github.run_number }}-${{ github.run_attempt }}
+          path: aqari-private-android-artifact/
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - name: Remove ephemeral signing material
+        if: always()
+        shell: bash
+        run: rm -f -- "$RUNNER_TEMP/aqer-uat-signing/uat-release.keystore" mobile_app/android/firebase-uat.properties
+
+  ios:
+    name: Unsigned iPhone and Simulator, no Apple account
+    if: github.actor == github.repository_owner && github.event_name == 'push'
+    runs-on: macos-26-intel
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify approved software and SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AQER_BUILD="$((2200 + GITHUB_RUN_NUMBER))"
+          echo "AQER_BUILD=$AQER_BUILD" >> "$GITHUB_ENV"
+          echo "CP_HOME_DIR=$RUNNER_TEMP/aqari-cocoapods" >> "$GITHUB_ENV"
+          python3 -B scripts/aqari_private_build.py guard
+          test "$(uname -m)" = x86_64
+          python3 -B -m unittest discover -s scripts/tests -p test_aqari_private_build.py
+          xcodebuild -version
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          test "${sdk%%.*}" -ge 26
+          python3 -B scripts/aqari_private_build.py prepare-ios
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: false
+      - name: Resolve dependencies and build unsigned iPhone
+        env:
+          AQER_IOS_MAPS_API_KEY: ${{ secrets.AQER_UAT_GOOGLE_MAPS_IOS_KEY }}
+        working-directory: mobile_app
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Select the official CDN explicitly: automatic detection attempted a
+          # Git clone of the CDN in run 49150491462 and stopped before compiling.
+          pod --version
+          pod repo add-cdn trunk https://cdn.cocoapods.org/
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
+          python3 -B ../scripts/aqari_private_build.py configure-ios
+          flutter build ios --release --no-codesign --no-pub --build-number="$AQER_BUILD" \
+            --dart-define=APP_ENVIRONMENT=uat --dart-define=APP_BUILD_NUMBER="$AQER_BUILD" \
+            --dart-define=APP_PACKAGE_ID="$IOS_BUNDLE" \
+            --dart-define=API_BASE_URL="$DOHA_ORIGIN/api" --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN" \
+            --dart-define=AQER_GOOGLE_MAPS_IOS=true --dart-define=AQER_GOOGLE_MAPS_UAT=true \
+            --dart-define=AQER_RANKED_DISCOVERY=true
+          app=build/ios/iphoneos/Runner.app
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "$IOS_BUNDLE"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "$AQER_BUILD"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$app/Info.plist")" = iPhoneOS
+          LC_ALL=C grep -aFq "$DOHA_ORIGIN/api" "$app/Frameworks/App.framework/App"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/AQARI-iPhone-unsigned.zip"
+      - name: Compile Simulator without account or provisioning
+        working-directory: mobile_app
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter build ios --simulator --debug --no-codesign --no-pub --build-number="$AQER_BUILD" \
+            --dart-define=APP_ENVIRONMENT=uat --dart-define=APP_BUILD_NUMBER="$AQER_BUILD" \
+            --dart-define=APP_PACKAGE_ID="$IOS_BUNDLE" \
+            --dart-define=API_BASE_URL="$DOHA_ORIGIN/api" --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN" \
+            --dart-define=AQER_GOOGLE_MAPS_IOS=true --dart-define=AQER_GOOGLE_MAPS_UAT=true \
+            --dart-define=AQER_RANKED_DISCOVERY=true
+          app=build/ios/iphonesimulator/Runner.app
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "$IOS_BUNDLE"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$app/Info.plist")" = iPhoneSimulator
+          kernel="$(find "$app" -type f -name kernel_blob.bin -print -quit)"
+          test -n "$kernel"
+          LC_ALL=C grep -aFq "$DOHA_ORIGIN/api" "$kernel"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/AQARI-iOS-Simulator.zip"
+      - name: Install and launch on an available iPhone Simulator
+        timeout-minutes: 12
+        run: python3 -B scripts/aqari_private_build.py smoke-ios
+      - name: Encrypt archives and record their actual build identity
+        run: python3 -B scripts/aqari_private_build.py seal-ios
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: aqari-private-ios-${{ github.run_number }}-${{ github.run_attempt }}
+          path: aqari-private-ios-artifact/
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
