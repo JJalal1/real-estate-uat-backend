@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/widgets/public_policy_links.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_components.dart';
@@ -544,7 +545,11 @@ class _SuspensionNoticeCard extends StatelessWidget {
         ),
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: TextButton(onPressed: onOpen, child: const Text('عرض التفاصيل')),
+          child: Wrap(spacing: 8, children: [
+            TextButton(onPressed: onOpen, child: const Text('عرض التفاصيل')),
+            TextButton(onPressed: () => PublicPolicyLinks.open(context, '/legal/reports#appeal'),
+              child: const Text('سياسة الاعتراض')),
+          ]),
         ),
       ],
     ));

@@ -123,7 +123,7 @@ class PropertyFinanceAdminController extends Controller
             ->leftJoin('users as debtor','debtor.id','=','r.debtor_user_id')
             ->leftJoin('properties as p','p.id','=','r.property_id')
             ->whereIn('r.deal_financial_term_id',$matchingTermIds)
-            ->selectRaw("r.id,r.reference,r.deal_financial_term_id,r.property_id,p.title property_title,p.type property_type,r.advertiser_user_id,u.name advertiser_name,COALESCE(r.debtor_user_id,r.advertiser_user_id) debtor_id,COALESCE(debtor.name,u.name) debtor_name,COALESCE(r.debtor_role,'broker') debtor_role,r.amount_total,r.amount_paid,(r.amount_total-r.amount_paid) remaining_amount,r.currency,r.status,r.confirmed_direct_at,r.due_at,r.paid_at,r.created_at")
+            ->selectRaw("r.id,r.reference,r.deal_financial_term_id,r.property_id,p.title property_title,p.type property_type,r.advertiser_user_id,u.name advertiser_name,COALESCE(r.debtor_user_id,r.advertiser_user_id) debtor_id,COALESCE(debtor.name,u.name) debtor_name,COALESCE(debtor.account_status,u.account_status) debtor_account_status,COALESCE(r.debtor_role,'broker') debtor_role,r.amount_total,r.amount_paid,(r.amount_total-r.amount_paid) remaining_amount,r.currency,r.status,r.confirmed_direct_at,r.due_at,r.paid_at,r.created_at")
             ->orderByDesc('r.id')->limit(250)->get()
             ->map(fn (object $receivable) => $this->numericAmounts($receivable, 'amount_total', 'amount_paid', 'remaining_amount'));
 

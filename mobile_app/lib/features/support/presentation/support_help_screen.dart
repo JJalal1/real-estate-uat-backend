@@ -17,9 +17,11 @@ import '../../../core/platform/stage5_media_picker.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/app_components.dart';
+import '../../../core/widgets/public_policy_links.dart';
 import '../../account/data/account_request_scope.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 import '../../account/presentation/suspension_date.dart';
+import '../../community/presentation/community_dialogs.dart';
 import '../../messages/presentation/conversation_widgets.dart';
 import '../../properties/data/property_repository.dart';
 import '../../properties/presentation/add_property_wizard_screen.dart';
@@ -76,12 +78,28 @@ class SupportHelpScreen extends ConsumerWidget {
           const SizedBox(height: AppSpacing.s12),
           Card(
             child: ListTile(
+              leading: const Icon(Icons.flag_outlined),
+              title: const Text('متابعة بلاغ'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => enterReportReference(context, ref),
+            ),
+          ),
+          Card(
+            child: ListTile(
               leading: const Icon(Icons.help_outline),
               title: const Text('الأسئلة الشائعة'),
               trailing: const Icon(Icons.chevron_left),
               onTap: () => _open(context, const _SupportFaqScreen()),
             ),
           ),
+          Wrap(spacing: 8, children: [
+            TextButton(onPressed: () => PublicPolicyLinks.open(context, '/legal/support'),
+              child: const Text('سياسة الدعم والشكاوى')),
+            TextButton(onPressed: () => PublicPolicyLinks.open(context, '/legal/reports#appeal'),
+              child: const Text('البلاغات والاعتراضات')),
+            TextButton(onPressed: () => PublicPolicyLinks.open(context, '/legal/intellectual-property'),
+              child: const Text('حقوق الملكية الفكرية')),
+          ]),
         ],
       ),
     );

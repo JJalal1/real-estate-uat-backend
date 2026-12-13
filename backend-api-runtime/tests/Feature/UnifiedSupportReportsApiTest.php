@@ -8,11 +8,13 @@ use App\Models\Property;
 use App\Models\Role;
 use App\Models\SupportCase;
 use App\Models\SupportModerationAction;
+use App\Models\SupportReportGroup;
 use App\Models\SupportTask;
 use App\Models\SupportTaskEvent;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\ApiTokenService;
+use App\Services\SupportReportGroups;
 use App\Services\UserNotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
@@ -83,6 +85,7 @@ class UnifiedSupportReportsApiTest extends TestCase
         $action = SupportModerationAction::query()->where('scope', 'image')->sole();
         $notice = "/api/support/moderation/{$action->id}";
         $appealBody = ['body' => 'سبب اعتراض اصطناعي على الإخفاء.'];
+        config(['ugc_policy.appeal_window_hours' => null]);
         $this->postJson("$notice/appeal", $appealBody, $ownerHeaders)->assertConflict();
         config(['ugc_policy.appeal_window_hours' => 1]);
         $this->postJson("$notice/appeal", $appealBody, $reporter)->assertNotFound();
@@ -172,12 +175,19 @@ class UnifiedSupportReportsApiTest extends TestCase
         $listing = $this->listing($owner);
         [$reporter, $reporterHeaders] = $this->account();
         $this->post('/api/reports', [
-            'target_type' => 'listing', 'target_id' => $listing->id, 'reason' => 'fraud',
+            'target_type' => 'listing', 'target_id' => $listing->id, 'reason' => 'misleading',
             'details' => 'معلومات الإعلان غير صحيحة.', 'attachment' => UploadedFile::fake()->image('evidence.png'),
         ], $reporterHeaders + ['Accept' => 'application/json'])->assertCreated()->assertJsonMissingPath('data');
         $case = SupportCase::query()->where('requester_user_id', $reporter->id)->sole();
+        $task = SupportTask::query()->where('source_type', 'report')->sole();
+        $originalDueAt = $task->sla_due_at->toIso8601String();
+        $this->assertSame('normal', $task->priority);
+        $statusUrl = "/api/reports/$case->reference/status";
+        $this->getJson($statusUrl, $reporterHeaders)->assertOk()->assertJsonPath('data.status', 'received')
+            ->assertJsonMissingPath('data.target_id');
+        $this->getJson($statusUrl, $ownerHeaders)->assertNotFound();
         $fileId = DB::table('support_case_files')->value('id');
-        $this->report('advertiser', $owner->id, $reporterHeaders);
+        $this->report('advertiser', $owner->id, $reporterHeaders, 'abuse');
         $this->postJson('/api/reports', $this->reportBody('listing', $listing->id), $reporterHeaders)
             ->assertConflict()->assertJsonPath('code', 'report_already_received')->assertJsonMissingPath('data');
         $file = "/api/support/cases/{$case->id}/files/$fileId";
@@ -187,15 +197,21 @@ class UnifiedSupportReportsApiTest extends TestCase
 
         for ($i = 0; $i < 4; $i++) {
             [, $headers] = $this->account();
-            $this->report('listing', $listing->id, $headers);
+            $this->report('listing', $listing->id, $headers, 'abuse');
         }
-        $this->getJson('/api/admin/workspace/tasks?type=report', $staff)->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/admin/workspace/tasks?type=report', $staff)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.priority', 'normal')->assertJsonPath('data.0.metadata.distinct_reporters', 5);
         [, $sixth] = $this->account();
-        $this->report('advertiser', $owner->id, $sixth);
-        $task = SupportTask::query()->where('source_type', 'report')->sole();
+        $this->report('advertiser', $owner->id, $sixth, 'abuse');
+        $task->refresh();
+        $this->assertSame('urgent', $task->priority);
+        $this->assertSame('medium', $task->severity);
+        $this->assertSame($originalDueAt, $task->sla_due_at->toIso8601String());
+        $this->assertDatabaseCount('support_moderation_actions', 0);
         $base = "/api/admin/workspace/tasks/{$task->id}";
         $this->getJson("$base/reports", $staff)->assertConflict();
         $this->postJson("$base/claim", [], $staff)->assertOk();
+        $this->getJson($statusUrl, $reporterHeaders)->assertOk()->assertJsonPath('data.status', 'in_review');
         $this->postJson("$base/claim", [], $otherStaff)->assertConflict();
         $this->getJson("$base/reports", $otherStaff)->assertConflict();
         $this->getJson('/api/admin/workspace/tasks?type=report&scope=received', $staff)->assertJsonCount(1, 'data');
@@ -231,6 +247,7 @@ class UnifiedSupportReportsApiTest extends TestCase
         $this->getJson('/api/admin/workspace/tasks?scope=received', $staff)->assertJsonCount(1, 'data');
         $this->assertDatabaseHas('user_notifications', ['type' => 'support_reply', 'entity_id' => $case->id, 'user_id' => $reporter->id]);
         $this->postJson("$base/report-decision", $this->decision('resolve'), $staff)->assertOk();
+        $this->getJson($statusUrl, $reporterHeaders)->assertOk()->assertJsonPath('data.status', 'reviewed');
         $this->postJson("/api/support/cases/{$case->id}/messages", ['body' => 'هذا هو التوضيح المطلوب.'], $reporterHeaders)
             ->assertOk()->assertJsonPath('data.id', $case->id)->assertJsonCount(3, 'data.messages');
         $contactTask = SupportTask::query()->where('source_type', 'report_contact')->sole();
@@ -238,8 +255,74 @@ class UnifiedSupportReportsApiTest extends TestCase
             'type' => 'support_requester_reply', 'entity_id' => $contactTask->id, 'user_id' => $agent->id,
         ]);
         $this->report('listing', $listing->id, $reporterHeaders);
-        $this->assertSame(1, SupportTask::query()->where('source_type', 'report')->count());
+        $this->assertSame(2, SupportTask::query()->where('source_type', 'report')->count());
         $this->assertDatabaseHas('support_tasks', ['id' => $task->id, 'status' => 'completed', 'assigned_to_user_id' => $agent->id]);
+    }
+
+    public function test_report_sla_shortens_for_serious_and_critical_evidence_and_sweep_is_repeatable(): void
+    {
+        $this->freezeSecond();
+        [$owner] = $this->account();
+        $listing = $this->listing($owner);
+        [$manager] = $this->account('super_admin');
+        [, $reporter] = $this->account();
+        $receivedAt = now()->copy();
+        $this->report('listing', $listing->id, $reporter, 'abuse');
+        $task = SupportTask::query()->where('source_type', 'report')->sole();
+        $this->assertTrue($receivedAt->copy()->addHours(48)->equalTo($task->sla_due_at));
+        $this->travel(2)->hours();
+        [, $seriousReporter] = $this->account();
+        $this->postJson('/api/reports', array_replace($this->reportBody('listing', $listing->id), ['reason' => 'extortion']), $seriousReporter)
+            ->assertCreated();
+        $task->refresh();
+        $this->assertSame('urgent', $task->priority);
+        $this->assertSame('high', $task->severity);
+        $this->assertTrue(now()->addHours(24)->equalTo($task->sla_due_at));
+        $this->assertSame(0, app(SupportReportGroups::class)->flagOverdue());
+        $this->travel(2)->hours();
+        [, $criticalReporter] = $this->account();
+        $this->postJson('/api/reports', array_replace($this->reportBody('listing', $listing->id), ['reason' => 'child_safety']), $criticalReporter)
+            ->assertCreated();
+        $task->refresh();
+        $this->assertSame('critical', $task->severity);
+        $this->assertTrue(now()->equalTo($task->sla_due_at));
+        $this->assertSame($receivedAt->toIso8601String(), $task->metadata['first_report_at']);
+        $this->assertSame(1, app(SupportReportGroups::class)->flagOverdue());
+        $this->assertSame(0, app(SupportReportGroups::class)->flagOverdue());
+        $this->assertSame(1, SupportTaskEvent::query()->where('event', 'report_sla_overdue')->count());
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $manager->id, 'entity_id' => $task->id, 'type' => 'critical_support_report',
+        ]);
+        $this->assertDatabaseCount('support_moderation_actions', 0);
+    }
+
+    public function test_backfill_requeues_open_groups_and_ungrouped_cases_without_restarting_their_clock(): void
+    {
+        $this->freezeSecond();
+        $intakeAt = now()->subDays(4);
+        [$owner] = $this->account();
+        [$anotherOwner] = $this->account();
+        [$reporter] = $this->account();
+        $group = SupportReportGroup::query()->create(['reported_user_id' => $owner->id]);
+        foreach ([$owner, $anotherOwner] as $target) {
+            $case = SupportCase::query()->create([
+                'reference' => 'SUP-'.Str::upper(Str::random(7)), 'kind' => 'report',
+                'requester_user_id' => $reporter->id, 'target_type' => 'advertiser', 'target_id' => $target->id,
+                'subject' => 'بلاغ تجريبي', 'description' => 'بلاغ قديم محفوظ للمراجعة',
+                'status' => 'open', 'priority' => 'normal', 'reason_code' => 'abuse', 'last_activity_at' => $intakeAt,
+                'sla_due_at' => $intakeAt->copy()->addHours(48),
+            ]);
+            $case->forceFill(['created_at' => $intakeAt, 'report_group_id' => $target->is($owner) ? $group->id : null])->save();
+        }
+        $this->artisan('support:backfill-report-queue')->assertSuccessful();
+        $this->assertDatabaseCount('support_tasks', 0);
+        $this->artisan('support:backfill-report-queue', ['--apply' => true])->assertSuccessful();
+        $this->artisan('support:backfill-report-queue', ['--apply' => true])->assertSuccessful();
+        $this->assertDatabaseCount('support_tasks', 2);
+        foreach (SupportTask::query()->get() as $task) {
+            $this->assertTrue($intakeAt->copy()->addHours(48)->equalTo($task->sla_due_at));
+        }
+        $this->assertDatabaseCount('support_moderation_actions', 0);
     }
 
     public function test_restrictions_hide_the_right_listings_and_expire_without_changing_prior_states(): void
@@ -396,7 +479,7 @@ class UnifiedSupportReportsApiTest extends TestCase
             }
         }
 
-        $base = '/api/admin/workspace/tasks?type=report&per_page=1&priority=urgent';
+        $base = '/api/admin/workspace/tasks?type=report&per_page=1&priority=urgent&severity=high';
         $this->getJson($base, $staff)->assertOk()->assertJsonPath('meta.total', 4);
         $filter = $base.'&governorate='.rawurlencode('عدن');
         foreach ($matchingIds as $index => $id) {
@@ -488,7 +571,7 @@ class UnifiedSupportReportsApiTest extends TestCase
         $this->assertDatabaseCount('conversation_reports', 0);
         $this->postJson($reportUrl, $reportBody + ['message_id' => $selectedId], $buyerHeaders)
             ->assertCreated()->assertJsonMissingPath('data');
-        $this->postJson("/api/messages/threads/$originalThread/report", $reportBody, $buyerHeaders)
+        $this->postJson($reportUrl, $reportBody + ['message_id' => $selectedId], $buyerHeaders)
             ->assertConflict()->assertJsonPath('code', 'report_already_received');
         $report = ConversationReport::query()->sole();
         $this->assertSame((int) $originalThread, (int) $report->thread_id);
@@ -500,6 +583,9 @@ class UnifiedSupportReportsApiTest extends TestCase
         $laterId = $this->postJson("/api/messages/threads/$originalThread/messages", [
             'body' => 'رسالة وصلت بعد الإبلاغ فلا تدخل في الدليل.',
         ], $ownerHeaders)->assertCreated()->json('data.id');
+        $this->postJson($reportUrl, $reportBody + ['message_id' => $laterId], $buyerHeaders)->assertCreated();
+        $this->postJson("/api/messages/threads/$originalThread/report", $reportBody, $buyerHeaders)->assertCreated();
+        $this->assertDatabaseCount('conversation_reports', 3);
         for ($number = 0; $number < 5; $number++) {
             [, $reporter] = $this->account();
             $this->report('listing', $original->id, $reporter);
@@ -642,9 +728,9 @@ class UnifiedSupportReportsApiTest extends TestCase
         ]);
     }
 
-    private function report(string $type, int $id, array $headers): void
+    private function report(string $type, int $id, array $headers, string $reason = 'fraud'): void
     {
-        $this->postJson('/api/reports', $this->reportBody($type, $id), $headers)->assertCreated();
+        $this->postJson('/api/reports', array_replace($this->reportBody($type, $id), ['reason' => $reason]), $headers)->assertCreated();
     }
 
     private function reportBody(string $type, int $id): array

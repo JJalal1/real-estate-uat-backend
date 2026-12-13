@@ -43,6 +43,44 @@ function authReply(url) {
   }});
 }
 
+test('private report receipt keeps its reference and opens authenticated tracking', async () => {
+  const env = environment();
+  const routes = new Map();
+  const reference = 'SUP-261213-FIXTURE';
+  env.window.AqerPlatform = {
+    register: (key, definition) => routes.set(key, definition),
+    surface: (title, body) => `${title} ${body}`,
+    links: (...links) => links.map(([route]) => `#${route}`).join(' '),
+    details: values => values.flat().join(' '),
+    plain: (input, key) => input.get(key),
+    esc: env.ui.esc,
+  };
+  env.run('platform-messages.js');
+  const requests = [];
+  const output = {innerHTML:''};
+  const ctx = {
+    id: '17-32', active: () => true, root: {querySelector: () => output},
+    api: async (url, options) => {
+      requests.push({url, options});
+      if (options?.method === 'POST') {
+        throw Object.assign(new Error('duplicate'), {code:'report_already_received', reference});
+      }
+      return {reference, status:'in_review'};
+    },
+  };
+  await routes.get('report-conversation').submit(ctx, 'report-private', new Map([
+    ['reason','extortion'], ['details','تفاصيل اصطناعية عن الرسالة.'],
+  ]));
+  assert.equal(requests[0].url, '/messages/threads/17/report');
+  assert.equal(requests[0].options.body.message_id, 32);
+  assert.match(output.innerHTML, /#platform\/report-status\/SUP-261213-FIXTURE/);
+
+  const track = routes.get('report-status');
+  assert.notEqual(track.authorized, false);
+  assert.match(await track.show({...ctx,id:reference}), /البلاغ قيد المراجعة/);
+  assert.equal(requests[1].url, `/reports/${reference}/status`);
+});
+
 test('deployment URL is shared and loopback HTTP is restricted to local previews', () => {
   const local = environment();
   assert.equal(local.window.AqerApi.baseUrl, 'http://127.0.0.1:8765/api');

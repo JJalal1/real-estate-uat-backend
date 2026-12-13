@@ -8,6 +8,7 @@ import '../../account/presentation/actor_scoped_page.dart';
 import '../data/content_moderation_repository.dart';
 import '../domain/content_moderation_models.dart';
 import 'content_moderation_forms.dart';
+import 'content_moderation_penalty_simulation.dart';
 import 'content_moderation_reviews.dart';
 
 class ContentModerationScreen extends ConsumerWidget {
@@ -36,6 +37,7 @@ enum _Section {
   rules('القواعد'),
   exceptions('الاستثناءات'),
   policies('السياسات'),
+  penalties('محاكاة النقاط'),
   review('المراجعة البشرية'),
   history('سجل القرارات');
 
@@ -149,21 +151,30 @@ class _ModerationBodyState extends ConsumerState<_ModerationBody> {
                               padding: const EdgeInsets.all(12),
                               child: Row(children: [
                                 for (final section in _Section.values)
-                                  Padding(
-                                      padding: const EdgeInsetsDirectional.only(
-                                          end: 8),
-                                      child: ChoiceChip(
-                                          key: ValueKey(
-                                              'moderation-tab-${section.name}'),
-                                          label: Text(section.label),
-                                          selected: _section == section,
-                                          onSelected: _busy
-                                              ? null
-                                              : (_) => setState(
-                                                  () => _section = section)))
+                                  if (section != _Section.penalties ||
+                                      workspace.canSimulatePenalties)
+                                    Padding(
+                                        padding: const EdgeInsetsDirectional.only(
+                                            end: 8),
+                                        child: ChoiceChip(
+                                            key: ValueKey(
+                                                'moderation-tab-${section.name}'),
+                                            label: Text(section.label),
+                                            selected: _section == section,
+                                            onSelected: _busy
+                                                ? null
+                                                : (_) => setState(
+                                                    () => _section = section)))
                               ]))),
                       Expanded(
                           child: switch (_section) {
+                        _Section.penalties => workspace.canSimulatePenalties
+                            ? ModerationPenaltySimulation(
+                                repository: _repository)
+                            : const AppEmptyState(
+                                title: 'محاكاة النقاط غير متاحة',
+                                message: 'يتطلب هذا القسم صلاحية إدارة الإعدادات.',
+                                icon: Icons.lock_outline),
                         _Section.overview => ListView(
                               padding: const EdgeInsets.all(16),
                               children: [

@@ -330,7 +330,7 @@ class MessagingController extends Controller
         $user = $request->user();
         $this->participant($thread, $user);
         $v = $request->validate([
-            'reason' => ['required', Rule::in(['abuse','fraud','privacy','harassment','spam','impersonation',
+            'reason' => ['required', Rule::in(['abuse','fraud','privacy','harassment','spam','impersonation','extortion','threat',
                 'dangerous_content','child_safety','intellectual_property','other'])],
             'details' => ['required','string','min:5','max:5000'],
             'message_id' => ['nullable', 'integer', 'min:1'],
@@ -352,11 +352,13 @@ class MessagingController extends Controller
                 $context = $contexts->findOrFail($message->thread_id);
             }
 
-            if ($this->hasActiveReport($context, $user, $target)) {
+            $duplicate = $this->activeReport($context, $user, $target, $message?->id);
+            if ($duplicate !== null) {
                 throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
                     'code' => 'report_already_received',
                     'message' => 'وصل بلاغك سابقًا.',
-                ], 409));
+                    'reference' => SupportCase::query()->whereKey($duplicate->support_case_id)->value('reference'),
+                ], 409)->header('Cache-Control', 'private, no-store'));
             }
             $priority = in_array($v['reason'], ['abuse','fraud','privacy'], true) ? 'high' : 'normal';
             $subject = $message ? 'بلاغ عن رسالة' : 'بلاغ عن محادثة';
@@ -367,7 +369,7 @@ class MessagingController extends Controller
             SupportReportEvidence::store($case, $snapshot);
             app(SupportReportGroups::class)->register($case, $target);
             $report = ConversationReport::query()->create([
-                'thread_id'=>$context->id,'support_case_id'=>$case->id,'reporter_user_id'=>$user->id,
+                'thread_id'=>$context->id,'support_case_id'=>$case->id,'reported_message_id'=>$message?->id,'reporter_user_id'=>$user->id,
                 'reporter_name_snapshot'=>$user->name,'reason_code'=>$v['reason'],'details'=>trim($v['details']),'status'=>'open',
             ]);
             $this->audit->record($user,'messages.conversation_reported',$report,[
@@ -447,29 +449,29 @@ class MessagingController extends Controller
         return response()->json(['data' => $data])->header('Cache-Control', 'private, no-store');
     }
 
-    private function hasActiveReport(MessageThread $thread, User $reporter, User $target): bool
+    private function activeReport(MessageThread $thread, User $reporter, User $target, ?int $messageId): ?ConversationReport
     {
         $existing = ConversationReport::query()->where('thread_id', $thread->id)->where('reporter_user_id', $reporter->id)
-            ->whereIn('status', ['open', 'under_review'])->first();
-        if ($existing === null) return false;
+            ->where('reported_message_id', $messageId)->whereIn('status', ['open', 'under_review'])->first();
+        if ($existing === null) return null;
 
         $groupId = $existing->support_case_id === null ? null : SupportCase::query()
             ->where('kind', 'report')->where('target_type', 'conversation_thread')->where('target_id', $thread->id)
             ->whereKey($existing->support_case_id)->value('report_group_id');
-        if ($groupId === null) return true;
+        if ($groupId === null) return $existing;
 
         // Intake has already locked the target account. Match the closure lock order.
         $group = SupportReportGroup::query()->where('reported_user_id', $target->id)
             ->whereNotNull('closed_at')->lockForUpdate()->find($groupId);
-        if ($group === null) return true;
+        if ($group === null) return $existing;
         $task = SupportTask::query()->where('source_type', 'report')->where('source_id', $group->id)
             ->lockForUpdate()->first();
-        if ($task === null) return true;
+        if ($task === null) return $existing;
 
         $locked = ConversationReport::query()->lockForUpdate()->findOrFail($existing->id);
         SupportReportEvidence::repairClosedReport($locked, $group, $task);
 
-        return in_array($locked->status, ['open', 'under_review'], true);
+        return in_array($locked->status, ['open', 'under_review'], true) ? $locked : null;
     }
 
     private function participant(MessageThread $thread, User $user): MessageThreadParticipant

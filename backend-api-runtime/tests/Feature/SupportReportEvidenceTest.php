@@ -133,10 +133,8 @@ class SupportReportEvidenceTest extends TestCase
         $stored = $case->events()->where('event', SupportReportEvidence::CAPTURE_EVENT)->sole();
         $this->assertArrayHasKey('encrypted_snapshot', $stored->metadata);
         $this->assertStringNotContainsString($body, $stored->getRawOriginal('metadata'));
-        $task = SupportTask::query()->create([
-            'source_type' => 'report', 'source_id' => $case->report_group_id, 'subject' => 'مراجعة البلاغات', 'status' => 'in_progress',
-            'assigned_to_user_id' => $reviewer->id, 'claimed_at' => now(),
-        ]);
+        $task = SupportTask::query()->where('source_type', 'report')->where('source_id', $case->report_group_id)->sole();
+        $task->forceFill(['status' => 'in_progress', 'assigned_to_user_id' => $reviewer->id, 'claimed_at' => now()])->save();
         $base = '/api/admin/workspace/tasks/'.$task->id.'/reports';
         $this->getJson($base, $reviewerHeaders)->assertOk()->assertJsonPath('data.reports.0.evidence', null);
         $content = '/api/admin/messages/reports/'.$report->id.'/content';

@@ -1,3 +1,5 @@
+import 'registration_terms.dart';
+
 class VerificationProfileSummary {
   const VerificationProfileSummary({
     required this.type,
@@ -232,6 +234,7 @@ class WhatsAppAuthPending {
     this.email,
     required this.isNewAccount,
     this.debugCode,
+    this.registrationTerms,
   });
 
   final String phone;
@@ -240,6 +243,7 @@ class WhatsAppAuthPending {
   String get destination => email ?? phone;
   final bool isNewAccount;
   final String? debugCode;
+  final RegistrationTerms? registrationTerms;
 }
 
 String? _nullable(dynamic value) {

@@ -11,6 +11,7 @@ Route::get('/', function () {
 });
 
 Route::get('/legal', [LegalDocumentsController::class, 'index']);
+Route::get('/legal/{key}', [LegalDocumentsController::class, 'current'])->where('key', '[a-z-]+');
 Route::get('/legal/{key}/{version}', [LegalDocumentsController::class, 'show'])
     ->where(['key' => '[a-z-]+', 'version' => '[A-Za-z0-9][A-Za-z0-9._-]{0,79}']);
 
@@ -43,6 +44,9 @@ Route::get('/account-deletion', [AccountDeletionWebController::class, 'show'])
 Route::post('/account-deletion/start', [AccountDeletionWebController::class, 'start'])
     ->middleware('throttle:5,60')
     ->name('account-deletion.start');
+Route::post('/account-deletion/verify', [AccountDeletionWebController::class, 'verify'])
+    ->middleware('throttle:10,1')
+    ->name('account-deletion.verify');
 Route::post('/account-deletion/confirm', [AccountDeletionWebController::class, 'confirm'])
     ->middleware('throttle:5,60')
     ->name('account-deletion.confirm');

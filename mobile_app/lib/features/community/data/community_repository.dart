@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/network/report_receipt.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../account/data/auth_repository.dart';
 import '../../account/data/account_request_scope.dart';
@@ -114,21 +115,21 @@ class CommunityRepository {
     );
   }
 
-  Future<bool> report({
+  Future<ReportReceipt> report({
     required String targetType, required int targetId, required String reason, required String details,
     String? attachment, int? propertyId, int? conversationId,
   }) => _sendReport(targetType: targetType, targetId: targetId, reason: reason, details: details,
       attachment: attachment, propertyId: propertyId, conversationId: conversationId);
 
-  Future<bool> reportVideo(int propertyId, String id, String reason, String details, String? attachment) =>
+  Future<ReportReceipt> reportVideo(int propertyId, String id, String reason, String details, String? attachment) =>
       _sendReport(targetType: 'listing_video', targetId: propertyId, videoId: id, reason: reason,
         details: details, attachment: attachment);
 
-  Future<bool> _sendReport({
+  Future<ReportReceipt> _sendReport({
     required String targetType, required int targetId, required String reason, required String details,
     String? attachment, int? propertyId, int? conversationId, String? videoId,
   }) async {
-    var alreadyReceived = false;
+    ReportReceipt receipt;
     try {
       final fields = {
         'target_type': targetType, 'target_id': targetId, 'reason': reason, 'details': details.trim(),
@@ -138,14 +139,24 @@ class CommunityRepository {
       };
       final data = attachment == null ? fields
           : FormData.fromMap({...fields, 'attachment': await MultipartFile.fromFile(attachment)});
-      await _dio.post<void>('/reports', data: data, options: await _sessionOptions());
+      final response = await _dio.post<Map<String, dynamic>>('/reports', data: data, options: await _sessionOptions());
+      receipt = ReportReceipt.fromJson(response.data);
     } on DioException catch (error) {
       final data = error.response?.data;
       if (error.response?.statusCode != 409 || data is! Map<String, dynamic> || data['code'] != 'report_already_received') rethrow;
-      alreadyReceived = true;
+      receipt = ReportReceipt.fromJson(data, alreadyReceived: true);
     }
     _verify();
-    return alreadyReceived;
+    return receipt;
+  }
+
+  Future<String?> reportStatus(String reference) async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/reports/${Uri.encodeComponent(reference)}/status', options: await _sessionOptions(),
+    );
+    _verify();
+    final status = (response.data?['data'] as Map?)?['status'];
+    return status is String ? status : null;
   }
 
   ListingCommentItem _comment(Map<String, dynamic>? body) {

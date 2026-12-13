@@ -136,6 +136,12 @@ class _ReceivablePaymentScreenState
             actions: [
               if (_paymentOnly)
                 IconButton(
+                  tooltip: 'حذف الحساب',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => context.push('/account-safety'),
+                ),
+              if (_paymentOnly)
+                IconButton(
                   tooltip: 'تسجيل الخروج',
                   icon: const Icon(Icons.logout_outlined),
                   onPressed: () async {

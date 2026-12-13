@@ -20,7 +20,9 @@
     }));
 
   function publicPolicyUrl(path) {
-    return ['/legal', '/legal#financial', '/account-deletion'].includes(path) ? new URL(path, endpoint.origin).href : '';
+    const policy = /^\/legal(?:\/(?:privacy|terms|ugc|reports|intellectual-property|deletion|support|financial|ai|about)(?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,79})?)?(?:\?locale=en)?(?:#[a-z][a-z0-9-]{0,63})?$/;
+    return typeof path === 'string' && (path === '/account-deletion' || policy.test(path))
+      ? new URL(path, endpoint.origin).href : '';
   }
   // This is deployment input from the approved HTTPS origin. No shipped page
   // supplies it. Origin cannot be set by our fetch code.
@@ -65,7 +67,7 @@
     const error = Object.assign(new Error('API request failed'), { status: response.status });
     error.code = ['ACCOUNT_SUSPENDED','ACCOUNT_BANNED','ACCOUNT_MODERATED','ACCOUNT_PAYMENT_ONLY','WEB_SESSION_DISABLED',
       'WEB_SESSION_CSRF_INVALID','WEB_SESSION_HTTPS_REQUIRED','WEB_SESSION_ORIGIN_REJECTED','draft_revision_conflict','ai_unavailable',
-      'report_already_received'].includes(payload?.code) ? payload.code : '';
+      'report_already_received','registration_terms_required','registration_terms_changed','registration_terms_unavailable'].includes(payload?.code) ? payload.code : '';
     if (error.code === 'report_already_received') error.reference = payload.reference;
     if (Object.hasOwn(moderationErrors,payload?.code) && moderationErrors[payload.code][0] === response.status) {
       error.code=payload.code;

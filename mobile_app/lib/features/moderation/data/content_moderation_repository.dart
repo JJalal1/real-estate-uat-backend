@@ -72,6 +72,14 @@ class ContentModerationRepository {
   Future<ModerationWorkspace> workspace() async => ModerationWorkspace.fromJson(
       moderationMap((await _request('GET', '/workspace'))['data']));
 
+  Future<Map<String, dynamic>> penaltySimulationProposal() async =>
+      moderationMap((await _request('GET', '/penalty-simulation'))['data']);
+
+  Future<Map<String, dynamic>> simulatePenalties(
+      List<Map<String, Object>> cases) async => moderationMap(
+      (await _request('POST', '/penalty-simulation', data: {'cases': cases}))[
+          'data']);
+
   Future<ModerationPage<ModerationRule>> rules(
       {required String kind,
       int page = 1,

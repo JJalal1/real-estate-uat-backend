@@ -17,7 +17,7 @@ class AppleAppLinkAssociation
 
         return [[
             'appIDs' => ["{$teamId}.{$bundleId}"],
-            'components' => [['/' => '/l/properties/*']],
+            'components' => [['/' => '/l/properties/*'], ['/' => '/legal'], ['/' => '/legal/*']],
         ]];
     }
 }

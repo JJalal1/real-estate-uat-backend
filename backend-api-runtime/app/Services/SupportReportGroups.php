@@ -23,7 +23,11 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class SupportReportGroups
 {
-    public const REQUIRED_ACCOUNTS = 6;
+    public const PRIORITY_ESCALATION_ACCOUNTS = 6;
+
+    private const CRITICAL_REASONS = ['child_safety', 'dangerous_content'];
+    private const SERIOUS_REASONS = ['fraud', 'scam', 'impersonation', 'suspicious_documents', 'extortion', 'threat'];
+    private const SEVERITY_RANK = ['low' => 0, 'medium' => 1, 'high' => 2, 'critical' => 3];
 
     private const FEEDBACK_TARGETS = ['comment', 'rating'];
 
@@ -36,15 +40,33 @@ class SupportReportGroups
         private readonly UserNotificationService $notifications,
     ) {}
 
-    public function backfill(SupportCase $case): void
+    public function backfill(SupportCase $case): bool
     {
         $targetId = $this->targets->reportedUserId($case);
-        if ($targetId === null || $targetId === (int) $case->requester_user_id) return;
+        if ($targetId === null || $targetId === (int) $case->requester_user_id) return false;
 
-        DB::transaction(function () use ($case, $targetId): void {
+        return DB::transaction(function () use ($case, $targetId): bool {
             $target = User::query()->lockForUpdate()->find($targetId);
-            if ($target) $this->register($case, $target, false);
-        });
+            $case = SupportCase::query()->find($case->id);
+            if (!$target || !$case || $case->report_group_id !== null
+                || !in_array($case->status, SupportCaseService::ACTIVE_STATUSES, true)
+                || $this->targets->reportedUserId($case) !== $targetId) return false;
+            $this->register($case, $target, false);
+
+            return true;
+        }, 3);
+    }
+
+    public function backfillGroup(SupportReportGroup $group): bool
+    {
+        return DB::transaction(function () use ($group): bool {
+            $target = User::query()->lockForUpdate()->find($group->reported_user_id);
+            $group = SupportReportGroup::query()->whereNull('closed_at')->lockForUpdate()->find($group->id);
+            if (!$target || !$group || $this->taskQuery($group)->exists() || !$group->reports()->exists()) return false;
+            $this->routeGroup($group, $target, false);
+
+            return true;
+        }, 3);
     }
 
     // Intake locks the reported account before checking duplicates and calling this method.
@@ -58,31 +80,80 @@ class SupportReportGroups
             $context = MessageThread::query()->whereKey($case->target_id)->value('property_id');
         }
         $case->forceFill(['report_group_id' => $group->id, 'context_property_id' => $context])->save();
-        $reporters = $group->reports()->whereNotNull('requester_user_id')->distinct()->count('requester_user_id');
-        $immediateReasons = config('ugc_policy.immediate_review_reasons', []);
-        $immediate = $immediateReasons !== [] && $group->reports()->whereIn('reason_code', $immediateReasons)->exists();
-        if ($reporters < self::REQUIRED_ACCOUNTS && !$immediate) return;
 
-        $task = SupportTask::query()->where('source_type', 'report')->where('source_id', $group->id)->lockForUpdate()->first();
-        $critical = $immediate || $group->reports()->whereIn('reason_code', ['fraud', 'scam', 'impersonation', 'suspicious_documents', 'dangerous_content'])->exists();
+        $this->routeGroup($group, $target, $notify);
+    }
+
+    private function taskQuery(SupportReportGroup $group): \Illuminate\Database\Eloquent\Builder
+    {
+        return SupportTask::query()->where('source_type', 'report')->where('source_id', $group->id);
+    }
+
+    public function flagOverdue(int $limit = 100): int
+    {
+        $due = now();
+        $candidates = SupportTask::query()->where('source_type', 'report')
+            ->whereIn('status', SupportTaskService::ACTIVE_STATUSES)->where('sla_due_at', '<=', $due)
+            ->whereNull('metadata->report_sla_overdue_at')->orderBy('sla_due_at')->orderBy('id')->limit($limit)->pluck('id');
+        $flagged = 0;
+        foreach ($candidates as $id) {
+            $flagged += DB::transaction(function () use ($id, $due): int {
+                $task = SupportTask::query()->lockForUpdate()->find($id);
+                if (!$task || !$task->isActive() || !$task->sla_due_at?->lte($due)
+                    || !empty($task->metadata['report_sla_overdue_at'])) return 0;
+                $task->forceFill([
+                    'priority' => 'urgent',
+                    'metadata' => array_merge($task->metadata ?? [], ['report_sla_overdue_at' => $due->toIso8601String()]),
+                ])->save();
+                SupportTaskEvent::query()->create([
+                    'support_task_id' => $task->id, 'event' => 'report_sla_overdue',
+                    'from_status' => $task->status, 'to_status' => $task->status,
+                    'metadata' => ['sla_due_at' => $task->sla_due_at->toIso8601String()], 'created_at' => $due,
+                ]);
+
+                return 1;
+            }, 3);
+        }
+
+        return $flagged;
+    }
+
+    private function routeGroup(SupportReportGroup $group, User $target, bool $notify): void
+    {
+        $reporters = $group->reports()->whereNotNull('requester_user_id')->distinct()->count('requester_user_id');
+        $criticalReasons = array_unique([...self::CRITICAL_REASONS, ...config('ugc_policy.immediate_review_reasons', [])]);
+        $firstReport = $group->reports()->oldest('created_at')->oldest('id')->firstOrFail(['id', 'created_at']);
+        $criticalReport = $group->reports()->whereIn('reason_code', $criticalReasons)
+            ->oldest('created_at')->oldest('id')->first(['id', 'created_at']);
+        $seriousReport = $group->reports()->whereIn('reason_code', self::SERIOUS_REASONS)
+            ->oldest('created_at')->oldest('id')->first(['id', 'created_at']);
+        $severity = $criticalReport ? 'critical' : ($seriousReport ? 'high' : 'medium');
+        $urgent = $severity !== 'medium' || $reporters >= self::PRIORITY_ESCALATION_ACCOUNTS;
+        $task = $this->taskQuery($group)->lockForUpdate()->first();
+        $due = $firstReport->created_at->copy()->addHours(48);
+        $seriousDue = $seriousReport?->created_at?->copy()->addHours(24);
+        $criticalDue = $criticalReport?->created_at;
+        foreach ([$seriousDue, $criticalDue, $task?->sla_due_at] as $earlierDue) {
+            if ($earlierDue?->lt($due)) $due = $earlierDue;
+        }
         $task ??= new SupportTask([
             'source_type' => 'report', 'source_id' => $group->id, 'source_reference' => 'R-'.$group->id,
             'subject' => 'بلاغات عن حساب', 'status' => 'new',
-            'priority' => $critical ? 'urgent' : 'normal', 'severity' => $critical ? 'critical' : 'medium',
+            'priority' => $urgent ? 'urgent' : 'normal', 'severity' => $severity,
             'support_team_id' => app(SupportTeamRoutingService::class)->fallbackTeamId(),
-            'sla_due_at' => now()->addHours((int) app(PlatformSettingsService::class)->get('support.sla_hours', 48)),
         ]);
-        if ($critical && empty($task->metadata['manual_classification'])) {
-            $task->forceFill(['priority' => 'urgent', 'severity' => 'critical']);
-        }
+        if ($urgent) $task->priority = 'urgent';
+        if (($severity !== 'medium' || empty($task->metadata['manual_classification']))
+            && self::SEVERITY_RANK[$severity] > (self::SEVERITY_RANK[$task->severity] ?? -1)) $task->severity = $severity;
         $task->forceFill([
+            'sla_due_at' => $due,
             'last_activity_at' => now(),
             'metadata' => array_merge($task->metadata ?? [], [
                 'reported_user_id' => $target->id, 'distinct_reporters' => $reporters,
-                'total_reports' => $group->reports()->count(),
+                'total_reports' => $group->reports()->count(), 'first_report_at' => $firstReport->created_at->toIso8601String(),
             ]),
         ])->save();
-        if ($notify && $critical) $this->tasks->notifyCriticalReportManagers($task);
+        if ($notify && $criticalReport) $this->tasks->notifyCriticalReportManagers($task);
     }
 
     public function detail(User $actor, SupportTask $task, Request $request): array
@@ -91,7 +162,7 @@ class SupportReportGroups
         $this->assertReview($actor, $task);
         $input = $request->validate([
             'page' => ['sometimes', 'integer', 'min:1'],
-            'type' => ['nullable', Rule::in(['listing', 'listing_image', 'advertiser', 'conversation_thread', 'comment', 'rating', 'feedback'])],
+            'type' => ['nullable', Rule::in(['listing', 'listing_image', 'listing_video', 'advertiser', 'conversation_thread', 'comment', 'rating', 'feedback'])],
         ]);
         $target = User::query()->with('accountVerificationProfile')->findOrFail($group->reported_user_id);
         $type = $input['type'] ?? null;

@@ -11,10 +11,11 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-Artisan::command('support:escalate-overdue', function (SupportCaseService $support) {
+Artisan::command('support:escalate-overdue', function (SupportCaseService $support, \App\Services\SupportReportGroups $reports) {
     $count=$support->escalateOverdue();
     $this->info("Escalated {$count} overdue support case(s).");
-})->purpose('Escalate Stage 10 support cases that exceeded the 48-hour SLA.');
+    $this->info('Flagged '.$reports->flagOverdue().' overdue report review task(s).');
+})->purpose('Escalate overdue support cases and prioritize overdue report reviews.');
 
 
 Artisan::command('uat:video-storage-probe', function (CloudAssetStorageService $storage): int {

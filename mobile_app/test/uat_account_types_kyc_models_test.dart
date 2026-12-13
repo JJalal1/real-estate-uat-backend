@@ -181,8 +181,8 @@ void main() {
     expect(source.contains('رقم واتساب'), isTrue);
     expect(source.contains('auth-mode-login'), isTrue);
     expect(source.contains('auth-mode-register'), isTrue);
-    expect(source.contains('startWhatsApp(phone: _phone.text, name: name)'), isTrue);
-    expect(source.contains('startEmail(email: _email.text, name: name)'), isTrue);
+    expect(source.contains('auth.startWhatsApp('), isTrue);
+    expect(source.contains('auth.startEmail('), isTrue);
     expect(source.contains('auth-channel-email'), isTrue);
     expect(source.contains("context.push('/verify-phone')"), isTrue);
     expect(source.contains('مستخدم عادي'), isFalse);

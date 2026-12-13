@@ -15,7 +15,7 @@ class SupportReportDecisions
         if ($case->kind !== 'report' || !$case->target_id) return null;
         $id = match ($case->target_type) {
             'advertiser' => $case->target_id,
-            'listing' => Property::query()->whereKey($case->target_id)->value('user_id'),
+            'listing', 'listing_video' => Property::query()->whereKey($case->target_id)->value('user_id'),
             'listing_image' => Property::query()->whereKey($case->context_property_id)->value('user_id'),
             'comment' => ListingComment::query()->whereKey($case->target_id)->value('author_user_id'),
             'rating' => AdvertiserRating::query()->whereKey($case->target_id)->value('rater_user_id'),

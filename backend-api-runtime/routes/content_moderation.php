@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\ContentModerationAdminController;
+use App\Http\Controllers\Api\ContentModerationSimulationController;
 use Illuminate\Support\Facades\Route;
 
 // Registered once with the API prefix/middleware in bootstrap/app.php.
@@ -18,4 +19,6 @@ Route::prefix('admin/content-moderation')->middleware(['auth.api', 'account.acti
     Route::get('/events/{event}', [ContentModerationAdminController::class, 'event'])->whereNumber('event');
     Route::post('/events/{event}/decision', [ContentModerationAdminController::class, 'decide'])->whereNumber('event');
     Route::get('/statistics', [ContentModerationAdminController::class, 'statistics']);
+    Route::get('/penalty-simulation', [ContentModerationSimulationController::class, 'show'])->middleware('permission:settings.manage');
+    Route::post('/penalty-simulation', [ContentModerationSimulationController::class, 'simulate'])->middleware('permission:settings.manage');
 });

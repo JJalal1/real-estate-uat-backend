@@ -31,6 +31,7 @@ class UserNotificationService
         }
 
         return DB::transaction(function () use ($userId,$type,$title,$body,$entityType,$entityId,$data,$deliverPush,$canPush) {
+            if (User::query()->whereKey($userId)->where('account_status', User::STATUS_DELETED)->exists()) return null;
             $notification=UserNotification::create([
                 'user_id'=>$userId, 'type'=>$type, 'title'=>$title, 'body'=>$body,
                 'entity_type'=>$entityType, 'entity_id'=>$entityId, 'data'=>$data ?: null, 'created_at'=>now(),
@@ -85,7 +86,7 @@ class UserNotificationService
         }
         if ($notification->type === 'platform_receivable_reminder') {
             return \App\Models\PropertyPlatformReceivable::query()->whereKey($notification->entity_id)
-                ->owedBy($notification->user_id)->outstanding()->exists();
+                ->owedBy($notification->user_id)->remindable()->exists();
         }
         if ($notification->type === 'broker_availability_due') {
             return $notification->read_at === null && \App\Models\Property::query()->publiclyVisible()

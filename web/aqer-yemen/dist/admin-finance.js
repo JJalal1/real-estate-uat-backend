@@ -132,7 +132,8 @@
       const payment=id(data?.pending_payment_id??data?.latest_payment_id??existing?.payment_id??data?.payment?.id);
       const thread=id(existing?.staff_thread_id??existing?.thread?.id);
       datasets.set(ctx.root,{existing,eligible});
-      return section(text(data?.reference,'المستحق'),facts(data,[['الحالة','status'],['على','debtor_name'],['المبلغ المتبقي','remaining_amount'],
+      return section(text(data?.reference,'المستحق'),facts(data,[['الحالة','status'],['على','debtor_name'],
+        ['حالة حساب المدين',row=>row.debtor_account_deleted?'محذوف':''],['المبلغ المتبقي','remaining_amount'],
         ['العملة','currency'],['موعد السداد',row=>a.prettyDate(row.due_at)],['موظف المتابعة',row=>text(row.assignee_name,existing?.assigned_to_name)]])
         + actions(payment&&a.has('payments.review')?routeLink('platform/admin-payment/'+payment,'مراجعة الإيصال'):'',
           thread?routeLink('platform/admin-staff-message/'+thread,'محادثة الفريق'):'')

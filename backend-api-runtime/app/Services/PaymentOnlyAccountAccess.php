@@ -17,7 +17,8 @@ final class PaymentOnlyAccountAccess
         // issue() already allows a fresh login for this restriction so the user
         // can settle the permitted debt. The explicit-bearer web bridge changes
         // only its credential transport; all financial resource gates stay below.
-        if ($request->routeIs('auth.me', 'auth.logout', 'auth.web-session', 'finance.account')) return true;
+        if ($request->routeIs('auth.me', 'auth.logout', 'auth.web-session', 'finance.account',
+            'account.erasure.overview', 'account.erasure.perform')) return true;
 
         $due = PropertyPlatformReceivable::query()->whereKey($restriction->financial_receivable_id)
             ->owedBy($user->id)->first();

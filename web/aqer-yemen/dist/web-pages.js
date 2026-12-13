@@ -180,9 +180,9 @@
   const information = {
     about: ['عقاري', 'موقع عربي لتصفّح العقارات والمشاريع والدلالين في اليمن، مبني على اتجاه وتصميم تجربة عقاري.', 'يمكنك البحث، وتصفح الخريطة، ومراجعة التفاصيل والمفضلة على الهاتف أو الكمبيوتر.'],
     faq: ['الأسئلة الشائعة'],
-    privacy: ['الخصوصية والبيانات', 'يحفظ المتصفح خيارات المظهر وسجل المشاهدة والمقارنة وروابط البحوث المحلية القديمة. البحوث المحفوظة في حسابك والمفضلة والرسائل والمسودات تأتي من الخادم. جلسة الحساب الحالية أثناء فتح الصفحة فقط.', 'ترسل الصفحات المرتبطة بالحساب بيانات النماذج ومرفقاتها إلى خادم عقاري وفق الصلاحيات. يطلب البحث بالقرب منك إذن موقع الجهاز عند تشغيله.'],
+    privacy: ['الخصوصية والبيانات', 'يمكنك إدارة بيانات المتصفح من إعدادات الخصوصية. تشرح الوثائق المعتمدة استخدام البيانات وطرق طلب الوصول إليها أو حذفها.'],
     'site-use': ['استخدام الموقع', 'تعرض صفحات السوق إعلانات الخادم المنشورة، وتعرض صفحات الحساب السجلات المسموحة لحسابك. لا تحل بيانات المعاينة محل نتائج الخادم عند تعذر الاتصال.', 'المعاينة القديمة مخصصة لاختبار التصميم محليًا وتحتاج تفعيلًا صريحًا. مؤشرات الأسعار وتقدير القيمة غير متاحين في الموقع.'],
-    contact: ['تواصل معنا', 'افتح مركز المساعدة للاطّلاع على الأسئلة أو إرسال طلب عبر حسابك في خادم الاختبار.'],
+    contact: ['تواصل معنا', 'افتح مركز المساعدة للاطّلاع على الأسئلة أو إرسال طلب عبر حسابك.'],
     'become-broker': ['الدلال أو المكتب العقاري', 'يوضح الدليل كيف يظهر الملف العام للدلال ومناطق العمل والعقارات المختارة. التحقق من الهوية المهنية يتم عبر التطبيق.', 'تستطيع هنا تصفّح ملفات الدلالين وتجهيز مسودات الإعلان.'],
   };
 
@@ -197,14 +197,16 @@
       'site-use': ['directory', 'كل صفحات الموقع'],
     }[view];
     return page(`<article class="web-surface web-article"><h2>${title}</h2>${paragraphs.map(text => `<p>${text}</p>`).join('')}
-      <div class="web-actions">${anchor(...action, 'primary')}${['privacy', 'site-use', 'contact'].includes(view) ? publicPolicyLinks() : ''}</div></article>`);
+      <div class="web-actions">${anchor(...action, 'primary')}${publicPolicyLinks(view)}</div></article>`);
   }
 
-  function publicPolicyLinks() {
+  function publicPolicyLinks(view) {
     const api = window.AqerApi;
     if (!api?.publicPolicyUrl) return '';
-    return `<a class="secondary" href="${api.publicPolicyUrl('/legal')}">السياسات المعتمدة</a>
-      <a class="secondary" href="${api.publicPolicyUrl('/account-deletion')}">حذف الحساب والبيانات</a>`;
+    const section = {privacy:'privacy','site-use':'terms',contact:'support',about:'about'}[view];
+    const catalog = section ? '/legal#' + section : '/legal';
+    return `<a class="secondary" href="${api.publicPolicyUrl(catalog)}" target="_blank" rel="noopener">السياسات المعتمدة</a>
+      <a class="secondary" href="${api.publicPolicyUrl('/account-deletion')}" target="_blank" rel="noopener">حذف الحساب والبيانات</a>`;
   }
 
   function financialDisclosureLink() {

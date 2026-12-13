@@ -206,6 +206,7 @@ class SupportHelpService
         }
         if ($multipleRates || $rate === null || $rate > 100) return ['body' => self::ASK_RATE, 'destination' => null];
         if ($amount === null) return ['body' => self::ASK_AMOUNT, 'destination' => null];
+        if ($rate === 0.0 && $purpose === null) return ['body' => self::ASK_PURPOSE, 'destination' => null];
 
         if (!in_array($rate, array_map('floatval', $policy['allowed_rate_percents']), true)) {
             if ($purpose === null) return ['body' => self::ASK_PURPOSE, 'destination' => null];
@@ -226,7 +227,8 @@ class SupportHelpService
         $basisLabel = $purpose === 'rent' ? 'إيجار شهر واحد' : 'سعر البيع';
         $intro = 'إذا كان '.$basisLabel.' '.$this->number($amount).' واخترت '.$this->number($rate).'% حسب السياسة الحالية';
         if ($rate === 0.0) {
-            $intro .= '، يطبّق التطبيق سعي المنصة بنسبة '.$this->number((float) $term->sai_rate_percent).'%';
+            $intro .= '، يستحق للمنصة '.$this->number((float) $term->sai_rate_percent).'% على '
+                .($purpose === 'rent' ? 'المستأجر' : 'المشتري');
         }
         $currencyLabel = $currency === null ? 'بنفس عملة المبلغ' : 'بعملة السعر ('.$currency.')';
 
@@ -249,14 +251,18 @@ class SupportHelpService
             || ($term->sai_amount_type !== 'fixed' && $amount <= 0)) {
             return ['body' => 'راجع السعر وشروط السعي المحفوظة لهذا الإعلان من «إعلاناتي» حتى أقدر أحسبه بدقة.', 'destination' => null, 'clarify' => true];
         }
-        $intro = $term->sai_amount_type === 'fixed'
+        // Listing estimates follow the same public projection as the listing.
+        // Contract and settlement calculations still read the frozen term.
+        $displayTerm = clone $term;
+        $displayTerm->sai_rate_percent = PropertySaiService::publicRate($term);
+        $intro = $displayTerm->sai_amount_type === 'fixed'
             ? 'السعي مبلغ ثابت حسب شروط الإعلان'
-            : 'السعي '.$this->number((float) $term->sai_rate_percent).'% على '
+            : 'السعي '.$this->number((float) $displayTerm->sai_rate_percent).'% على '
                 .($listing->purpose === 'rent' ? 'إيجار شهر واحد' : 'سعر البيع').' المدرج';
 
         return [
             'body' => 'تقدير إعلان رقم '.$listingId.' بعملة '.($term->fixed_sai_currency ?: $listing->currency).'. '.$intro.":\n"
-                .$this->formatSaiSplit($term, $amount)."\nيعتمد المبلغ الفعلي على شروط الصفقة.",
+                .$this->formatSaiSplit($displayTerm, $amount)."\nيعتمد المبلغ الفعلي على شروط الصفقة.",
             'destination' => null,
         ];
     }

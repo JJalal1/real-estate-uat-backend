@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/auth_user.dart';
+import '../domain/registration_terms.dart';
 import 'android_restore_bridge.dart';
 import 'auth_repository.dart';
 import '../../messages/data/push_registration_repository.dart';
@@ -87,17 +88,17 @@ class AuthController extends AsyncNotifier<AuthUser?> {
     }());
   }
 
-  Future<WhatsAppAuthPending> startWhatsApp({required String phone, String? name}) async {
+  Future<WhatsAppAuthPending> startWhatsApp({required String phone, String? name, RegistrationTerms? registrationTerms}) async {
     final revision = _beginChange();
-    final pending = await _repository.startWhatsApp(phone: phone, name: name);
+    final pending = await _repository.startWhatsApp(phone: phone, name: name, registrationTerms: registrationTerms);
     _requireCurrent(revision);
     ref.read(whatsAppAuthPendingProvider.notifier).state = pending;
     return pending;
   }
 
-  Future<WhatsAppAuthPending> startEmail({required String email, String? name}) async {
+  Future<WhatsAppAuthPending> startEmail({required String email, String? name, RegistrationTerms? registrationTerms}) async {
     final revision = _beginChange();
-    final pending = await _repository.startEmail(email: email, name: name);
+    final pending = await _repository.startEmail(email: email, name: name, registrationTerms: registrationTerms);
     _requireCurrent(revision);
     ref.read(whatsAppAuthPendingProvider.notifier).state = pending;
     return pending;

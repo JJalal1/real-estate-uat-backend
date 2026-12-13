@@ -54,6 +54,8 @@ import '../features/support/presentation/support_tasks_screen.dart';
 import '../features/support/presentation/support_users_screen.dart';
 import '../features/support/presentation/support_work_log_screen.dart';
 import '../features/support/presentation/support_workspace_screen.dart';
+import '../core/network/legal_documents.dart';
+import '../core/widgets/public_policy_links.dart';
 import 'app_deep_links.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
@@ -61,16 +63,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     observers: [ref.watch(accountPopupObserverProvider)],
     initialLocation: '/',
     redirect: (context, state) {
+      final location = internalLocationForAppLink(state.uri);
+      if (LegalDocumentLocation.fromUri(state.uri) != null) return location;
       final id = ref.read(authControllerProvider).asData?.value?.paymentOnlyReceivableId;
       if (id != null && id > 0) {
         final paymentPath = '/finance/receivables/$id';
-        return state.uri.toString() == paymentPath ? null : paymentPath;
+        return state.uri.toString() == paymentPath || state.uri.path == '/account-safety' ? null : paymentPath;
       }
-      return internalLocationForAppLink(state.uri);
+      return location;
     },
     errorBuilder: (context, state) => const _RouteErrorScreen(),
     routes: [
       GoRoute(path: '/', builder: (context, state) => const AppShellScreen(), routes: [
+        GoRoute(path: 'legal', builder: _publicLegalScreen),
+        GoRoute(path: 'legal/:key', builder: _publicLegalScreen),
+        GoRoute(path: 'legal/:key/:version', builder: _publicLegalScreen),
         // Keep a home page below a directly opened property link as well as
         // normal pushes, so dragging the sheet closed always has a destination.
         GoRoute(path: 'properties/:id', pageBuilder: (context, state) {
@@ -161,7 +168,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         redirect: (_, __) => ref.read(accountErasureReceiptProvider) == null ||
             ref.read(authControllerProvider).asData?.value != null ? '/' : null,
         builder: (_, __) => const AccountDeletedScreen()),
-      GoRoute(path: '/account-safety', builder: (context, state) => const Stage6AuthGate(child: AccountSafetyScreen())),
+      GoRoute(path: '/account-safety', builder: (context, state) => const Stage6AuthGate(requireActive: false, child: AccountSafetyScreen())),
       GoRoute(
         path: '/profile',
         builder: (context, state) => const Stage6AuthGate(
@@ -432,6 +439,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   });
   return router;
 });
+
+Widget _publicLegalScreen(BuildContext context, GoRouterState state) {
+  final location = LegalDocumentLocation.fromUri(state.uri);
+  return location == null ? const _RouteErrorScreen() : PublicLegalScreen(location: location);
+}
 
 class _RouteErrorScreen extends StatelessWidget {
   const _RouteErrorScreen();

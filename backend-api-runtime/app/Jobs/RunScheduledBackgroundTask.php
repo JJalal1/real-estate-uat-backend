@@ -7,6 +7,7 @@ use App\Services\BackgroundQueue;
 use App\Services\BrokerAvailabilityService;
 use App\Services\BrokerCustomerFollowupService;
 use App\Services\DeadlineReminderService;
+use App\Services\SupportReportGroups;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 
@@ -26,7 +27,13 @@ class RunScheduledBackgroundTask implements ShouldQueue
             'receivables' => app(DeadlineReminderService::class)->receivables(),
             'entitlements' => app(DeadlineReminderService::class)->entitlements(),
             'listing_expiry' => app(DeadlineReminderService::class)->listings(),
-            'reports' => app(GeneralManagerDashboardController::class)->refreshSummary(),
+            'reports' => $this->refreshReportWork(),
         };
+    }
+
+    private function refreshReportWork(): void
+    {
+        app(SupportReportGroups::class)->flagOverdue();
+        app(GeneralManagerDashboardController::class)->refreshSummary();
     }
 }

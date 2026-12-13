@@ -3,7 +3,7 @@
 
   const a=window.AqerAdmin, p=window.AqerPlatform, web=window.AqerWeb;
   const {section,table,facts,select,checkbox,routeLink,actions}=a;
-  const {esc,form,field,plain,id,valueError}=p;
+  const {esc,form,field,plain,digits,id,valueError}=p;
   const base='/admin/content-moderation';
   const home='admin-content-moderation', rules='admin-moderation-rules', events='admin-moderation-events';
   const access=['content.moderate'];
@@ -14,6 +14,9 @@
   const reasons={false_positive:'مطابقة غير صحيحة',context_allowed:'السياق مسموح',
     policy_violation:'مخالفة السياسة',insufficient_context:'السياق غير كافٍ'};
   const reviewChoices={approve:['false_positive','context_allowed'],reject:['policy_violation','insufficient_context']};
+  const penaltyLevels={minor:'بسيطة',moderate:'متوسطة',serious:'خطيرة'};
+  const penaltyStates={confirmed:'مثبتة',unproven:'غير مثبتة',reversed:'أُلغي القرار'};
+  const penaltyOutcomes={none:'لا إجراء مقترح',notice:'تنبيه مقترح',capability_review:'مراجعة تقييد صلاحية محددة',senior_review:'إحالة مقترحة للمراجعة الإدارية'};
   const publicFields={
     listing:{title:'العنوان',description:'الوصف',address:'العنوان التفصيلي'},
     comment:{body:'التعليق'},rating:{comment:'نص التقييم'},
@@ -69,6 +72,40 @@
       +counts('التصنيف',stats.by_category,row=>categoryName(model,row.category));
   }
 
+  function simulationForm(model) {
+    const rows=Object.entries(penaltyLevels).map(([key,label])=>
+      [label,model.proposal?.[key]?.points,model.proposal?.[key]?.valid_days]);
+    const thresholds=Object.entries(model.thresholds ?? {}).map(([key,row])=>
+      [penaltyOutcomes[key],row?.points,row?.duration_days]);
+    const fields=Object.entries(penaltyLevels).map(([key,label])=>
+      select('حالة المخالفة '+label,'state_'+key,choices(penaltyStates),key === 'minor' ? 'unproven' : 'confirmed')
+      +field('الأيام منذ قرار المخالفة '+label,'age_'+key,{inputmode:'numeric',value:'0',required:true,max:4})).join('');
+    return section('محاكاة النقاط',
+      web.notice('جرّب حالات افتراضية. القيم مقترحة والعقوبات الآلية معطّلة.')
+      +table(rows,[['الدرجة',row=>row[0]],['النقاط',row=>row[1]],['مدة النقاط بالأيام',row=>row[2]]])
+      +table(thresholds,[['الإجراء المقترح',row=>row[0]],['العتبة',row=>row[1]],['المدة بالأيام',row=>row[2]]])
+      +form('simulate-penalties',fields,'احسب السيناريو'));
+  }
+
+  async function simulatePenalties(ctx,input) {
+    if (pages.get(ctx.root)?.model?.capabilities?.can_simulate_penalties !== true) {
+      throw valueError('يتطلب تشغيل المحاكاة صلاحية إدارة الإعدادات.');
+    }
+    const cases=Object.keys(penaltyLevels).map((severity,index)=>{
+      const age=digits(plain(input,'age_'+severity));
+      if (!/^\d{1,4}$/u.test(age) || Number(age) > 3650) throw valueError('أدخل عدد الأيام من 0 إلى 3650.');
+      return {reference:index+1,severity,age_days:Number(age),state:a.member(input,'state_'+severity,Object.keys(penaltyStates))};
+    });
+    const result=await ctx.api(base+'/penalty-simulation',{method:'POST',body:{cases}});
+    if (result?.mode !== 'simulation' || result.enforcement_enabled !== false
+      || !Number.isSafeInteger(result.total_points) || !Object.hasOwn(penaltyOutcomes,result.result)) {
+      throw valueError('تعذّر قراءة نتيجة المحاكاة.');
+    }
+    const duration=Number.isSafeInteger(result.duration_days) && result.duration_days > 0
+      ? ' · المدة المقترحة '+number.format(result.duration_days)+' يوم' : '';
+    return {message:number.format(result.total_points)+' نقطة · '+penaltyOutcomes[result.result]+duration};
+  }
+
   a.register(home,{
     title:'الرقابة على المحتوى',group:'admin-tools',parent:'admin-tools',
     requires:['content.moderate','support.handle_reports'],clearOnForbidden:true,
@@ -82,6 +119,8 @@
       const query=params.toString();
       const [model,stats]=await Promise.all([workspace(ctx),ctx.api(base+'/statistics'+(query ? '?'+query : ''))]);
       state(ctx,model);
+      const simulation=model.capabilities.can_simulate_penalties === true
+        ? await ctx.api(base+'/penalty-simulation') : null;
 
       const manage=model.capabilities.can_manage === true;
       const scopes=model.surfaces.map(row=>manage ? writeForm('surface/'+row.key,
@@ -102,10 +141,12 @@
         +section('إحصائيات المخالفات',form('filter',field('من تاريخ','since',{type:'date',value:stats.period?.since})
           +field('إلى تاريخ','until',{type:'date',value:stats.period?.until})
           +hidden('policy_surface',surface?.key),'اعرض الفترة')+statistics(stats,model))
+        +(simulation ? simulationForm(simulation) : '')
         +manual;
     },
     submit(ctx,op,input) {
       if (op === 'filter') return a.fillQuery(ctx,input,homeFilters);
+      if (op === 'simulate-penalties') return simulatePenalties(ctx,input);
       return save(ctx,op,input);
     },
     action:useLatest,

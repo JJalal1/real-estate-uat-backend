@@ -63,7 +63,7 @@ class LaunchReadinessWave4Test extends TestCase
             ->assertHeader('Content-Type', 'application/json')
             ->assertExactJson(['applinks' => ['details' => [[
                 'appIDs' => ['A1B2C3D4E5.com.aqer.yemen.ios.uat'],
-                'components' => [['/' => '/l/properties/*']],
+                'components' => [['/' => '/l/properties/*'], ['/' => '/legal'], ['/' => '/legal/*']],
             ]]]]);
 
         foreach ([

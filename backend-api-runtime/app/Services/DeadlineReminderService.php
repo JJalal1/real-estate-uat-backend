@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Property;
 use App\Models\PropertyPlatformReceivable;
 use App\Models\ServiceEntitlement;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -20,8 +21,8 @@ class DeadlineReminderService
         if ($date->isPast()) return false;
         return match ($notice->type) {
             'payment_due_reminder' => PropertyPlatformReceivable::query()->whereKey($notice->entity_id)
-                ->owedBy($notice->user_id)->where('status', 'open')
-                ->whereColumn('amount_paid', '<', 'amount_total')->where('due_at', $date)->exists(),
+                ->owedBy($notice->user_id)->remindable()->where('status', 'open')
+                ->where('due_at', $date)->exists(),
             'entitlement_expiry_reminder' => ServiceEntitlement::query()->where('service_order_id', $notice->entity_id)
                 ->where('user_id', $notice->user_id)->where('status', 'active')->whereNull('revoked_at')
                 ->where('ends_at', $date)->exists(),
@@ -41,16 +42,16 @@ class DeadlineReminderService
     public function receivables(): void
     {
         $now = now();
-        $due = PropertyPlatformReceivable::query()->outstanding()->brokerDebts()->where('due_at', '<=', $now)
-            ->whereIn('status', ['open', 'overdue'])
-            ->where(fn ($q) => $q->whereNull('last_reminded_at')->orWhere('last_reminded_at', '<=', $now->copy()->subDay()))
-            ->whereNotExists(fn ($payment) => $payment->selectRaw('1')->from('property_payments')
-                ->whereColumn('deal_financial_term_id', 'property_platform_receivables.deal_financial_term_id')
-                ->where('mode', 'platform_receivable')->whereIn('status', ['proof_submitted', 'under_review']));
-        $ids = (clone $due)->orderBy('id')->limit(250)->pluck('id');
-        foreach ($ids as $id) {
-            DB::transaction(function () use ($due, $id, $now): void {
-                $row = (clone $due)->whereKey($id)->lockForUpdate()->first();
+        $due = PropertyPlatformReceivable::query()->remindable()->brokerDebts()->hasNonErasedDebtor()
+            ->where('due_at', '<=', $now)
+            ->where(fn ($q) => $q->whereNull('last_reminded_at')->orWhere('last_reminded_at', '<=', $now->copy()->subDay()));
+        $candidates = (clone $due)->orderBy('id')->limit(250)->get(['id', 'debtor_user_id', 'advertiser_user_id']);
+        foreach ($candidates as $candidate) {
+            DB::transaction(function () use ($due, $candidate, $now): void {
+                // Serialize new notices with erasure before locking the remaining balance.
+                $debtor = User::query()->whereKey($candidate->debtorId())->lockForUpdate()->first();
+                if (!$debtor || $debtor->account_status === User::STATUS_DELETED) return;
+                $row = (clone $due)->whereKey($candidate->id)->owedBy($debtor->id)->lockForUpdate()->first();
                 if (! $row) return;
                 $amount = round($row->amount_total - $row->amount_paid, 2);
                 $message = "عليك مستحق للمنصة قدره {$amount} {$row->currency}. يرجى السداد.";

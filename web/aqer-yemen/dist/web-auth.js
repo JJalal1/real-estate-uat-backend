@@ -14,6 +14,7 @@
   let pending = null, session = null;
   let contact = '', message = '';
   let recovery = '', recoveryMessage = '', registrationName = '';
+  let registrationTerms, termsLoad, termsUnavailable = false;
   let busy = false;
   let epoch = 0, refreshing = null, boot = null, logoutPending = false;
   const listeners = new Set(), expiryListeners = new Set(), requests = new Set();
@@ -137,6 +138,7 @@
 
     const channel = channels[method];
     const registering = ui().view() === 'register';
+    if (registering && registrationTerms === undefined && !termsLoad && !termsUnavailable) void loadRegistrationTerms();
     const disabled = busy ? ' disabled' : '';
     const feedback = `<p class="auth-feedback web-status" role="status" aria-live="polite">${esc(message)}</p>`;
     if (cookieEnabled && pendingLogout()) return web.page(`<section class="web-surface auth-card"><h2>تأكيد تسجيل الخروج</h2>
@@ -179,9 +181,56 @@
       ${cookieEnabled && !registering ? '<button type="button" class="secondary" data-web-action="auth-restore"'+disabled+'>تحقّق من جلسة المتصفح</button>' : ''}
       <form class="form-stack" method="post" data-web-form="auth-start" aria-busy="${busy}">
         ${registering ? `<label>الاسم الكامل<input name="name" autocomplete="name" maxlength="120" required value="${esc(registrationName)}"${disabled}></label>` : ''}
-        ${field}<button type="submit" class="primary"${disabled}>${busy ? 'جارٍ طلب الرمز…' : 'أرسل الرمز عبر ' + channel.label}</button>
+        ${field}${registering ? registrationConsent() : ''}
+        <button type="submit" class="primary"${busy || registering && registrationTerms === undefined ? ' disabled' : ''}>${busy ? 'جارٍ طلب الرمز…' : 'أرسل الرمز عبر ' + channel.label}</button>
       </form>${other}
     </section>`);
+  }
+
+  function registrationConsent() {
+    if (registrationTerms === undefined) return termsUnavailable
+      ? '<p role="status">تعذّر تحميل اتفاقية المستخدم.</p><button type="button" class="secondary" data-web-action="auth-terms-retry">أعد المحاولة</button>'
+      : '<p role="status">جارٍ تحميل اتفاقية المستخدم…</p>';
+    if (registrationTerms === null) {
+      const policies = window.AqerApi.publicPolicyUrl('/legal#privacy');
+      return `<p><a href="${esc(policies)}" target="_blank" rel="noopener">الخصوصية والسياسات</a></p>`;
+    }
+    return `<p><a href="${esc(registrationTerms.terms)}" target="_blank" rel="noopener">اتفاقية المستخدم</a> ·
+      <a href="${esc(registrationTerms.privacy)}" target="_blank" rel="noopener">سياسة الخصوصية</a></p>
+      <label><input type="checkbox" name="terms_accepted" value="1" required> قرأت اتفاقية المستخدم وأوافق عليها.</label>
+      <label><input type="checkbox" name="age_confirmed" value="1" required> أؤكد أنني أتممت 18 عامًا.</label>`;
+  }
+
+  async function loadRegistrationTerms() {
+    if (termsLoad) return termsLoad;
+    termsUnavailable = false;
+    termsLoad = apiRequest('/auth/registration-terms?locale=ar', null, {}, 'GET');
+    try {
+      const {data} = await termsLoad;
+      if (data === null) {
+        registrationTerms = null;
+      } else {
+        const legalUrl = value => {
+          const url = new URL(value);
+          if (url.protocol !== 'https:' || url.username || url.password) return '';
+          return window.AqerApi.publicPolicyUrl(url.pathname + url.search);
+        };
+        const terms = legalUrl(data?.url), privacy = legalUrl(data?.privacy_url);
+        if (!/^[a-f0-9]{64}$/.test(data?.id ?? '') || !terms || !privacy) throw new Error('Invalid registration terms');
+        registrationTerms = {id:data.id, terms, privacy};
+      }
+    } catch (error) {
+      // Earlier servers expose no registration gate; newer servers fail closed with 503.
+      if (error.status === 404) registrationTerms = null;
+      else termsUnavailable = true;
+    } finally {
+      termsLoad = null;
+      if (ui().view() === 'register' && !signedIn()) {
+        registrationName = document.querySelector('.auth-card [name="name"]')?.value ?? registrationName;
+        contact = document.querySelector('.auth-card [name="contact"]')?.value ?? contact;
+        update();
+      }
+    }
   }
 
   function accessOptions(credential = {}) {
@@ -434,6 +483,9 @@
   }
 
   function errorMessage(error, phase) {
+    if (error.code === 'registration_terms_required' || error.code === 'registration_terms_changed') {
+      return 'اقرأ اتفاقية المستخدم السارية ووافق عليها وأكّد عمرك قبل إعادة المتابعة.';
+    }
     const restriction = window.AqerApi.restrictionMessage(error);
     if (restriction) return restriction;
     const moderation = window.AqerApi.moderationMessage(error);
@@ -456,10 +508,15 @@
     }
   }
 
-  async function start(value, resend = false, name = '') {
+  async function start(value, resend = false, name = '', values = {}) {
     if (busy || signedIn() || cookieEnabled && pendingLogout()) return;
     const channel = channels[method];
     const registering = resend ? pending.registering : ui().view() === 'register';
+    if (registering && !resend && registrationTerms === undefined) return;
+    const decision = resend ? pending.decision : registering && registrationTerms ? {
+      terms_id:registrationTerms.id, terms_locale:'ar',
+      terms_accepted:values.terms_accepted === '1', age_confirmed:values.age_confirmed === '1',
+    } : {};
     registrationName = registering ? (resend ? pending.name : String(name).trim()) : '';
     contact = identity(value);
     if (!contact || (method === 'whatsapp' && !/^\+?[0-9]{7,20}$/.test(contact))) {
@@ -480,12 +537,13 @@
       if (signedIn() || cookieEnabled && pendingLogout()) return;
       await authRequest(channel.start, {
         [channel.field]: contact, intent: registering ? 'continue' : 'login',
-        ...(registering ? { name: registrationName } : {}),
+        ...(registering ? { name: registrationName, ...decision } : {}),
       });
-      pending = { method, address: contact, registering, name: registrationName };
+      pending = { method, address: contact, registering, name: registrationName, decision };
       message = resend ? 'طُلِب رمز جديد.' : '';
     } catch (error) {
       message = errorMessage(error, 'start');
+      refreshTermsOnConflict(error);
     } finally {
       busy = false;
       update(pending ? 'code' : 'contact');
@@ -507,7 +565,7 @@
     update();
     try {
       const result = await apiRequest('/auth' + channel.verify, {
-        [channel.field]: attempt.address, code, ...(attempt.registering ? { name: attempt.name } : {}),
+        [channel.field]: attempt.address, code, ...(attempt.registering ? { name: attempt.name, ...attempt.decision } : {}),
       }, {});
       const response = result?.data;
       if (typeof response?.token !== 'string' || !response.token.trim() || !response.user || typeof response.user !== 'object') {
@@ -532,10 +590,18 @@
       registrationName = '';
     } catch (error) {
       message = errorMessage(error, 'verify');
+      refreshTermsOnConflict(error);
     } finally {
       busy = false;
       update(pending ? 'code' : '');
     }
+  }
+
+  function refreshTermsOnConflict(error) {
+    if (!['registration_terms_required','registration_terms_changed'].includes(error.code)) return;
+    pending = null;
+    registrationTerms = undefined;
+    void loadRegistrationTerms();
   }
 
   async function logout() {
@@ -659,7 +725,7 @@
   }
 
   function submit(action, values) {
-    if (action === 'auth-start') { void start(values.contact, false, values.name); return 'handled'; }
+    if (action === 'auth-start') { void start(values.contact, false, values.name, values); return 'handled'; }
     if (action === 'auth-verify') { void verify(values.code); return 'handled'; }
     if (action === 'auth-recover-start' || action === 'auth-recover-finish') {
       void recover(values, action.endsWith('finish')); return 'handled';
@@ -672,6 +738,7 @@
     if (busy) return 'handled';
 
     if (name === 'auth-logout') void logout();
+    else if (name === 'auth-terms-retry') void loadRegistrationTerms();
     else if (['auth-finish-logout','auth-restore','auth-revalidate'].includes(name)) void cookieAction(name);
     else if (name === 'auth-resend' && pending?.registering === (ui().view() === 'register')) void start(pending.address, true);
     else if (name === 'auth-recover-change') {

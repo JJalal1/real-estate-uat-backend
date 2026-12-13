@@ -84,11 +84,18 @@ class OwnerFixture(integration["Fixture"]):
             data = []
         elif path == "/api/account/deletion-request":
             data = {"case_id": None}
+        elif path == "/api/account/deletion-overview":
+            data = {"page": 1, "has_more": False, "outstanding_by_currency": {"YER": 300, "USD": 30},
+                    "pending_payouts_by_currency": {"USD": 200}, "receivables": [
+                        {"id": 101, "reference": "DUE-SYNTHETIC", "reason": "حصة المنصة من صفقة عقارية",
+                         "remaining_amount": 300, "currency": "YER", "status": "disputed", "proof_under_review": True,
+                         "due_at": "2026-12-07T14:00:00Z"}]}
         elif path == "/api/account" and method == "DELETE":
             assert payload == {"confirm_phrase": "حذف حسابي نهائيًا"}
             data = {"account_deleted": True}
             if self.confirm_erasure:
-                data.update(access_revoked=True, personal_identity_erased=True, public_listings_archived=True)
+                data.update(access_revoked=True, personal_identity_erased=True, public_listings_archived=True,
+                            receipt_reference="7fa4669e-743a-4742-818d-1e749c6d2c36")
         elif path == "/api/admin/content-moderation/workspace":
             data = {"revision": 1, "hard_enabled": False,
                     "capabilities": {"can_read": True, "can_manage": False, "can_review": True},
@@ -204,6 +211,13 @@ def exercise(browser, fixture, api, width, checked):
     checked("moderation-disabled-readonly-with-existing-report-entry")
 
     go("account-privacy")
+    expect(main).to_contain_text("300 YER")
+    expect(main).to_contain_text("30 USD")
+    expect(main).to_contain_text("200 USD")
+    expect(main).to_contain_text("قيد النزاع")
+    expect(main).to_contain_text("إثبات سداد قيد المراجعة")
+    expect(main.get_by_role("link", name="التفاصيل والسداد")).to_have_attribute("href", "#platform/receivable/101")
+    checked("account-erasure-previews-private-obligations-by-currency")
     main.get_by_role("button", name="حذف الحساب نهائيًا").click()
     dialog = page.locator("#panel")
     expect(dialog.locator("input")).to_have_count(0)
@@ -216,6 +230,7 @@ def exercise(browser, fixture, api, width, checked):
     fixture.confirm_erasure = True
     dialog.get_by_role("button", name="تأكيد حذف الحساب").click()
     expect(dialog).to_contain_text("تم حذف حسابك نهائيًا")
+    expect(dialog).to_contain_text("7fa4669e-743a-4742-818d-1e749c6d2c36")
     assert not page.evaluate("AqerAuth.signedIn()")
     dialog.get_by_role("link", name="العودة للرئيسية").click()
     expect(page.locator("#home")).to_be_visible()

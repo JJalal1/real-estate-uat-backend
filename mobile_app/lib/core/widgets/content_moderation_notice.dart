@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../local/stage6_secure_session_store.dart';
 import '../network/content_moderation_response.dart';
@@ -13,6 +12,7 @@ import '../../features/moderation/data/content_moderation_submission_repository.
 import '../network/api_error_message.dart';
 import '../network/ai_privacy.dart';
 import 'ai_privacy_actions.dart';
+import 'public_policy_links.dart';
 
 final contentModerationMessengerKeyProvider =
     Provider<GlobalKey<ScaffoldMessengerState>>(
@@ -212,15 +212,6 @@ class _UgcPolicyDialogState extends ConsumerState<_UgcPolicyDialog> {
     }
   }
 
-  Future<void> _open(Uri uri) async {
-    try {
-      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
-    } catch (_) {
-      // The platform may have no browser available.
-    }
-    if (mounted) setState(() => _error = 'تعذّر فتح الرابط.');
-  }
-
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('شروط الاستخدام وقواعد النشر'),
@@ -231,11 +222,11 @@ class _UgcPolicyDialogState extends ConsumerState<_UgcPolicyDialog> {
       children: [
         Text('الإصدار ${widget.prompt.version}'),
         TextButton(
-          onPressed: () => _open(widget.prompt.terms),
+          onPressed: () => PublicPolicyLinks.open(context, widget.prompt.terms.toString()),
           child: const Text('شروط الاستخدام'),
         ),
         TextButton(
-          onPressed: () => _open(widget.prompt.rules),
+          onPressed: () => PublicPolicyLinks.open(context, widget.prompt.rules.toString()),
           child: const Text('قواعد النشر والمحادثات'),
         ),
         const Text(

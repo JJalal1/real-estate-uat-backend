@@ -150,7 +150,7 @@ class _BrokerPublicProfileScreenState extends ConsumerState<BrokerPublicProfileS
         details: result.details, attachment: result.attachment,
       );
       if (mounted && scope.isCurrent) {
-        showReportReceipt(context, alreadyReceived: receipt);
+        showReportReceipt(context, ref, receipt);
       }
     } catch (error) {
       if (mounted && scope.isCurrent) {

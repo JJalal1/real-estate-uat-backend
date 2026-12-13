@@ -39,7 +39,8 @@ class ContentModerationAdminController extends Controller
         foreach ($snapshot['policies'] as $surface => $items) foreach ($items as $category => $action) $policies[] = compact('category', 'surface', 'action');
         return response()->json(['data' => [
             'revision' => $snapshot['revision'], 'hard_enabled' => (bool) config('content_moderation.enabled', false),
-            'capabilities' => ['can_read' => true, 'can_manage' => $request->user()->hasPermission('settings.manage'), 'can_review' => true],
+            'capabilities' => ['can_read' => true, 'can_manage' => $request->user()->hasPermission('settings.manage'),
+                'can_review' => true, 'can_simulate_penalties' => $request->user()->hasPermission('settings.manage')],
             'category_catalog_editable' => false, 'surfaces' => $surfaces, 'categories' => $categories,
             'policies' => $policies, 'languages' => CatalogDefaults::LANGUAGES, 'actions' => CatalogDefaults::ACTIONS,
             'counts' => [
@@ -264,11 +265,6 @@ class ContentModerationAdminController extends Controller
             $catalog = ContentModerationCatalog::query()->whereKey(1)->lockForUpdate()->firstOrFail();
             if ($catalog->revision !== $expected) $this->conflict($catalog->revision);
             $extra = $mutation($catalog);
-            $snapshot = ['revision' => $catalog->revision, 'surfaces' => $catalog->surfaces, 'policies' => $catalog->policies,
-                'rules' => ContentModerationRule::query()->whereNull('archived_at')->where('enabled', true)->get()->map(fn ($r) => [
-                    'id' => $r->key, 'kind' => $r->kind, 'category' => $r->category, 'pattern' => $r->pattern,
-                    'language' => $r->language, 'surfaces' => $r->surfaces, 'evasion' => $r->evasion,
-                ])->all()];
             try {
                 if (isset($extra['rule']) && $extra['rule']->archived_at === null) {
                     $rule = $extra['rule'];
@@ -276,7 +272,7 @@ class ContentModerationAdminController extends Controller
                     new ContentModerationEngine([['id' => $rule->key, 'kind' => $rule->kind, 'pattern' => $rule->pattern,
                         'language' => $rule->language, 'action' => $rule->kind === 'exception' ? 'allow' : 'review', 'evasion' => $rule->evasion]]);
                 }
-                $this->catalog->validateCandidate($snapshot);
+                $this->catalog->validateCandidate($this->catalog->readCatalog($catalog));
             }
             catch (\InvalidArgumentException) { throw ValidationException::withMessages(['pattern' => ['القاعدة أو حدود القاموس غير صالحة؛ لم يُحفظ التعديل.']]); }
             $catalog->revision++; $catalog->save();

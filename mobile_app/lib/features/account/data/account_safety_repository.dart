@@ -37,6 +37,37 @@ class DeletionRequestStatus {
     _ => 'لم يُرسل طلب',
   };
 }
+
+class AccountDeletionReceivable {
+  const AccountDeletionReceivable({
+    required this.id, required this.reference, required this.reason,
+    required this.amount, required this.currency, required this.status,
+    required this.proofUnderReview, this.dueAt,
+  });
+
+  final int id;
+  final String reference, reason, currency, status;
+  final num amount;
+  final bool proofUnderReview;
+  final DateTime? dueAt;
+
+  String get statusLabel => switch (status) {
+    'disputed' => 'قيد النزاع',
+    'under_review' => 'قيد المراجعة',
+    'overdue' => 'متأخر',
+    _ => 'مفتوح',
+  };
+}
+
+class AccountDeletionOverview {
+  const AccountDeletionOverview({required this.outstanding, required this.pendingPayouts,
+    required this.receivables, required this.hasMore});
+
+  final Map<String, num> outstanding, pendingPayouts;
+  final List<AccountDeletionReceivable> receivables;
+  final bool hasMore;
+}
+
 class AccountSafetyRepository {
   AccountSafetyRepository(this._dio, this._auth, {required this.actorId, required this.currentActor, AccountRequestScope? requestScope})
     : _requestScope = requestScope;
@@ -89,7 +120,29 @@ class AccountSafetyRepository {
     if (!status.hasRequest) throw StateError('Missing request receipt');
     return status;
   }
-  Future<void> eraseAccount() async {
+  Future<AccountDeletionOverview> deletionOverview({int page = 1}) async {
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    final response = await _dio.get<Map<String, dynamic>>('/account/deletion-overview',
+      queryParameters: {'page': page}, options: await _options());
+    _requestScope?.verify();
+    if (epoch != Stage6SecureSessionStore.instance.sessionEpoch) throw StateError('ACCOUNT_CHANGED');
+    final data = response.data?['data'];
+    if (data is! Map || data['receivables'] is! List) {
+      throw StateError('Invalid account deletion overview');
+    }
+    return AccountDeletionOverview(
+      outstanding: Map<String, num>.from(data['outstanding_by_currency'] as Map),
+      pendingPayouts: Map<String, num>.from(data['pending_payouts_by_currency'] as Map),
+      receivables: (data['receivables'] as List<dynamic>).whereType<Map>().map((row) => AccountDeletionReceivable(
+        id: (row['id'] as num).toInt(), reference: row['reference'] as String, reason: row['reason'] as String,
+        amount: row['remaining_amount'] as num, currency: row['currency'] as String,
+        status: row['status'] as String, proofUnderReview: row['proof_under_review'] == true,
+        dueAt: DateTime.tryParse(row['due_at']?.toString() ?? ''),
+      )).toList(growable: false),
+      hasMore: data['has_more'] == true,
+    );
+  }
+  Future<String?> eraseAccount() async {
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final response = await _dio.delete<Map<String, dynamic>>(
       '/account',
@@ -105,6 +158,7 @@ class AccountSafetyRepository {
         data['personal_identity_erased'] != true) {
       throw StateError('Invalid account deletion confirmation');
     }
+    return data['receipt_reference'] as String?;
   }
   DeletionRequestStatus _deletion(Map<String, dynamic>? body) {
     _requestScope?.verify();

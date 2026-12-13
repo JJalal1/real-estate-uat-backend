@@ -62,4 +62,23 @@ class PropertyPlatformReceivable extends Model
         return $query->whereIn('status', ['open', 'under_review', 'overdue', 'disputed'])
             ->whereColumn('amount_paid', '<', 'amount_total');
     }
+
+    public function scopeRemindable(Builder $query): Builder
+    {
+        return $query->whereIn('status', ['open', 'overdue'])
+            ->whereColumn('amount_paid', '<', 'amount_total')
+            ->whereNotExists(fn ($payment) => $payment->selectRaw('1')->from('property_payments')
+                ->whereColumn('deal_financial_term_id', $this->qualifyColumn('deal_financial_term_id'))
+                ->where('mode', 'platform_receivable')->whereIn('status', ['proof_submitted', 'under_review']));
+    }
+
+    public function scopeHasNonErasedDebtor(Builder $query): Builder
+    {
+        $debtor = $this->qualifyColumn('debtor_user_id');
+        $advertiser = $this->qualifyColumn('advertiser_user_id');
+
+        return $query->whereExists(fn ($user) => $user->selectRaw('1')->from('users')
+            ->whereRaw("users.id = COALESCE($debtor, $advertiser)")
+            ->where('account_status', '<>', User::STATUS_DELETED));
+    }
 }

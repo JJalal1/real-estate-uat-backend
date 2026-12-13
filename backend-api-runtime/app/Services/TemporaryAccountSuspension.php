@@ -22,6 +22,7 @@ final class TemporaryAccountSuspension
     public static function allow(Request $request, User $user, SupportModerationAction $action): bool
     {
         if (!$request->routeIs('auth.me', 'auth.logout', 'support.moderation.notice', 'support.moderation.appeal', 'notifications.index',
+            'account.erasure.overview', 'account.erasure.perform',
             'notifications.unread-count', 'notifications.read', 'notifications.read-all', 'notifications.history.read-all')
             || !self::appliesTo($user, $action)) {
             return false;

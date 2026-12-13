@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\SupportCase;
 use App\Models\User;
+use App\Services\AccountErasureFinancialOverview;
 use App\Services\AuditLogService;
 use App\Services\AccountErasureService;
 use App\Services\SupportCaseService;
@@ -46,6 +47,13 @@ class AccountSafetyController extends Controller
     {
         return response()->json(['data'=>$this->deletionData($this->deletionQuery($request->user())->first())]);
     }
+    public function deletionOverview(Request $request, AccountErasureFinancialOverview $overview)
+    {
+        $input = $request->validate(['page' => ['sometimes', 'integer', 'min:1', 'max:100000']]);
+
+        return response()->json(['data' => $overview->forOwner($request->user(), (int) ($input['page'] ?? 1))])
+            ->header('Cache-Control', 'private, no-store');
+    }
     public function erase(Request $request, AccountErasureService $erasure)
     {
         $v=$request->validate([
@@ -55,7 +63,7 @@ class AccountSafetyController extends Controller
         return response()->json([
             'message'=>'تم حذف الحساب وإلغاء الوصول ومسح بيانات الهوية الشخصية.',
             'data'=>$data,
-        ]);
+        ])->header('Cache-Control', 'private, no-store');
     }
     public function requestDeletion(Request $request,SupportCaseService $support)
     {

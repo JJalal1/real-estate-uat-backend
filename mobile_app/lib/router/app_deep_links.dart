@@ -1,4 +1,5 @@
 import '../core/network/api_client.dart';
+import '../core/network/legal_documents.dart';
 
 const String appDeepLinkScheme = 'realestate';
 const String appDeepLinkHost = 'app';
@@ -81,6 +82,10 @@ Uri rentalContractAppDeepLink(int contractId) {
 /// Converts only links owned by this app into an internal GoRouter location.
 /// Unknown hosts/schemes are intentionally ignored instead of being rewritten.
 String? internalLocationForAppLink(Uri uri) {
+  if (uri.scheme == 'https') {
+    final legal = LegalDocumentLocation.fromUri(uri);
+    if (legal != null) return legal.uri.toString();
+  }
   // Only canonical, unambiguous origins and paths may become app routes.
   // Reject credentials, fragments, query-borne tokens and alternate ports.
   if (uri.userInfo.isNotEmpty || uri.hasFragment || uri.hasQuery) return null;

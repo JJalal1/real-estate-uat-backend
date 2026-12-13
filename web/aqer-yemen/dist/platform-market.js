@@ -156,7 +156,8 @@
           select('سبب البلاغ','reason',[['fraud','احتيال'],['misleading','معلومات مضللة'],['duplicate','تكرار'],
             ['spam','محتوى مزعج'],['abuse','إساءة'],['privacy','خصوصية'],['harassment','مضايقة'],
             ['impersonation','انتحال الصفة'],['dangerous_content','تهديد أو محتوى خطر'],
-            ['child_safety','سلامة القاصرين'],['intellectual_property','انتهاك حقوق المحتوى'],['other','أخرى']])
+            ['child_safety','سلامة القاصرين'],['extortion','ابتزاز'],['threat','تهديد مباشر'],
+            ['intellectual_property','انتهاك حقوق المحتوى'],['other','أخرى']])
           + p.paragraph('تفاصيل البلاغ','details',5000),'إرسال البلاغ'));
       },
       async submit(ctx,op,input) {
@@ -177,7 +178,8 @@
         }
         const reference = typeof receipt?.reference === 'string' ? receipt.reference : '';
         if (ctx.active()) ctx.root.querySelector('[data-platform-body]').innerHTML = surface('تم استلام البلاغ',
-          (reference ? '<p>' + esc('رقم البلاغ ' + reference) + '</p>' : '') + links(['help-cases','طلبات الدعم']));
+          (reference ? '<p>' + esc('رقم البلاغ ' + reference) + '</p>' + links(['platform/report-status/'+reference,'متابعة البلاغ']) : '')
+          + links(['help-cases','طلبات الدعم']));
       },
     });
   }

@@ -161,6 +161,7 @@ def exercise(browser, origin, api, ids, db, otp, width, checked):
     draft_route = f"platform/listing-edit/{ids['draft']}"
 
     go(author, "register")
+    expect(author.get_by_role("link", name="الخصوصية والسياسات")).to_be_visible()
     author.locator('[name=contact]').fill("+967770000005")
     author.locator('[name=name]').fill("fixturereview اسم اصطناعي")
     with author.expect_response(lambda r: r.url.endswith("/api/auth/whatsapp/start") and r.request.method == "POST") as response:
@@ -180,9 +181,20 @@ def exercise(browser, origin, api, ids, db, otp, width, checked):
     go(reviewer, DASH)
     expect(reviewer.get_by_role("heading", name="تشغيل النظام")).to_be_visible()
     expect(reviewer.get_by_role("button", name="احفظ إعداد الموضع")).to_have_count(0)
+    expect(reviewer.get_by_role("heading", name="محاكاة النقاط")).to_have_count(0)
     go(manager, DASH)
     expect(manager.get_by_role("button", name="احفظ إعداد الموضع").first).to_be_visible()
     checked("real-administration-permissions")
+
+    expect(manager.get_by_role("heading", name="محاكاة النقاط")).to_be_visible()
+    simulation = editor(manager, "simulate-penalties")
+    simulation.locator("[name=state_moderate]").select_option("reversed")
+    payload = submit(manager, "simulate-penalties", "POST", f"{MOD}/penalty-simulation", 200)["data"]
+    assert payload["total_points"] == 5 and payload["result"] == "notice" and not payload["enforcement_enabled"]
+    expect(status(manager)).to_contain_text("تنبيه مقترح")
+    with sqlite3.connect(db) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM support_moderation_actions").fetchone()[0] == 0
+    checked("penalty-simulation-reversals-and-no-account-mutations")
 
     go(author, engagement)
     comment = editor(author, "comment").locator("[name=body]")

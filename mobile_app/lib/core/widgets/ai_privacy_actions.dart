@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../features/account/data/account_request_scope.dart';
 import '../../features/account/presentation/actor_scoped_page.dart';
+import '../../features/community/presentation/community_dialogs.dart';
 import '../local/stage6_secure_session_store.dart';
 import '../network/ai_privacy.dart';
+import 'public_policy_links.dart';
 import '../network/api_client.dart';
 import '../network/api_error_message.dart';
+import '../network/report_receipt.dart';
 
 class AiPrivacyButton extends ConsumerWidget {
   const AiPrivacyButton({super.key});
@@ -64,21 +66,25 @@ class AiReportButton extends ConsumerWidget {
               openedAt != Stage6SecureSessionStore.instance.sessionEpoch) {
             return;
           }
-          var message = 'وصل البلاغ إلى الدعم.';
           try {
             final dio = ref.read(dioProvider);
             final options = await scope.options();
             if (openedAt != Stage6SecureSessionStore.instance.sessionEpoch)
               return;
-            await dio.post('/ai/feedback/$receipt',
+            final response = await dio.post<Map<String, dynamic>>('/ai/feedback/$receipt',
                 data: {'reason': choice}, options: options);
+            if (context.mounted && scope.isCurrent &&
+                openedAt == Stage6SecureSessionStore.instance.sessionEpoch) {
+              final data = response.data?['data'];
+              showReportReceipt(context, ref,
+                ReportReceipt.fromJson(data is Map<String, dynamic> ? data : null));
+            }
           } catch (error) {
-            message = friendlyApiError(error);
-          }
-          if (context.mounted &&
-              openedAt == Stage6SecureSessionStore.instance.sessionEpoch) {
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text(message)));
+            if (context.mounted && scope.isCurrent &&
+                openedAt == Stage6SecureSessionStore.instance.sessionEpoch) {
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
+            }
           }
         },
         child: const Text('أبلغ عن الإجابة'),
@@ -159,8 +165,7 @@ class _AiPrivacyDialogState extends ConsumerState<_AiPrivacyDialog> {
               url.host.isNotEmpty &&
               url.userInfo.isEmpty)
             TextButton(
-              onPressed: () =>
-                  launchUrl(url, mode: LaunchMode.externalApplication),
+              onPressed: () => PublicPolicyLinks.open(context, url.toString()),
               child: const Text('اقرأ الإفصاح المعتمد'),
             ),
           if (_status != null && _status?['eligible'] != true)

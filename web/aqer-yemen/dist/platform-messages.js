@@ -4,6 +4,10 @@
   const p = window.AqerPlatform, web = window.AqerWeb;
   const { register, surface, links, rows, row, text, details, button, form, plain, esc, id, list } = p;
   const auth = window.AqerAuth;
+  const reportReasons = [['abuse','إساءة'],['harassment','مضايقة'],['fraud','احتيال'],['privacy','خصوصية'],
+    ['spam','رسائل مزعجة'],['impersonation','انتحال الصفة'],['dangerous_content','تهديد أو محتوى خطر'],
+    ['child_safety','سلامة القاصرين'],['extortion','ابتزاز'],['threat','تهديد مباشر'],
+    ['intellectual_property','انتهاك حقوق المحتوى'],['other','أخرى']];
   const requestIds = new WeakMap();
   const stableId = (ctx, key) => {
     let draft = requestIds.get(ctx.root);
@@ -79,13 +83,10 @@
     keyPattern:/^[1-9]\d{0,11}(?:-[1-9]\d{0,11})?$/,
     show(ctx) {
       const [thread, message] = ctx.id.split('-');
-      const categories = [['abuse','إساءة'],['harassment','مضايقة'],['fraud','احتيال'],['privacy','خصوصية'],
-        ['spam','رسائل مزعجة'],['impersonation','انتحال الصفة'],['dangerous_content','تهديد أو محتوى خطر'],
-        ['child_safety','سلامة القاصرين'],['intellectual_property','انتهاك حقوق المحتوى'],['other','أخرى']];
       return surface(message ? 'بلاغ عن رسالة' : 'بلاغ عن محادثة',
         web.notice(message ? 'يتضمن البلاغ الرسالة المحددة. يراجعها موظف مخوّل في سياق البلاغ.'
           : 'قد يتضمن البلاغ جزءًا من المحادثة عند وقت الإرسال. يراجعه موظف مخوّل في سياق البلاغ.')
-        + form('report-private',window.aqUI.select('سبب البلاغ','reason',categories,'abuse')
+        + form('report-private',window.aqUI.select('سبب البلاغ','reason',reportReasons,'abuse')
           + p.paragraph('تفاصيل البلاغ','details',5000),'إرسال البلاغ')
         + links(['platform/message/'+thread,'العودة إلى المحادثة']));
     },
@@ -100,11 +101,12 @@
           body:{reason:plain(input,'reason'),details,...(message ? {message_id:Number(message)} : {})}});
       } catch (error) {
         if (error.code !== 'report_already_received') throw error;
-        return {message:'وصل بلاغك سابقًا.'};
+        receipt = {reference:error.reference};
       }
       const reference = typeof receipt?.reference === 'string' ? receipt.reference : '';
       if (ctx.active()) ctx.root.querySelector('[data-platform-body]').innerHTML = surface('تم استلام البلاغ',
-        (reference ? '<p>'+esc('رقم البلاغ '+reference)+'</p>' : '') + links(['platform/message/'+thread,'العودة إلى المحادثة']));
+        (reference ? '<p>'+esc('رقم البلاغ '+reference)+'</p>' + links(['platform/report-status/'+reference,'متابعة البلاغ']) : '')
+        + links(['platform/message/'+thread,'العودة إلى المحادثة']));
       return {message:'وصل بلاغك.'};
     },
   });
@@ -115,7 +117,8 @@
       const item = await ctx.api('/messages/threads/' + ctx.id + '/profile');
       return surface(text(item?.name,'الملف العام'),details([['نوع الحساب',item?.account_type],
         ['المحافظة',item?.governorate],['نبذة',item?.bio]])
-        + links(['platform/message/' + ctx.id,'ارجع للمحادثة'],['account-privacy','الحسابات المحظورة'])
+        + links(['platform/message/' + ctx.id,'ارجع للمحادثة'],['account-privacy','الحسابات المحظورة'],
+          ['platform/report-participant/' + ctx.id,'أبلغ عن الحساب'])
         + (id(item?.id) ? form('block','<label class="platform-toggle"><input type="checkbox" name="confirm" required> أريد حظر رسائل هذا الحساب</label>',
           'احظر الرسائل') : ''));
     },
@@ -126,6 +129,33 @@
       if (!user) throw p.valueError('تعذّر تحديد الحساب.');
       await ctx.api('/users/' + user + '/messaging-block',{method:'PUT',body:{}});
       return {message:'تم حظر الرسائل من هذا الحساب.'};
+    },
+  });
+
+  register('report-participant', {
+    detail:true,title:'بلاغ عن حساب',parent:'account-inbox',
+    async show(ctx) {
+      const profile = await ctx.api('/messages/threads/'+ctx.id+'/profile');
+      return surface(text(profile?.name,'حساب طرف المحادثة'), form('report-participant',
+        window.aqUI.select('سبب البلاغ','reason',reportReasons,'abuse')
+        + p.paragraph('تفاصيل البلاغ','details',5000),'إرسال البلاغ'));
+    },
+    async submit(ctx,op,input) {
+      if (op !== 'report-participant') return;
+      const details = plain(input,'details');
+      if (details.length < 5) throw p.valueError('أضف تفاصيل واضحة للبلاغ.');
+      const profile = await ctx.api('/messages/threads/'+ctx.id+'/profile');
+      const user = id(profile?.id);
+      if (!user) throw p.valueError('تعذّر تحديد الحساب.');
+      let receipt;
+      try {
+        receipt = await ctx.api('/reports',{method:'POST',body:{target_type:'advertiser',target_id:Number(user),
+          conversation_id:Number(ctx.id),reason:plain(input,'reason'),details}});
+      } catch (error) {
+        if (error.code !== 'report_already_received') throw error;
+        receipt = {reference:error.reference};
+      }
+      return {route:receipt?.reference ? 'platform/report-status/'+receipt.reference : undefined,message:'وصل بلاغك.'};
     },
   });
 
@@ -238,8 +268,26 @@
     async show(ctx) {
       const data = await ctx.api('/support/cases/mine?per_page=25');
       return surface('طلباتك ومحادثات المساعدة',links(['help-assistant','محادثة جديدة','primary'])
+        + form('find-report',p.field('رقم البلاغ','reference',{required:true,max:40}),'متابعة البلاغ')
         + rows(list(data,['cases','items']).map(item => row(text(item.title,item.reference,'طلب دعم'),
           text(item.last_message_preview,item.status,item.created_at),id(item.id) ? 'platform/help-case/' + id(item.id) : ''))));
+    },
+    submit(ctx,op,input) {
+      if (op !== 'find-report') return;
+      const reference = plain(input,'reference').toUpperCase();
+      if (!/^SUP-[A-Z0-9-]{1,36}$/.test(reference)) throw p.valueError('أدخل رقم البلاغ كما ظهر في الإيصال.');
+      return {route:'platform/report-status/'+reference};
+    },
+  });
+
+  register('report-status', {
+    detail:true,title:'متابعة البلاغ',parent:'help-cases',keyPattern:/^SUP-[A-Z0-9-]{1,36}$/,
+    async show(ctx) {
+      const report = await ctx.api('/reports/'+ctx.id+'/status');
+      const labels = {received:'تم استلام البلاغ',in_review:'البلاغ قيد المراجعة',reviewed:'اكتملت مراجعة البلاغ'};
+      return surface('حالة البلاغ',details([
+        ['رقم البلاغ',report?.reference],['الحالة',labels[report?.status] || 'تعذّر عرض حالة البلاغ'],
+      ]) + links(['help-cases','العودة إلى طلبات الدعم']));
     },
   });
 

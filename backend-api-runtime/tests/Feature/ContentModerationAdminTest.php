@@ -43,6 +43,26 @@ class ContentModerationAdminTest extends TestCase
         $this->assertFalse(config('web_session.enabled'));
     }
 
+    public function test_package_i_catalog_installation_is_repeatable_and_public_only(): void
+    {
+        $catalog = app(ModerationCatalog::class);
+        $snapshot = $catalog->snapshot();
+        $publicRules = $catalog->rulesFor($snapshot, 'comment');
+        $privateRules = $catalog->rulesFor($snapshot, 'private_message');
+        $keys = array_column(require resource_path('content_moderation/package_i_public.php'), 'key');
+        $this->assertSame($keys, array_values(array_intersect(array_column($publicRules, 'id'), $keys)));
+        $this->assertSame([], array_intersect(array_column($privateRules, 'id'), $keys));
+
+        $customized = ContentModerationRule::query()->where('key', $keys[0])->firstOrFail();
+        $customized->forceFill(['enabled' => false])->save();
+        $migration = require database_path('migrations/2026_12_13_010010_extend_public_content_moderation_catalog.php');
+        $migration->up();
+
+        $this->assertFalse($customized->fresh()->enabled);
+        $this->assertSame($snapshot['revision'], ContentModerationCatalog::query()->findOrFail(1)->revision);
+        $this->assertSame(count($keys), ContentModerationRule::query()->whereIn('key', $keys)->count());
+    }
+
     public function test_existing_permissions_control_read_review_and_global_configuration_without_new_roles(): void
     {
         [, $normal] = $this->actor('normal');
@@ -56,8 +76,8 @@ class ContentModerationAdminTest extends TestCase
             ->assertJsonPath('data.category_catalog_editable', false)->assertJsonCount(7, 'data.categories')
             ->assertJsonCount(6, 'data.surfaces')->assertJsonCount(42, 'data.policies');
         $this->postJson(self::API.'/rules', $this->rulePayload())->assertForbidden();
-        $this->patchJson(self::API.'/surfaces/comment', ['expected_revision' => 1, 'enabled' => true])->assertForbidden();
-        $this->assertSame(1, ContentModerationCatalog::query()->find(1)->revision);
+        $this->patchJson(self::API.'/surfaces/comment', ['expected_revision' => 2, 'enabled' => true])->assertForbidden();
+        $this->assertSame(2, ContentModerationCatalog::query()->find(1)->revision);
     }
 
     public function test_suspended_accounts_cannot_use_admin_permissions(): void
@@ -68,23 +88,54 @@ class ContentModerationAdminTest extends TestCase
         $this->postJson(self::API.'/rules', $this->rulePayload())->assertForbidden();
     }
 
+    public function test_penalty_simulation_ignores_unproven_reversed_expired_and_replayed_cases(): void
+    {
+        $path = self::API.'/penalty-simulation';
+        [, $reviewer] = $this->actor('simulation-reviewer', ['content.moderate']);
+        [, $manager] = $this->actor('simulation-manager', ['content.moderate', 'settings.manage']);
+        $this->getJson($path)->assertUnauthorized();
+        $this->withHeaders($reviewer)->getJson($path)->assertForbidden();
+        $this->withHeaders($manager)->getJson($path)->assertOk()->assertJsonPath('data.enforcement_enabled', false);
+
+        $cases = [
+            ['reference' => 1, 'severity' => 'serious', 'state' => 'unproven', 'age_days' => 0],
+            ['reference' => 2, 'severity' => 'moderate', 'state' => 'confirmed', 'age_days' => 59],
+            ['reference' => 2, 'severity' => 'moderate', 'state' => 'confirmed', 'age_days' => 59],
+            ['reference' => 3, 'severity' => 'minor', 'state' => 'confirmed', 'age_days' => 30],
+            ['reference' => 4, 'severity' => 'serious', 'state' => 'confirmed', 'age_days' => 0],
+            ['reference' => 4, 'severity' => 'serious', 'state' => 'reversed', 'age_days' => 0],
+        ];
+        $this->postJson($path, ['cases' => $cases])->assertOk()
+            ->assertJsonPath('data.mode', 'simulation')->assertJsonPath('data.enforcement_enabled', false)
+            ->assertJsonPath('data.total_points', 3)->assertJsonPath('data.result', 'notice')
+            ->assertJsonPath('data.entries.0.result', 'unproven')->assertJsonPath('data.entries.2.result', 'duplicate')
+            ->assertJsonPath('data.entries.3.result', 'expired')->assertJsonPath('data.entries.4.result', 'reversed');
+        $this->postJson($path, ['cases' => $cases, 'user_id' => 123])->assertUnprocessable();
+        $this->postJson($path, ['cases' => $cases, 'thresholds' => ['notice' => 3, 'capability_review' => 2, 'senior_review' => 9]])
+            ->assertUnprocessable()->assertJsonValidationErrors('thresholds.capability_review');
+        $this->postJson($path, ['cases' => $cases, 'thresholds' => ['notice' => 1, 'capability_review' => 3, 'senior_review' => 9],
+            'capability_duration_days' => 2])->assertOk()->assertJsonPath('data.result', 'capability_review')->assertJsonPath('data.duration_days', 2);
+        $this->assertDatabaseCount('support_moderation_actions', 0);
+        $this->assertDatabaseCount('content_moderation_events', 0);
+    }
+
     public function test_rule_crud_uses_global_revision_and_archive_preserves_history_without_pattern_in_audit(): void
     {
         [, $headers] = $this->actor('owner-crud', owner: true);
         $created = $this->withHeaders($headers)->postJson(self::API.'/rules', $this->rulePayload())
-            ->assertCreated()->assertJsonPath('data.revision', 2)->assertJsonPath('data.rule.pattern', 'synthetic-dictionary-marker');
+            ->assertCreated()->assertJsonPath('data.revision', 3)->assertJsonPath('data.rule.pattern', 'synthetic-dictionary-marker');
         $id = $created->json('data.rule.id');
-        $this->getJson(self::API.'/rules/'.$id)->assertOk()->assertJsonPath('data.revision', 2)->assertJsonPath('data.rule.id', $id);
-        $this->patchJson(self::API.'/rules/'.$id, ['expected_revision' => 1, 'pattern' => 'lost update'])
-            ->assertConflict()->assertJsonPath('code', 'moderation_revision_conflict')->assertJsonPath('meta.current_revision', 2);
+        $this->getJson(self::API.'/rules/'.$id)->assertOk()->assertJsonPath('data.revision', 3)->assertJsonPath('data.rule.id', $id);
+        $this->patchJson(self::API.'/rules/'.$id, ['expected_revision' => 2, 'pattern' => 'lost update'])
+            ->assertConflict()->assertJsonPath('code', 'moderation_revision_conflict')->assertJsonPath('meta.current_revision', 3);
         $this->assertDatabaseHas('content_moderation_rules', ['id' => $id, 'pattern' => 'synthetic-dictionary-marker']);
-        $this->patchJson(self::API.'/rules/'.$id, ['expected_revision' => 2, 'pattern' => 'replacement-marker'])
-            ->assertOk()->assertJsonPath('data.revision', 3);
-        $this->deleteJson(self::API.'/rules/'.$id, ['expected_revision' => 3])->assertOk()->assertJsonPath('data.revision', 4)
+        $this->patchJson(self::API.'/rules/'.$id, ['expected_revision' => 3, 'pattern' => 'replacement-marker'])
+            ->assertOk()->assertJsonPath('data.revision', 4);
+        $this->deleteJson(self::API.'/rules/'.$id, ['expected_revision' => 4])->assertOk()->assertJsonPath('data.revision', 5)
             ->assertJsonPath('data.rule.enabled', false);
         $this->assertNotNull(ContentModerationRule::query()->find($id)->archived_at);
         $this->getJson(self::API.'/rules?archived=1')->assertOk()->assertJsonPath('data.0.id', $id);
-        $this->patchJson(self::API.'/rules/'.$id, ['expected_revision' => 4, 'enabled' => true])->assertConflict();
+        $this->patchJson(self::API.'/rules/'.$id, ['expected_revision' => 5, 'enabled' => true])->assertConflict();
         $audit = DB::table('audit_logs')->where('action', 'like', 'content_moderation.%')->pluck('metadata')->implode(' ');
         $this->assertStringNotContainsString('marker', $audit);
         $this->assertDatabaseHas('audit_logs', ['action' => 'content_moderation.rule.archived']);
@@ -99,8 +150,8 @@ class ContentModerationAdminTest extends TestCase
                 ->assertUnprocessable()->assertJsonValidationErrors('pattern');
         }
         $this->assertDatabaseCount('content_moderation_rules', $count);
-        $this->assertSame(1, ContentModerationCatalog::query()->find(1)->revision);
-        $this->patchJson(self::API.'/policies', ['expected_revision' => 1, 'policies' => [
+        $this->assertSame(2, ContentModerationCatalog::query()->find(1)->revision);
+        $this->patchJson(self::API.'/policies', ['expected_revision' => 2, 'policies' => [
             ['category' => 'insults', 'surface' => 'comment', 'action' => 'block'],
             ['category' => 'insults', 'surface' => 'comment', 'action' => 'allow'],
         ]])->assertUnprocessable()->assertJsonValidationErrors('policies');
@@ -111,13 +162,13 @@ class ContentModerationAdminTest extends TestCase
         [, $headers] = $this->actor('owner-cache', owner: true);
         config(['content_moderation.enabled' => true]); $service = app(ContentModerationService::class);
         $this->assertSame('surface_disabled', $service->inspect('comment', ['body' => 'يا غبي'])->decision->reason);
-        $this->withHeaders($headers)->patchJson(self::API.'/surfaces/comment', ['expected_revision' => 1, 'enabled' => true])->assertOk();
+        $this->withHeaders($headers)->patchJson(self::API.'/surfaces/comment', ['expected_revision' => 2, 'enabled' => true])->assertOk();
         $this->assertSame('hide', $service->inspect('comment', ['body' => 'يا غبي'])->decision->action);
-        $this->patchJson(self::API.'/policies', ['expected_revision' => 2, 'policies' => [['category' => 'insults', 'surface' => 'comment', 'action' => 'block']]])
-            ->assertOk()->assertJsonPath('data.revision', 3);
+        $this->patchJson(self::API.'/policies', ['expected_revision' => 3, 'policies' => [['category' => 'insults', 'surface' => 'comment', 'action' => 'block']]])
+            ->assertOk()->assertJsonPath('data.revision', 4);
         $this->assertSame('block', $service->inspect('comment', ['body' => 'يا غبي'])->decision->action);
-        $this->postJson(self::API.'/rules', array_replace($this->rulePayload(), ['expected_revision' => 3, 'kind' => 'exception', 'pattern' => 'يا غبي اختبار مسموح', 'language' => 'ar', 'surfaces' => ['comment']]))
-            ->assertCreated()->assertJsonPath('data.revision', 4);
+        $this->postJson(self::API.'/rules', array_replace($this->rulePayload(), ['expected_revision' => 4, 'kind' => 'exception', 'pattern' => 'يا غبي اختبار مسموح', 'language' => 'ar', 'surfaces' => ['comment']]))
+            ->assertCreated()->assertJsonPath('data.revision', 5);
         $this->assertSame('allow', $service->inspect('comment', ['body' => 'يا غبي اختبار مسموح'])->decision->action);
         $this->assertSame('block', $service->inspect('comment', ['body' => 'يا غبي اختبار مسموح ثم يا غبي'])->decision->action);
     }
@@ -373,12 +424,12 @@ class ContentModerationAdminTest extends TestCase
         $this->withHeaders($headers)->postJson('/api/admin/content-moderation/rules', $payload)
             ->assertUnprocessable()->assertJsonValidationErrors('surfaces');
         $this->postJson('/api/admin/content-moderation/rules', $payload + ['surfaces' => []])
-            ->assertCreated()->assertJsonPath('data.revision', 2)->assertJsonPath('data.rule.surfaces', []);
+            ->assertCreated()->assertJsonPath('data.revision', 3)->assertJsonPath('data.rule.surfaces', []);
     }
 
     private function rulePayload(): array
     {
-        return ['expected_revision' => 1, 'kind' => 'literal', 'category' => 'insults', 'pattern' => 'synthetic-dictionary-marker',
+        return ['expected_revision' => 2, 'kind' => 'literal', 'category' => 'insults', 'pattern' => 'synthetic-dictionary-marker',
             'language' => 'en', 'surfaces' => ['comment'], 'enabled' => true, 'evasion' => false];
     }
 

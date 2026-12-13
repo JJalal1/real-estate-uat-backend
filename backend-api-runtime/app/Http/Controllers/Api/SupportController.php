@@ -228,7 +228,7 @@ class SupportController extends Controller
                 Rule::prohibitedIf(fn () => !in_array($request->input('target_type'), ['advertiser','listing_image'], true))],
             'conversation_id'=>['nullable','integer','min:1','prohibited_unless:target_type,advertiser'],
             'reason'=>['required',Rule::in(['spam','fraud','abuse','misleading','duplicate','privacy','harassment',
-                'impersonation','dangerous_content','child_safety','intellectual_property','other'])],
+                'impersonation','dangerous_content','child_safety','extortion','threat','intellectual_property','other'])],
             'details'=>['required','string','min:5','max:5000'],
             'attachment' => SupportCaseFiles::RULES,
         ]);
@@ -274,7 +274,7 @@ class SupportController extends Controller
                 ->latest('id')->first();
             if ($duplicate) throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
                 'code' => 'report_already_received', 'message' => 'وصل بلاغك سابقًا.', 'reference' => $duplicate->reference,
-            ],409));
+            ],409)->header('Cache-Control', 'private, no-store'));
             $priority=in_array($validated['reason'],['fraud','abuse','privacy'],true)?'high':'normal';
             $subject = match ($targetType) {
                 'advertiser' => 'بلاغ عن معلن',
@@ -303,6 +303,27 @@ class SupportController extends Controller
         });
         return response()->json(['message' => 'تم إرسال البلاغ.', 'reference' => $case->reference], 201)
             ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function reportStatus(Request $request, string $reference): JsonResponse
+    {
+        $case = SupportCase::query()->where('requester_user_id', $request->user()->id)
+            ->where('reference', $reference)->where(fn ($query) => $query->where('kind', 'report')
+                ->orWhere('target_type', 'ai_answer'))->firstOrFail();
+        $task = $case->report_group_id !== null
+            ? SupportTask::query()->where('source_type', 'report')->where('source_id', $case->report_group_id)->first()
+            : null;
+        $status = match (true) {
+            $task?->isClosed() === true, in_array($case->status, SupportCaseService::CLOSED_STATUSES, true) => 'reviewed',
+            $task?->claimed_at !== null, $case->status !== 'open' => 'in_review',
+            default => 'received',
+        };
+
+        return response()->json(['data' => [
+            'reference' => $case->reference,
+            'status' => $status,
+            'received_at' => $case->created_at->toIso8601String(),
+        ]])->header('Cache-Control', 'private, no-store');
     }
 
     public function moderationNotice(Request $request, SupportModerationAction $action): JsonResponse

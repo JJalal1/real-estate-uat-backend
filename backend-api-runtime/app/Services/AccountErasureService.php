@@ -49,10 +49,12 @@ class AccountErasureService
             Str::lower(Str::random(16)),
         );
 
-        $verificationHeld = DB::transaction(function () use ($user, $request, $anonymizedEmail, $staffRoles, $retireSupportManager, $verifiedDestination): bool {
+        [$verificationHeld, $receiptReference] = DB::transaction(function () use ($user, $request, $anonymizedEmail, $staffRoles, $retireSupportManager, $verifiedDestination): array {
             $locked = User::query()->lockForUpdate()->findOrFail($user->id);
-            $verificationHeld = $this->retention->held('R06', $locked->id);
-            if ($locked->account_status === User::STATUS_DELETED) return $verificationHeld;
+            $verificationHeld = $this->retention->held('R03', $locked->id) || $this->retention->held('R06', $locked->id);
+            if ($locked->account_status === User::STATUS_DELETED) {
+                return [$verificationHeld, DB::table('account_erasure_receipts')->where('user_id', $locked->id)->value('id')];
+            }
             if ($verifiedDestination !== null
                 && ! (($locked->phone_verified_at && $locked->phone === $verifiedDestination)
                     || ($locked->email_verified_at && $locked->email === $verifiedDestination))) {
@@ -109,12 +111,14 @@ class AccountErasureService
             DB::table('user_permission_overrides')->where('user_id', $locked->id)->delete();
 
             $this->eraseSharedContactSnapshots($locked);
-            if ($retireSupportManager) {
-                DB::table('support_task_events')->where('actor_user_id', $locked->id)
-                    ->update(['actor_name_snapshot' => null]);
+            if (!$this->retention->held('R07', $locked->id) && !$this->retention->held('R08', $locked->id)) {
                 DB::table('support_cases')->where('requester_user_id', $locked->id)
                     ->update(['requester_name_snapshot' => null, 'requester_email_snapshot' => null]);
                 DB::table('support_tasks')->where('requester_user_id', $locked->id)->update(['requester_name_snapshot' => null]);
+            }
+            if ($retireSupportManager) {
+                DB::table('support_task_events')->where('actor_user_id', $locked->id)
+                    ->update(['actor_name_snapshot' => null]);
             }
 
             $locked->forceFill([
@@ -145,8 +149,9 @@ class AccountErasureService
                 'public_professional_photo_path' => null,
             ])->save();
 
+            $reference = (string) Str::uuid();
             DB::table('account_erasure_receipts')->insert([
-                'id'=>(string) Str::uuid(), 'user_id'=>$locked->id, 'erased_at'=>now(),
+                'id'=>$reference, 'user_id'=>$locked->id, 'erased_at'=>now(),
             ]);
 
             $this->audit->record(
@@ -158,11 +163,12 @@ class AccountErasureService
                 $locked->id,
             );
 
-            return $verificationHeld;
+            return [$verificationHeld, $reference];
         });
 
         return [
             'account_deleted' => true,
+            'receipt_reference' => $receiptReference,
             'access_revoked' => true,
             'personal_identity_erased' => true,
             'public_listings_archived' => true,
@@ -273,6 +279,13 @@ class AccountErasureService
         }
         if (Schema::hasTable('password_reset_tokens')) {
             DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+        }
+
+        // Keep approval receipts (R09) and AI consent decisions (R11) for the
+        // approved audit and claims purposes. Unreported AI-answer references
+        // have no case to preserve and cannot be used after erasure.
+        if (!$this->retention->held('R11', $user->id)) {
+            DB::table('ai_answer_receipts')->where('user_id', $user->id)->whereNull('support_case_id')->delete();
         }
     }
 }

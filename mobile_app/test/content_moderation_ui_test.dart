@@ -37,6 +37,50 @@ void main() {
     expect(h.adapter.requests, isEmpty);
     await closeUx(tester);
   });
+  testWidgets('penalty simulation requires server capability and uses synthetic cases',
+      (tester) async {
+    final h = CmsHarness(reply: (request) {
+      if (request.path.endsWith('/workspace')) {
+        return CmsReply({'data': cmsWorkspace(simulatePenalties: true)});
+      }
+      if (request.path.endsWith('/penalty-simulation')) {
+        return request.method == 'GET'
+            ? const CmsReply({
+                'data': {
+                  'proposal': {
+                    'minor': {'points': 1, 'valid_days': 30},
+                    'moderate': {'points': 3, 'valid_days': 60},
+                    'serious': {'points': 5, 'valid_days': 90},
+                  },
+                },
+              })
+            : const CmsReply({
+                'data': {
+                  'mode': 'simulation',
+                  'enforcement_enabled': false,
+                  'total_points': 8,
+                  'result': 'capability_review',
+                  'duration_days': 1,
+                },
+              });
+      }
+      return cmsDefaultReply(request);
+    });
+    await h.pump(tester, const ContentModerationScreen());
+    await tester.pumpAndSettle();
+    await _tab(tester, 'penalties');
+    await tester.enterText(find.byType(TextFormField).first, '١');
+    await _tap(tester, find.text('احسب السيناريو'));
+    expect(_writes(h).single.path, '/admin/content-moderation/penalty-simulation');
+    expect((_writes(h).single.data as Map)['cases'], [
+      {'reference': 1, 'severity': 'minor', 'state': 'unproven', 'age_days': 1},
+      {'reference': 2, 'severity': 'moderate', 'state': 'confirmed', 'age_days': 0},
+      {'reference': 3, 'severity': 'serious', 'state': 'confirmed', 'age_days': 0},
+    ]);
+    await tester.ensureVisible(find.textContaining('٨ نقطة'));
+    expect(find.textContaining('٨ نقطة'), findsOneWidget);
+    await closeUx(tester);
+  });
   testWidgets(
       'server read-only capability hides writes despite local management permission',
       (tester) async {
@@ -46,6 +90,7 @@ void main() {
             : cmsDefaultReply(r));
     await h.pump(tester, const ContentModerationScreen());
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('moderation-tab-penalties')), findsNothing);
     expect(
         tester
             .widget<SwitchListTile>(

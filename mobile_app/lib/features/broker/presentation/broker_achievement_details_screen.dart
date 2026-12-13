@@ -101,9 +101,9 @@ class _RatingsBody extends ConsumerWidget {
     if (input == null) return;
     try {
       if (!context.mounted || !scope.isCurrent) return;
-      final duplicate = await repository.report(targetType: 'rating', targetId: id,
+      final receipt = await repository.report(targetType: 'rating', targetId: id,
         reason: input.reason, details: input.details, attachment: input.attachment);
-      if (context.mounted && scope.isCurrent) showReportReceipt(context, alreadyReceived: duplicate);
+      if (context.mounted && scope.isCurrent) showReportReceipt(context, ref, receipt);
     } catch (error) {
       if (context.mounted && scope.isCurrent) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(error))));

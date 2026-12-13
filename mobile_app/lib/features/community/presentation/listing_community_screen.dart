@@ -352,7 +352,7 @@ class _ListingCommunityScreenState
             propertyId: targetType == 'advertiser' ? widget.propertyId : null,
           );
       if (mounted && scope.isCurrent) {
-        showReportReceipt(context, alreadyReceived: receipt);
+        showReportReceipt(context, ref, receipt);
       }
       });
     } finally {
