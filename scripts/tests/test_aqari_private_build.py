@@ -25,6 +25,15 @@ def environment():
 
 
 class PrivateBuildGuardTests(unittest.TestCase):
+    def test_ios_scheme_overlay_allows_only_the_official_flutter_metal_setting(self):
+        source = '<LaunchAction\n      debugServiceExtension = "internal"\n      allowLocationSimulation = "YES">\n'
+        value = build.ios_scheme_overlay(source)
+        self.assertEqual(value, source.replace('      allowLocationSimulation',
+            '      enableGPUValidationMode = "1"\n      allowLocationSimulation'))
+        for mutated in (value, source + source, source.replace('internal', 'external')):
+            with self.assertRaises(build.BuildError):
+                build.ios_scheme_overlay(mutated)
+
     def test_generated_macos_restore_cannot_hide_mobile_product_edits(self):
         allowed = 'mobile_app/macos/Flutter/Flutter-Debug.xcconfig'
         product = 'mobile_app/lib/main.dart'

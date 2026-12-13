@@ -28,6 +28,9 @@ TREES = {
 ORIGIN = 'https://aqer-doha-preview-focs2w5m6q-ww.a.run.app'
 PACKAGE = 'com.aqer.yemen.uat'
 IOS_BUNDLE = 'com.aqer.yemen.ios.uat'
+IOS_SCHEME = 'mobile_app/ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme'
+IOS_SCHEME_MIGRATION = ('https://github.com/flutter/flutter/blob/3.38.10/packages/'
+                        'flutter_tools/lib/src/ios/migrations/metal_api_validation_migration.dart')
 PODSPEC_SHA = '5402fcd309d79e896cc53288c9ca1c1b2629680f5463616f37c9dadd0fcb8eb0'
 PODSPEC_SOURCE = ('https://github.com/CocoaPods/Specs/blob/'
                   'af9844056036df213f8f6acdb1f7a265f250fbfc/Specs/7/9/1/'
@@ -198,6 +201,15 @@ def ios_podfile_overlay(original):
         "  pod 'FirebaseCoreInternal', :podspec => '../../infra/doha/pods/FirebaseCoreInternal-11.15.0.podspec.json'\n")
 
 
+def ios_scheme_overlay(original):
+    # Apply exactly Flutter 3.38.10's MetalAPIValidationMigrator build setting
+    # up front. The SDK otherwise changes Runner.xcscheme during compilation.
+    anchor = '      debugServiceExtension = "internal"\n'
+    if original.count(anchor) != 1 or 'enableGPUValidationMode' in original:
+        raise BuildError('approved_ios_scheme_overlay_required')
+    return original.replace(anchor, anchor + '      enableGPUValidationMode = "1"\n')
+
+
 def configure_ios(env):
     restore_tool_metadata()
     verify_source(env=env)
@@ -208,11 +220,15 @@ def configure_ios(env):
     podfile = ROOT / 'mobile_app/ios/Podfile'
     original = podfile.read_text()
     podfile.write_text(ios_podfile_overlay(original), newline='\n')
+    scheme = ROOT / IOS_SCHEME
+    scheme.write_text(ios_scheme_overlay(scheme.read_text()), newline='\n')
     key = env.get('AQER_IOS_MAPS_API_KEY', '')
     (ROOT / 'mobile_app/ios/Flutter/Aqer.local.xcconfig').write_text(ios_configuration(key))
     print(json.dumps({'ios_maps_client_configured': bool(key), 'bundle': IOS_BUNDLE,
                       'official_podspec_source': PODSPEC_SOURCE, 'podspec_sha256': PODSPEC_SHA,
                       'podfile_build_overlay_sha256': sha256(podfile),
+                      'scheme_build_overlay_sha256': sha256(scheme),
+                      'scheme_migration_source': IOS_SCHEME_MIGRATION,
                       'software_code_and_sdk_versions_changed': False}))
 
 
@@ -380,8 +396,13 @@ def main():
             podfile = ROOT / 'mobile_app/ios/Podfile'
             if podfile.read_text() != ios_podfile_overlay(original_podfile):
                 raise BuildError('unexpected_ios_podfile_overlay')
+            original_scheme = output(['git', 'show', 'HEAD:' + IOS_SCHEME]) + '\n'
+            scheme = ROOT / IOS_SCHEME
+            if scheme.read_text() != ios_scheme_overlay(original_scheme):
+                raise BuildError('unexpected_ios_scheme_overlay')
             changed = output(['git', 'diff', '--name-only', 'HEAD', '--', *TREES]).splitlines()
-            if changed != ['mobile_app/ios/Podfile']:
+            if changed != ['mobile_app/ios/Podfile', IOS_SCHEME]:
+                print(json.dumps({'unexpected_tracked_paths': changed}), flush=True)
                 raise BuildError('unexpected_software_change_during_ios_build')
             dist = ROOT / 'aqari-private-ios-artifact'
             dist.mkdir(mode=0o700)
@@ -390,6 +411,8 @@ def main():
                        'xcode': output(['xcodebuild', '-version']),
                        'iphoneos_sdk': output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-version']),
                        'podfile_sha256': sha256(podfile),
+                       'scheme_sha256': sha256(scheme),
+                       'scheme_migration_source': IOS_SCHEME_MIGRATION,
                        'effective_pod_lock_sha256': sha256(ROOT / 'mobile_app/ios/Podfile.lock'),
                        'podspec_catalog_recovery': {'source': PODSPEC_SOURCE, 'sha256': PODSPEC_SHA,
                                                    'sdk_version_changed': False},

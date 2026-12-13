@@ -177,7 +177,7 @@ jobs:
     name: Unsigned iPhone and Simulator, no Apple account
     if: github.actor == github.repository_owner && github.event_name == 'push' && !contains(github.event.head_commit.message, '[android-only]')
     runs-on: macos-26-intel
-    timeout-minutes: 55
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -200,7 +200,7 @@ jobs:
         with:
           flutter-version: '3.38.10'
           channel: stable
-          cache: false
+          cache: true
       - name: Resolve dependencies and build unsigned iPhone
         env:
           AQER_IOS_MAPS_API_KEY: ${{ secrets.AQER_UAT_GOOGLE_MAPS_IOS_KEY }}
