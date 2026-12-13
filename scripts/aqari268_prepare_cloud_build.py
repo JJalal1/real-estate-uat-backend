@@ -15,6 +15,7 @@ BASES = {
 }
 OVERLAYS = ('infra/doha/Dockerfile.acceptance-site', 'infra/doha/web-acceptance-runtime.js',
             'infra/doha/acceptance-site.conf')
+BUILDER = 'projects/aqer-yemen/serviceAccounts/aqer-doha-builder@aqer-yemen.iam.gserviceaccount.com'
 
 
 def git(*args):
@@ -76,14 +77,14 @@ def prepare(destination):
             {'name': 'gcr.io/cloud-builders/docker', 'args': ['build', '-f', 'infra/doha/Dockerfile.acceptance-site', '--build-arg', 'AQARI_API_RUNTIME_IMAGE=' + images['backend'], '-t', images['api-site'], '.']},
             {'name': 'gcr.io/cloud-builders/docker', 'args': ['build', '-f', 'backend-api-runtime/Dockerfile.video-worker', '--build-arg', 'AQARI_API_RUNTIME_IMAGE=' + images['api-site'], '-t', images['video'], 'backend-api-runtime']},
         ],
-        'images': list(images.values()), 'timeout': '2400s',
+        'images': list(images.values()), 'timeout': '2400s', 'serviceAccount': BUILDER,
         'options': {'logging': 'GCS_ONLY'},
         'logsBucket': 'gs://aqer-yemen-doha-build-sources/aqari268-build-logs',
         'tags': ['aqari268', 'private-acceptance', SOFTWARE_SHA[:12]],
     }
     (destination / 'cloudbuild.json').write_text(json.dumps(config, indent=2) + '\n')
     receipt = {'software_commit': SOFTWARE_SHA, 'recipe_commit': recipe, 'component_trees': TREES,
-               'base_digests': BASES, 'images_to_build': images,
+               'base_digests': BASES, 'images_to_build': images, 'build_service_account': BUILDER,
                'region': 'me-central1', 'source_staging': 'gs://aqer-yemen-doha-build-sources/aqari268-source',
                'source_context_sha256': hashlib.sha256(content).hexdigest(),
                'prepared_only': True, 'build_submitted': False, 'deployment_performed': False,

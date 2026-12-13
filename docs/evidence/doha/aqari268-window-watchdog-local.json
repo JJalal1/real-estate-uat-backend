@@ -1,0 +1,13 @@
+{
+  "test_date": "2026-12-14",
+  "network_or_sql_operations": false,
+  "detached_process_ready": true,
+  "windows_breakaway_used": true,
+  "alive_after_parent_command_exit": true,
+  "probe_delay_seconds": 15,
+  "attached_fallback_allowed_in_window_guard": false,
+  "guard_tests_passed": 3,
+  "guard_tests_failed": 0,
+  "sql_window_started": false,
+  "deadline_stop_requires_active_laptop_and_available_cloud_credentials": true
+}

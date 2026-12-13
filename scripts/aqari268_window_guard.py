@@ -85,6 +85,12 @@ def watchdog(root):
     delay = (cutoff - now()).total_seconds()
     if not 0 < delay <= 120 * 60:
         raise ValueError('valid_stop_deadline_required')
+    # This process must outlive the originating Terminal command. Its Windows
+    # lifetime was checked locally without touching SQL. Keep the system awake
+    # during the bounded window, while allowing the display to sleep normally.
+    import ctypes
+    if not ctypes.windll.kernel32.SetThreadExecutionState(0x80000001):
+        raise RuntimeError('watchdog_cannot_prevent_idle_sleep')
     end = time.monotonic() + delay
     save(root, 'sql268-watchdog-ready.json', {'pid': os.getpid(), 'stop_request_utc': cutoff.isoformat()})
     while time.monotonic() < end:
@@ -116,12 +122,11 @@ def start(root):
     save(root, 'sql268-window.json', plan)
     flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
     command = [sys.executable, '-B', str(Path(__file__).resolve()), 'watchdog', '--root', str(root)]
-    try:
-        guard = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB)
-    except PermissionError:
-        guard = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, creationflags=flags)
+    # Do not fall back to an attached child: the Terminal job could kill it
+    # after start returns and silently remove the automatic stop safeguard.
+    guard = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL,
+                             creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB)
     for _ in range(40):
         if (root / 'sql268-watchdog-ready.json').exists():
             break

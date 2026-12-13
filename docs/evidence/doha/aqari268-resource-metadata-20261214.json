@@ -38,6 +38,30 @@
     "aqer-doha-preview",
     "aqer-handset-test"
   ],
+  "preview_serving_revision_rechecked": {
+    "name": "aqer-doha-preview-00003-wkz",
+    "default_traffic_percent": 100,
+    "cpu": 2,
+    "memory": "4Gi",
+    "concurrency": 8,
+    "sql_instance": "aqer-doha-load-pg",
+    "database": "aqer_doha_handset_test",
+    "service_max_instances": 3,
+    "iam_public_invoker_present": false,
+    "tagged_performance_revision_concurrency": 20,
+    "approved_acceptance_target_concurrency": 20,
+    "approved_acceptance_target_max_instances": 8,
+    "settings_changed": false
+  },
+  "old_fixture_job_rechecked": {
+    "name": "aqer-handset-fixture-loader",
+    "current_sql_mount": "aqer-posttgres",
+    "current_identity": "aqer-api-runtime@aqer-yemen.iam.gserviceaccount.com",
+    "must_not_execute_current_configuration": true,
+    "existing_reusable_isolated_identity": "aqer-doha-load-loader@aqer-yemen.iam.gserviceaccount.com",
+    "isolated_identity_cloudsql_client_condition": "resource.name == projects/aqer-yemen/instances/aqer-doha-load-pg"
+  },
+  "explicit_existing_build_identity": "aqer-doha-builder@aqer-yemen.iam.gserviceaccount.com",
   "new_video_service_and_queue_exist": false,
   "iap_api_enabled": false,
   "project_in_organization": false,
