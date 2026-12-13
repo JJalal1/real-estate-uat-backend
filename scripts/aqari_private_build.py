@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,8 +34,8 @@ class BuildError(ValueError):
     """Fixed, non-secret reason codes only."""
 
 
-def output(argv, cwd=ROOT):
-    result = subprocess.run([str(a) for a in argv], cwd=cwd, capture_output=True, text=True)
+def output(argv, cwd=ROOT, timeout=120):
+    result = subprocess.run([str(a) for a in argv], cwd=cwd, capture_output=True, text=True, timeout=timeout)
     if result.returncode:
         raise BuildError('tool_failed_' + Path(str(argv[0])).stem)
     return result.stdout.strip()
@@ -120,6 +121,52 @@ def base_receipt(env):
             'effective_lock_sha256': sha256(ROOT / 'mobile_app/pubspec.lock')}
 
 
+def ios_configuration(key):
+    if key and not re.fullmatch(r'AIza[A-Za-z0-9_-]{35}', key):
+        raise BuildError('ios_maps_client_configuration_rejected')
+    return ('AQER_IOS_APP_NAME = عقاري\n'
+            f'AQER_IOS_ASSOCIATED_DOMAIN = {ORIGIN.removeprefix("https://")}\n'
+            f'AQER_IOS_MAPS_API_KEY = {key}\n')
+
+
+def smoke_ios(env):
+    devices = json.loads(output(['xcrun', 'simctl', 'list', 'devices', 'available', '-j']))['devices']
+    candidates = [device for runtime, rows in sorted(devices.items(), reverse=True)
+                  if '.iOS-' in runtime for device in rows
+                  if device.get('isAvailable') and device['name'].startswith('iPhone')]
+    if not candidates:
+        raise BuildError('no_installed_iphone_simulator_runtime')
+    device = candidates[0]
+    udid = device['udid']
+    app = ROOT / 'mobile_app/build/ios/iphonesimulator/Runner.app'
+    screenshot = Path(env['RUNNER_TEMP']) / 'AQARI-Simulator-startup.png'
+    try:
+        if device['state'] != 'Booted':
+            output(['xcrun', 'simctl', 'boot', udid])
+        output(['xcrun', 'simctl', 'bootstatus', udid, '-b'], timeout=180)
+        output(['xcrun', 'simctl', 'install', udid, app])
+        launched = output(['xcrun', 'simctl', 'launch', udid, IOS_BUNDLE])
+        pid = re.search(r':\s*([1-9][0-9]*)\s*$', launched)
+        if not pid:
+            raise BuildError('simulator_app_pid_not_observed')
+        time.sleep(8)
+        # Simulator apps are host processes owned by the runner. Signal zero
+        # checks liveness without sending a signal or requiring root privileges.
+        os.kill(int(pid[1]), 0)
+        output(['xcrun', 'simctl', 'io', udid, 'screenshot', screenshot])
+        receipt = {'device': device['name'], 'bundle': IOS_BUNDLE, 'build': int(env['AQER_BUILD']),
+                   'installed': True, 'launched': True, 'process_alive_after_seconds': 8,
+                   'cloud_runtime_acceptance': False, 'real_notifications_tested': False,
+                   'maps_live_provider_tested': False}
+        with zipfile.ZipFile(Path(env['RUNNER_TEMP']) / 'AQARI-iOS-Simulator.zip', 'a', zipfile.ZIP_DEFLATED) as archive:
+            archive.write(screenshot, 'SIMULATOR_STARTUP.png')
+            archive.writestr('SIMULATOR_SMOKE.json', json.dumps(receipt, indent=2) + '\n')
+        (ROOT / 'aqari-ios-simulator-smoke.json').write_text(json.dumps(receipt, indent=2) + '\n')
+        print(json.dumps(receipt))
+    finally:
+        subprocess.run(['xcrun', 'simctl', 'shutdown', udid], capture_output=True, timeout=60)
+
+
 def android_identity(badging, build):
     fields = {'package': r"^package: name='([^']+)'", 'build': r"^package:.* versionCode='([0-9]+)'",
               'min_sdk': r"^sdkVersion:'([0-9]+)'$", 'target_sdk': r"^targetSdkVersion:'([0-9]+)'$",
@@ -181,7 +228,7 @@ def seal_android(env):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['guard', 'seal-android', 'seal-ios'])
+    parser.add_argument('command', choices=['guard', 'configure-ios', 'smoke-ios', 'seal-android', 'seal-ios'])
     args = parser.parse_args()
     env = dict(os.environ)
     try:
@@ -191,6 +238,12 @@ def main():
                               'component_trees': TREES, 'api': ORIGIN + '/api'}))
         elif args.command == 'seal-android':
             seal_android(env)
+        elif args.command == 'configure-ios':
+            key = env.get('AQER_IOS_MAPS_API_KEY', '')
+            (ROOT / 'mobile_app/ios/Flutter/Aqer.local.xcconfig').write_text(ios_configuration(key))
+            print(json.dumps({'ios_maps_client_configured': bool(key), 'bundle': IOS_BUNDLE}))
+        elif args.command == 'smoke-ios':
+            smoke_ios(env)
         else:
             dist = ROOT / 'aqari-private-ios-artifact'
             dist.mkdir(mode=0o700)
@@ -199,13 +252,17 @@ def main():
                        'xcode': output(['xcodebuild', '-version']),
                        'iphoneos_sdk': output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-version']),
                        'archives': []}
+            smoke = ROOT / 'aqari-ios-simulator-smoke.json'
+            receipt['simulator_smoke'] = json.loads(smoke.read_text()) if smoke.exists() else {'launched': False}
             for filename in ('AQARI-iPhone-unsigned.zip', 'AQARI-iOS-Simulator.zip'):
                 source = Path(env['RUNNER_TEMP']) / filename
+                with zipfile.ZipFile(source, 'a', zipfile.ZIP_DEFLATED) as archive:
+                    archive.write(ROOT / 'mobile_app/pubspec.lock', 'EFFECTIVE_PUBSPEC.lock')
                 receipt['archives'].append({'plaintext_sha256': sha256(source),
                                            **seal_file(source, dist / (filename + '.cms'))})
             (dist / 'BUILD_RECEIPT.json').write_text(json.dumps(receipt, indent=2) + '\n')
             print(json.dumps(receipt))
-    except (BuildError, OSError, KeyError, ValueError, zipfile.BadZipFile) as error:
+    except (BuildError, OSError, KeyError, ValueError, zipfile.BadZipFile, subprocess.SubprocessError) as error:
         reason = str(error) if isinstance(error, BuildError) else type(error).__name__
         print('AQARI private build stopped safely: ' + reason)
         return 1

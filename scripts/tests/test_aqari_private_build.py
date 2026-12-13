@@ -24,6 +24,13 @@ def environment():
 
 
 class PrivateBuildGuardTests(unittest.TestCase):
+    def test_ios_existing_client_key_cannot_inject_xcode_settings(self):
+        expected = 'AIza' + 'x' * 35
+        self.assertIn('AQER_IOS_MAPS_API_KEY = ' + expected, build.ios_configuration(expected))
+        for value in (expected + '\nOTHER_SETTING=unsafe', expected + '\r', 'not-a-maps-key'):
+            with self.subTest(value=value), self.assertRaises(build.BuildError):
+                build.ios_configuration(value)
+
     def test_personal_apk_records_the_actual_api24_without_accepting_api23(self):
         badging = (f"package: name='{build.PACKAGE}' versionCode='2102'\n"
                    "sdkVersion:'24'\ntargetSdkVersion:'36'\napplication-label:'عقاري'\n")
