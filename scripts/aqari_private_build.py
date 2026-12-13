@@ -90,6 +90,29 @@ def sha256(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
+def resolve_dependencies():
+    lock = ROOT / 'mobile_app/pubspec.lock'
+    original = sha256(lock)
+    started = time.monotonic()
+    process = subprocess.run(['flutter', '--verbose', 'pub', 'get', '--enforce-lockfile'],
+                             cwd=ROOT / 'mobile_app', capture_output=True, text=True,
+                             timeout=600)
+    print(json.dumps({'dependency_resolution_exit_code': process.returncode,
+                      'seconds': round(time.monotonic() - started, 2),
+                      'approved_lock_unchanged': sha256(lock) == original}), flush=True)
+    if process.returncode:
+        # Dependency diagnostics only, with provider and URI credential redaction.
+        diagnostic = process.stdout + '\n' + process.stderr
+        diagnostic = re.sub(r'(?i)(postgres(?:ql)?|https?)://[^\s/@]+:[^\s/@]+@', r'\1://[redacted]@', diagnostic)
+        diagnostic = re.sub(r'AIza[A-Za-z0-9_-]{35}|eyJ[A-Za-z0-9_.-]{35,}', '[redacted]', diagnostic)
+        lines = [line for line in diagnostic.splitlines()
+                 if not re.search(r'(?i)authorization|password|api.?key|cookie|_KEY:', line)]
+        print('\n'.join(lines[-90:]), flush=True)
+        raise BuildError('approved_dependency_resolution_failed')
+    if sha256(lock) != original:
+        raise BuildError('approved_dependency_lock_changed')
+
+
 def elf16k(data):
     if len(data) < 64 or data[:6] != b'\x7fELF\x02\x01':
         raise BuildError('invalid_elf64')
@@ -327,7 +350,7 @@ def seal_android(env):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['guard', 'configure-android', 'prepare-ios', 'configure-ios', 'smoke-ios', 'seal-android', 'seal-ios'])
+    parser.add_argument('command', choices=['guard', 'resolve-dependencies', 'configure-android', 'prepare-ios', 'configure-ios', 'smoke-ios', 'seal-android', 'seal-ios'])
     args = parser.parse_args()
     env = dict(os.environ)
     try:
@@ -341,6 +364,8 @@ def main():
             configure_android()
         elif args.command == 'configure-ios':
             configure_ios(env)
+        elif args.command == 'resolve-dependencies':
+            resolve_dependencies()
         elif args.command == 'smoke-ios':
             smoke_ios(env)
         elif args.command == 'prepare-ios':

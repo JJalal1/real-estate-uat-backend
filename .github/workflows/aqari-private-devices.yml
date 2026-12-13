@@ -221,7 +221,7 @@ jobs:
             fi
           done
           test "$cdn_ready" = true
-          flutter pub get --enforce-lockfile
+          python3 -B ../scripts/aqari_private_build.py resolve-dependencies
           git diff --exit-code -- pubspec.lock
           python3 -B ../scripts/aqari_private_build.py configure-ios
           # Resolve once before Flutter: the pinned official fallback spec only
