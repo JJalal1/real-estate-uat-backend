@@ -140,6 +140,37 @@ jobs:
           path: aqari268-container-preflight.json
           retention-days: 1
           if-no-files-found: error
+
+  source-config:
+    name: Existing source credential references, metadata only
+    if: github.actor == github.repository_owner && github.event_name == 'push' && contains(github.event.head_commit.message, '[source-check]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify source before access to migration credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AQER_BUILD="$((2200 + GITHUB_RUN_NUMBER))"
+          echo "AQER_BUILD=$AQER_BUILD" >> "$GITHUB_ENV"
+          python3 -B scripts/aqari_private_build.py guard
+      - name: Check project routing without connecting or exposing secrets
+        env:
+          OLD_SUPABASE_DB_URL: ${{ secrets.OLD_SUPABASE_DB_URL }}
+          NEW_SUPABASE_DB_URL: ${{ secrets.NEW_SUPABASE_DB_URL }}
+          OLD_SUPABASE_SERVICE_KEY: ${{ secrets.OLD_SUPABASE_SERVICE_KEY }}
+          NEW_SUPABASE_SERVICE_KEY: ${{ secrets.NEW_SUPABASE_SERVICE_KEY }}
+        run: python3 -B scripts/aqari268_source_references.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: aqari268-source-reference-metadata-${{ github.run_number }}
+          path: aqari268-source-references.json
+          retention-days: 1
+          if-no-files-found: error
   ios:
     name: Unsigned iPhone and Simulator, no Apple account
     if: github.actor == github.repository_owner && github.event_name == 'push' && !contains(github.event.head_commit.message, '[android-only]')

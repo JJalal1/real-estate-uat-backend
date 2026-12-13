@@ -1,0 +1,9 @@
+{
+  "approved": false,
+  "approval_reference": "",
+  "source_sha": "d12e38606db3b1c082e8486e16fe7edbbbc7ef72",
+  "instance": "aqer-doha-load-pg",
+  "region": "me-central1",
+  "max_minutes": 120,
+  "budget_usd": 10
+}
