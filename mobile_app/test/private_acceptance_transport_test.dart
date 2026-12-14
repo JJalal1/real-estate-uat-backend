@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_estate_mobile/core/network/private_acceptance.dart';
 import 'package:real_estate_mobile/core/network/private_acceptance_gate.dart';
+import 'package:real_estate_mobile/core/network/private_google_identity.dart';
 import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
 import 'package:real_estate_mobile/features/properties/data/private_acceptance_video.dart';
@@ -31,9 +32,36 @@ String testToken(
 
 class _LocalHttp extends HttpOverrides {}
 
+class _Google implements PrivateGoogleIdentity {
+  String? credential;
+  Future<String?> Function()? renewal;
+  var renewals = 0;
+  var signOuts = 0;
+
+  @override
+  Future<String?> signIn() async => credential;
+
+  @override
+  Future<String?> renew() async {
+    renewals++;
+    return await renewal?.call();
+  }
+
+  @override
+  Future<void> signOut() async => signOuts++;
+}
+
 class _Accounts extends AuthController {
+  var logouts = 0;
+
   @override
   Future<AuthUser?> build() async => null;
+
+  @override
+  Future<void> logout() async {
+    logouts++;
+    state = const AsyncData(null);
+  }
 
   void changeTo(int id) => state = AsyncData(AuthUser.fromJson({'id': id}));
 }
@@ -240,6 +268,147 @@ void main() {
     if (response == null) throw MissingPluginException();
     return _codec.decodeEnvelope(response);
   }
+
+  void useGoogle(_Google google) {
+    final options = dio.options;
+    dio.close(force: true);
+    gate.dispose();
+    dio = Dio(options);
+    gate = PrivateAcceptanceTransport(
+      origin: origin(api),
+      audience: audience,
+      google: google,
+      now: () => now,
+    );
+    gate.install(dio, delegate: localAdapter());
+  }
+
+  test(
+    'Google renews once across video, images and Laravel requests',
+    () async {
+      final google = _Google()..credential = accepted;
+      useGoogle(google);
+      expect(gate.accept(accepted), isFalse);
+      expect(await gate.signInGoogle(() async => false), isFalse);
+      google.credential = testToken(
+        now.add(const Duration(minutes: 20)),
+        recipient: 'foreign',
+      );
+      expect(await gate.signInGoogle(() async => true), isFalse);
+      google.credential = accepted;
+      var preparations = 0;
+      expect(
+        await gate.signInGoogle(() async {
+          preparations++;
+          return true;
+        }),
+        isTrue,
+      );
+      final playback = PrivateAcceptanceVideo(
+        dio: dio,
+        transport: gate,
+        uri: Uri.parse('${origin(api)}$video'),
+        credentials: (_) async => {'Cookie': 'aqari_video_preview=reviewer'},
+        isCurrent: () => true,
+      );
+      addTearDown(playback.close);
+      await playback.open();
+      hits.clear();
+
+      now = now.add(const Duration(minutes: 26));
+      accepted = testToken(now.add(const Duration(minutes: 25)));
+      final renewal = Completer<String?>();
+      final starting = Completer<void>();
+      google.renewal = () {
+        starting.complete();
+        return renewal.future;
+      };
+      final range = nativeCall(playback.id, 'read', {
+        'request': 1,
+        'offset': 12,
+        'length': 8,
+      });
+      await starting.future;
+      final image = gate.image(
+        dio,
+        Uri.parse('${origin(api)}/api/property-media/4'),
+        CancelToken(),
+      );
+      final document = dio.get(
+        '/listing-documents/12',
+        options: Options(headers: {'Authorization': 'Bearer laravel-owner'}),
+      );
+      expect(hits, isEmpty);
+      renewal.complete(accepted);
+      expect(await range, clip.sublist(12, 20));
+      expect(await image, [1, 2, 3]);
+      expect((await document).statusCode, 200);
+      expect(google.renewals, 1);
+      expect(preparations, 1);
+      expect(hits.every((hit) => hit['gateway'] == 'Bearer $accepted'), isTrue);
+      expect(
+        hits.singleWhere((hit) => hit['range'] == 'bytes=12-19')['cookie'],
+        'aqari_video_preview=reviewer',
+      );
+      expect(
+        hits.singleWhere(
+          (hit) => hit['path']!.contains('documents'),
+        )['account'],
+        'Bearer laravel-owner',
+      );
+      await dio.put(origin(foreign), data: 'synthetic GCS upload');
+      expect(foreignHits.single['gateway'], isNull);
+    },
+  );
+
+  test(
+    'Google refresh cannot switch principals or revive a logged-out scope',
+    () async {
+      final google = _Google()..credential = accepted;
+      useGoogle(google);
+      expect(await gate.signInGoogle(() async => true), isTrue);
+      now = now.add(const Duration(minutes: 26));
+      final different = testToken(
+        now.add(const Duration(minutes: 25)),
+        subject: 'new-tester',
+      );
+      google.renewal = () async => different;
+      await expectLater(dio.get('/health'), throwsA(isA<DioException>()));
+      expect(hits, isEmpty);
+      expect(gate.showApp, isFalse);
+      google.credential = different;
+      expect(await gate.signInGoogle(() async => true), isFalse);
+      gate.accountEnded();
+      expect(await gate.signInGoogle(() async => true), isTrue);
+      expect(google.signOuts, 1);
+
+      now = now.add(const Duration(minutes: 26));
+      final starting = Completer<void>();
+      final renewal = Completer<String?>();
+      google.renewal = () {
+        starting.complete();
+        return renewal.future;
+      };
+      final request = expectLater(
+        dio.get('/health'),
+        throwsA(isA<DioException>()),
+      );
+      await starting.future;
+      gate.accountEnded();
+      renewal.complete(
+        testToken(now.add(const Duration(minutes: 25)), subject: 'new-tester'),
+      );
+      await request;
+      expect(gate.ready, isFalse);
+      expect(hits, isEmpty);
+      google.credential = accepted = testToken(
+        now.add(const Duration(minutes: 25)),
+      );
+      expect(await gate.signInGoogle(() async => true), isTrue);
+      expect(google.signOuts, 2);
+      expect((await dio.get('/health')).statusCode, 200);
+    },
+  );
 
   test(
     'approved TLS carries separate credentials and rejects a foreign redirect or account request',
@@ -483,6 +652,74 @@ void main() {
     expect((await regular.get('${origin(api)}/api/default')).statusCode, 200);
     expect(hits.single['gateway'], isNull);
   });
+
+  testWidgets(
+    'owner gate opens Google mode only after closing a prior Laravel session',
+    (tester) async {
+      final accounts = _Accounts();
+      final google = _Google()..credential = accepted;
+      useGoogle(google);
+      const store = MethodChannel('real_estate/secure_store');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var priorTokenRemains = true;
+      messenger.setMockMethodCallHandler(
+        store,
+        (_) async =>
+            priorTokenRemains ? 'synthetic-prior-laravel-session' : null,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(store, null));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [authControllerProvider.overrideWith(() => accounts)],
+          child: PrivateAcceptanceGate(
+            transport: gate,
+            child: const MaterialApp(home: Text('Protected fixture')),
+          ),
+        ),
+      );
+      expect(find.byType(TextField), findsNothing);
+      await tester.tap(find.text('الدخول باستخدام Google'));
+      await tester.pumpAndSettle();
+      expect(find.text('Protected fixture'), findsNothing);
+      expect(accounts.logouts, 1);
+      priorTokenRemains = false;
+      await tester.tap(find.text('الدخول باستخدام Google'));
+      await tester.pumpAndSettle();
+      expect(find.text('Protected fixture'), findsOneWidget);
+      accounts.changeTo(18);
+      await tester.pumpAndSettle();
+      await accounts.logout();
+      await tester.pumpAndSettle();
+      expect(find.text('Protected fixture'), findsNothing);
+      expect(google.signOuts, 1);
+      await tester.pumpWidget(const SizedBox());
+      gate.suspend();
+    },
+  );
+
+  testWidgets(
+    'Google renewal starts before expiry and keeps the live session mounted',
+    (tester) async {
+      final google = _Google()..credential = accepted;
+      useGoogle(google);
+      final initial = gate.signInGoogle(() async => true);
+      await tester.pump(Duration.zero);
+      expect(await initial, isTrue);
+      final revision = gate.sessionRevision;
+      final renewed = testToken(now.add(const Duration(minutes: 48)));
+      google.renewal = () async => renewed;
+      now = now.add(const Duration(minutes: 24));
+      await tester.pump(const Duration(minutes: 24, seconds: 1));
+      expect(google.renewals, 1);
+      expect(gate.ready, isTrue);
+      expect(gate.sessionRevision, revision);
+      now = now.add(const Duration(minutes: 2));
+      expect(gate.ready, isTrue);
+      gate.accountEnded();
+      await tester.pump();
+    },
+  );
 
   testWidgets(
     'foreground gate admits an operator claim then locks on account change',

@@ -107,7 +107,8 @@ class PrivateBuildGuardTests(unittest.TestCase):
                 build.android_build_settings(changed)
 
     def test_261_software_and_owner_reference_package_are_rejected(self):
-        self.assertEqual(build.SOFTWARE_SHA, 'b40abcc1af2b291a2e0c3a8c7688fe8647ca8c74')
+        self.assertEqual(build.SOFTWARE_BASE_SHA, 'b40abcc1af2b291a2e0c3a8c7688fe8647ca8c74')
+        self.assertEqual(build.SOFTWARE_SHA, 'e3a3f174aa39cad5df7e745a0071b27f95feefd7')
         self.assertNotEqual(build.PACKAGE, 'com.aqer.yemen.uat.offline')
         previous = ['a' * 40, '7d09ad435790b6e5a7f43cc61fda5086085b9389',
                     '4eaf92b511a05e401ca916d6da1f199aa5196313',

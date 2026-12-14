@@ -4,23 +4,23 @@
   "prepared_date": "2026-12-14",
   "supersedes_old_recipe_source": "d12e38606db3b1c082e8486e16fe7edbbbc7ef72",
   "approved_pr": "https://github.com/JJalal1/real-estate-uat-backend/pull/270",
-  "software_commit": "b40abcc1af2b291a2e0c3a8c7688fe8647ca8c74",
-  "software_branch": "work/aqari-268-iap-private-transport",
+  "software_commit": "e3a3f174aa39cad5df7e745a0071b27f95feefd7",
+  "software_branch": "work/aqari-270-owner-google-firebase",
   "recipe_branch": "work/aqari-270-doha-private-20261214",
   "component_trees": {
-    "mobile_app": "b9e5ed6dbbe932246e1cdea362b19d312d2654b7",
+    "mobile_app": "43537cb8a9978d70054d3160ba76de0a77b2906c",
     "backend-api-runtime": "741f6c1caa2ebfd81d508f24a052a0ab411d1155",
     "web/aqer-yemen": "5faf7f9e20b3087e0884016708dccf8c5ce481ad"
   },
   "source_file_sha256": {
-    "mobile_app/pubspec.yaml": "d7b5b0b3de362e86749100db4cfad96a4b6c84942f8b6c938ed336efe2fc636e",
-    "mobile_app/pubspec.lock": "033d75f692d78170867f25205240e95f73ce7eaf8ebbc1f2c2360495e03c7dcf",
-    "mobile_app/android/app/build.gradle": "64c59a2b64238c707f09f070dd9ac2ebd1d9f26289fa6d341e9f21dd79869e97",
-    "mobile_app/android/settings.gradle": "bd21706af32a3b6bbfec6dd4258ff972135c41ad708eebbcc10ac7c7bada0973",
-    "mobile_app/android/gradle/wrapper/gradle-wrapper.properties": "96b7effaec9ba8a6271c5de9908b583e1fbb2bc26d0a3e5853935ca8bd73520b",
-    "mobile_app/ios/Podfile": "e1aba892254efb7bb58b48f861cbb81f0b5dc8086d19854e136455fad87f0b81",
-    "mobile_app/ios/Runner/Runner.entitlements": "0c7f177dd6f6759198d9d3745d4cd0b3c8a1a8570c970e34c31d89589ac81303",
-    "mobile_app/ios/Flutter/Aqer.xcconfig": "b3165ccd9201cc0734dc021acbaa7d78bad1f6e078c3f53a843f0df3e282a086",
+    "mobile_app/pubspec.yaml": "4d23d1a13ad2f8699bb19ba86b691cfd73a6d417ddf26913119db3255ce7c426",
+    "mobile_app/pubspec.lock": "ce76ec737a1d937051c614586aa2852fe5b5fb71b19ef9de3a51a01ba007170e",
+    "mobile_app/android/app/build.gradle": "d21a27f1b6f6a423e38bb0a22ef81f4892002ee8cc0e16fc12141890535656bd",
+    "mobile_app/android/settings.gradle": "79b06886ad75bcbd3fad38fc8b53b0940f7927ac82359d63112ab80180c2a8a7",
+    "mobile_app/android/gradle/wrapper/gradle-wrapper.properties": "40973ca10837682009d4c4793452ec758645b30a9fc15231d083a51d3149808d",
+    "mobile_app/ios/Podfile": "d6e5bb6aabfbaa644203b3e036cb806dc33921bc788e42c430444f210cdab6b4",
+    "mobile_app/ios/Runner/Runner.entitlements": "a96f99969792f8edf5dd4991f6433d10b177b8916c03289e60e94c864967d0ce",
+    "mobile_app/ios/Flutter/Aqer.xcconfig": "0cb4fd12e768df7e5f442acd7c1e25e324d9e06058c7c13f6b1f29e5a6d7b882",
     "backend-api-runtime/composer.lock": "4efa8215c8fcfcd303d05c76c5c41837065bd550ace8be0298b8eb9cb411c289",
     "backend-api-runtime/Dockerfile.uat": "443618fb9f2a061cef3db4f0fc1546150acd8b2da4d050d49436b052d09e169f",
     "backend-api-runtime/Dockerfile.video-worker": "ab1d968ebf3d9cbb77091614869fa8622cc5d5cdab0f527e7a9aea6d384e7ab6"
@@ -43,7 +43,7 @@
     "cocoapods": "1.17.0"
   },
   "dependencies": {
-    "pubspec_lock_sha256": "bc1ef486cd5c4d905cce6783a07d7aa135210a9ec846981b25a43c7039d93d0c",
+    "pubspec_lock_sha256": "ce76ec737a1d937051c614586aa2852fe5b5fb71b19ef9de3a51a01ba007170e",
     "enforce_lockfile": true,
     "old_dependency_overrides_used": false,
     "podfile_lock": "capture_from_successful_current_source_build",
@@ -70,8 +70,9 @@
     ],
     "zip_and_elf_16kb_static_checks": true,
     "runtime_16kb_test": "pending_16kb_device",
-    "apk_build": 2207,
-    "build_run": "https://github.com/JJalal1/real-estate-uat-backend/actions/runs/49165065968"
+    "historical_268_apk_build": 2207,
+    "historical_268_build_run": "https://github.com/JJalal1/real-estate-uat-backend/actions/runs/49165065968",
+    "current_source_installer": "pending_exact_source_build_and_delivery_verification"
   },
   "ios": {
     "acceptance_bundle_id": "com.aqer.yemen.ios.uat",
@@ -119,12 +120,12 @@
     "restore_credentials"
   ],
   "private_origin": {
-    "website_and_api": "https://aqer-doha-preview-focs2w5m6q-ww.a.run.app",
+    "website_and_api": "https://app.aqariye.com",
     "web_session": "existing_Work_C02_same_origin_secure_httponly_samesite_strict_csrf",
     "private_ingress": "existing_direct_IAP_private",
-    "native_google_credential_transport": "implemented_in_Work_PR270_manual_engineering_entry",
+    "native_google_credential_transport": "Work270 engineering mode and Work271 official Google sign-in",
     "public_invoker_allowed": false,
-    "owner_friendly_sign_in": "pending_Work_official_Google_identity_provider"
+    "owner_friendly_sign_in": "implemented_in_Work271_runtime_acceptance_pending"
   },
   "delivery": {
     "format": "recipient-encrypted-cms-only",
@@ -147,7 +148,7 @@
   "sql_window_approved": false,
   "old_source_or_database_writer_changed": false,
   "guards": [
-    "exact_268_component_trees",
+    "exact_270_base_plus_Work271_component_trees",
     "owner_push_only",
     "fixed_workflow_ref",
     "all_signing_secrets_required",
@@ -159,9 +160,34 @@
   ],
   "firebase_readiness": {
     "fcm_native_sdk_present": true,
-    "four_additional_sdk_profiles": "being_prepared",
+    "four_additional_sdk_profiles": "prepared_and_guarded; native compilation and console proof pending",
     "monitor_only_no_enforcement": true,
     "real_delivery_requires_separate_approval": true,
     "missing_sdk_is_not_success": true
-  }
+  },
+  "approved_base_commit": "b40abcc1af2b291a2e0c3a8c7688fe8647ca8c74",
+  "reviewed_followup_pr": "https://github.com/JJalal1/real-estate-uat-backend/pull/271",
+  "followup_scope": "owner Google identity renewal and private synthetic Firebase controls; no Laravel or website business change",
+  "firebase_native_profile": {
+    "name": "private-monitor",
+    "android_bom_equivalent": "34.3.0",
+    "android": {
+      "analytics": "23.0.0",
+      "crashlytics": "20.0.2",
+      "performance": "22.0.2",
+      "app_check": "19.0.1",
+      "messaging": "25.0.1"
+    },
+    "ios_firebase_pods": "11.15.0",
+    "google_services_gradle_plugin": "4.4.4",
+    "crashlytics_gradle_plugin": "3.0.6",
+    "automatic_http_instrumentation": false,
+    "advertising_identifiers": false,
+    "app_check_enforcement": false,
+    "app_check_debug_secret_in_build": false,
+    "console_report_delivery": "pending_real_synthetic_acceptance",
+    "ios_config_secret": "AQER_UAT_GOOGLE_SERVICE_INFO_PLIST_BASE64"
+  },
+  "acceptance_origin": "https://app.aqariye.com",
+  "native_owner_access": "Work271 Google Sign-In; requires matching existing native OAuth identities and IAP allowlist"
 }

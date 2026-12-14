@@ -10,7 +10,8 @@ enum FirebaseSignal {
   opened('aqer_notification_opened'),
   availability('aqer_availability_update'),
   frameworkFailure('aqer_framework_failure'),
-  platformFailure('aqer_platform_failure');
+  platformFailure('aqer_platform_failure'),
+  acceptanceSmoke('aqer_uat_smoke');
 
   const FirebaseSignal(this.label);
   final String label;
@@ -21,6 +22,17 @@ enum FirebaseSignal {
 class FirebaseSignals {
   static const telemetry = bool.fromEnvironment('AQER_FIREBASE_TELEMETRY');
   static const appCheck = bool.fromEnvironment('AQER_FIREBASE_APP_CHECK');
+  static const _privateUat =
+      bool.fromEnvironment('AQARI_PRIVATE_IAP') &&
+      String.fromEnvironment('APP_ENVIRONMENT') == 'uat';
+  static const debugAppCheck =
+      _privateUat &&
+      appCheck &&
+      bool.fromEnvironment('AQER_FIREBASE_APP_CHECK_DEBUG');
+  static const acceptanceSmoke =
+      _privateUat &&
+      telemetry &&
+      bool.fromEnvironment('AQER_FIREBASE_ACCEPTANCE_SMOKE');
   static const _bridge = MethodChannel('real_estate/firebase_signals');
   static final _reported = <FirebaseSignal>{};
   static Future<String?>? _proofInFlight;
@@ -40,8 +52,9 @@ class FirebaseSignals {
   }
 
   static void event(FirebaseSignal signal) {
-    if (telemetry && !kIsWeb)
+    if (telemetry && !kIsWeb) {
       unawaited(_invoke('event', {'signal': signal.label}));
+    }
   }
 
   static void elapsed(FirebaseSignal signal, int milliseconds) {
@@ -56,18 +69,41 @@ class FirebaseSignals {
   }
 
   static void _error(FirebaseSignal signal) {
-    if (_reported.add(signal))
+    if (_reported.add(signal)) {
       unawaited(_invoke('error', {'signal': signal.label}));
+    }
   }
 
   static Future<String?> proof() async {
-    if (!appCheck || kIsWeb) return null;
+    if (!appCheck || debugAppCheck || kIsWeb) return null;
     final pending = _proofInFlight ??= _requestProof();
     try {
       return await pending;
     } finally {
       if (identical(_proofInFlight, pending)) _proofInFlight = null;
     }
+  }
+
+  static Future<Map<Object?, Object?>?> loadDebugConfiguration() async {
+    if (!debugAppCheck || kIsWeb) return null;
+    final value = await _invoke('appCheckDebugConfig', const {});
+    return value is Map ? value : null;
+  }
+
+  static Future<({bool analytics, bool crashlytics, bool performance})?>
+  runAcceptanceSmoke() async {
+    if (!acceptanceSmoke || kIsWeb) return null;
+    final name = FirebaseSignal.acceptanceSmoke.label;
+    final result = await Future.wait([
+      _invoke('event', {'signal': name}),
+      _invoke('error', {'signal': name}),
+      _invoke('trace', {'signal': name, 'milliseconds': 1}),
+    ]);
+    return (
+      analytics: result[0] == true,
+      crashlytics: result[1] == true,
+      performance: result[2] == true,
+    );
   }
 
   static Future<String?> _requestProof() async {
@@ -101,40 +137,50 @@ class FirebaseSignalsInterceptor extends Interceptor {
   static const _start = 'aqer_firebase_elapsed';
 
   static FirebaseSignal? classify(String method, String path) {
-    if (method == 'GET' && path == '/notifications')
+    if (method == 'GET' && path == '/notifications') {
       return FirebaseSignal.inbox;
+    }
     if (method == 'POST' &&
         RegExp(r'^/notifications/[1-9][0-9]*/open$').hasMatch(path)) {
       return FirebaseSignal.opened;
     }
-    if (method == 'POST' && path == '/broker/listings/availability')
+    if (method == 'POST' && path == '/broker/listings/availability') {
       return FirebaseSignal.availability;
+    }
     return null;
   }
 
-  String? _path(Uri request) {
-    if (request.origin != api.origin ||
-        !request.path.startsWith('${api.path}/'))
+  static String? apiPath(Uri api, Uri request) {
+    if (!request.hasAuthority ||
+        request.scheme != api.scheme ||
+        request.origin != api.origin ||
+        request.userInfo.isNotEmpty ||
+        request.hasFragment ||
+        !request.path.startsWith('${api.path}/')) {
       return null;
+    }
     return request.path.substring(api.path.length);
   }
+
+  static bool usesAppCheck(String method, String? path) =>
+      method == 'POST' &&
+      path != null &&
+      (path == '/push/devices' ||
+          path == '/app-check/verify' ||
+          classify(method, path) != null);
 
   @override
   void onRequest(
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
-    final path = _path(options.uri);
+    final path = apiPath(api, options.uri);
     if (path != null &&
         classify(options.method, path) != null &&
         FirebaseSignals.telemetry) {
       options.extra[_start] = Stopwatch()..start();
     }
-    if (api.scheme == 'https' &&
-        options.method == 'POST' &&
-        (path == '/push/devices' ||
-            path == '/app-check/verify' ||
-            path != null && classify(options.method, path) != null)) {
+    if (api.scheme == 'https' && usesAppCheck(options.method, path)) {
       final token = await FirebaseSignals.proof();
       if (token != null) {
         options.followRedirects = false;
@@ -160,11 +206,12 @@ class FirebaseSignalsInterceptor extends Interceptor {
   }
 
   void _finish(RequestOptions options) {
-    final path = _path(options.uri);
+    final path = apiPath(api, options.uri);
     final timer = options.extra.remove(_start);
     if (path == null || timer is! Stopwatch) return;
     final signal = classify(options.method, path);
-    if (signal != null)
+    if (signal != null) {
       FirebaseSignals.elapsed(signal, timer.elapsedMilliseconds);
+    }
   }
 }

@@ -6,6 +6,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/firebase/firebase_acceptance_controls.dart';
+import '../../../core/firebase/firebase_signals.dart';
+import '../../../core/network/private_acceptance.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../../core/widgets/public_policy_links.dart';
 import '../../financial/presentation/financial_account_screen.dart';
@@ -34,6 +37,9 @@ class AccountScreen extends ConsumerWidget {
             onRetry: () => ref.read(authControllerProvider.notifier).refresh(),
           ),
           data: (user) {
+            final googleAccess = privateGoogleEnabled && user == null
+                ? ref.watch(privateAcceptanceProvider)
+                : null;
             final administrativeRole = user != null &&
                 (user.isPlatformOwner ||
                     user.roles.contains('super_admin') ||
@@ -249,6 +255,13 @@ class AccountScreen extends ConsumerWidget {
                     },
                   ),
                 ],
+                if (FirebaseSignals.debugAppCheck || FirebaseSignals.acceptanceSmoke)
+                  FirebaseAcceptanceControls(signedIn: user != null),
+                if (googleAccess?.usesGoogle == true)
+                  TextButton(
+                    onPressed: googleAccess!.accountEnded,
+                    child: const Text('تبديل حساب Google للقبول'),
+                  ),
                 const SizedBox(height: AppSpacing.s12),
                 _AccountGroup(rows: [
                   _AccountRow('السياسات والمعلومات القانونية', Icons.policy_outlined,

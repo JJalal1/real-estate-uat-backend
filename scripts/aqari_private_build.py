@@ -16,18 +16,21 @@ import sys
 import time
 import zipfile
 import xml.etree.ElementTree as ET
+import aqari_firebase_profile as firebase_profile
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = 'JJalal1/real-estate-uat-backend'
 BRANCH = 'refs/heads/work/aqari-270-doha-private-20261214'
 WORKFLOW = '.github/workflows/aqari-private-devices.yml'
-SOFTWARE_SHA = 'b40abcc1af2b291a2e0c3a8c7688fe8647ca8c74'
+SOFTWARE_BASE_SHA = 'b40abcc1af2b291a2e0c3a8c7688fe8647ca8c74'
+# Bounded Work #271 follow-up requested for owner Google sign-in and diagnostics.
+SOFTWARE_SHA = 'e3a3f174aa39cad5df7e745a0071b27f95feefd7'
 TREES = {
-    'mobile_app': 'b9e5ed6dbbe932246e1cdea362b19d312d2654b7',
+    'mobile_app': '43537cb8a9978d70054d3160ba76de0a77b2906c',
     'backend-api-runtime': '741f6c1caa2ebfd81d508f24a052a0ab411d1155',
     'web/aqer-yemen': '5faf7f9e20b3087e0884016708dccf8c5ce481ad',
 }
-ORIGIN = 'https://aqer-doha-preview-focs2w5m6q-ww.a.run.app'
+ORIGIN = 'https://app.aqariye.com'
 PACKAGE = 'com.aqer.yemen.uat'
 IOS_BUNDLE = 'com.aqer.yemen.ios.uat'
 IOS_GENERATED_PROJECT = ('mobile_app/ios/Runner.xcodeproj/project.pbxproj',
@@ -127,6 +130,8 @@ def capture_ios_project(env):
     restore_tool_metadata()
     changed = output(['git', 'diff', '--name-only', 'HEAD', '--', *TREES]).splitlines()
     expected = ['mobile_app/ios/Podfile', IOS_SCHEME, *IOS_GENERATED_PROJECT]
+    if firebase_profile.enabled(env):
+        expected.extend(firebase_profile.IOS_FILES)
     if set(changed) != set(expected):
         raise BuildError('unexpected_product_change_before_ios_capture')
     originals = {p: output(['git', 'show', 'HEAD:' + p]) + '\n' for p in IOS_GENERATED_PROJECT}
@@ -219,7 +224,8 @@ def openssl_binary():
 
 
 def base_receipt(env):
-    return {'software_commit': SOFTWARE_SHA, 'recipe_commit': env['GITHUB_SHA'],
+    return {'software_commit': SOFTWARE_SHA, 'approved_base_commit': SOFTWARE_BASE_SHA,
+            'work_followup_pr': 271, 'recipe_commit': env['GITHUB_SHA'],
             'component_trees': TREES, 'build': int(env['AQER_BUILD']), 'api': ORIGIN + '/api',
             'distribution': 'private_personal_test_only', 'cloud_runtime_acceptance': False,
             'runtime_gate': 'private_IAM_transport_and_approved_SQL_window_required',
@@ -227,7 +233,11 @@ def base_receipt(env):
             'owner_reference_package': 'com.aqer.yemen.uat.offline',
             'side_by_side_package': PACKAGE,
             'owner_android7_api24_decision_accepted': True,
-            'effective_lock_sha256': sha256(ROOT / 'mobile_app/pubspec.lock')}
+            'effective_lock_sha256': sha256(ROOT / 'mobile_app/pubspec.lock'),
+            'firebase_profile': {'enabled': firebase_profile.enabled(env),
+                'collection': 'explicit_fixed_name_synthetic_and_existing_signals',
+                'http_instrumentation_plugin': False, 'app_check': 'observe_debug_UAT_only',
+                'console_delivery_verified': False}}
 
 
 def ios_configuration(key):
@@ -250,20 +260,25 @@ def configure_android():
     restore_tool_metadata()
     verify_source(env=os.environ)
     target = ROOT / 'mobile_app/android/settings.gradle'
-    target.write_text(android_build_settings(target.read_text()), newline='\n')
+    value = android_build_settings(target.read_text())
+    if firebase_profile.enabled(os.environ):
+        value = firebase_profile.settings(value)
+        firebase_profile.configure_android(ROOT, os.environ)
+    target.write_text(value, newline='\n')
     print(json.dumps({'android_build_tool_overlay': 'Kotlin_2.2.20',
                       'settings_sha256': sha256(target), 'application_code_changed': False}))
 
 
-def ios_podfile_overlay(original):
+def ios_podfile_overlay(original, profile=False):
     # The CDN's 7_9_1 version catalog omitted this existing Firebase 11.15
     # transitive dependency. Use its verbatim official spec, without changing
     # the SDK version or the owner's tracked Podfile/Flutter lock in Git.
     anchor = "  pod 'FirebaseMessaging', '11.15.0'\n"
     if original.count(anchor) != 1 or 'FirebaseCoreInternal' in original:
         raise BuildError('approved_ios_podfile_overlay_required')
-    return original.replace(anchor, anchor +
+    value = original.replace(anchor, anchor +
         "  pod 'FirebaseCoreInternal', :podspec => '../../infra/doha/pods/FirebaseCoreInternal-11.15.0.podspec.json'\n")
+    return firebase_profile.podfile(value) if profile else value
 
 
 def ios_scheme_overlay(original):
@@ -289,18 +304,25 @@ def configure_ios(env):
         raise BuildError('official_firebase_podspec_mismatch')
     podfile = ROOT / 'mobile_app/ios/Podfile'
     original = podfile.read_text()
-    podfile.write_text(ios_podfile_overlay(original), newline='\n')
+    profile = firebase_profile.enabled(env)
+    podfile.write_text(ios_podfile_overlay(original, profile), newline='\n')
     scheme = ROOT / IOS_SCHEME
     scheme.write_text(ios_scheme_overlay(scheme.read_text()), newline='\n')
     key = env.get('AQER_IOS_MAPS_API_KEY', '')
     (ROOT / 'mobile_app/ios/Flutter/Aqer.local.xcconfig').write_text(ios_configuration(key))
+    if profile:
+        firebase_profile.configure_ios(ROOT, env)
+        profile_capture = {'recipe': env['GITHUB_SHA'], 'software': SOFTWARE_SHA,
+                           'files': {p: sha256(ROOT/p) for p in firebase_profile.IOS_FILES}}
+        (Path(env['RUNNER_TEMP'])/'aqari-ios-firebase-metadata.json').write_text(json.dumps(profile_capture)+'\n')
     print(json.dumps({'ios_maps_client_configured': bool(key), 'bundle': IOS_BUNDLE,
                       'official_podspec_source': PODSPEC_SOURCE, 'podspec_sha256': PODSPEC_SHA,
                       'podfile_build_overlay_sha256': sha256(podfile),
                       'scheme_build_overlay_sha256': sha256(scheme),
                       'scheme_migration_source': IOS_SCHEME_MIGRATION,
                       'lldb_migration_source': IOS_LLDB_MIGRATION,
-                      'software_code_and_sdk_versions_changed': False}))
+                      'software_application_code_changed': False, 'firebase_profile_enabled': profile,
+                      'additional_firebase_pods': list(firebase_profile.IOS_PODS) if profile else []}))
 
 
 def restore_tool_metadata():
@@ -340,6 +362,8 @@ def prepare_ios():
     dummy.write_text('Non-secret archive tool preflight only.\n')
     seal_file(dummy, dummy.with_suffix('.cms'))
     print(json.dumps({'archive_encryption_preflight_passed': True, 'openssl': version}), flush=True)
+    if os.environ.get('AQARI_IOS_TARGET') == 'iphone':
+        return
     device = ios_simulator()
     if device['state'] != 'Booted':
         output(['xcrun', 'simctl', 'boot', device['udid']], timeout=90)
@@ -399,9 +423,20 @@ def seal_android(env):
     restore_tool_metadata()
     original = output(['git', 'show', 'HEAD:mobile_app/android/settings.gradle'])
     settings = ROOT / 'mobile_app/android/settings.gradle'
-    if settings.read_text().strip() != android_build_settings(original).strip():
+    expected_settings = android_build_settings(original)
+    profile = firebase_profile.enabled(env)
+    if profile:
+        expected_settings = firebase_profile.settings(expected_settings)
+    if settings.read_text().strip() != expected_settings.strip():
         raise BuildError('unexpected_android_build_overlay')
-    if output(['git', 'diff', '--name-only', 'HEAD', '--', *TREES]).splitlines() != ['mobile_app/android/settings.gradle']:
+    allowed = ['mobile_app/android/settings.gradle']
+    if profile:
+        allowed.extend(firebase_profile.ANDROID_FILES)
+        for path, transform in zip(firebase_profile.ANDROID_FILES,(firebase_profile.gradle,firebase_profile.manifest)):
+            original_file=output(['git','show','HEAD:'+path])+'\n'
+            if (ROOT/path).read_text()!=transform(original_file):
+                raise BuildError('unexpected_android_firebase_overlay')
+    if set(output(['git', 'diff', '--name-only', 'HEAD', '--', *TREES]).splitlines()) != set(allowed):
         raise BuildError('unexpected_software_change_during_android_build')
     apk = ROOT / 'mobile_app/build/app/outputs/flutter-apk/app-uat-release.apk'
     tools = Path(env['ANDROID_HOME']) / 'build-tools/36.0.0'
@@ -448,7 +483,7 @@ def seal_android(env):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['guard', 'resolve-dependencies', 'configure-android', 'prepare-ios', 'configure-ios', 'capture-ios-project', 'smoke-ios', 'seal-android', 'seal-ios'])
+    parser.add_argument('command', choices=['guard', 'resolve-dependencies', 'configure-android', 'prepare-ios', 'configure-ios', 'bundle-ios-config', 'capture-ios-project', 'smoke-ios', 'seal-android', 'seal-ios'])
     args = parser.parse_args()
     env = dict(os.environ)
     try:
@@ -462,6 +497,9 @@ def main():
             configure_android()
         elif args.command == 'configure-ios':
             configure_ios(env)
+        elif args.command == 'bundle-ios-config':
+            if firebase_profile.enabled(env):
+                print(json.dumps({'firebase_config_bundled':firebase_profile.bundle_ios_config(ROOT)}))
         elif args.command == 'resolve-dependencies':
             resolve_dependencies()
         elif args.command == 'smoke-ios':
@@ -474,14 +512,23 @@ def main():
             restore_tool_metadata()
             original_podfile = output(['git', 'show', 'HEAD:mobile_app/ios/Podfile']) + '\n'
             podfile = ROOT / 'mobile_app/ios/Podfile'
-            if podfile.read_text() != ios_podfile_overlay(original_podfile):
+            profile = firebase_profile.enabled(env)
+            if podfile.read_text() != ios_podfile_overlay(original_podfile, profile):
                 raise BuildError('unexpected_ios_podfile_overlay')
             original_scheme = output(['git', 'show', 'HEAD:' + IOS_SCHEME]) + '\n'
             scheme = ROOT / IOS_SCHEME
             if scheme.read_text() != ios_scheme_overlay(original_scheme):
                 raise BuildError('unexpected_ios_scheme_overlay')
             changed = output(['git', 'diff', '--name-only', 'HEAD', '--', *TREES]).splitlines()
-            if set(changed) != {'mobile_app/ios/Podfile', IOS_SCHEME, *IOS_GENERATED_PROJECT}:
+            allowed={'mobile_app/ios/Podfile', IOS_SCHEME, *IOS_GENERATED_PROJECT}
+            if profile:
+                allowed.update(firebase_profile.IOS_FILES)
+                capture=json.loads((Path(env['RUNNER_TEMP'])/'aqari-ios-firebase-metadata.json').read_text())
+                if (capture.get('recipe')!=env['GITHUB_SHA'] or capture.get('software')!=SOFTWARE_SHA or
+                        set(capture.get('files',{}))!=set(firebase_profile.IOS_FILES) or
+                        any(sha256(ROOT/p)!=digest for p,digest in capture['files'].items())):
+                    raise BuildError('ios_firebase_metadata_changed_after_configuration')
+            if set(changed) != allowed:
                 print(json.dumps({'unexpected_tracked_paths': changed}), flush=True)
                 raise BuildError('unexpected_software_change_during_ios_build')
             generated_project = verify_ios_project_capture(env)
@@ -502,7 +549,14 @@ def main():
                        'archives': []}
             smoke = ROOT / 'aqari-ios-simulator-smoke.json'
             receipt['simulator_smoke'] = json.loads(smoke.read_text()) if smoke.exists() else {'launched': False}
-            for filename in ('AQARI-iPhone-unsigned.zip', 'AQARI-iOS-Simulator.zip'):
+            target=env.get('AQARI_IOS_TARGET','both')
+            if target not in ('iphone','simulator','both'):
+                raise BuildError('unsupported_ios_build_target')
+            filenames=({'iphone':('AQARI-iPhone-unsigned.zip',),
+                        'simulator':('AQARI-iOS-Simulator.zip',),
+                        'both':('AQARI-iPhone-unsigned.zip','AQARI-iOS-Simulator.zip')}[target])
+            receipt['build_target']=target
+            for filename in filenames:
                 source = Path(env['RUNNER_TEMP']) / filename
                 with zipfile.ZipFile(source, 'a', zipfile.ZIP_DEFLATED) as archive:
                     archive.write(ROOT / 'mobile_app/pubspec.lock', 'EFFECTIVE_PUBSPEC.lock')
@@ -512,7 +566,7 @@ def main():
             (dist / 'BUILD_RECEIPT.json').write_text(json.dumps(receipt, indent=2) + '\n')
             print(json.dumps(receipt))
     except (BuildError, OSError, KeyError, ValueError, zipfile.BadZipFile, subprocess.SubprocessError) as error:
-        reason = str(error) if isinstance(error, BuildError) else type(error).__name__
+        reason = str(error) if isinstance(error, (BuildError, firebase_profile.ProfileError)) else type(error).__name__
         print('AQARI private build stopped safely: ' + reason)
         return 1
     return 0
