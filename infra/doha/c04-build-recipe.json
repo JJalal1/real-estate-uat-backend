@@ -81,7 +81,14 @@
     "device_installable_without_signing": false,
     "simulator_does_not_require_owner_mac": true,
     "simulator_startup_current_source": "pending",
-    "apns_real_device": "deferred_no_Apple_Developer_account"
+    "apns_real_device": "deferred_no_Apple_Developer_account",
+    "current_unsigned_iphone_build": {
+      "build": 2319,
+      "run": "https://github.com/JJalal1/real-estate-uat-backend/actions/runs/49389197419",
+      "job_result": "success",
+      "installable_on_owner_device": false,
+      "local_archive_verification": "pending_download"
+    }
   },
   "client_configuration": {
     "firebase_project": "aqer-yemen",
@@ -92,23 +99,28 @@
     "no_new_key_or_firebase_app_created": true,
     "legacy_ios_db_secret": "AQER_IOS_UAT_DB_URL",
     "legacy_ios_db_required_for_compilation": false,
-    "legacy_ios_db_fallback_prohibited": true
+    "legacy_ios_db_fallback_prohibited": true,
+    "android_oauth_client_id": "982331876719-mfdnkdemkv1fcereuobf6q74sqhrj591.apps.googleusercontent.com",
+    "ios_oauth_client_id": "982331876719-lbcpmi12okb782jdntf3t16dc43jair6.apps.googleusercontent.com"
   },
   "acceptance_dart_defines": {
     "APP_ENVIRONMENT": "uat",
     "APP_BUILD_NUMBER": "2300+workflow_run_number",
     "APP_PACKAGE_ID": "per_platform_identity",
-    "API_BASE_URL": "https://aqer-doha-preview-focs2w5m6q-ww.a.run.app/api",
-    "APP_SHARE_BASE_URL": "https://aqer-doha-preview-focs2w5m6q-ww.a.run.app",
+    "API_BASE_URL": "https://app.aqariye.com/api",
+    "APP_SHARE_BASE_URL": "https://app.aqariye.com",
     "AQER_GOOGLE_MAPS_UAT": true,
     "AQER_GOOGLE_MAPS_IOS": true,
     "AQER_RANKED_DISCOVERY": true,
     "AQER_TRACE_HTTP": false,
-    "AQER_FIREBASE_TELEMETRY": false,
-    "AQER_FIREBASE_APP_CHECK": false,
+    "AQER_FIREBASE_TELEMETRY": true,
+    "AQER_FIREBASE_APP_CHECK": true,
     "AQARI_PRIVATE_IAP": true,
-    "AQARI_PRIVATE_IAP_ORIGIN": "https://aqer-doha-preview-focs2w5m6q-ww.a.run.app",
-    "AQARI_PRIVATE_IAP_AUDIENCE": "982331876719-udsv6b7rf2d29pnbqrimmid1145jc8pu.apps.googleusercontent.com"
+    "AQARI_PRIVATE_IAP_ORIGIN": "https://app.aqariye.com",
+    "AQARI_PRIVATE_IAP_AUDIENCE": "982331876719-udsv6b7rf2d29pnbqrimmid1145jc8pu.apps.googleusercontent.com",
+    "AQARI_PRIVATE_IAP_GOOGLE": true,
+    "AQER_FIREBASE_APP_CHECK_DEBUG": true,
+    "AQER_FIREBASE_ACCEPTANCE_SMOKE": true
   },
   "preserved_features": [
     "video",
@@ -144,8 +156,6 @@
     "billing": "request_based",
     "production_min1": "future_explicit_launch_only"
   },
-  "deployment_authorized": false,
-  "sql_window_approved": false,
   "old_source_or_database_writer_changed": false,
   "guards": [
     "exact_270_base_plus_Work271_component_trees",
@@ -186,8 +196,10 @@
     "app_check_enforcement": false,
     "app_check_debug_secret_in_build": false,
     "console_report_delivery": "pending_real_synthetic_acceptance",
-    "ios_config_secret": "AQER_UAT_GOOGLE_SERVICE_INFO_PLIST_BASE64"
+    "ios_config_secret": "AQER_UAT_GOOGLE_SERVICE_INFO_PLIST_BASE64",
+    "android_reflection_keep_rules": "public entry points used by Work bridge only; R8 remains enabled"
   },
   "acceptance_origin": "https://app.aqariye.com",
-  "native_owner_access": "Work271 Google Sign-In; requires matching existing native OAuth identities and IAP allowlist"
+  "native_owner_access": "Work271 requests the existing custom Web IAP audience; native client IDs are platform bindings; runtime validation pending",
+  "execution_authorization": "external_owner_approval_and_current_window_ledger_required; not granted by this file"
 }
