@@ -1,0 +1,58 @@
+name: Aqari268 approved source reference relay
+
+on:
+  push:
+    branches: [work/aqari-268-doha-private-20261214]
+  workflow_dispatch:
+    inputs:
+      approval_reference:
+        description: Owner approval of the bounded private acceptance window
+        required: true
+        type: string
+      approved_recipe_sha:
+        description: Exact reviewed recipe commit, not a moving branch
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: aqari268-source-reference-relay
+  cancel-in-progress: false
+
+jobs:
+  source-reference:
+    # Dispatch needs this file on the default branch. The explicit owner push
+    # path permits a bounded relay without merging product code into main.
+    # WIF and the environment variables must pin this exact commit first.
+    if: github.actor == github.repository_owner && github.ref == 'refs/heads/work/aqari-268-doha-private-20261214' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[approved-source-relay]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: doha-staging
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Require the exact approved source and dispatch
+        env:
+          APPROVAL_REFERENCE: ${{ inputs.approval_reference || vars.AQARI268_SOURCE_RELAY_APPROVAL }}
+          APPROVED_RECIPE_SHA: ${{ inputs.approved_recipe_sha || vars.AQARI268_SOURCE_RELAY_SHA }}
+          AQARI_SOURCE_RELAY_MARKER: ${{ contains(github.event.head_commit.message, '[approved-source-relay]') && 'approved-source-relay' || '' }}
+        run: python3 -B scripts/aqari268_relay_source_reference.py guard
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: aqer-yemen
+          workload_identity_provider: ${{ secrets.DOHA_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.DOHA_DEPLOYER_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+      - name: Add one regional secret version, never export database data
+        env:
+          APPROVAL_REFERENCE: ${{ inputs.approval_reference || vars.AQARI268_SOURCE_RELAY_APPROVAL }}
+          APPROVED_RECIPE_SHA: ${{ inputs.approved_recipe_sha || vars.AQARI268_SOURCE_RELAY_SHA }}
+          AQARI_SOURCE_RELAY_MARKER: ${{ contains(github.event.head_commit.message, '[approved-source-relay]') && 'approved-source-relay' || '' }}
+          NEW_SUPABASE_DB_URL: ${{ secrets.NEW_SUPABASE_DB_URL }}
+          NEW_SUPABASE_SERVICE_KEY: ${{ secrets.NEW_SUPABASE_SERVICE_KEY }}
+        run: python3 -B scripts/aqari268_relay_source_reference.py relay

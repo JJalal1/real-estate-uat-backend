@@ -1,0 +1,28 @@
+{
+  "serial": "emulator-5558",
+  "avd": "AqerDohaQa",
+  "read_only_avd": true,
+  "build": 2207,
+  "package": "com.aqer.yemen.uat",
+  "apk_sha256": "7c345e9aac75f10725ad44539f2c4b89233d29ac5bfb5bd73042ff301a36ca01",
+  "installed": true,
+  "launched": true,
+  "process_alive_after_seconds": 15,
+  "runtime_page_size": 4096,
+  "emulator_profile": {
+    "memory_mb": 4096,
+    "cores": 4,
+    "display": "720x1600"
+  },
+  "synthetic_location": true,
+  "location_permission_pregranted": true,
+  "runtime_16kb_tested": false,
+  "personal_phone_untouched": true,
+  "login_or_write_tested": false,
+  "cloud_runtime_acceptance": false,
+  "real_notifications_tested": false,
+  "software_commit": "d12e38606db3b1c082e8486e16fe7edbbbc7ef72",
+  "build_recipe_commit": "2e1da775876ba6b3be501c69bbfa19201f3c2e7c",
+  "run": "https://github.com/JJalal1/real-estate-uat-backend/actions/runs/49165065968",
+  "screenshot_retained_privately": true
+}

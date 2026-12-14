@@ -1,0 +1,21 @@
+{
+  "software_commit": "d12e38606db3b1c082e8486e16fe7edbbbc7ef72",
+  "node": {
+    "passed": 117,
+    "failed": 0
+  },
+  "chrome_browser": {
+    "passed": 46,
+    "failed": 0,
+    "viewports": [
+      "phone",
+      "desktop"
+    ],
+    "external_network_blocked": true,
+    "synthetic_responses_only": true
+  },
+  "cloud_api_tested": false,
+  "safari_tested": false,
+  "provider_otp_tested": false,
+  "real_personal_accounts_used": false
+}

@@ -1,0 +1,18 @@
+{
+  "observed_utc": "2026-12-13T23:07:39Z",
+  "source_ref": "ipxsgxsqzthpgthwvdno",
+  "inspection": "read_only_catalog_queries_no_data_export",
+  "public_tables": 96,
+  "rls_tables": 96,
+  "source_applied_migrations": 76,
+  "approved_source_migration_files": 99,
+  "foreign_keys": {"public": 158},
+  "foreign_keys_to_supabase_auth_schema_observed": false,
+  "postgis": {"version": "3.3.7", "schema": "extensions"},
+  "other_required_extensions": ["pgcrypto", "uuid-ossp"],
+  "vector_installed_on_source": false,
+  "cloud_sql_vector_availability_verified": false,
+  "migration_names_must_be_compared_before_apply": true,
+  "target_database_modified": false,
+  "source_database_modified": false
+}
