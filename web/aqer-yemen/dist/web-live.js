@@ -1,7 +1,6 @@
 (() => {
   'use strict';
 
-  const endpoint = window.AqerApi.baseUrl;
   const types = [
     ['', 'كل أنواع العقارات'], ['apartment', 'شقة'], ['house', 'منزل'], ['villa', 'فيلا'],
     ['building', 'عمارة'], ['floor', 'دور'], ['land', 'أرض'], ['shop', 'محل'], ['office', 'مكتب'], ['farm', 'مزرعة'],
@@ -472,7 +471,7 @@
 
   function media(src, alt = '', lazy = true, thumbnail = '') {
     const safe = picture(src);
-    const image = `<img src="${esc(safe || placeholder)}" ${safe ? 'data-live-image' : 'data-missing-image'} alt="${esc(alt)}" width="560" height="400" ${lazy ? 'loading="lazy"' : ''} decoding="async">`;
+    const image = `<img${window.AqerApi.mediaAttributes(safe)} src="${esc(safe || placeholder)}" ${safe ? 'data-live-image' : 'data-missing-image'} alt="${esc(alt)}" width="560" height="400" ${lazy ? 'loading="lazy"' : ''} decoding="async">`;
     const small = picture(thumbnail);
     return safe && small && small !== safe
       ? `<picture><source data-live-thumbnail media="(max-width: 520px) and (max-resolution: 2dppx)" srcset="${esc(small)}">${image}</picture>`
@@ -768,6 +767,7 @@
   }
 
   function request(path) {
+    if (window.AqerApi.privateAcceptance) return fetchData(path).then(({ data }) => data);
     const saved = cache.get(path);
     if (saved && Date.now() < saved.expires) return Promise.resolve(saved.data);
     const pending = inFlight.get(path);
@@ -790,12 +790,15 @@
     signal?.addEventListener('abort', abort, { once: true });
     const timeout = setTimeout(abort, 16000);
     try {
-      const response = await fetch(endpoint + path, { signal: controller.signal, credentials: 'omit',
+      if (window.AqerApi.privateAcceptance) await window.AqerAuth?.ready?.();
+      const scope = window.AqerApi.privateAcceptance ? accountScope() : null;
+      const response = await window.AqerApi.apiFetch(path, { signal: controller.signal, credentials: 'omit',
         ...(signal ? { cache: 'no-store' } : {}), headers: { Accept: 'application/json' } });
       let data;
       try { data = await response.json(); }
       catch (error) { if (response.ok) throw error; data = {}; }
       if (!response.ok) throw window.AqerApi.failure(response, data);
+      if (scope !== null && scope !== accountScope()) throw new DOMException('Session changed', 'AbortError');
       return { data, cacheable: !/\b(private|no-store)\b/i.test(response.headers.get('Cache-Control') || '') };
     } finally {
       clearTimeout(timeout);

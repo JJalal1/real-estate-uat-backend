@@ -239,9 +239,14 @@ class AqariVideoBridge(private val activity: Activity, messenger: BinaryMessenge
     }
 }
 
-class AqariVideoViewFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+class AqariVideoViewFactory(private val messenger: BinaryMessenger) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     override fun create(context: android.content.Context, viewId: Int, args: Any?): PlatformView {
         val data = args as? Map<*, *>
+        val stream = (data?.get("privateStream") as? Number)?.toLong()
+        val size = (data?.get("streamSize") as? Number)?.toLong()
+        if (stream != null && stream > 0 && size != null && size > 0) {
+            return AqariPrivateVideoView(context, messenger, stream, size)
+        }
         val actor = (data?.get("actor") as? Number)?.toLong()?.takeIf { it > 0 }
         val localRoot = actor?.let { File(context.noBackupFilesDir, "aqari-video/$it").canonicalFile }
         val local = (data?.get("localPath") as? String)?.let { runCatching { File(it).canonicalFile }.getOrNull() }

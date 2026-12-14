@@ -1,3 +1,4 @@
+import '../../../core/widgets/acceptance_network_image.dart';
 import '../../properties/presentation/property_video_section.dart';
 import 'dart:typed_data';
 
@@ -373,7 +374,7 @@ class _SupportReportTaskScreenState
     try {
       final url = image['legacy_url']?.toString();
       final preview = url != null && Uri.tryParse(url)?.scheme == 'https'
-          ? Image.network(url)
+          ? acceptanceNetworkImage(url)
           : Image.memory(Uint8List.fromList(await _repo.reportedListingPhoto(
               widget.task.id, caseId, image['id'] as int)));
       if (!mounted || !_scope.isCurrent) return;

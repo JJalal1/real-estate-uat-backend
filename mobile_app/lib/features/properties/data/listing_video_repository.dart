@@ -111,12 +111,41 @@ class ListingVideoRepository {
     await _request('${_draft(key)}/$id', 'DELETE');
   }
 
-  Future<Map<String, dynamic>> previewGrant(String apiPath) =>
-      _request('${apiPath.substring(4)}/preview-grant', 'POST');
+  Future<Map<String, dynamic>> previewGrant(String apiPath, {CancelToken? token}) =>
+      _request('${apiPath.substring(4)}/preview-grant', 'POST', token: token);
 
-  Future<List<int>> poster(Uri uri, CancelToken cancel) async {
+  Future<Map<String, dynamic>> Function(CancelToken) acceptanceCredentials(
+      Uri uri, {required bool authenticated, required bool previewCookie}) {
+    if (!authenticated) return (_) async => const {};
+    if (!previewCookie) return (_) => headers();
+    final path = uri.path.substring(0, uri.path.lastIndexOf('/'));
+    String? cookie;
+    var expires = 0;
+    Future<Map<String, dynamic>>? inFlight;
+    return (cancel) async {
+      if (cookie == null || expires <= DateTime.now().millisecondsSinceEpoch ~/ 1000 + 12) {
+        final pending = inFlight ??= previewGrant(path, token: cancel);
+        try {
+          final grant = await pending;
+          final value = grant['cookie'], deadline = grant['expires'];
+          if (value is! String || value.length > 1024 ||
+              !RegExp(r'^[a-zA-Z0-9+/=]+$').hasMatch(value) || deadline is! int ||
+              deadline <= DateTime.now().millisecondsSinceEpoch ~/ 1000) {
+            throw const FormatException('Invalid private video grant');
+          }
+          cookie = value;
+          expires = deadline;
+        } finally {
+          if (identical(inFlight, pending)) inFlight = null;
+        }
+      }
+      return {'Cookie': 'aqari_video_preview=$cookie'};
+    };
+  }
+
+  Future<List<int>> poster(Uri uri, CancelToken cancel, {bool authenticated = true}) async {
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
-    final authorization = await _auth.requiredAuthOptions();
+    final authorization = authenticated ? await _auth.requiredAuthOptions() : Options();
     if (epoch != Stage6SecureSessionStore.instance.sessionEpoch) {
       throw StateError('ACCOUNT_CHANGED');
     }

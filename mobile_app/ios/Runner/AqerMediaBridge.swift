@@ -734,9 +734,84 @@ final class AqariVideoBridge: NSObject, PHPickerViewControllerDelegate,
 }
 
 final class AqariVideoViewFactory: NSObject, FlutterPlatformViewFactory {
+  private let messenger: FlutterBinaryMessenger
+  init(messenger: FlutterBinaryMessenger) { self.messenger = messenger; super.init() }
+
   func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol { FlutterStandardMessageCodec.sharedInstance() }
   func create(withFrame frame: CGRect, viewIdentifier viewId: Int64, arguments args: Any?) -> FlutterPlatformView {
-    AqariVideoPlatformView(frame: frame, values: args as? [String: Any] ?? [:])
+    AqariVideoPlatformView(frame: frame, values: args as? [String: Any] ?? [:], messenger: messenger)
+  }
+}
+
+// AVPlayer loads a local custom scheme through this delegate. Authorization and
+// the scoped Laravel preview cookie are applied to the HTTPS ranges in Dart.
+private final class AqariPrivateVideoLoader: NSObject, AVAssetResourceLoaderDelegate {
+  private let channel: FlutterMethodChannel
+  private let size: Int64
+  private var sequence: Int64 = 0
+  private var reads: [ObjectIdentifier: Int64] = [:]
+  private var closed = false
+
+  init(messenger: FlutterBinaryMessenger, id: Int64, size: Int64) {
+    self.size = size
+    channel = FlutterMethodChannel(name: "aqari/private-video/\(id)", binaryMessenger: messenger)
+    super.init()
+  }
+
+  func resourceLoader(_ loader: AVAssetResourceLoader,
+                      shouldWaitForLoadingOfRequestedResource request: AVAssetResourceLoadingRequest) -> Bool {
+    guard !closed else { return false }
+    if let info = request.contentInformationRequest {
+      info.contentType = UTType.mpeg4Movie.identifier
+      info.contentLength = size
+      info.isByteRangeAccessSupported = true
+    }
+    guard let data = request.dataRequest else { request.finishLoading(); return true }
+    let start = max(data.requestedOffset, data.currentOffset)
+    guard start >= 0, start <= size, data.requestedOffset >= 0,
+          data.requestedOffset <= size else { fail(request); return true }
+    let end = data.requestsAllDataToEndOfResource ? size : data.requestedOffset +
+      min(Int64(data.requestedLength), size - data.requestedOffset)
+    read(request, data: data, offset: start, end: end)
+    return true
+  }
+
+  private func read(_ request: AVAssetResourceLoadingRequest, data: AVAssetResourceLoadingDataRequest,
+                    offset: Int64, end: Int64) {
+    if closed { fail(request); return }
+    if offset >= end { request.finishLoading(); return }
+    let length = min(512 * 1024, end - offset)
+    sequence += 1
+    let id = sequence
+    let key = ObjectIdentifier(request)
+    reads[key] = id
+    channel.invokeMethod("read", arguments: ["request": id, "offset": offset, "length": length]) { [weak self] result in
+      guard let self, self.reads[key] == id, !self.closed else { return }
+      self.reads.removeValue(forKey: key)
+      guard let range = result as? FlutterStandardTypedData, range.data.count == Int(length) else {
+        self.fail(request)
+        return
+      }
+      data.respond(with: range.data)
+      self.read(request, data: data, offset: offset + length, end: end)
+    }
+  }
+
+  func resourceLoader(_ loader: AVAssetResourceLoader, didCancel request: AVAssetResourceLoadingRequest) {
+    if let id = reads.removeValue(forKey: ObjectIdentifier(request)) {
+      channel.invokeMethod("cancel", arguments: ["request": id])
+    }
+  }
+
+  private func fail(_ request: AVAssetResourceLoadingRequest) {
+    request.finishLoading(with: NSError(domain: "AqariPrivateVideo", code: 1))
+  }
+
+  func close() {
+    guard !closed else { return }
+    closed = true
+    reads.removeAll()
+    channel.invokeMethod("close", arguments: nil)
   }
 }
 
@@ -744,12 +819,21 @@ private final class AqariVideoPlatformView: NSObject, FlutterPlatformView {
   private let container: UIView
   private let playerView = AVPlayerViewController()
   private var playbackStatus: NSKeyValueObservation?
+  private var privateLoader: AqariPrivateVideoLoader?
 
-  init(frame: CGRect, values: [String: Any]) {
+  init(frame: CGRect, values: [String: Any], messenger: FlutterBinaryMessenger) {
     container = UIView(frame: frame)
     super.init()
     let item: AVPlayerItem
-    if let local = AqariVideoBridge.owned(values["localPath"] as? String, values["actor"] as? Int) {
+    if let id = (values["privateStream"] as? NSNumber)?.int64Value, id > 0,
+       let size = (values["streamSize"] as? NSNumber)?.int64Value, size > 0,
+       let url = URL(string: "aqari-video://private/clip.mp4") {
+      let loader = AqariPrivateVideoLoader(messenger: messenger, id: id, size: size)
+      privateLoader = loader
+      let asset = AVURLAsset(url: url)
+      asset.resourceLoader.setDelegate(loader, queue: .main)
+      item = AVPlayerItem(asset: asset)
+    } else if let local = AqariVideoBridge.owned(values["localPath"] as? String, values["actor"] as? Int) {
       item = AVPlayerItem(url: local)
     } else {
       guard let value = values["url"] as? String, let url = URL(string: value), url.scheme == "https",
@@ -803,6 +887,7 @@ private final class AqariVideoPlatformView: NSObject, FlutterPlatformView {
   }
 
   private func showPlaybackFailure() {
+    privateLoader?.close()
     playerView.player?.pause()
     playerView.player?.replaceCurrentItem(with: nil)
     let message = UILabel(frame: container.bounds)
@@ -818,6 +903,7 @@ private final class AqariVideoPlatformView: NSObject, FlutterPlatformView {
   func view() -> UIView { container }
 
   deinit {
+    privateLoader?.close()
     playbackStatus?.invalidate()
     playerView.player?.pause()
     playerView.player?.replaceCurrentItem(with: nil)

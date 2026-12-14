@@ -19,7 +19,8 @@
   function markup(value, label = 'صورة العقار') {
     const media = source(value), esc = window.aqUI.esc;
     if (!media) return '<span class="account-photo-empty">لا توجد صورة</span>';
-    return `<img class="account-photo" alt="${esc(label)}" ${media.path ? `data-account-photo="${esc(media.path)}"` : `src="${esc(media.url)}"`} loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
+    const transport = media.path ? '' : window.AqerApi.mediaAttributes(media.url);
+    return `<img${transport} class="account-photo" alt="${esc(label)}" ${media.path ? `data-account-photo="${esc(media.path)}"` : `src="${esc(media.url)}"`} loading="lazy" decoding="async"${transport ? '' : ' referrerpolicy="no-referrer"'}>`;
   }
   function release(node, entry) {
     if (entry.url) URL.revokeObjectURL(entry.url);

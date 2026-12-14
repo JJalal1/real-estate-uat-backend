@@ -13,6 +13,35 @@
     throw new Error('Invalid Aqer API configuration');
   }
   const baseUrl = endpoint.href.replace(/\/$/, '');
+  const acceptanceOrigin = window.AQARI_PRIVATE_IAP_ORIGIN;
+  const privateAcceptance = acceptanceOrigin !== undefined;
+  if (privateAcceptance && (endpoint.protocol !== 'https:' || acceptanceOrigin !== endpoint.origin
+      || acceptanceOrigin !== window.location.origin)) {
+    throw new Error('Invalid private acceptance origin');
+  }
+
+  function apiFetch(path, options) {
+    if (!privateAcceptance) return fetch(baseUrl + path, options);
+    const url = new URL(baseUrl + path);
+    if (url.origin !== acceptanceOrigin || !url.pathname.startsWith('/api/')
+        || url.username || url.password || url.hash || !path.startsWith('/')) {
+      throw new Error('Private acceptance requires an approved API route');
+    }
+    // Both HttpOnly cookies remain managed by the browser. A gateway login
+    // redirect is surfaced as a request failure instead of being followed.
+    return fetch(url.href, { ...options, credentials: 'same-origin', redirect: 'error',
+      cache: 'no-store', referrerPolicy: 'same-origin' }).then(response => {
+      if (response.headers.get('X-Goog-IAP-Generated-Response')?.toLowerCase() === 'true') {
+        throw Object.assign(new Error('Private acceptance sign-in is required'), {code: 'IAP_ACCESS_REQUIRED'});
+      }
+      return response;
+    });
+  }
+
+  function mediaAttributes(url) {
+    return privateAcceptance && url.startsWith(acceptanceOrigin + '/')
+      ? ' crossorigin="anonymous" referrerpolicy="same-origin"' : '';
+  }
   const legacyMediaOrigins = new Set((Array.isArray(window.AQER_LEGACY_MEDIA_ORIGINS) ? window.AQER_LEGACY_MEDIA_ORIGINS : [])
     .filter(value => typeof value === 'string' && /^https:\/\/[a-zA-Z0-9.-]+(?::[0-9]+)?$/.test(value))
     .flatMap(value => {
@@ -148,6 +177,6 @@
     return videoModule;
   }
 
-  window.AqerApi = Object.freeze({ baseUrl, webSession, publicPolicyUrl, loadListingVideo, mediaUrl, failure, validationText, retryMessage, restrictionMessage,
+  window.AqerApi = Object.freeze({ baseUrl, webSession, privateAcceptance, apiFetch, publicPolicyUrl, loadListingVideo, mediaUrl, mediaAttributes, failure, validationText, retryMessage, restrictionMessage,
     moderationMessage, maskedNotice, restrictionScopeLabel });
 })();

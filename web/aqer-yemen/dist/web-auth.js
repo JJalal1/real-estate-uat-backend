@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const {baseUrl:api,webSession:cookieEnabled} = window.AqerApi;
+  const {webSession:cookieEnabled} = window.AqerApi;
   const views = { login: 'تسجيل الدخول', register: 'إنشاء حساب', 'recover-account': 'استعادة الحساب' };
   const channels = {
     whatsapp: { label: 'واتساب', field: 'phone', start: '/whatsapp/start', verify: '/whatsapp/verify' },
@@ -312,7 +312,7 @@
         if (attestation && !controller.signal.aborted) headers['X-Firebase-AppCheck'] = attestation;
       }
       const started = window.AqerWebPush && scoped ? performance.now() : null;
-      const response = await fetch(api + path, {
+      const response = await window.AqerApi.apiFetch(path, {
         ...options, method, headers, cache: 'no-store', redirect: 'error',
         body: multipart ? body : body ? JSON.stringify(body) : undefined, signal: controller.signal,
       });
@@ -398,7 +398,7 @@
     try {
       const options = accessOptions(sessionAccess(snapshot,'GET'));
       const {body,mime} = await withAccountScope(snapshot,captured,async ()=>{
-        const response = await fetch(api + path, {
+        const response = await window.AqerApi.apiFetch(path, {
           ...options, headers:{...options.headers,Accept:types.join(',')},
           cache:'no-store', redirect:'error', signal:controller.signal,
         });
