@@ -449,6 +449,7 @@ def seal_android(env):
         raise BuildError('apk_signer_mismatch')
     output([tools / 'zipalign', '-c', '-P', '16', '4', apk])
     native_count = 0
+    firebase_classes = []
     with zipfile.ZipFile(apk) as archive:
         if archive.testzip() is not None:
             raise BuildError('apk_crc_failure')
@@ -459,6 +460,14 @@ def seal_android(env):
             if name.startswith(('lib/arm64-v8a/', 'lib/x86_64/')) and name.endswith('.so'):
                 elf16k(archive.read(name))
                 native_count += 1
+        if profile:
+            dex=b''.join(archive.read(n) for n in archive.namelist() if re.fullmatch(r'classes[0-9]*\.dex',n))
+            firebase_classes=['com/google/firebase/analytics/FirebaseAnalytics',
+                              'com/google/firebase/crashlytics/FirebaseCrashlytics',
+                              'com/google/firebase/perf/FirebasePerformance',
+                              'com/google/firebase/appcheck/FirebaseAppCheck']
+            if any(('L'+name+';').encode() not in dex for name in firebase_classes):
+                raise BuildError('required_firebase_sdk_missing_from_APK')
     if native_count < 4:
         raise BuildError('missing_64bit_libraries')
     dist = ROOT / 'aqari-private-android-artifact'
@@ -471,6 +480,7 @@ def seal_android(env):
                'build_overlay': {'kotlin': '2.2.20', 'gradle': '8.11.1', 'agp': '8.10.1',
                                  'settings_sha256': sha256(settings), 'software_code_unchanged': True},
                'native_16kb_verified': native_count,
+               'firebase_sdk_classes_verified':firebase_classes,
                'installer': seal_file(apk, dist / 'AQARI-PRIVATE.apk.cms')}
     (dist / 'BUILD_RECEIPT.json').write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + '\n')
     # Dependency metadata is encrypted together with the installer, never raw account files.
