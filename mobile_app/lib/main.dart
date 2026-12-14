@@ -9,16 +9,29 @@ import 'core/release/release_gate.dart';
 import 'core/push/push_launch_coordinator.dart';
 import 'core/firebase/firebase_signals.dart';
 import 'core/widgets/content_moderation_notice.dart';
+import 'core/network/private_acceptance.dart';
+import 'core/network/private_acceptance_gate.dart';
 import 'router/app_router.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   final startup = Stopwatch()..start();
   FirebaseSignals.installErrorHandlers();
-  runApp(const ProviderScope(child: RealEstateApp()));
+  runApp(const ProviderScope(child: _AppEntry()));
   WidgetsBinding.instance.addPostFrameCallback((_) {
     FirebaseSignals.elapsed(FirebaseSignal.startup,startup.elapsedMilliseconds);
   });
+}
+
+class _AppEntry extends ConsumerWidget {
+  const _AppEntry();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    const app = RealEstateApp();
+    final acceptance = ref.watch(privateAcceptanceProvider);
+    return acceptance == null ? app : PrivateAcceptanceGate(transport: acceptance, child: app);
+  }
 }
 
 class RealEstateApp extends ConsumerWidget {

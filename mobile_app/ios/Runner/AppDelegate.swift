@@ -22,11 +22,12 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let messenger = engineBridge.applicationRegistrar.messenger()
     engineBridge.pluginRegistry.registrar(forPlugin: "AqariListingVideo")?
-      .register(AqariVideoViewFactory(), withId: "aqer/listing-video")
+      .register(AqariVideoViewFactory(messenger: messenger), withId: "aqer/listing-video")
     let channel = FlutterMethodChannel(
       name: "real_estate/maps",
-      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+      binaryMessenger: messenger
     )
     channel.setMethodCallHandler { [weak self] call, result in
       if call.method == "isGoogleMapsConfigured" {

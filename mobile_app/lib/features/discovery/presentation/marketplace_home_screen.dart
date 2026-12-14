@@ -1,3 +1,4 @@
+import '../../../core/widgets/acceptance_network_image.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -433,7 +434,7 @@ class _HomeBrokerCard extends StatelessWidget {
                     if (photoUrl == null || photoUrl.isEmpty) fallback
                     else ViewportMedia(
                       placeholder: fallback,
-                      builder: (_) => Image.network(photoUrl, fit: BoxFit.cover,
+                      builder: (_) => acceptanceNetworkImage(photoUrl, fit: BoxFit.cover,
                         cacheWidth: 640, excludeFromSemantics: true,
                         errorBuilder: (_, __, ___) => fallback),
                     ),

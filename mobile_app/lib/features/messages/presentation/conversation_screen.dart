@@ -1,3 +1,4 @@
+import '../../../core/widgets/acceptance_network_image.dart';
 import 'dart:async';
 import 'package:dio/dio.dart';
 import '../../../core/offline/offline_connection.dart';
@@ -634,7 +635,7 @@ class _ConversationListingPreview extends StatelessWidget {
         child: Padding(padding: const EdgeInsets.all(7), child: Row(mainAxisSize: MainAxisSize.min,
           children: [
             ClipRRect(borderRadius: BorderRadius.circular(5), child: SizedBox.square(dimension: 54,
-              child: image == null ? placeholder : Image.network(image, fit: BoxFit.cover,
+              child: image == null ? placeholder : acceptanceNetworkImage(image, fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => placeholder))),
             const SizedBox(width: 8),
             Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -1,3 +1,4 @@
+import '../../../core/widgets/acceptance_network_image.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -347,7 +348,7 @@ class BrokerDashboardScreen extends ConsumerWidget {
                         ClipOval(
                           child: photoUrl == null
                               ? const EbrokerImage('defaultProfileIcon', size: 44)
-                              : Image.network(
+                              : acceptanceNetworkImage(
                                   photoUrl, width: 44, height: 44, fit: BoxFit.cover, cacheWidth: 160,
                                   errorBuilder: (_, __, ___) => const EbrokerImage('defaultProfileIcon', size: 44),
                                 ),

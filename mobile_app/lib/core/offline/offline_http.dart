@@ -4,6 +4,7 @@ import '../local/stage6_secure_session_store.dart';
 import '../platform/uat_network_trace.dart';
 import 'offline_connection.dart';
 import 'offline_store.dart';
+import '../network/private_acceptance.dart';
 
 String offlineRequestIdentity(RequestOptions r) {
   final query = Map<String, dynamic>.from(r.queryParameters);
@@ -25,7 +26,7 @@ class OfflineHttpInterceptor extends Interceptor {
   final OfflineStore store;
   final OfflineConnectionController connection;
   bool eligible(RequestOptions r) {
-    if (r.method != 'GET' ||
+    if (r.extra[PrivateAcceptanceTransport.noSnapshot] == true || r.method != 'GET' ||
         r.responseType == ResponseType.bytes ||
         r.uri.origin != Uri.parse(r.baseUrl).origin) {
       return false;

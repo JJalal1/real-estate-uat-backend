@@ -5,6 +5,7 @@ import 'public_photo_disk_cache.dart';
 import '../../../core/platform/uat_network_trace.dart';
 import '../../../core/offline/offline_connection.dart';
 import '../../../core/network/adaptive_image_policy.dart';
+import '../../../core/network/private_acceptance.dart';
 
 class PublicPhotoTransfer {
   const PublicPhotoTransfer(this.bytes, {this.downloadedBytes = 0, this.notModified = false});
@@ -14,15 +15,23 @@ class PublicPhotoTransfer {
 }
 
 class PublicPhotoLoader {
-  const PublicPhotoLoader(this.dio, this.disk, {this.connection});
+  const PublicPhotoLoader(this.dio, this.disk, {this.connection, this.acceptance});
   final Dio dio;
   final PublicPhotoDiskCache disk;
   final OfflineConnectionController? connection;
+  final PrivateAcceptanceTransport? acceptance;
 
   Future<PublicPhotoTransfer> load(String url, {required CancelToken cancelToken,
     int? backgroundByteLimit, bool Function()? foregroundAttached,
     void Function(int)? onReceivedBytes, bool requirePublicResponse = false,
       bool revalidate = false}) async {
+    final transport = acceptance;
+    final uri = Uri.tryParse(url);
+    if (transport != null && uri != null && transport.allows(uri)) {
+      final bytes = await transport.image(dio, uri, cancelToken);
+      onReceivedBytes?.call(bytes.length);
+      return PublicPhotoTransfer(bytes, downloadedBytes: bytes.length);
+    }
     final epoch = disk.epoch;
     final offline = connection?.current == OfflineConnection.offline;
     final small = const ['thumb', 'card', 'preview']

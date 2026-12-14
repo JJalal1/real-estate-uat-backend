@@ -387,7 +387,7 @@ class _DirectoryCard extends StatelessWidget {
                   ? fallback
                   : ViewportMedia(
                       placeholder: fallback,
-                      builder: (_) => Image.network(
+                      builder: (_) => acceptanceNetworkImage(
                         photo,
                         fit: BoxFit.cover,
                         cacheWidth: 180,

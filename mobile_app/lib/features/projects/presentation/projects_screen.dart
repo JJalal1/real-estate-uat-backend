@@ -1,3 +1,4 @@
+import '../../../core/widgets/acceptance_network_image.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/ebroker_design.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
@@ -258,7 +259,7 @@ class _ProjectCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.network(
+                  acceptanceNetworkImage(
                     project.image,
                     fit: BoxFit.cover,
                     errorBuilder: (_, __, ___) => const _ProjectImageFallback(),

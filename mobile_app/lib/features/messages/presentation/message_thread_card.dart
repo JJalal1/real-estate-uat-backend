@@ -1,3 +1,4 @@
+import '../../../core/widgets/acceptance_network_image.dart';
 import 'package:flutter/material.dart';
 
 class MessageThreadCard extends StatelessWidget {
@@ -234,7 +235,7 @@ class MessageParticipantAvatar extends StatelessWidget {
             child: SizedBox.square(
                 dimension: radius * 2,
                 child: hasPhoto
-                    ? Image.network(uri.toString(),
+                    ? acceptanceNetworkImage(uri.toString(),
                         fit: BoxFit.cover,
                         frameBuilder: (_, child, frame, synchronous) =>
                             synchronous || frame != null ? child : fallback,

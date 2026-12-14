@@ -27,9 +27,11 @@
     if (!root || !poster || !streams.length) return;
     const cookie = credentials && window.AqerAuth.cookieSession?.();
     const fileFallback = credentials && !cookie;
+    const privateAcceptance = window.AqerApi.privateAcceptance;
     const image = node('img'); image.alt = 'معاينة فيديو العقار'; image.loading = 'lazy';
     image.style.maxWidth = '100%'; image.style.maxHeight = '220px';
-    if (cookie) image.crossOrigin = 'use-credentials';
+    if (privateAcceptance) image.crossOrigin = 'anonymous';
+    else if (cookie) image.crossOrigin = 'use-credentials';
     if (!fileFallback) image.src = poster;
     const stage = node('div'), controls = node('div'), status = node('p');
     controls.className = 'web-actions'; status.setAttribute('role','status');
@@ -65,7 +67,8 @@
         image.remove(); media = node('video'); status.textContent = '';
         media.controls = true; media.playsInline = true; media.preload = 'none';
         media.style.width = '100%'; media.style.maxHeight = '70vh';
-        if (cookie) media.crossOrigin = 'use-credentials';
+        if (privateAcceptance) media.crossOrigin = 'anonymous';
+        else if (cookie) media.crossOrigin = 'use-credentials';
         media.addEventListener('error', () => {
           if (generation === current) status.textContent = 'توقف الفيديو. تحقق من الاتصال وأعد التشغيل.';
         });

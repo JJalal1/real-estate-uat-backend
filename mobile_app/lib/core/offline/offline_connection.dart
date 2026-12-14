@@ -2,12 +2,19 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../network/private_acceptance.dart';
 
 enum OfflineConnection { unknown, online, offline, unavailable }
 
 final offlineConnectionProvider =
     StateNotifierProvider<OfflineConnectionController, OfflineConnection>(
-        (ref) => OfflineConnectionController());
+        (ref) {
+  final acceptance = ref.watch(privateAcceptanceProvider);
+  if (acceptance == null) return OfflineConnectionController();
+  final probe = Dio();
+  acceptance.install(probe);
+  return OfflineConnectionController(probe: probe);
+});
 final offlineResumeRevisionProvider = StateProvider<int>((ref) => 0);
 
 class OfflineConnectionController extends StateNotifier<OfflineConnection> {

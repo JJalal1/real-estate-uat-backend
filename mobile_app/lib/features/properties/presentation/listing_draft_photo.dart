@@ -6,6 +6,7 @@ import '../data/public_photo_disk_cache.dart';
 import '../data/public_photo_loader.dart';
 import '../data/property_repository.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/private_acceptance.dart';
 import '../../account/data/auth_controller.dart';
 import 'dart:async';
 import 'package:dio/dio.dart';
@@ -18,6 +19,9 @@ import '../../../core/offline/offline_connection.dart';
 final listingPhotoCacheProvider = Provider<ListingPhotoCache>((ref) {
   ref.watch(authControllerProvider.select((s) => (s.asData?.value?.id, s.asData?.value?.isActive, s.asData?.value?.permissions.toString())));
   final cache = ListingPhotoCache();
+  final acceptance = ref.watch(privateAcceptanceProvider);
+  acceptance?.addListener(cache.clear);
+  if (acceptance != null) ref.onDispose(() => acceptance.removeListener(cache.clear));
   ref.listen(propertyDataRevisionProvider, (_, __) => cache.clear());
   ref.onDispose(cache.clear);
   return cache;
@@ -183,7 +187,7 @@ class _ListingDraftPhotoSlotState extends ConsumerState<ListingDraftPhoto> {
   int _generation = 0;
   String? _failedNetwork;
 
-  bool get _enabled => ref.read(conditionalPrefetchEnabledProvider) &&
+  bool get _enabled => ref.read(privateAcceptanceProvider) == null && ref.read(conditionalPrefetchEnabledProvider) &&
     widget.allowPrefetch && !widget.authenticated && widget.network != null &&
     ConditionalImagePrefetch.eligibleUrl(widget.url, Uri.parse(ref.read(dioProvider).options.baseUrl));
 
@@ -326,7 +330,8 @@ class _ListingDraftPhotoState extends ConsumerState<_VisibleListingDraftPhoto> {
     } else {
     statistics.networkRequests++;
     try {
-      final result = await PublicPhotoLoader(ref.read(dioProvider), ref.read(publicPhotoDiskCacheProvider), connection: ref.read(offlineConnectionProvider.notifier))
+      final result = await PublicPhotoLoader(ref.read(dioProvider), ref.read(publicPhotoDiskCacheProvider), connection: ref.read(offlineConnectionProvider.notifier),
+        acceptance: ref.read(privateAcceptanceProvider))
         .load(widget.url, cancelToken: cancel);
       bytes = result.bytes;
       transferredBytes = result.downloadedBytes;

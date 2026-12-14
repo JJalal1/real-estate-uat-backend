@@ -1,3 +1,4 @@
+import 'acceptance_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -774,7 +775,7 @@ class AppPropertyMedia extends ConsumerWidget {
           else if (AdaptiveImagePolicy.supportsVariants(url, apiBase: apiBase))
             AdaptivePropertyPhoto(url: url, authenticated: authenticated)
           else
-            ViewportMedia(builder: (_) => Image.network(
+            ViewportMedia(builder: (_) => acceptanceNetworkImage(
               url,
               cacheWidth: cacheWidth,
               fit: BoxFit.cover,

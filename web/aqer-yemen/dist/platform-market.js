@@ -144,7 +144,7 @@
           if (index === -1) return surface('بلاغ عن صورة',web.notice('الصورة لم تعد متاحة في هذا الإعلان.'));
           photo = '<p>' + esc(text(listing.title)) + ' · ' + esc('الصورة ' + (index + 1)) + '</p>';
           const preview = window.AqerApi.mediaUrl(images[index].variants?.thumb ?? images[index].url);
-          if (preview) photo += '<img width="160" src="' + esc(preview) + '" alt="الصورة المشار إليها في البلاغ">';
+          if (preview) photo += '<img' + window.AqerApi.mediaAttributes(preview) + ' width="160" src="' + esc(preview) + '" alt="الصورة المشار إليها في البلاغ">';
         }
         if (target === 'listing_video') {
           const separator = ctx.id.indexOf('-');

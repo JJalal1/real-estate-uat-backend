@@ -61,7 +61,7 @@ class MainActivity : FlutterActivity() {
         aqariVideo = AqariVideoBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         aqariRestore?.dispose()
         aqariRestore = AqariRestoreCredentials(this, flutterEngine.dartExecutor.binaryMessenger)
-        flutterEngine.platformViewsController.registry.registerViewFactory("aqer/listing-video", AqariVideoViewFactory())
+        flutterEngine.platformViewsController.registry.registerViewFactory("aqer/listing-video", AqariVideoViewFactory(flutterEngine.dartExecutor.binaryMessenger))
         ContactActions(this, flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "real_estate/maps")

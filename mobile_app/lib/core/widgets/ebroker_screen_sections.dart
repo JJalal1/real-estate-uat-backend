@@ -1,3 +1,4 @@
+import 'acceptance_network_image.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -130,7 +131,7 @@ class EbrokerAdvertiserCard extends StatelessWidget {
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           ClipRRect(borderRadius: BorderRadius.circular(12), child: photoUrl == null
             ? EbrokerImage('defaultProfileIcon', size: 50, color: primary)
-            : SizedBox.square(dimension: 50, child: ViewportMedia(builder: (_) => Image.network(photoUrl!, width: 50, height: 50, fit: BoxFit.cover, errorBuilder: (_, __, ___) => EbrokerImage('defaultProfileIcon', size: 50, color: primary))))),
+            : SizedBox.square(dimension: 50, child: ViewportMedia(builder: (_) => acceptanceNetworkImage(photoUrl!, width: 50, height: 50, fit: BoxFit.cover, errorBuilder: (_, __, ___) => EbrokerImage('defaultProfileIcon', size: 50, color: primary))))),
           const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [Text(name, style: Theme.of(context).textTheme.titleMedium),
               if (verified) Icon(Icons.verified, color: primary, size: 18)]),
@@ -172,7 +173,7 @@ class EbrokerAdvertiserCard extends StatelessWidget {
               Positioned(top: 0, left: 0, right: 0, height: 152.rh(context),
                 child: ClipRRect(borderRadius: BorderRadius.circular(12.rw(context)),
                   child: photo == null ? fallbackCover : ViewportMedia(
-                    builder: (_) => Image.network(photo, fit: BoxFit.cover,
+                    builder: (_) => acceptanceNetworkImage(photo, fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => fallbackCover)))),
               if (identityRow != null)
                 Positioned(right: 4.rw(context), top: 162.rh(context),
@@ -192,7 +193,7 @@ class EbrokerAdvertiserCard extends StatelessWidget {
                       border: Border.all(color: Theme.of(context).colorScheme.surface, width: 3.rw(context))),
                     child: ClipRRect(borderRadius: BorderRadius.circular(11.rw(context)),
                       child: photoUrl == null ? Center(child: EbrokerImage('defaultProfileIcon', size: 28.rw(context), color: primary))
-                        : ViewportMedia(builder: (_) => Image.network(photoUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => EbrokerImage('defaultProfileIcon', size: 28.rw(context), color: primary))))),
+                        : ViewportMedia(builder: (_) => acceptanceNetworkImage(photoUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => EbrokerImage('defaultProfileIcon', size: 28.rw(context), color: primary))))),
                   if (verified) Positioned(bottom: -5.rh(context),
                     child: Container(width: 22.rw(context), height: 22.rh(context), alignment: Alignment.center,
                       decoration: const BoxDecoration(color: Colors.blue, shape: BoxShape.circle),

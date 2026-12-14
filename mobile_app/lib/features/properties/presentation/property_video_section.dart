@@ -5,8 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/network/private_acceptance.dart';
+import '../../../core/local/stage6_secure_session_store.dart';
 import '../../account/data/auth_controller.dart';
 import '../data/listing_video_repository.dart';
+import '../data/private_acceptance_video.dart';
 
 /// Native video is mounted only on play, then disposed with the route,
 /// credentials or lifecycle. The poster is an ordinary bounded network image.
@@ -36,6 +39,9 @@ class _PropertyVideoSectionState extends ConsumerState<PropertyVideoSection>
   int _generation = 0;
   Future<List<int>>? _poster;
   CancelToken? _posterRequest;
+  PrivateAcceptanceVideo? _privateVideo;
+
+  bool get _networkPoster => widget.authenticated || ref.read(privateAcceptanceProvider) != null;
 
   @override
   void initState() {
@@ -45,7 +51,7 @@ class _PropertyVideoSectionState extends ConsumerState<PropertyVideoSection>
     ref.listenManual(
       authControllerProvider.select((state) => state.asData?.value?.id),
       (before, after) {
-        if ((widget.authenticated || widget.localPath != null) && before != after) {
+        if ((_networkPoster || widget.localPath != null) && before != after) {
           setState(() {
             _release();
             _posterRequest?.cancel();
@@ -60,9 +66,9 @@ class _PropertyVideoSectionState extends ConsumerState<PropertyVideoSection>
     _posterRequest?.cancel();
     _poster = null;
     final uri = _approved(widget.video['poster_url']?.toString());
-    if (widget.authenticated && uri != null) {
+    if (_networkPoster && uri != null) {
       final cancel = _posterRequest = CancelToken();
-      _poster = ref.read(listingVideoRepositoryProvider).poster(uri, cancel);
+      _poster = ref.read(listingVideoRepositoryProvider).poster(uri, cancel, authenticated: widget.authenticated);
     }
   }
 
@@ -92,6 +98,8 @@ class _PropertyVideoSectionState extends ConsumerState<PropertyVideoSection>
 
   void _release() {
     _generation++;
+    _privateVideo?.close();
+    _privateVideo = null;
     _playing = null;
     _waiting = false;
   }
@@ -123,7 +131,8 @@ class _PropertyVideoSectionState extends ConsumerState<PropertyVideoSection>
   }
 
   Future<void> _play(Uri? stream) async {
-    final generation = ++_generation;
+    _release();
+    final generation = _generation;
     setState(() {
       _waiting = true;
       _failed = false;
@@ -132,11 +141,21 @@ class _PropertyVideoSectionState extends ConsumerState<PropertyVideoSection>
     try {
       final app = ref.read(listingVideoRepositoryProvider);
       final args = <String, Object>{};
+      final transport = ref.read(privateAcceptanceProvider);
       if (widget.localPath case final path?) {
         final actor = ref.read(authControllerProvider).asData?.value?.id;
         if (actor == null) throw StateError('Video draft requires an account.');
         args['localPath'] = path;
         args['actor'] = actor;
+      } else if (stream != null && transport != null) {
+        final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+        final playback = _privateVideo = PrivateAcceptanceVideo(dio: ref.read(dioProvider),
+          transport: transport, uri: stream,
+          credentials: app.acceptanceCredentials(stream, authenticated: widget.authenticated,
+            previewCookie: defaultTargetPlatform == TargetPlatform.iOS),
+          isCurrent: () => mounted && _generation == generation &&
+              Stage6SecureSessionStore.instance.sessionEpoch == epoch);
+        args.addAll(await playback.open());
       } else if (stream != null) {
         args['url'] = stream.toString();
         args['apiOrigin'] = Uri.parse(
@@ -162,7 +181,7 @@ class _PropertyVideoSectionState extends ConsumerState<PropertyVideoSection>
     } catch (_) {
       if (mounted && _generation == generation) {
         setState(() {
-          _waiting = false;
+          _release();
           _failed = true;
         });
       }
@@ -218,7 +237,7 @@ class _PropertyVideoSectionState extends ConsumerState<PropertyVideoSection>
                             creationParams: args,
                             creationParamsCodec: const StandardMessageCodec(),
                           )
-                  : widget.authenticated
+                  : _networkPoster
                   ? FutureBuilder<List<int>>(
                       future: _poster,
                       builder: (_, snapshot) {
