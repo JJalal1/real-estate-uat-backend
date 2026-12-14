@@ -1,6 +1,8 @@
 """Boundaries for a real snapshot tool; no source credentials or network."""
 from datetime import datetime, timedelta, timezone
+import hashlib
 from pathlib import Path
+import ssl
 import sys
 import unittest
 from unittest import mock
@@ -10,6 +12,15 @@ import aqari268_source_snapshot as tool
 
 
 class SnapshotBoundaryTests(unittest.TestCase):
+    def test_supabase_public_ca_is_pinned_and_hostname_verification_remains_required(self):
+        root = Path(__file__).resolve().parents[2]
+        cert = root / 'infra/doha/certs/supabase-root-2021.crt'
+        fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
+        self.assertEqual(fingerprint, '807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa')
+        params = tool.source_parameters('postgresql://postgres.' + tool.SOURCE + ':synthetic@aws-0-eu-central-1.pooler.supabase.com:5432/postgres')
+        self.assertEqual(params['sslmode'], 'verify-full')
+        self.assertEqual(params['sslrootcert'], '/opt/supabase-root-2021.crt')
+
     def env(self):
         return {'CLOUD_RUN_JOB': 'aqer-handset-fixture-loader',
                 'AQARI268_APPROVED_SOFTWARE': tool.SOFTWARE,

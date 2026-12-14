@@ -15,7 +15,7 @@ BASES = {
 }
 OVERLAYS = ('infra/doha/Dockerfile.acceptance-site', 'infra/doha/web-acceptance-runtime.js',
             'infra/doha/acceptance-site.conf', 'infra/doha/Dockerfile.source-snapshot',
-            'scripts/aqari268_source_snapshot.py')
+            'scripts/aqari268_source_snapshot.py', 'infra/doha/certs/supabase-root-2021.crt')
 BUILDER = 'projects/aqer-yemen/serviceAccounts/aqer-doha-builder@aqer-yemen.iam.gserviceaccount.com'
 
 

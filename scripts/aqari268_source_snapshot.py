@@ -50,7 +50,7 @@ def source_parameters(raw):
     # Do not pass URI query options through, including any sslmode downgrade.
     return {'host': host, 'port': 5432, 'user': user, 'password': unquote(uri.password),
             'dbname': 'postgres', 'sslmode': 'verify-full',
-            'sslrootcert': '/etc/ssl/certs/ca-certificates.crt', 'connect_timeout': 15,
+            'sslrootcert': '/opt/supabase-root-2021.crt', 'connect_timeout': 15,
             'options': '-c default_transaction_read_only=on -c statement_timeout=60000 -c lock_timeout=10000',
             'application_name': 'aqari268-read-only-snapshot'}
 
