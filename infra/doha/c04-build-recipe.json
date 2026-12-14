@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "recipe": "C04-270-private",
-  "prepared_date": "2026-12-14",
+  "prepared_date": "2026-12-15",
   "supersedes_old_recipe_source": "d12e38606db3b1c082e8486e16fe7edbbbc7ef72",
   "approved_pr": "https://github.com/JJalal1/real-estate-uat-backend/pull/270",
   "software_commit": "e3a3f174aa39cad5df7e745a0071b27f95feefd7",
@@ -72,7 +72,13 @@
     "runtime_16kb_test": "pending_16kb_device",
     "historical_268_apk_build": 2207,
     "historical_268_build_run": "https://github.com/JJalal1/real-estate-uat-backend/actions/runs/49165065968",
-    "current_source_installer": "pending_exact_source_build_and_delivery_verification"
+    "current_source_installer": {
+      "build": 2321,
+      "run": "https://github.com/JJalal1/real-estate-uat-backend/actions/runs/49399058954",
+      "sha256": "df0b5cbb2dce61ee87587c71b8133033e7ce8cf6c69e684212a514b6d05a64c7",
+      "local_signature_api_sdk_and_16kb_verified": true,
+      "analytics_permanently_deactivated": true
+    }
   },
   "ios": {
     "acceptance_bundle_id": "com.aqer.yemen.ios.uat",
@@ -80,7 +86,13 @@
     "device_archive_unsigned": true,
     "device_installable_without_signing": false,
     "simulator_does_not_require_owner_mac": true,
-    "simulator_startup_current_source": "pending",
+    "simulator_startup_current_source": {
+      "build": 2319,
+      "run": "https://github.com/JJalal1/real-estate-uat-backend/actions/runs/49389197419",
+      "simulator_job": 152028698150,
+      "result": "success",
+      "private_api_runtime_acceptance": false
+    },
     "apns_real_device": "deferred_no_Apple_Developer_account",
     "current_unsigned_iphone_build": {
       "build": 2319,
@@ -88,7 +100,8 @@
       "job_result": "success",
       "installable_on_owner_device": false,
       "local_archive_verification": "pending_download"
-    }
+    },
+    "owner_profile_refresh": "rebuild same software with Analytics permanently deactivated; no Apple signing account"
   },
   "client_configuration": {
     "firebase_project": "aqer-yemen",
@@ -170,10 +183,11 @@
   ],
   "firebase_readiness": {
     "fcm_native_sdk_present": true,
-    "four_additional_sdk_profiles": "prepared_and_guarded; native compilation and console proof pending",
+    "four_additional_sdk_profiles": "compiled; Android DEX and iPhone defined ObjC classes locally verified; console delivery still pending",
     "monitor_only_no_enforcement": true,
     "real_delivery_requires_separate_approval": true,
-    "missing_sdk_is_not_success": true
+    "missing_sdk_is_not_success": true,
+    "analytics_acceptance": "deferred_by_owner"
   },
   "approved_base_commit": "b40abcc1af2b291a2e0c3a8c7688fe8647ca8c74",
   "reviewed_followup_pr": "https://github.com/JJalal1/real-estate-uat-backend/pull/271",
@@ -197,9 +211,10 @@
     "app_check_debug_secret_in_build": false,
     "console_report_delivery": "pending_real_synthetic_acceptance",
     "ios_config_secret": "AQER_UAT_GOOGLE_SERVICE_INFO_PLIST_BASE64",
-    "android_reflection_keep_rules": "public entry points used by Work bridge only; R8 remains enabled"
+    "android_reflection_keep_rules": "public entry points used by Work bridge only; R8 remains enabled",
+    "analytics": "deferred_by_owner; collection permanently deactivated in refreshed native metadata"
   },
   "acceptance_origin": "https://app.aqariye.com",
-  "native_owner_access": "Work271 requests the existing custom Web IAP audience; native client IDs are platform bindings; runtime validation pending",
+  "native_owner_access": "Android Google account flow entered the app on retry; actual IAP API acceptance remains required. Same custom Web IAP audience; no Organization purchased.",
   "execution_authorization": "external_owner_approval_and_current_window_ledger_required; not granted by this file"
 }
