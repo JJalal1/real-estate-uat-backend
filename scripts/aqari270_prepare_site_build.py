@@ -18,7 +18,7 @@ BASE_API_IMAGE = ('me-central1-docker.pkg.dev/aqer-yemen/aqer-containers/'
 BASE_API_TREE = '741f6c1caa2ebfd81d508f24a052a0ab411d1155'
 BUILDER = 'projects/aqer-yemen/serviceAccounts/aqer-doha-builder@aqer-yemen.iam.gserviceaccount.com'
 OVERLAYS = ('infra/doha/Dockerfile.acceptance-site','infra/doha/web-acceptance-runtime.js',
-            'infra/doha/acceptance-site.conf')
+            'infra/doha/acceptance-site.conf','infra/doha/cache-bust-acceptance-site.php')
 
 
 def git(*args):

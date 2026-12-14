@@ -4,5 +4,8 @@ FROM ${AQARI_API_RUNTIME_IMAGE}
 COPY web/aqer-yemen/dist/ /var/www/html/public/
 COPY infra/doha/web-acceptance-runtime.js /var/www/html/public/aqari-acceptance-runtime.js
 COPY infra/doha/acceptance-site.conf /etc/apache2/conf-available/zz-aqari-acceptance-site.conf
+COPY infra/doha/cache-bust-acceptance-site.php /tmp/aqari-cache-bust.php
 RUN php -r '$p="/var/www/html/public/index.html"; $s=file_get_contents($p); if(substr_count($s,"<head>")!==1)exit(1); file_put_contents($p,str_replace("<head>","<head><script src=\"/aqari-acceptance-runtime.js\"></script>",$s));' \
+    && php /tmp/aqari-cache-bust.php /var/www/html/public/index.html 5faf7f9e20b3087e0884016708dccf8c5ce481ad \
+    && rm /tmp/aqari-cache-bust.php \
     && a2enconf zz-aqari-acceptance-site
