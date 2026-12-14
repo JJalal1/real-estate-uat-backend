@@ -54,6 +54,7 @@ class FirebaseProfileTests(unittest.TestCase):
         self.assertIn('android:name="aqer_firebase_diagnostics" android:value="true"',result)
         self.assertIn('android:name="com.google.android.gms.permission.AD_ID" tools:node="remove"',result)
         self.assertIn('firebase_messaging_auto_init_enabled" android:value="false"',result)
+        self.assertIn('firebase_analytics_collection_deactivated" android:value="true"',result)
         with self.assertRaises(profile.ProfileError):profile.manifest(result)
 
     def test_ios_configuration_is_bound_to_exact_project_app_bundle_and_callback(self):
@@ -77,6 +78,7 @@ class FirebaseProfileTests(unittest.TestCase):
         reverse='com.googleusercontent.apps.982331876719-synthetic'
         source=(build.ROOT/profile.IOS_FILES[0]).read_text(encoding='utf-8')
         before=plistlib.loads(source.encode());after=plistlib.loads(profile.info(source,client,reverse).encode())
+        self.assertIs(after['FIREBASE_ANALYTICS_COLLECTION_DEACTIVATED'],True)
         self.assertEqual(after['CFBundleURLTypes'][:-1],before['CFBundleURLTypes'])
         self.assertEqual(after['CFBundleURLTypes'][-1]['CFBundleURLSchemes'],[reverse])
         for key in (*profile.IOS_METADATA,'GIDClientID'):after.pop(key)

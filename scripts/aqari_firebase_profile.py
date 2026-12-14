@@ -55,6 +55,9 @@ ANDROID_METADATA = {
     # It never installs a provider which generates/logs a debug secret.
     'aqer_firebase_app_check': False,
     'firebase_analytics_collection_enabled': False,
+    # Owner deferred Analytics. Runtime smoke controls cannot re-enable it in
+    # this acceptance build; Crashlytics and Performance remain independent.
+    'firebase_analytics_collection_deactivated': True,
     'google_analytics_automatic_screen_reporting_enabled': False,
     'google_analytics_adid_collection_enabled': False,
     'google_analytics_default_allow_ad_personalization_signals': False,
@@ -66,6 +69,7 @@ IOS_METADATA = {
     'AqerFirebaseDiagnostics': True,
     'AqerFirebaseAppCheck': False,
     'FIREBASE_ANALYTICS_COLLECTION_ENABLED': False,
+    'FIREBASE_ANALYTICS_COLLECTION_DEACTIVATED': True,
     'FirebaseAutomaticScreenReportingEnabled': False,
     'GOOGLE_ANALYTICS_IDFV_COLLECTION_ENABLED': False,
     'GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION_SIGNALS': False,
