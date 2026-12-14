@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 import zipfile
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = 'JJalal1/real-estate-uat-backend'
@@ -29,6 +30,8 @@ TREES = {
 ORIGIN = 'https://aqer-doha-preview-focs2w5m6q-ww.a.run.app'
 PACKAGE = 'com.aqer.yemen.uat'
 IOS_BUNDLE = 'com.aqer.yemen.ios.uat'
+IOS_GENERATED_PROJECT = ('mobile_app/ios/Runner.xcodeproj/project.pbxproj',
+                         'mobile_app/ios/Runner.xcworkspace/contents.xcworkspacedata')
 IOS_SCHEME = 'mobile_app/ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme'
 IOS_SCHEME_MIGRATION = ('https://github.com/flutter/flutter/blob/3.38.10/packages/'
                         'flutter_tools/lib/src/ios/migrations/metal_api_validation_migration.dart')
@@ -94,6 +97,57 @@ def verify_source(root=ROOT, env=None):
 def sha256(path):
     with Path(path).open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def validate_ios_project_metadata(originals, generated):
+    """Only pinned CocoaPods integration metadata; product settings stay fixed."""
+    project, workspace = IOS_GENERATED_PROJECT
+    protected = r'^\s*(?:PRODUCT_BUNDLE_IDENTIFIER|IPHONEOS_DEPLOYMENT_TARGET|INFOPLIST_FILE|PRODUCT_NAME|SWIFT_VERSION|CODE_SIGN_[A-Z_]+|SDKROOT|TARGETED_DEVICE_FAMILY|ASSETCATALOG_COMPILER_APPICON_NAME)\s*=.*$'
+    if sorted(x.strip() for x in re.findall(protected, originals[project], re.M)) != sorted(
+            x.strip() for x in re.findall(protected, generated[project], re.M)):
+        raise BuildError('ios_product_settings_changed_by_generator')
+    sources = r'/\* Begin PBXSourcesBuildPhase section \*/(.*?)/\* End PBXSourcesBuildPhase section \*/'
+    before = re.findall(sources, originals[project], re.S)
+    after = re.findall(sources, generated[project], re.S)
+    if len(before) != 1 or before != after:
+        raise BuildError('ios_product_sources_changed_by_generator')
+    root = ET.fromstring(generated[workspace])
+    if root.tag != 'Workspace' or sorted(e.attrib.get('location') for e in root) != [
+            'group:Pods/Pods.xcodeproj', 'group:Runner.xcodeproj'] or any(e.tag != 'FileRef' or list(e) for e in root):
+        raise BuildError('unexpected_ios_generated_workspace')
+
+
+def ios_project_capture(env):
+    return Path(env['RUNNER_TEMP']) / 'aqari-ios-generated-project.json'
+
+
+def capture_ios_project(env):
+    if output(['pod', '--version']) != '1.17.0':
+        raise BuildError('unapproved_cocoapods_generator')
+    restore_tool_metadata()
+    changed = output(['git', 'diff', '--name-only', 'HEAD', '--', *TREES]).splitlines()
+    expected = ['mobile_app/ios/Podfile', IOS_SCHEME, *IOS_GENERATED_PROJECT]
+    if set(changed) != set(expected):
+        raise BuildError('unexpected_product_change_before_ios_capture')
+    originals = {p: output(['git', 'show', 'HEAD:' + p]) + '\n' for p in IOS_GENERATED_PROJECT}
+    generated = {p: (ROOT / p).read_text() for p in IOS_GENERATED_PROJECT}
+    validate_ios_project_metadata(originals, generated)
+    capture = {'recipe': env['GITHUB_SHA'], 'software': SOFTWARE_SHA, 'generator': 'CocoaPods 1.17.0',
+               'files': {p: sha256(ROOT / p) for p in IOS_GENERATED_PROJECT},
+               'pod_lock_sha256': sha256(ROOT / 'mobile_app/ios/Podfile.lock')}
+    ios_project_capture(env).write_text(json.dumps(capture) + '\n')
+    print(json.dumps({'ios_generated_project_captured': list(capture['files'])}))
+
+
+def verify_ios_project_capture(env):
+    capture = json.loads(ios_project_capture(env).read_text())
+    if (capture.get('recipe') != env['GITHUB_SHA'] or capture.get('software') != SOFTWARE_SHA or
+            capture.get('generator') != 'CocoaPods 1.17.0' or
+            set(capture.get('files', {})) != set(IOS_GENERATED_PROJECT) or
+            any(sha256(ROOT / p) != digest for p, digest in capture['files'].items()) or
+            capture.get('pod_lock_sha256') != sha256(ROOT / 'mobile_app/ios/Podfile.lock')):
+        raise BuildError('ios_generated_project_changed_after_capture')
+    return capture
 
 
 def resolve_dependencies():
@@ -394,7 +448,7 @@ def seal_android(env):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['guard', 'resolve-dependencies', 'configure-android', 'prepare-ios', 'configure-ios', 'smoke-ios', 'seal-android', 'seal-ios'])
+    parser.add_argument('command', choices=['guard', 'resolve-dependencies', 'configure-android', 'prepare-ios', 'configure-ios', 'capture-ios-project', 'smoke-ios', 'seal-android', 'seal-ios'])
     args = parser.parse_args()
     env = dict(os.environ)
     try:
@@ -414,6 +468,8 @@ def main():
             smoke_ios(env)
         elif args.command == 'prepare-ios':
             prepare_ios()
+        elif args.command == 'capture-ios-project':
+            capture_ios_project(env)
         else:
             restore_tool_metadata()
             original_podfile = output(['git', 'show', 'HEAD:mobile_app/ios/Podfile']) + '\n'
@@ -425,9 +481,10 @@ def main():
             if scheme.read_text() != ios_scheme_overlay(original_scheme):
                 raise BuildError('unexpected_ios_scheme_overlay')
             changed = output(['git', 'diff', '--name-only', 'HEAD', '--', *TREES]).splitlines()
-            if changed != ['mobile_app/ios/Podfile', IOS_SCHEME]:
+            if set(changed) != {'mobile_app/ios/Podfile', IOS_SCHEME, *IOS_GENERATED_PROJECT}:
                 print(json.dumps({'unexpected_tracked_paths': changed}), flush=True)
                 raise BuildError('unexpected_software_change_during_ios_build')
+            generated_project = verify_ios_project_capture(env)
             dist = ROOT / 'aqari-private-ios-artifact'
             dist.mkdir(mode=0o700)
             receipt = {**base_receipt(env), 'bundle': IOS_BUNDLE, 'device_signed': False,
@@ -439,6 +496,7 @@ def main():
                        'scheme_migration_source': IOS_SCHEME_MIGRATION,
                        'lldb_migration_source': IOS_LLDB_MIGRATION,
                        'effective_pod_lock_sha256': sha256(ROOT / 'mobile_app/ios/Podfile.lock'),
+                       'cocoapods_generated_project': generated_project,
                        'podspec_catalog_recovery': {'source': PODSPEC_SOURCE, 'sha256': PODSPEC_SHA,
                                                    'sdk_version_changed': False},
                        'archives': []}

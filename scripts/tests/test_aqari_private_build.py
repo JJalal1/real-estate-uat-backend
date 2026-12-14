@@ -25,6 +25,41 @@ def environment():
 
 
 class PrivateBuildGuardTests(unittest.TestCase):
+    def test_cocoapods_metadata_cannot_change_product_settings_or_sources(self):
+        project, workspace = build.IOS_GENERATED_PROJECT
+        pbx = 'PRODUCT_BUNDLE_IDENTIFIER = com.example.app;\n/* Begin PBXSourcesBuildPhase section */\nfixed source\n/* End PBXSourcesBuildPhase section */\n'
+        original = {project: pbx}
+        generated = {project: pbx + '// generated Pods framework integration\n',
+                     workspace: '<Workspace><FileRef location="group:Runner.xcodeproj"/><FileRef location="group:Pods/Pods.xcodeproj"/></Workspace>'}
+        build.validate_ios_project_metadata(original, generated)
+        for change in (pbx.replace('com.example.app', 'com.other.app'), pbx.replace('fixed source', 'other source')):
+            with self.assertRaises(build.BuildError):
+                build.validate_ios_project_metadata(original, {**generated, project: change})
+        with self.assertRaises(build.BuildError):
+            build.validate_ios_project_metadata(original, {**generated, workspace: '<Workspace><FileRef location="https://untrusted/project"/></Workspace>'})
+
+    def test_captured_metadata_rejects_later_edits_or_a_different_recipe(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for path in (*build.IOS_GENERATED_PROJECT, 'mobile_app/ios/Podfile.lock'):
+                file = root / path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text('pinned\n')
+            env = {**environment(), 'RUNNER_TEMP': temporary}
+            capture = {'recipe': env['GITHUB_SHA'], 'software': build.SOFTWARE_SHA,
+                       'generator': 'CocoaPods 1.17.0',
+                       'files': {p: build.sha256(root / p) for p in build.IOS_GENERATED_PROJECT},
+                       'pod_lock_sha256': build.sha256(root / 'mobile_app/ios/Podfile.lock')}
+            import json
+            build.ios_project_capture(env).write_text(json.dumps(capture))
+            with mock.patch.object(build, 'ROOT', root):
+                self.assertEqual(build.verify_ios_project_capture(env), capture)
+                with self.assertRaises(build.BuildError):
+                    build.verify_ios_project_capture({**env, 'GITHUB_SHA': 'b' * 40})
+                (root / build.IOS_GENERATED_PROJECT[0]).write_text('edited after capture')
+                with self.assertRaises(build.BuildError):
+                    build.verify_ios_project_capture(env)
+
     def test_ios_scheme_overlay_allows_only_the_two_pinned_flutter_migrations(self):
         source = (build.ROOT / build.IOS_SCHEME).read_text()
         value = build.ios_scheme_overlay(source)
