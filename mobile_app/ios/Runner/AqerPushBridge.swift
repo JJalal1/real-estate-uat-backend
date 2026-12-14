@@ -138,6 +138,12 @@ final class AqerPushBridge: NSObject, MessagingDelegate, UNUserNotificationCente
   }
 
   private func firebaseSignal(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    if call.method == "appCheckDebugConfig" {
+      guard let options, let project = options.projectID, let key = options.apiKey,
+            let bundle = Bundle.main.bundleIdentifier else { result(nil); return }
+      result(["projectId": project, "appId": options.googleAppID, "apiKey": key, "iosBundle": bundle])
+      return
+    }
     if call.method == "appCheckToken" {
       #if canImport(FirebaseAppCheck)
       if Bundle.main.object(forInfoDictionaryKey: "AqerFirebaseAppCheck") as? Bool == true,
@@ -153,37 +159,43 @@ final class AqerPushBridge: NSObject, MessagingDelegate, UNUserNotificationCente
           messaging() != nil else { result(nil); return }
     let args = call.arguments as? [String: Any] ?? [:]
     let name = args["signal"] as? String ?? ""
+    let smoke = "aqer_uat_smoke"
+    var recorded = false
     switch call.method {
     case "event":
       #if canImport(FirebaseAnalytics)
-      if name == "aqer_notification_opened" {
+      if name == "aqer_notification_opened" || name == smoke {
         Analytics.setAnalyticsCollectionEnabled(true)
         Analytics.logEvent(name, parameters: nil)
+        recorded = true
       }
       #endif
     case "trace":
       #if canImport(FirebasePerformance)
-      let allowed = ["aqer_startup", "aqer_notification_inbox", "aqer_notification_opened", "aqer_availability_update"]
+      let allowed = ["aqer_startup", "aqer_notification_inbox", "aqer_notification_opened", "aqer_availability_update", smoke]
       if allowed.contains(name), let elapsed = args["milliseconds"] as? Int, (0...120000).contains(elapsed) {
         Performance.sharedInstance().isDataCollectionEnabled = true
         Performance.sharedInstance().isInstrumentationEnabled = false
-        let trace = Performance.startTrace(name: name)
-        trace?.setValue(Int64(elapsed), forMetric: "elapsed_ms")
-        trace?.stop()
+        if let trace = Performance.startTrace(name: name) {
+          trace.setValue(Int64(elapsed), forMetric: "elapsed_ms")
+          trace.stop()
+          recorded = true
+        }
       }
       #endif
     case "error":
       #if canImport(FirebaseCrashlytics)
-      if ["aqer_framework_failure", "aqer_platform_failure"].contains(name) {
+      if ["aqer_framework_failure", "aqer_platform_failure", smoke].contains(name) {
         Crashlytics.crashlytics().setCrashlyticsCollectionEnabled(true)
         Crashlytics.crashlytics().record(error: NSError(domain: name, code: 1, userInfo: nil))
+        recorded = true
       }
       #endif
     default:
       result(FlutterMethodNotImplemented)
       return
     }
-    result(nil)
+    result(recorded)
   }
 
   private func messaging() -> Messaging? {
