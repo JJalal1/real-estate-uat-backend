@@ -15,7 +15,8 @@ class PrivateAcceptanceVideo {
     required this.uri,
     required this.credentials,
     required this.isCurrent,
-  }) : id = ++_sequence;
+  }) : id = ++_sequence,
+       _revision = transport.sessionRevision;
 
   static int _sequence = 0;
   static const maxRead = 512 * 1024;
@@ -26,12 +27,15 @@ class PrivateAcceptanceVideo {
   final Uri uri;
   final Future<Map<String, dynamic>> Function(CancelToken) credentials;
   final bool Function() isCurrent;
+  final int _revision;
   final _calls = <int, CancelToken>{};
   MethodChannel? _channel;
   int? _size;
   bool _closed = false;
 
-  bool get _active => !_closed && isCurrent() && transport.ready;
+  bool get _sameSession =>
+      !_closed && isCurrent() && _revision == transport.sessionRevision;
+  bool get _active => _sameSession && transport.ready;
 
   Future<Map<String, Object>> open() async {
     final token = _calls[0] = CancelToken();
@@ -95,7 +99,7 @@ class PrivateAcceptanceVideo {
       throw _unavailable();
     }
     for (var attempt = 0; ; attempt++) {
-      if (!_active || request.isCancelled) throw _unavailable();
+      if (!_sameSession || request.isCancelled) throw _unavailable();
       final transfer = CancelToken();
       unawaited(
         request.whenCancel.then((_) {
@@ -131,6 +135,11 @@ class PrivateAcceptanceVideo {
     int length,
     CancelToken transfer,
   ) async {
+    if ((!transport.ready && !await transport.ensureReady()) ||
+        !_active ||
+        transfer.isCancelled) {
+      throw _unavailable();
+    }
     final headers = await credentials(transfer);
     if (!_active || transfer.isCancelled) throw _unavailable();
     final response = await dio.get<ResponseBody>(
