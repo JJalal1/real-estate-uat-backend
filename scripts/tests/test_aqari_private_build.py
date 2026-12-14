@@ -25,12 +25,17 @@ def environment():
 
 
 class PrivateBuildGuardTests(unittest.TestCase):
-    def test_ios_scheme_overlay_allows_only_the_official_flutter_metal_setting(self):
-        source = '<LaunchAction\n      debugServiceExtension = "internal"\n      allowLocationSimulation = "YES">\n'
+    def test_ios_scheme_overlay_allows_only_the_two_pinned_flutter_migrations(self):
+        source = (build.ROOT / build.IOS_SCHEME).read_text()
         value = build.ios_scheme_overlay(source)
-        self.assertEqual(value, source.replace('      allowLocationSimulation',
-            '      enableGPUValidationMode = "1"\n      allowLocationSimulation'))
-        for mutated in (value, source + source, source.replace('internal', 'external')):
+        self.assertEqual(value.count('enableGPUValidationMode = "1"'), 1)
+        self.assertEqual(value.count('customLLDBInitFile = "$(SRCROOT)/Flutter/ephemeral/flutter_lldbinit"'), 2)
+        reverted = value.replace('      enableGPUValidationMode = "1"\n', '').replace(
+            '      customLLDBInitFile = "$(SRCROOT)/Flutter/ephemeral/flutter_lldbinit"\n', '')
+        self.assertEqual(reverted, source)
+        for mutated in (value, source + source, source.replace('internal', 'external'),
+                        source.replace('Launcher.LLDB', 'Launcher.Other'),
+                        source + '\n<!-- customLLDBInitFile -->'):
             with self.assertRaises(build.BuildError):
                 build.ios_scheme_overlay(mutated)
 

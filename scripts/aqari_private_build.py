@@ -32,6 +32,8 @@ IOS_BUNDLE = 'com.aqer.yemen.ios.uat'
 IOS_SCHEME = 'mobile_app/ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme'
 IOS_SCHEME_MIGRATION = ('https://github.com/flutter/flutter/blob/3.38.10/packages/'
                         'flutter_tools/lib/src/ios/migrations/metal_api_validation_migration.dart')
+IOS_LLDB_MIGRATION = ('https://github.com/flutter/flutter/blob/3.38.10/packages/'
+                      'flutter_tools/lib/src/migrations/lldb_init_migration.dart')
 PODSPEC_SHA = '5402fcd309d79e896cc53288c9ca1c1b2629680f5463616f37c9dadd0fcb8eb0'
 PODSPEC_SOURCE = ('https://github.com/CocoaPods/Specs/blob/'
                   'af9844056036df213f8f6acdb1f7a265f250fbfc/Specs/7/9/1/'
@@ -211,12 +213,17 @@ def ios_podfile_overlay(original):
 
 
 def ios_scheme_overlay(original):
-    # Apply exactly Flutter 3.38.10's MetalAPIValidationMigrator build setting
-    # up front. The SDK otherwise changes Runner.xcscheme during compilation.
+    # Apply only the two pinned Flutter 3.38.10 migrations before compilation.
+    # Debug Simulator builds also migrate both TestAction and LaunchAction to
+    # the generated Flutter LLDB init file; release-only builds do not.
     anchor = '      debugServiceExtension = "internal"\n'
-    if original.count(anchor) != 1 or 'enableGPUValidationMode' in original:
+    launcher = '      selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"\n'
+    if (original.count(anchor) != 1 or original.count(launcher) != 2 or
+            'enableGPUValidationMode' in original or 'customLLDBInitFile' in original):
         raise BuildError('approved_ios_scheme_overlay_required')
-    return original.replace(anchor, anchor + '      enableGPUValidationMode = "1"\n')
+    value = original.replace(anchor, anchor + '      enableGPUValidationMode = "1"\n')
+    return value.replace(launcher, launcher +
+        '      customLLDBInitFile = "$(SRCROOT)/Flutter/ephemeral/flutter_lldbinit"\n')
 
 
 def configure_ios(env):
@@ -238,6 +245,7 @@ def configure_ios(env):
                       'podfile_build_overlay_sha256': sha256(podfile),
                       'scheme_build_overlay_sha256': sha256(scheme),
                       'scheme_migration_source': IOS_SCHEME_MIGRATION,
+                      'lldb_migration_source': IOS_LLDB_MIGRATION,
                       'software_code_and_sdk_versions_changed': False}))
 
 
@@ -429,6 +437,7 @@ def main():
                        'podfile_sha256': sha256(podfile),
                        'scheme_sha256': sha256(scheme),
                        'scheme_migration_source': IOS_SCHEME_MIGRATION,
+                       'lldb_migration_source': IOS_LLDB_MIGRATION,
                        'effective_pod_lock_sha256': sha256(ROOT / 'mobile_app/ios/Podfile.lock'),
                        'podspec_catalog_recovery': {'source': PODSPEC_SOURCE, 'sha256': PODSPEC_SHA,
                                                    'sdk_version_changed': False},
