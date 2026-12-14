@@ -53,7 +53,8 @@ def prepare(destination):
         '--label','aqari.api.tree='+BASE_API_TREE,'--label','aqari.web.tree='+TREES['web/aqer-yemen'],
         '--label','aqari.recipe='+recipe,'-t',image,'.']}],
       'images':[image],'timeout':'900s','serviceAccount':BUILDER,
-      'options':{'logging':'GCS_ONLY'},'logsBucket':'gs://aqer-yemen-doha-build-sources/aqari270-build-logs',
+      # Reuse the existing prefix-scoped writer grant; no wider bucket IAM.
+      'options':{'logging':'GCS_ONLY'},'logsBucket':'gs://aqer-yemen-doha-build-sources/aqari268-build-logs/aqari270',
       'tags':['aqari270','private-acceptance',SOFTWARE_SHA[:12]]}
     (destination/'cloudbuild.json').write_text(json.dumps(config,indent=2)+'\n',encoding='utf-8')
     receipt={'software_commit':SOFTWARE_SHA,'recipe_commit':recipe,'component_trees':TREES,
