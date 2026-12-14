@@ -466,7 +466,9 @@ def seal_android(env):
                               'com/google/firebase/crashlytics/FirebaseCrashlytics',
                               'com/google/firebase/perf/FirebasePerformance',
                               'com/google/firebase/appcheck/FirebaseAppCheck']
-            if any(('L'+name+';').encode() not in dex for name in firebase_classes):
+            missing = [name for name in firebase_classes if ('L'+name+';').encode() not in dex]
+            if missing:
+                print(json.dumps({'missing_firebase_sdk_classes': missing}))
                 raise BuildError('required_firebase_sdk_missing_from_APK')
     if native_count < 4:
         raise BuildError('missing_64bit_libraries')

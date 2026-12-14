@@ -30,11 +30,22 @@ class FirebaseProfileTests(unittest.TestCase):
         for name,version in profile.ANDROID_SDKS.items():
             changed=changed.replace(f'    implementation "com.google.firebase:{name}:{version}"\n','')
         changed=changed.replace('    id "com.google.gms.google-services"\n','').replace('    id "com.google.firebase.crashlytics"\n','')
+        changed=changed.removesuffix(profile.ANDROID_R8_OVERLAY)
         self.assertEqual(changed,original)
         with self.assertRaises(profile.ProfileError):profile.gradle(profile.gradle(original))
         source=(paths/'settings.gradle').read_text(encoding='utf-8')
         with self.assertRaises(profile.ProfileError):profile.settings(source)
         self.assertIn('4.4.4',profile.settings(build.android_build_settings(source)))
+
+    def test_release_reflection_keeps_only_optional_sdk_entry_points(self):
+        rules=profile.ANDROID_KEEP_RULES
+        for name in profile.ANDROID_REFLECTION_CLASSES:
+            self.assertIn('-keep class '+name+' { public *; }',rules)
+        self.assertNotIn('com.google.firebase.**',rules)
+        self.assertNotIn('-dontobfuscate',rules)
+        self.assertNotIn('-dontshrink',rules)
+        self.assertIn('project.buildDir',profile.ANDROID_R8_OVERLAY)
+        self.assertNotIn('minifyEnabled false',profile.ANDROID_R8_OVERLAY)
 
     def test_private_manifest_does_not_enable_advertising_or_native_debug_provider(self):
         source=(build.ROOT/profile.ANDROID_FILES[1]).read_text(encoding='utf-8')

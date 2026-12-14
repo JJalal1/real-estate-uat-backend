@@ -23,6 +23,29 @@ ANDROID_SDKS = {
     'firebase-appcheck-playintegrity': '19.0.1',
 }
 IOS_PODS = ('FirebaseAnalytics/Core', 'FirebaseCrashlytics', 'FirebasePerformance', 'FirebaseAppCheck')
+# Work's optional SDK bridge uses reflection. Preserve just its public entry
+# points in release builds; keep R8 enabled for the application and other SDKs.
+ANDROID_REFLECTION_CLASSES = (
+    'com.google.firebase.analytics.FirebaseAnalytics',
+    'com.google.firebase.crashlytics.FirebaseCrashlytics',
+    'com.google.firebase.perf.FirebasePerformance',
+    'com.google.firebase.perf.metrics.Trace',
+    'com.google.firebase.appcheck.FirebaseAppCheck',
+    'com.google.firebase.appcheck.AppCheckProviderFactory',
+    'com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory',
+)
+ANDROID_KEEP_RULES = ''.join(
+    '-keep class ' + name + ' { public *; }\n'
+    for name in ANDROID_REFLECTION_CLASSES
+) + ('-keep class * extends com.google.firebase.appcheck.FirebaseAppCheck { public *; }\n'
+     '-keep class * extends com.google.firebase.appcheck.AppCheckToken { public *; }\n')
+ANDROID_R8_OVERLAY = (
+    '\n// Isolated acceptance profile: reflection entry points, not a global R8 bypass.\n'
+    'def aqariFirebaseKeep = new File(project.buildDir, "aqari-private-firebase.pro")\n'
+    'aqariFirebaseKeep.parentFile.mkdirs()\n'
+    'aqariFirebaseKeep.setText("""\n' + ANDROID_KEEP_RULES + '""", "UTF-8")\n'
+    'android.buildTypes.release.proguardFile(aqariFirebaseKeep)\n'
+)
 ANDROID_FILES = ('mobile_app/android/app/build.gradle',
                  'mobile_app/android/app/src/main/AndroidManifest.xml')
 IOS_FILES = ('mobile_app/ios/Runner/Info.plist',)
@@ -86,7 +109,7 @@ def gradle(original):
         '    id "com.google.firebase.crashlytics"\n')
     return value.replace(dependency, dependency + ''.join(
         f'    implementation "com.google.firebase:{name}:{version}"\n'
-        for name, version in ANDROID_SDKS.items()))
+        for name, version in ANDROID_SDKS.items())) + ANDROID_R8_OVERLAY
 
 
 def manifest(original):
