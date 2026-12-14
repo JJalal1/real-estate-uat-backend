@@ -14,6 +14,7 @@ from prepare_uat_firebase import validate
 PROFILE = 'private-monitor'
 GOOGLE_SERVICES = '4.4.4'
 CRASHLYTICS_PLUGIN = '3.0.6'
+IOS_CLIENT_ID = '982331876719-lbcpmi12okb782jdntf3t16dc43jair6.apps.googleusercontent.com'
 ANDROID_SDKS = {
     'firebase-analytics': '23.0.0',
     'firebase-crashlytics': '20.0.2',
@@ -129,7 +130,7 @@ def ios_config(encoded, client_id=''):
             not re.fullmatch(r'AIza[A-Za-z0-9_-]{35}', str(config.get('API_KEY', '')))):
         raise ProfileError('ios_firebase_identity_mismatch')
     selected = client_id or config.get('CLIENT_ID', '')
-    if not re.fullmatch(r'982331876719-[a-z0-9]+\.apps\.googleusercontent\.com', selected):
+    if selected != IOS_CLIENT_ID:
         raise ProfileError('matching_ios_google_oauth_client_required')
     if config.get('CLIENT_ID') and config['CLIENT_ID'] != selected:
         raise ProfileError('ios_google_oauth_client_mismatch')

@@ -46,20 +46,20 @@ class FirebaseProfileTests(unittest.TestCase):
         with self.assertRaises(profile.ProfileError):profile.manifest(result)
 
     def test_ios_configuration_is_bound_to_exact_project_app_bundle_and_callback(self):
-        client='982331876719-synthetic.apps.googleusercontent.com'
+        client=profile.IOS_CLIENT_ID
         source={'PROJECT_ID':'aqer-yemen','BUNDLE_ID':'com.aqer.yemen.ios.uat',
                 'GOOGLE_APP_ID':'1:982331876719:ios:a018233afb28089f58f49a',
                 'GCM_SENDER_ID':'982331876719','API_KEY':'AIza'+'a'*35,'CLIENT_ID':client}
         def encoded(value):return base64.b64encode(plistlib.dumps(value)).decode()
         _,selected,reverse=profile.ios_config(encoded(source))
         self.assertEqual(selected,client)
-        self.assertEqual(reverse,'com.googleusercontent.apps.982331876719-synthetic')
+        self.assertEqual(reverse,'com.googleusercontent.apps.982331876719-lbcpmi12okb782jdntf3t16dc43jair6')
         for key,value in (('BUNDLE_ID','com.other.app'),('PROJECT_ID','another-project'),
                           ('GOOGLE_APP_ID','1:982331876719:ios:deadbeef'),
                           ('REVERSED_CLIENT_ID','com.other.callback')):
             with self.assertRaises(profile.ProfileError):profile.ios_config(encoded({**source,key:value}))
         with self.assertRaises(profile.ProfileError):profile.ios_config('')
-        with self.assertRaises(profile.ProfileError):profile.ios_config(encoded(source),client.replace('synthetic','other'))
+        with self.assertRaises(profile.ProfileError):profile.ios_config(encoded(source),'982331876719-other.apps.googleusercontent.com')
 
     def test_ios_preserves_existing_schemes_and_limits_pod_and_info_changes(self):
         client='982331876719-synthetic.apps.googleusercontent.com'
