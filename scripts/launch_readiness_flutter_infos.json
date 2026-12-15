@@ -1,0 +1,29 @@
+{
+  "source": "e3a3f174aa39cad5df7e745a0071b27f95feefd7",
+  "flutter": "3.38.10",
+  "dart": "3.10.9",
+  "files": {
+    "lib/core/widgets/ai_privacy_actions.dart": {"blob": "7b269169fd907fc883047bf46b532dcc46421845", "infos": [[73, 15, "curly_braces_in_flow_control_structures"], [141, 9, "curly_braces_in_flow_control_structures"]]},
+    "lib/features/account/presentation/access_control_screen.dart": {"blob": "47283a7434c03e24251afe358bd013b8e62e27a1", "infos": [[402, 13, "deprecated_member_use"]]},
+    "lib/features/account/presentation/account_screen.dart": {"blob": "0c554988eb3128afe00844c7350dbfd6b5d57c80", "infos": [[447, 19, "deprecated_member_use"], [450, 19, "deprecated_member_use"]]},
+    "lib/features/account/presentation/account_verification_admin_screen.dart": {"blob": "eda454ab46f0d634b1a5ac7579a5a715d12500de", "infos": [[72, 29, "deprecated_member_use"], [109, 29, "deprecated_member_use"]]},
+    "lib/features/account/presentation/account_verification_screen.dart": {"blob": "67fa76e8591d745acc559969c346f48d83dcb385", "infos": [[299, 9, "deprecated_member_use"]]},
+    "lib/features/admin/presentation/general_manager_assistant_panel.dart": {"blob": "066c385bb7ab54e1e58b391b002516e4a6a44a61", "infos": [[100, 9, "curly_braces_in_flow_control_structures"]]},
+    "lib/features/admin/presentation/general_manager_finance_payment_methods.dart": {"blob": "505f3880ed2c7c8d8a12f2b925821a456b850b59", "infos": [[388, 7, "deprecated_member_use"]]},
+    "lib/features/agreements/presentation/agreement_forms.dart": {"blob": "95cb5b55f7077f9f7fb565dfe3dba8b491d82909", "infos": [[174, 19, "deprecated_member_use"], [366, 19, "deprecated_member_use"]]},
+    "lib/features/bookings/presentation/booking_request_sheet.dart": {"blob": "cb92122b2ed82e64d607b4d5ecae8f918b7a76d2", "infos": [[134, 19, "deprecated_member_use"]]},
+    "lib/features/broker/presentation/broker_directory.dart": {"blob": "a469093967d086b01110da49288fc4bad2c56524", "infos": [[77, 87, "deprecated_member_use"]]},
+    "lib/features/discovery/presentation/semantic_suggestions.dart": {"blob": "2052f79ffb313e6172e8738cf6bfa8d6d3447886", "infos": [[95, 9, "curly_braces_in_flow_control_structures"]]},
+    "lib/features/discovery/presentation/smart_search_filter_editor.dart": {"blob": "ced4b29682c361f4f177178a0265568a5e954ab0", "infos": [[111, 35, "deprecated_member_use"], [171, 105, "deprecated_member_use"], [181, 11, "deprecated_member_use"], [193, 92, "deprecated_member_use"], [197, 76, "deprecated_member_use"]]},
+    "lib/features/properties/presentation/listing_editor_screen.dart": {"blob": "67351467ba41bda066ac242f17e7c924dd30fcf1", "infos": [[2126, 11, "deprecated_member_use"]]},
+    "lib/features/properties/presentation/listing_sai_section.dart": {"blob": "2bc638d3ad63cc737376e1fd777813e8ce3372af", "infos": [[102, 13, "deprecated_member_use"]]},
+    "lib/features/properties/presentation/location_landmark_review_sheet.dart": {"blob": "ccc12a22a9f1e96c6d19837464942af556802acf", "infos": [[27, 91, "deprecated_member_use"], [29, 15, "deprecated_member_use"]]},
+    "lib/features/properties/presentation/property_fullscreen_gallery.dart": {"blob": "4a638704bfb6abb85e56b597fc5fc8a7dcc3e6cb", "infos": [[207, 9, "deprecated_member_use"], [208, 9, "deprecated_member_use"]]},
+    "lib/features/properties/presentation/rental_conditions_editor.dart": {"blob": "fc6a0f0092cf40bdd74ea3f43bb84a9d5a18cbca", "infos": [[159, 7, "deprecated_member_use"]]},
+    "lib/features/properties/presentation/saved_search_builder_screen.dart": {"blob": "a0bba58277bcefc1824ae1f19738ad4635d7f4f2", "infos": [[211, 45, "deprecated_member_use"], [344, 15, "deprecated_member_use"], [347, 15, "deprecated_member_use"], [352, 15, "deprecated_member_use"], [354, 15, "deprecated_member_use"], [360, 17, "deprecated_member_use"], [365, 17, "deprecated_member_use"]]},
+    "lib/features/support/presentation/support_tasks_screen.dart": {"blob": "a9b14bfb5fbcf24f55b4bd69b48856293c989c6f", "infos": [[1052, 35, "deprecated_member_use"], [1055, 17, "deprecated_member_use"], [1090, 17, "deprecated_member_use"], [1102, 17, "deprecated_member_use"], [1116, 19, "deprecated_member_use"]]},
+    "lib/features/support/presentation/support_work_log_screen.dart": {"blob": "2783f71d869373dc7a6dab07ef78e9674b1ea063", "infos": [[85, 21, "deprecated_member_use"]]},
+    "test/final_uat_polish_contract_test.dart": {"blob": "c6ec3d063d22c0b3bfd11a77fe019ba3b9396e5d", "infos": [[31, 29, "prefer_single_quotes"], [33, 29, "prefer_single_quotes"], [35, 29, "prefer_single_quotes"]]},
+    "test/saved_search_persistence_ui_test.dart": {"blob": "16d6988bfaa3bbc9c31f25b9f9f8f85b70bf668b", "infos": [[140, 91, "deprecated_member_use"], [188, 31, "deprecated_member_use"]]}
+  }
+}

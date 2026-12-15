@@ -1,6 +1,8 @@
+import tempfile
 import unittest
+from pathlib import Path
 
-from check_v3_analysis import BASELINE_FILE, BASELINE_CODE, assess
+from check_v3_analysis import BASELINE_FILE, BASELINE_CODE, assess, baseline_infos, git_blob
 
 
 def diagnostic(severity="info", line=543, column=24, code=BASELINE_CODE):
@@ -38,6 +40,23 @@ class AnalysisBaselineTests(unittest.TestCase):
 
     def test_clean_changed_ui_passes_without_any_waivers(self):
         self.assertEqual(assess("No issues found!\n", 0, False), 0)
+
+    def test_catalog_waives_only_the_exact_diagnostic_of_an_unchanged_file(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            source = root / BASELINE_FILE
+            source.parent.mkdir(parents=True)
+            source.write_text("original source")
+            baseline = {"files": {BASELINE_FILE: {
+                "blob": git_blob(source), "infos": [[543, 24, BASELINE_CODE]],
+            }}}
+            allowed = baseline_infos(baseline, root)
+            self.assertEqual(assess(diagnostic(), 0, True, allowed), 1)
+            with self.assertRaisesRegex(ValueError, "Unaccepted"):
+                assess(diagnostic(severity="warning"), 0, True, allowed)
+            source.write_text("modified source")
+            with self.assertRaisesRegex(ValueError, "Unaccepted"):
+                assess(diagnostic(), 0, True, baseline_infos(baseline, root))
 
 
 if __name__ == "__main__":

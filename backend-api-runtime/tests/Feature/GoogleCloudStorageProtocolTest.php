@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Services\CloudAssetStorageService;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -72,6 +73,47 @@ class GoogleCloudStorageProtocolTest extends TestCase
             ! $request->hasHeader('Range'));
         Http::assertSent(fn (Request $request) => $request->url() === self::OBJECT.'?alt=media' &&
             $request->hasHeader('Range', 'bytes=2-3'));
+    }
+
+    public static function derivativeWriteResponses(): array
+    {
+        return ['accepted' => [200], 'provider refusal' => [403], 'provider unavailable' => [503]];
+    }
+
+    #[DataProvider('derivativeWriteResponses')]
+    public function test_streamed_derivative_preserves_provider_result_when_the_http_body_closes(int $status): void
+    {
+        $source = tempnam(sys_get_temp_dir(), 'aqer-gcs-derivative-');
+        $this->assertNotFalse($source);
+        $consumed = false;
+        try {
+            file_put_contents($source, 'synthetic-video-derivative');
+            Http::fake([
+                self::TOKEN => Http::response(['access_token' => 'synthetic-token', 'expires_in' => 600]),
+                'https://storage.googleapis.com/upload/storage/v1/b/aqer-test/o?*' => function (Request $request) use ($source, $status, &$consumed) {
+                    $body = $request->toPsrRequest()->getBody();
+                    $this->assertSame($source, $body->getMetadata('uri'));
+                    $this->assertSame('synthetic', $body->read(9));
+                    $this->assertTrue($request->hasHeader('Content-Type', 'video/mp4'));
+                    $this->assertStringEndsWith('ifGenerationMatch=0', $request->url());
+                    $body->close();
+                    $consumed = true;
+
+                    return Http::response([], $status);
+                },
+            ]);
+
+            if ($status !== 200) {
+                $this->expectException(RuntimeException::class);
+                $this->expectExceptionMessage('Private media upload failed. HTTP '.$status.'.');
+            }
+            app(CloudAssetStorageService::class)->writePrivateFromFile(
+                'listing-video-display/9/economy.mp4', $source, 'video/mp4',
+            );
+        } finally {
+            unlink($source);
+            $this->assertTrue($consumed);
+        }
     }
 
     public function test_invalid_permission_is_distinguished_from_an_absent_object(): void

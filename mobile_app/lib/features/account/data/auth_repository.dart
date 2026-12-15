@@ -347,11 +347,28 @@ class AuthRepository {
       if (token != null) await _store.deleteTokenIfMatches(token);
       await clearingRestore;
       unawaited(flushAndroidRestoreRevocations());
-    // Epoch fencing has already stopped late responses from refilling this
-      // snapshot space. Retained outboxes remain sealed to their own actor.
-      if (epoch == _store.sessionEpoch) {
-        try { await _offlineStore?.clear('http_snapshots'); } catch (_) {}
-      }
+      await _clearSessionSnapshots(epoch);
+    }
+  }
+
+  Future<void> clearPrivateAcceptanceSession() async {
+    // Native deletion also clears the local push account binding. Delete by
+    // key, including a prior session the secure store can no longer decrypt.
+    final deletingToken = _store.deleteToken();
+    final epoch = _store.sessionEpoch;
+    try {
+      await deletingToken;
+    } finally {
+      await _androidRestore.clear();
+      await _clearSessionSnapshots(epoch);
+    }
+    _requireSession(epoch);
+  }
+
+  Future<void> _clearSessionSnapshots(int epoch) async {
+    // Retained outboxes stay sealed to their own actor.
+    if (epoch == _store.sessionEpoch) {
+      try { await _offlineStore?.clear('http_snapshots'); } catch (_) {}
     }
   }
 

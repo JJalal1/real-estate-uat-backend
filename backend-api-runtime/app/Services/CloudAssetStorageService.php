@@ -112,7 +112,10 @@ class CloudAssetStorageService
 
             $this->uploadRemote($this->objectPath($path, true), $stream, $mime, false, 'Private media upload failed.');
         } finally {
-            fclose($stream);
+            // The HTTP client's request body may already have closed the file.
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
         }
     }
 

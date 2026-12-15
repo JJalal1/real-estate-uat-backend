@@ -78,6 +78,23 @@ void main() {
   });
   tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
 
+  test('private preparation clears unreadable prior data without sending a request', () async {
+    final calls = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      if (call.method != 'deleteToken') throw PlatformException(code: 'unreadable');
+      return null;
+    });
+    final dio = Dio()..interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      handler.reject(DioException(requestOptions: request, message: 'Unexpected remote request'));
+    }));
+    addTearDown(() => dio.close(force: true));
+
+    await AuthRepository(dio).clearPrivateAcceptanceSession();
+
+    expect(calls, ['deleteToken']);
+  });
+
   test('late unauthorized restoration cannot erase a replacement token', () async {
     final entered = Completer<void>(), release = Completer<void>();
     final dio = Dio()..interceptors.add(InterceptorsWrapper(onRequest: (request, handler) async {

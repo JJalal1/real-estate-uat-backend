@@ -1,4 +1,3 @@
-import 'package:flutter/widgets.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 abstract interface class PrivateGoogleIdentity {
@@ -20,23 +19,36 @@ class GoogleSignInIdentity implements PrivateGoogleIdentity {
       return Future.error(StateError('Invalid Google Sign-In audience'));
     }
     _audience = audience;
-    return _initialization ??= _sdk.initialize(serverClientId: audience);
+    return _initialization ??= _initializeSdk();
+  }
+
+  Future<void> _initializeSdk() async {
+    try {
+      await _sdk.initialize(serverClientId: audience);
+    } catch (_) {
+      // A failed native setup has no successful SDK session to retain.
+      _initialization = null;
+      rethrow;
+    }
   }
 
   @override
   Future<String?> signIn() async {
     await _initialize();
-    if (!_sdk.supportsAuthenticate()) return null;
+    if (!_sdk.supportsAuthenticate()) {
+      throw const GoogleSignInException(
+        code: GoogleSignInExceptionCode.providerConfigurationError,
+      );
+    }
     return (await _sdk.authenticate()).authentication.idToken;
   }
 
   @override
   Future<String?> renew() async {
-    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
-      return null;
-    }
     await _initialize();
-    final account = await _sdk.attemptLightweightAuthentication();
+    final account = await _sdk.attemptLightweightAuthentication(
+      reportAllExceptions: true,
+    );
     return account?.authentication.idToken;
   }
 
