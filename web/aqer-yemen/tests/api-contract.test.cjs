@@ -8,7 +8,7 @@ const json = (payload, status = 200, headers = {}) => new Response(JSON.stringif
   status, headers: { 'Content-Type': 'application/json', ...headers },
 });
 const flush = () => new Promise(resolve => setImmediate(resolve));
-function environment({ base = 'http://127.0.0.1:8765/api', hostname = '127.0.0.1', fetch } = {}) {
+function environment({ base = 'http://127.0.0.1:8765/api', hostname = '127.0.0.1', fetch, privateOrigin } = {}) {
   const target = { dataset: { liveContent: 'list' }, isConnected: true, innerHTML: '',
     closest: () => null, removeAttribute() {} };
   const ui = { view: () => 'login', refresh() {}, authNavigation() {},
@@ -19,6 +19,7 @@ function environment({ base = 'http://127.0.0.1:8765/api', hostname = '127.0.0.1
   const document = { querySelector: selector => selector === '[data-live-content]' ? target : null,
     getElementById: () => null, addEventListener() {} };
   const window = { AQER_API_BASE: base, location: { hostname, origin: 'https://' + hostname }, aqUI: ui,
+    AQARI_PRIVATE_IAP_ORIGIN: privateOrigin,
     AqerWeb: { notice: value => `<p>${ui.esc(value)}</p>`, anchor: () => '', page: value => value },
     AqerExplore: { mountMap() {} } };
   const context = vm.createContext({ window, document, console, URL, URLSearchParams, Intl, Date, AbortController,
@@ -145,6 +146,15 @@ test('public policy links stay on an approved origin when the API uses a retired
     const preview = environment({base, hostname:'preview.example.test'});
     assert.equal(preview.window.AqerApi.publicPolicyUrl('/legal'), '');
   }
+});
+
+test('canonical property shares require a public official site and API, with IAP remaining private', () => {
+  const official = environment({base:null, hostname:'aqariye.com'}).window.AqerApi;
+  assert.equal(official.publicListingUrl(42), 'https://aqariye.com/l/properties/42');
+  assert.equal(official.publicListingUrl('42?redirect=anywhere'), '');
+  assert.equal(environment({base:null,hostname:'preview.example.test'}).window.AqerApi.publicListingUrl(42), '');
+  assert.equal(environment({base:'https://legacy.example.test/api',hostname:'aqariye.com'}).window.AqerApi.publicListingUrl(42), '');
+  assert.equal(environment({base:null, hostname:'aqariye.com', privateOrigin:'https://aqariye.com'}).window.AqerApi.publicListingUrl(42), '');
 });
 
 test('validation preserves individual nested field messages and retry headers', () => {

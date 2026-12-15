@@ -159,21 +159,74 @@
     },
   });
 
+  const retiredViewing = new Set(['viewing_requested','booking_confirmed','booking_declined',
+    'booking_cancelled','booking_rescheduled','booking_completed','booking_reschedule_accepted']);
   function notificationTarget(notice) {
     if (notice?.type === 'broker_availability_due') return 'broker-stock-due';
     const key = id(notice?.entity_id);
-    if (!key) return null;
+    const type = typeof notice?.type === 'string' ? notice.type : '';
+    const entity = notice?.entity_type;
+    const data = notice?.data;
+    if (type === 'listing_duplicate_rejected') {
+      const previous = id(data?.previous_property_id);
+      return previous && previous !== key ? 'live-property/' + previous : null;
+    }
+    if (entity === 'property' && key && ['listing_returned_for_correction','listing_rejected'].includes(type)) {
+      return 'platform/listing-decision/' + key;
+    }
     const targets = {
-      message_thread:'message', support_case:'help-case', support_task:'staff-task',
       support_staff_thread:'staff-thread', executive_support_task:'manager-decision',
       property_platform_receivable:'receivable', broker_deal_outcome:'broker-deal',
-      property_agreement:'agreement', rental_contract:'rental',
-      support_moderation:'moderation-notice',
+      support_moderation:'moderation-notice', support_report_decision:'publication-hold',
     };
-    if (targets[notice.entity_type]) return 'platform/'+targets[notice.entity_type]+'/'+key;
-    if (['property','listing'].includes(notice.entity_type)) return 'live-property/'+key;
+    if (key && Object.hasOwn(targets, entity)) return 'platform/' + targets[entity] + '/' + key;
+    if (entity === 'support_task') {
+      const task = key || id(data?.task_id);
+      return task ? 'platform/staff-task/' + task : 'staff-tasks';
+    }
+    const thread = id(data?.message_thread_id) || (entity === 'message_thread' ? key : '');
+    const agreement = id(data?.agreement_id) || (entity === 'property_agreement' ? key : '');
+    const contract = id(data?.rental_contract_id) || (entity === 'rental_contract' ? key : '');
+    if (thread) return 'platform/message/' + thread;
+    if (contract && (type.startsWith('rental_contract_') || entity === 'rental_contract')) return 'platform/rental/' + contract;
+    if (agreement) return 'platform/agreement/' + agreement;
+    if (contract) return 'platform/rental/' + contract;
+    if (entity === 'viewing_booking' || retiredViewing.has(type) || type.startsWith('agreement_')
+        || type.startsWith('rental_contract_') || ['property_agreement','rental_contract'].includes(entity)) return 'messages';
+    if (['account_verification','account_verification_profile'].includes(entity)) return 'account-profile';
+    if (key && entity === 'support_case') return 'platform/help-case/' + key;
+    if (key && ['property','listing'].includes(entity)) return 'live-property/' + key;
+    if (type.startsWith('saved_search_')) {
+      const property = id(data?.property_id);
+      return property ? 'live-property/' + property : 'server-catalog';
+    }
+    if (entity === 'service_order') return 'services';
     return null;
   }
+
+  function noticeLink(notice) {
+    const target = notificationTarget(notice);
+    if (!target) return '';
+    const label = notice.entity_type === 'property_platform_receivable' ? 'افتح المستحق' : 'افتح التفاصيل';
+    return target.includes('/') ? p.documentLink(target,label,'secondary') : web.anchor(target,label,'secondary');
+  }
+
+  register('publication-hold', {
+    title:'قرار إيقاف النشر',parent:'account-alerts',detail:true,
+    async show(ctx) {
+      const decision = await ctx.api('/support/publication-holds/' + ctx.id);
+      return surface(text(decision?.title,'قرار إيقاف النشر'),web.notice(text(decision?.reason))
+        + (decision?.can_request_review === true ? button('review-hold','اطلب مراجعة القرار') : '')
+        + links(['account-alerts','سجل الإشعارات']));
+    },
+    async action(ctx,op) {
+      if (op !== 'review-hold') return;
+      const result = await ctx.api('/support/publication-holds/' + ctx.id + '/review',{method:'POST',body:{}});
+      const caseId = id(result?.id);
+      if (!caseId) throw p.valueError('تعذّر تأكيد حالة طلب المراجعة.');
+      return {route:'platform/help-case/' + caseId};
+    },
+  });
 
   register('moderation-notice', {
     title:'قرار مركز الدعم',parent:'account-alerts',detail:true,
@@ -222,6 +275,11 @@
   });
 
   const alertHistory=new WeakSet();
+  document.addEventListener('aqer-notifications-changed', () => {
+    for (const hint of document.querySelectorAll('[data-notifications-fresh]')) {
+      if (!hint.closest('[hidden]')) hint.hidden = false;
+    }
+  });
   register('account-alerts', {
     title:'إشعارات الحساب',parent:'notifications',
     async show(ctx) {
@@ -232,11 +290,11 @@
       ]);
       const alertRows = list(response?.data,['notifications','items']).map(notice => `<div class="web-row"><span>
         <strong>${esc(text(notice.title,'إشعار'))}</strong><small>${esc(text(notice.body,notice.message,notice.created_at))}</small></span>
-        ${notificationTarget(notice) ? p.documentLink(notificationTarget(notice),
-          notice.entity_type === 'property_platform_receivable' ? 'افتح المستحق' : 'افتح التفاصيل','secondary') : ''}
+        ${noticeLink(notice)}
         ${!notice.read_at && id(notice.id) ? button('read/' + id(notice.id),'علّم كمقروء') : ''}</div>`);
       const unread=history?response?.meta?.unread_count:badge?.count;
       return surface('الإشعارات من الخادم', '<div class="web-actions">' + button('read-all','علّم الكل كمقروء') + button('reload','حدّث الإشعارات') + '</div>'
+        + '<p class="web-meta" data-notifications-fresh role="status" hidden>وصل إشعار جديد. حدّث القائمة لعرضه.</p>'
         + '<div class="web-actions" aria-label="نوع قائمة الإشعارات">'
         + `<button type="button" class="secondary" data-web-action="platform:alerts-unread" aria-pressed="${!history}">غير المقروءة</button>
           <button type="button" class="secondary" data-web-action="platform:alerts-history" aria-pressed="${history}">السجل الأخير</button></div>`

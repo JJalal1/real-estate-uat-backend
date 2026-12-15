@@ -5,7 +5,7 @@ const {webcrypto}=require('node:crypto');
 const vm=require('node:vm');
 
 function fakeWorker() {
-  const listeners=new Map(), records=new Map(), shown=[], opened=[];
+  const listeners=new Map(), records=new Map(), shown=[], opened=[], messages=[], clients=[];
   const scope='https://aqer.example.test/app/';
   const self={
     location:new URL(scope+'aqer-push-sw.js'),
@@ -16,7 +16,7 @@ function fakeWorker() {
       },
       async getNotifications(){return shown;},
     },
-    clients:{async claim(){},async matchAll(){return [];},async openWindow(url){opened.push(url);}},
+    clients:{async claim(){},async matchAll(){return clients;},async openWindow(url){opened.push(url);}},
     addEventListener(name,callback){listeners.set(name,callback);},
   };
   let txn=Promise.resolve();
@@ -56,7 +56,8 @@ function fakeWorker() {
   const push=(id,actor,hash) => dispatch('push',{data:{json:()=>({data:{
     notification_id:id,recipient_id:actor,registration_hash:hash,route:'https://untrusted.test',body:'sentinel',
   }})}});
-  return {command,push,shown,opened,dispatch};
+  const addClient = url => clients.push({url,async focus(){},postMessage(message){messages.push({url,...message});}});
+  return {command,push,shown,opened,dispatch,messages,addClient};
 }
 
 test('Web Push keeps only an account-bound receipt, ignores replays, and opens the authenticated notice route',async()=>{
@@ -79,4 +80,18 @@ test('Web Push keeps only an account-bound receipt, ignores replays, and opens t
   await worker.dispatch('notificationclick',{notification:notice});
   assert.equal(worker.shown.length,1);
   assert.equal(worker.opened.length,1);
+});
+
+test('foreground push only invalidates the matched account inbox on controlled URLs, with no notification content', async () => {
+  const worker=fakeWorker(), hash='a'.repeat(64);
+  const app='https://aqer.example.test/app/#home';
+  worker.addClient(app);
+  worker.addClient('https://aqer.example.test/another-site/');
+  await worker.command({action:'bind',actor:'45',hash});
+  await worker.push('17','46',hash);
+  await worker.push('17','45',hash);
+  await worker.push('17','45',hash);
+  await worker.command({action:'clear',actor:'45'});
+  await worker.push('18','45',hash);
+  assert.deepEqual(worker.messages,[{url:app,type:'aqer-inbox-changed',actor:'45'}]);
 });

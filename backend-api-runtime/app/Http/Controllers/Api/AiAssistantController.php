@@ -37,11 +37,12 @@ class AiAssistantController extends Controller
     {
         $request->validate(['audio' => ['required', 'file', 'max:8192']]);
         $audio = $request->file('audio');
-        abort_unless(in_array($audio->getMimeType(), ['audio/mp4', 'audio/x-m4a', 'video/mp4'], true), 422, 'ملف الصوت غير مدعوم.');
+        $mime = $audio->getMimeType();
         // The PHP request temporary upload is not copied to Storage or logs.
         $bytes = file_get_contents($audio->getRealPath());
-        abort_unless(is_string($bytes) && str_contains(substr($bytes, 0, 64), 'ftyp'), 422, 'ملف الصوت غير صالح.');
-        return $this->answer($request, 'voice', ['transcript' => $client->transcribe($bytes), 'complete' => true]);
+        $providerMime = is_string($bytes) ? \App\Services\AiVoiceInput::providerMime((string) $mime, $bytes) : null;
+        abort_unless($providerMime !== null, 422, 'ملف الصوت غير صالح أو غير مدعوم.');
+        return $this->answer($request, 'voice', ['transcript' => $client->transcribe($bytes, $providerMime), 'complete' => true]);
     }
 
     public function rentalConditions(Request $request): JsonResponse

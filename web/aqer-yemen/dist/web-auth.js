@@ -311,13 +311,14 @@
         const attestation = await Promise.race([window.AqerWebPush.proof(path),new Promise(resolve => setTimeout(() => resolve(null),2400))]);
         if (attestation && !controller.signal.aborted) headers['X-Firebase-AppCheck'] = attestation;
       }
+      const metricEpoch = epoch;
       const started = window.AqerWebPush && scoped ? performance.now() : null;
       const response = await window.AqerApi.apiFetch(path, {
         ...options, method, headers, cache: 'no-store', redirect: 'error',
         body: multipart ? body : body ? JSON.stringify(body) : undefined, signal: controller.signal,
       });
       if (started !== null && !controller.signal.aborted) {
-        void window.AqerWebPush.metric(method,path,performance.now()-started,response.ok);
+        window.AqerWebPush.metric(method,path,performance.now()-started,response.ok,metricEpoch);
       }
       if (onFrame && response.ok) return await streamFrames(response, onFrame, controller.signal);
       let payload;

@@ -7,6 +7,8 @@
   const validId = id => /^[1-9]\d{0,11}$/.test(String(id));
   let messaging, modules, appCheckModule, appCheck, performanceModule, perf, analyticsModule, analytics, latestConfig,
     lastActor = null, lastEpoch = null, syncing = null;
+  let bindingQueue = Promise.resolve(), badgeTimer, badgeRevision = 0, telemetryQueue = [], flushing = false;
+  const consentPrefix = 'aqari.web.telemetry.1.';
 
   function supported() {
     return window.isSecureContext && 'Notification' in window && 'PushManager' in window &&
@@ -49,7 +51,7 @@
   }
 
   async function configuration(session) {
-    if (!supported() || !current(session)) return null;
+    if (!window.isSecureContext || !current(session)) return null;
     const data = await api(session,'/push/config');
     if (!current(session) || data?.web?.origin !== location.origin) return null;
     latestConfig = {session,config:data.web};
@@ -87,39 +89,108 @@
   const sanitizedPage = () => new URL('/',location.origin).href;
   const safeTelemetryPage = () => !location.search &&
     [scopeURL.pathname,scopeURL.pathname+'index.html'].includes(location.pathname) &&
-    /^(?:#(?:home|notifications|platform\/(?:account-alerts|broker-stock|broker-stock-due)))?$/.test(location.hash);
+    /^(?:#(?:home|notifications|notification-preferences|(?:platform\/)?account-alerts|broker-stock|broker-stock-due))?$/.test(location.hash);
+  const consent = accepted => ({ analytics_storage:accepted ? 'granted' : 'denied',
+    ad_storage:'denied', ad_user_data:'denied', ad_personalization:'denied' });
 
-  async function metric(method,path,elapsed,ok) {
-    const profile = latestConfig;
-    if (!profile || !current(profile.session) || !safeTelemetryPage()) return;
+  function optedIn(session) {
+    try { return current(session) && localStorage.getItem(consentPrefix + session.actor) === 'yes'; }
+    catch { return false; }
+  }
+
+  function setTelemetryOptIn(enabled) {
+    const session = context();
+    if (!current(session)) return false;
+    try {
+      if (enabled) localStorage.setItem(consentPrefix + session.actor, 'yes');
+      else localStorage.removeItem(consentPrefix + session.actor);
+    } catch { return false; }
+    if (!enabled) { telemetryQueue = []; stopTelemetry(); }
+    return true;
+  }
+
+  function setBadge(count) {
+    for (const badge of document.querySelectorAll('[data-notification-badge]')) {
+      badge.hidden = !count;
+      badge.textContent = count > 99 ? '٩٩+' : count ? new Intl.NumberFormat('ar-YE').format(count) : '';
+      badge.parentElement.setAttribute('aria-label', count ? 'الإشعارات، غير المقروءة ' + count : 'الإشعارات');
+    }
+  }
+
+  function refreshBadge() {
+    clearTimeout(badgeTimer);
+    const session = context();
+    const revision = ++badgeRevision;
+    if (!current(session)) return;
+    badgeTimer = setTimeout(() => {
+      void api(session,'/notifications/unread-count').then(result => {
+        if (badgeRevision === revision && current(session) && Number.isInteger(result?.count) && result.count >= 0) setBadge(result.count);
+      }).catch(() => {});
+    },150);
+  }
+
+  function metric(method,path,elapsed,ok,scope) {
+    const session = context();
+    if (scope !== session.epoch || !current(session)) return;
     const opened = method==='POST' && /^\/notifications\/[1-9]\d{0,11}\/open$/.test(path);
     const updating = method==='POST' && path==='/broker/listings/availability';
-    if (!opened && !updating) return;
-    const {config} = profile;
+    if (ok && method==='POST' && (opened || /^\/notifications\/(?:(?:history\/)?read-all|[1-9]\d{0,11}\/read)$/.test(path))) {
+      refreshBadge();
+    }
+    if ((!opened && !updating) || !optedIn(session) || !Number.isFinite(elapsed)) return;
+    telemetryQueue = [...telemetryQueue.slice(-9), {opened,elapsed,ok}];
+    void flushTelemetry();
+  }
+
+  async function flushTelemetry() {
+    const session = context();
+    const safe = () => optedIn(session) && safeTelemetryPage();
+    if (flushing || !telemetryQueue.length || !safe()) return;
+    flushing = true;
     try {
+      const config = latestConfig && current(latestConfig.session) ? latestConfig.config : await configuration(session);
+      if (!safe()) return;
+      if (!config?.manualPerformance && !config?.measurementId) { telemetryQueue = []; return; }
+      let monitor, events;
       if (config.manualPerformance) {
         performanceModule ??= Promise.all([import(sdk+'firebase-app.js'),import(sdk+'firebase-performance.js')]);
-        const [apps,monitor] = await performanceModule;
-        if (!current(profile.session) || !safeTelemetryPage()) return;
-        perf ??= monitor.initializePerformance(firebaseApp(apps,config),{instrumentationEnabled:false,dataCollectionEnabled:true});
-        perf.dataCollectionEnabled = true;
-        const trace = monitor.trace(perf,opened?'aqer_notification_opened':'aqer_availability_update');
-        trace.start();
-        trace.putMetric('elapsed_ms',Math.max(0,Math.min(120000,Math.round(elapsed))));
-        trace.stop();
+        try {
+          const [apps, sdk] = await performanceModule;
+          if (!safe()) return;
+          perf ??= sdk.initializePerformance(firebaseApp(apps,config),{instrumentationEnabled:false,dataCollectionEnabled:true});
+          perf.dataCollectionEnabled = true;
+          monitor = sdk;
+        } catch { /* Performance is optional. */ }
       }
-      if (ok && opened && config.measurementId) {
+      const publicPage = {page_location:sanitizedPage(),page_referrer:'',page_title:'Aqari'};
+      if (config.measurementId && telemetryQueue.some(signal => signal.ok && signal.opened)) {
         analyticsModule ??= Promise.all([import(sdk+'firebase-app.js'),import(sdk+'firebase-analytics.js')]);
-        const [apps,events] = await analyticsModule;
-        if (!await events.isSupported() || !current(profile.session) || !safeTelemetryPage()) return;
-        const publicPage = {page_location:sanitizedPage(),page_referrer:'',page_title:'Aqari'};
-        analytics ??= events.initializeAnalytics(firebaseApp(apps,config),{config:{
-          ...publicPage,send_page_view:false,allow_google_signals:false,allow_ad_personalization_signals:false,
-        }});
-        events.setAnalyticsCollectionEnabled(analytics,true);
-        events.logEvent(analytics,'aqer_notification_opened',publicPage);
+        try {
+          const [apps, sdk] = await analyticsModule;
+          const available = await sdk.isSupported();
+          if (!safe()) return;
+          if (available) {
+            sdk.setConsent(consent(true));
+            analytics ??= sdk.initializeAnalytics(firebaseApp(apps,config),{config:{
+              ...publicPage,send_page_view:false,allow_google_signals:false,allow_ad_personalization_signals:false,
+            }});
+            sdk.setAnalyticsCollectionEnabled(analytics,true);
+            events = sdk;
+          }
+        } catch { /* Analytics is optional. */ }
+      }
+      if (!safe()) return;
+      for (const { opened, elapsed, ok } of telemetryQueue.splice(0)) {
+        if (monitor) {
+          const trace = monitor.trace(perf,opened?'aqer_notification_opened':'aqer_availability_update');
+          trace.start();
+          trace.putMetric('elapsed_ms',Math.max(0,Math.min(120000,Math.round(elapsed))));
+          trace.stop();
+        }
+        if (ok && opened && events) events.logEvent(analytics,'aqer_notification_opened',publicPage);
       }
     } catch (_) { /* Optional SDK telemetry does not affect the user request. */ }
+    finally { flushing = false; }
   }
 
   async function bind(session, config, reg) {
@@ -150,9 +221,16 @@
     }
   }
 
+  function serialize(task) {
+    const pending = bindingQueue.then(task);
+    bindingQueue = pending.catch(() => {});
+    return pending;
+  }
+
   async function refresh(session) {
-    if (!supported() || !current(session) || syncing) return;
-    syncing = (async () => {
+    if (!supported() || !current(session) || syncing?.epoch === session.epoch) return;
+    const job = syncing = {epoch:session.epoch};
+    try { await serialize(async () => {
       const reg = await registration();
       if (!reg || !current(session)) return;
       const state = await command(reg,{action:'clear-foreign',actor:session.actor});
@@ -164,60 +242,94 @@
         await command(reg,{action:'clear',actor:session.actor});
         await api(session,'/push/devices','DELETE',{installation_id:state.installation});
       }
-    })();
-    try { await syncing; } finally { syncing = null; }
+    }); } finally { if (syncing === job) syncing = null; }
   }
 
   async function enable() {
-    if (!supported()) throw new Error('Push not supported');
     const session = context();
+    if (!supported() || !current(session)) throw new Error('Push not supported');
     const permission = await Notification.requestPermission(); // Direct user gesture.
     if (permission !== 'granted' || !current(session)) throw new Error('Push permission unavailable');
-    const config = await configuration(session), reg = config && await registration(true);
-    if (!reg) throw new Error('Push not configured');
-    await bind(session,config,reg);
+    await serialize(async () => {
+      const config = await configuration(session), reg = config && await registration(true);
+      if (!reg || !current(session)) throw new Error('Push not configured');
+      await bind(session,config,reg);
+    });
   }
 
   async function disable() {
-    const session = context(), reg = supported() && await registration();
-    if (!reg) return;
-    const state = await command(reg,{action:'clear',actor:session.actor});
-    await api(session,'/push/devices','DELETE',{installation_id:state.installation});
-    if (current(session) && messaging && modules) {
-      const [,pushSDK] = await modules;
-      await pushSDK.deleteToken(messaging).catch(() => {});
-    }
+    const session = context();
+    await serialize(async () => {
+      const reg = supported() && await registration();
+      if (!reg || !current(session)) return;
+      const state = await command(reg,{action:'clear',actor:session.actor});
+      await api(session,'/push/devices','DELETE',{installation_id:state.installation});
+      if (current(session) && messaging && modules) {
+        const [,pushSDK] = await modules;
+        await pushSDK.deleteToken(messaging).catch(() => {});
+      }
+    });
   }
 
   auth.onChange(() => {
     const session = context();
-    if (lastEpoch === session.epoch || !supported()) return;
+    if (lastEpoch === session.epoch) return;
     const previous = lastActor;
     latestConfig = null;
+    telemetryQueue = [];
+    stopTelemetry();
     lastActor = session.actor; lastEpoch = session.epoch;
+    setBadge(0);
+    refreshBadge();
+    if (!supported()) return;
     void (async () => {
-      const reg = await registration();
-      if (reg && validId(previous)) await command(reg,{action:'clear',actor:previous});
+      await serialize(async () => {
+        const reg = await registration();
+        if (reg && validId(previous)) await command(reg,{action:'clear',actor:previous});
+      });
       await refresh(session);
     })().catch(() => {});
   });
   if (supported()) navigator.serviceWorker.addEventListener('message',event => {
-    if (event.source?.scriptURL === worker.href && event.data?.type === 'aqer-push-open' &&
-        String(auth.accountId()) === event.data.actor && validId(event.data.id)) {
+    const session = context();
+    if (event.source?.scriptURL !== worker.href || event.data?.actor !== session.actor || !current(session)) return;
+    if (event.data.type === 'aqer-inbox-changed') {
+      refreshBadge();
+      document.dispatchEvent(new Event('aqer-notifications-changed'));
+    } else if (event.data.type === 'aqer-push-open' && validId(event.data.id)) {
       window.aqUI.openWebRoute('platform/push-notice/' + event.data.id);
     }
   });
   function stopTelemetry() {
     if (perf) perf.dataCollectionEnabled = false;
     if (analytics && analyticsModule) {
-      void analyticsModule.then(([,events]) => events.setAnalyticsCollectionEnabled(analytics,false)).catch(() => {});
+      void analyticsModule.then(([,events]) => {
+        if (safeTelemetryPage() && optedIn(context()) && latestConfig?.session.epoch === auth.scope()) return;
+        events.setAnalyticsCollectionEnabled(analytics,false);
+        events.setConsent(consent(false));
+      }).catch(() => {});
     }
   }
-  auth.onChange(stopTelemetry);
-  window.addEventListener?.('hashchange',() => { if (!safeTelemetryPage()) stopTelemetry(); });
-  window.addEventListener?.('focus',() => void refresh(context()).catch(() => {}));
+  function routeChanged() {
+    if (!safeTelemetryPage() || !optedIn(context())) stopTelemetry();
+    else void flushTelemetry();
+  }
+  window.addEventListener('hashchange',routeChanged);
+  window.addEventListener('popstate',routeChanged);
+  window.addEventListener('storage',event => {
+    if (event.key === null || event.key === consentPrefix + context().actor) {
+      if (!optedIn(context())) telemetryQueue = [];
+      routeChanged();
+    }
+  });
+  window.addEventListener('focus',() => { refreshBadge(); void refresh(context()).catch(() => {}); });
   window.AqerWebPush = {
-    enable,disable,proof,metric,
-    ready: () => configuration(context()).then(Boolean).catch(() => false),
+    enable,disable,proof,metric,routeChanged,setTelemetryOptIn,
+    async settings() {
+      const session = context();
+      const config = await configuration(session).catch(() => null);
+      if (!config || !current(session)) return {};
+      return {push:supported(), telemetry:Boolean(config.measurementId || config.manualPerformance), optedIn:optedIn(session)};
+    },
   };
 })();

@@ -1,8 +1,8 @@
 <?php
 
-use App\Models\Property;
 use App\Http\Controllers\AccountDeletionWebController;
 use App\Http\Controllers\LegalDocumentsController;
+use App\Http\Controllers\PublicSiteController;
 use App\Services\AppleAppLinkAssociation;
 use Illuminate\Support\Facades\Route;
 
@@ -15,13 +15,20 @@ Route::get('/legal/{key}', [LegalDocumentsController::class, 'current'])->where(
 Route::get('/legal/{key}/{version}', [LegalDocumentsController::class, 'show'])
     ->where(['key' => '[a-z-]+', 'version' => '[A-Za-z0-9][A-Za-z0-9._-]{0,79}']);
 
-Route::get('/l/properties/{property}', function (string $property) {
-    $listing = Property::query()->publiclyVisible()->findOrFail($property);
-
-    return response()
-        ->view('property-link', ['property' => $listing])
-        ->header('Cache-Control', 'no-store');
-})->whereNumber('property');
+Route::withoutMiddleware([
+    \Illuminate\Cookie\Middleware\EncryptCookies::class,
+    \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
+    \Illuminate\Session\Middleware\StartSession::class,
+    \Illuminate\View\Middleware\ShareErrorsFromSession::class,
+    \Illuminate\Foundation\Http\Middleware\PreventRequestForgery::class,
+])->group(function (): void {
+    Route::get('/l/properties/{property}', [PublicSiteController::class, 'property'])->whereNumber('property');
+    Route::get('/robots.txt', [PublicSiteController::class, 'robots']);
+    Route::get('/sitemap.xml', [PublicSiteController::class, 'index']);
+    Route::get('/sitemaps/pages.xml', [PublicSiteController::class, 'pages']);
+    Route::get('/sitemaps/properties/{page}.xml', [PublicSiteController::class, 'properties'])
+        ->where('page', '[1-9][0-9]{0,5}');
+});
 
 Route::get('/.well-known/assetlinks.json', function () {
     $statements=app(\App\Services\AndroidAppLinkAssociation::class)->statements();

@@ -3,12 +3,16 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>{{ $property->title }} | عقاري</title>
-    <meta name="description" content="{{ mb_strimwidth(strip_tags((string) $property->description), 0, 150, '…', 'UTF-8') }}">
-    <meta property="og:title" content="{{ $property->title }} | عقاري">
-    <meta property="og:description" content="{{ mb_strimwidth(strip_tags((string) $property->description), 0, 150, '…', 'UTF-8') }}">
+    <title>{{ $socialTitle }} | عقاري</title>
+    <link rel="canonical" href="{{ $canonical }}">
+    <meta name="description" content="{{ $socialDescription }}">
+    <meta property="og:title" content="{{ $socialTitle }} | عقاري">
+    <meta property="og:description" content="{{ $socialDescription }}">
     <meta property="og:type" content="website">
-    <meta property="og:url" content="{{ url('/l/properties/'.$property->id) }}">
+    <meta property="og:site_name" content="عقاري">
+    <meta property="og:url" content="{{ $canonical }}">
+    <meta property="og:image" content="{{ $socialImage }}">
+    <meta name="twitter:card" content="summary">
     <style>
         body{font-family:system-ui,-apple-system,sans-serif;background:#f5f7fa;color:#192f48;margin:0}
         main{max-width:640px;margin:0 auto;padding:40px 20px}
@@ -21,11 +25,16 @@
 <main>
     <div class="card">
         <div class="brand">عقاري | Aqari</div>
-        <h1>{{ $property->title }}</h1>
-        <p class="muted">{{ $property->address }}</p>
-        <p>{{ mb_strimwidth(strip_tags((string) $property->description), 0, 260, '…', 'UTF-8') }}</p>
+        <h1>{{ $socialTitle }}</h1>
+        @if ($governorate !== '')
+            <p class="muted">{{ $governorate }}</p>
+        @endif
+        @if ($summary !== '')
+            <p>{{ $summary }}</p>
+        @endif
         <p><strong>{{ number_format((float) $property->price) }} {{ $property->currency }}</strong></p>
         <a class="button" href="realestate://app/properties/{{ $property->id }}">فتح في تطبيق عقاري</a>
+        <a class="button" href="/#live-property/{{ $property->id }}">عرض الإعلان في المتصفح</a>
     </div>
 </main>
 </body>

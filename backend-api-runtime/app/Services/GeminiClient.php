@@ -333,7 +333,7 @@ class GeminiClient
         }
     }
 
-    public function transcribe(string $bytes): string
+    public function transcribe(string $bytes, string $mime = 'audio/mp4'): string
     {
         if ($bytes === '' || strlen($bytes) > 8 * 1024 * 1024) $this->unavailable(413);
         $value = $this->forTask('transcribe', fn () => $this->object(
@@ -344,7 +344,7 @@ class GeminiClient
             ['type' => 'object', 'additionalProperties' => false, 'properties' => [
                 'transcript' => ['type' => 'string', 'maxLength' => 5000],
             ], 'required' => ['transcript']],
-            ['mimeType' => 'audio/mp4', 'data' => base64_encode($bytes)],
+            ['mimeType' => $mime, 'data' => base64_encode($bytes)],
         ));
         if (array_keys($value) !== ['transcript'] || ! is_string($value['transcript']) || mb_strlen($value['transcript']) > 5000) $this->unavailable();
         return trim($value['transcript']);
