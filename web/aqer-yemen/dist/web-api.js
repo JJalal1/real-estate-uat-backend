@@ -58,6 +58,12 @@
     return typeof path === 'string' && (path === '/account-deletion' || policy.test(path))
       && origin ? new URL(path, origin).href : '';
   }
+
+  function publicListingUrl(id) {
+    const publicOrigin = /^https:\/\/(?:www\.)?aqariye\.com$/;
+    return !privateAcceptance && publicOrigin.test(window.location.origin) && publicOrigin.test(endpoint.origin)
+      && /^[1-9]\d{0,11}$/.test(String(id)) ? 'https://aqariye.com/l/properties/' + id : '';
+  }
   // This is deployment input from the approved HTTPS origin. No shipped page
   // supplies it. Origin cannot be set by our fetch code.
   const candidate = window.AQER_WEB_SESSION;
@@ -177,6 +183,6 @@
     return videoModule;
   }
 
-  window.AqerApi = Object.freeze({ baseUrl, webSession, privateAcceptance, apiFetch, publicPolicyUrl, loadListingVideo, mediaUrl, mediaAttributes, failure, validationText, retryMessage, restrictionMessage,
+  window.AqerApi = Object.freeze({ baseUrl, webSession, privateAcceptance, apiFetch, publicPolicyUrl, publicListingUrl, loadListingVideo, mediaUrl, mediaAttributes, failure, validationText, retryMessage, restrictionMessage,
     moderationMessage, maskedNotice, restrictionScopeLabel });
 })();

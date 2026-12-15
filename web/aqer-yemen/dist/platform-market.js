@@ -319,7 +319,9 @@
       + '<details class="platform-disclosure" data-editor-map><summary>اختر الموقع وحدود الأرض على الخريطة</summary>'
       + '<p class="web-meta">اضغط على الخريطة لتثبيت الموقع. لرسم الحدود، اختر وضع الحدود ثم أضف ثلاث زوايا على الأقل.</p>'
       + '<div class="web-actions"><button type="button" class="secondary" data-map-boundary>ابدأ رسم الحدود</button>'
-      + '<button type="button" class="secondary" data-map-clear>امسح الحدود</button></div>'
+      + '<button type="button" class="secondary" data-map-clear>امسح الحدود</button>'
+      + '<button type="button" class="secondary" data-picker-location>اقترب من موقعي</button></div>'
+      + (window.AqerGoogleMaps?.placesMarkup() ?? '')
       + '<p role="status" data-map-message></p><div class="platform-pin-map" data-pin-map aria-label="تحديد موقع العقار"></div></details>'
       + `<input type="hidden" name="land_boundary_geojson" value="${esc(values.land_boundary_geojson)}">`
       + `<input type="hidden" name="unit_occupies_entire_floor" value="${esc(values.unit_occupies_entire_floor)}">`
@@ -349,7 +351,7 @@
     if (editing && (original.is_owner === false || original.can_edit === false)) return surface(options.title || 'تعديل الإعلان',web.notice('هذا الإعلان غير متاح للتحرير من هذا الحساب أو في حالته الحالية.'));
     return surface(options.title || (editing ? 'تعديل إعلان عقاري' : 'إضافة إعلان عقاري'),
       (window.AqerListingDrafts?.decorate?.(ctx,displayed,editing) || '')
-      + form('listing-save',listingFields(displayed,editing,original)
+      + form('listing-save',(window.AqerWebListingAssistant?.markup() ?? '') + listingFields(displayed,editing,original)
         + (fullAvailable ? '<label class="platform-toggle"><input type="checkbox" name="upgrade_listing_input">أرسل النموذج الكامل بالإصدار الحالي بعد استكمال حقوله</label>' : '')
         + '<p id="listing-save-feedback" class="listing-save-feedback"></p>','احفظ بيانات الإعلان',
         'الحفظ يحفظ بيانات الإعلان وصوره. إرسال الإعلان للمراجعة خطوة مستقلة.'));
@@ -404,6 +406,7 @@
       editor.addEventListener('change',event=>{clearListingError(event.target);updateAddress(event);sync();});
     }
     sync();
+    window.AqerWebListingAssistant?.bind(ctx, editor, snapshot);
     mountExpiryRecovery(ctx,editor);
     await window.AqerListingDrafts?.after?.(ctx,editor);
   }
@@ -615,7 +618,7 @@
   }
   window.AqerDisposeListingMap = disposePicker;
 
-  async function openPicker(disclosure) {
+  async function openPicker(disclosure, fallbackOnly = false) {
     const panel = disclosure.querySelector('[data-pin-map]');
     const status = disclosure.querySelector('[data-map-message]');
     if (panel.dataset.ready) {
@@ -624,33 +627,46 @@
     }
     panel.dataset.ready = 'true';
     status.textContent = 'جارٍ تحميل الخريطة…';
+    const validPoint = point => point?.every(Number.isFinite) && Math.abs(point[0]) <= 90 && Math.abs(point[1]) <= 180;
     try {
-      const L = await window.AqerExplore.loadLeaflet();
-      if (!panel.isConnected) return;
+      const map = await window.AqerExplore.createInteractiveMap(panel, {
+        picker: true, fallbackOnly,
+        onFailure: () => {
+          if (!panel.isConnected || !disclosure.open) { disposePicker(); delete panel.dataset.ready; return; }
+          disposePicker();
+          delete panel.dataset.ready;
+          void openPicker(disclosure, true);
+        },
+      });
+      if (!map || !panel.isConnected || !disclosure.open) {
+        map?.remove();
+        delete panel.dataset.ready;
+        return;
+      }
       const editor = disclosure.closest('form');
       const latitude = editor.elements.namedItem('latitude'), longitude = editor.elements.namedItem('longitude');
       const boundary = editor.elements.namedItem('land_boundary_geojson');
       const begin = disclosure.querySelector('[data-map-boundary]');
       const reset = disclosure.querySelector('[data-map-clear]');
+      const locate = disclosure.querySelector('[data-picker-location]');
       const initial = latitude.value && longitude.value ? [Number(latitude.value),Number(longitude.value)] : null;
-      const valid = initial?.every(Number.isFinite);
-      const map = L.map(panel,{scrollWheelZoom:false}).setView(valid ? initial : [15.355,44.20],valid ? 15 : 11);
-      listingMap = map;
-      window.AqerExplore.mountBackground(map,{maxZoom:19});
-      let marker, outline, drawing = false, corners = [];
-      if (valid) marker = L.circleMarker(initial,{radius:7,color:'#087c7c'}).addTo(map);
+      const valid = validPoint(initial);
+      map.setView(valid ? initial : [15.355,44.20],valid ? 15 : 11);
+      let drawing = false, corners = [], live = true;
+      if (valid) map.setPoint(initial, '#087c7c');
       try {
         const geometry = JSON.parse(boundary.value);
         if (geometry.type === 'Polygon') corners = geometry.coordinates[0].slice(0,-1);
       } catch { /* No prior boundary. */ }
 
-      function showBoundary() {
-        if (outline) outline.remove();
-        if (corners.length) outline = (corners.length >= 3 ? L.polygon : L.polyline)(
-          corners.map(([lon,lat])=>[lat,lon]),{color:'#087c7c'}).addTo(map);
-        boundary.value = corners.length >= 3 ? JSON.stringify({type:'Polygon',coordinates:[[...corners,corners[0]]]}) : '';
+      function showBoundary(update = true) {
+        map.setArea(corners.map(([lon,lat])=>[lat,lon]));
+        if (update) {
+          boundary.value = corners.length >= 3 ? JSON.stringify({type:'Polygon',coordinates:[[...corners,corners[0]]]}) : '';
+          boundary.dispatchEvent(new Event('input', { bubbles: true }));
+        }
       }
-      showBoundary();
+      showBoundary(false);
       begin.onclick = () => {
         if (editor.elements.namedItem('type').value !== 'land') {
           status.textContent = 'رسم الحدود متاح عند اختيار نوع العقار «أرض».';
@@ -662,8 +678,8 @@
         status.textContent = drawing ? 'أضف زوايا حدود الأرض على الخريطة.' : 'يمكنك الآن تثبيت نقطة الموقع.';
       };
       reset.onclick = () => { corners=[]; showBoundary(); status.textContent='مُسحت حدود الأرض.'; };
-      map.on('click',event => {
-        const {lat,lng} = event.latlng;
+      map.onClick(([lat, rawLongitude]) => {
+        const lng = ((rawLongitude + 180) % 360 + 360) % 360 - 180;
         if (drawing) {
           if (corners.length >= 30) {status.textContent='الحد الأقصى ٣٠ نقطة.';return;}
           corners.push([Number(lng.toFixed(6)),Number(lat.toFixed(6))]);
@@ -672,11 +688,42 @@
         } else {
           latitude.value = lat.toFixed(6);
           longitude.value = lng.toFixed(6);
-          if (marker) marker.setLatLng(event.latlng);
-          else marker = L.circleMarker(event.latlng,{radius:7,color:'#087c7c'}).addTo(map);
+          latitude.dispatchEvent(new Event('input', { bubbles: true }));
+          longitude.dispatchEvent(new Event('input', { bubbles: true }));
+          map.setPoint([lat, lng], '#087c7c');
           status.textContent = 'تم تحديد موقع العقار.';
         }
       });
+      locate.onclick = () => {
+        if (!window.isSecureContext || !navigator.geolocation) {
+          status.textContent = 'تحديد الموقع متاح من متصفح يدعم الميزة على اتصال آمن.';
+          return;
+        }
+        locate.disabled = true;
+        navigator.geolocation.getCurrentPosition(({ coords }) => {
+          if (!live || !panel.isConnected) return;
+          locate.disabled = false;
+          const coordinates = [coords.latitude, coords.longitude];
+          if (!validPoint(coordinates)) return;
+          map.setView(coordinates.map(value => Number(value.toFixed(2))), 15);
+          status.textContent = 'اضغط على الخريطة لتأكيد موقع العقار.';
+        }, () => {
+          if (!live || !panel.isConnected) return;
+          locate.disabled = false;
+          status.textContent = 'تعذّر تحديد موقعك. اختر الموقع على الخريطة.';
+        }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 });
+      };
+      const unbindPlaces = window.AqerGoogleMaps?.bindPlaces(disclosure, map, () => {
+        status.textContent = 'اضغط على الخريطة لتثبيت موقع العقار.';
+      });
+      listingMap = { invalidateSize: () => map.invalidateSize(), remove() {
+        live = false;
+        locate.disabled = false;
+        begin.onclick = reset.onclick = locate.onclick = null;
+        unbindPlaces?.();
+        map.remove();
+        delete panel.dataset.ready;
+      } };
       status.textContent = 'الخريطة جاهزة لاختيار الموقع.';
     } catch {
       delete panel.dataset.ready;

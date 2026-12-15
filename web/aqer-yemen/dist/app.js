@@ -103,6 +103,7 @@
     if (location.hash === '#' + hash) return;
     const aqer = replace ? null : { from: location.hash.slice(1) || 'home', scroll: window.scrollY, base };
     history[replace ? 'replaceState' : 'pushState']({ aqer }, '', '#' + hash);
+    window.AqerWebPush?.routeChanged();
     renderedHash = location.hash;
     backScroll = null;
   }
@@ -644,9 +645,10 @@
     const currentFilters = currentView === 'server-catalog' ? live.filters() : {};
     const hints = ['شقة للبيع في صنعاء', 'فيلا للإيجار في بيت بوس', 'أرض في السنينة'];
     open('بحث ذكي', '<form id="smart-form" class="form-stack"><label>صف العقار اللي تبحث عنه بكلماتك'
-      + '<input id="smart-text" required placeholder="مثال، شقة للبيع في صنعاء"></label><div class="suggestions">'
+      + '<input id="smart-text" required maxlength="5000" placeholder="مثال، شقة للبيع في صنعاء"></label><div class="suggestions">'
       + hints.map((hint,i) => '<button class="chip" type="button" data-hint="' + i + '">' + hint + '</button>').join('')
-      + '</div><p class="web-status" data-smart-status role="status" aria-live="polite"></p>'
+      + '</div>' + (!previewEnabled() ? window.AqerWebVoice?.markup() ?? '' : '')
+      + '<p class="web-status" data-smart-status role="status" aria-live="polite"></p>'
       + '<button class="primary" type="submit">تنفيذ</button><button type="button" class="secondary" data-smart-cancel hidden>إلغاء الطلب</button></form>', {screen:true});
     const form = byId('smart-form');
     form.onclick = e => {
@@ -654,6 +656,7 @@
       if (button) byId('smart-text').value = hints[button.dataset.hint];
     };
     if (!previewEnabled()) {
+      window.AqerWebVoice?.bind(form, byId('smart-text'), () => dialog.open && byId('smart-form') === form);
       let revision = 0, pending = false;
       const cancel = form.querySelector('[data-smart-cancel]');
       cancel.addEventListener('click', () => smartTransfer?.abort());

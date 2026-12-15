@@ -583,8 +583,8 @@
     const catalog = 'uat:' + accountScope() + ':' + query;
     const edges = ['south', 'west', 'north', 'east'];
     let initialBounds = edges.every(edge => filters[edge] !== '') ? edges.map(edge => Number(filters[edge])) : undefined;
-    if (!initialBounds && filters.area_polygon) {
-      const ring = JSON.parse(filters.area_polygon);
+    const ring = filters.area_polygon ? JSON.parse(filters.area_polygon) : [];
+    if (!initialBounds && ring.length) {
       const latitudes = ring.map(point => point[1]), longitudes = ring.map(point => point[0]);
       initialBounds = [Math.min(...latitudes), Math.min(...longitudes), Math.max(...latitudes), Math.max(...longitudes)];
     }
@@ -592,7 +592,13 @@
       <div class="live-map-panel">
         <p class="privacy-note">المواقع المعروضة تقريبية.</p>
         <div class="web-actions"><button type="button" class="secondary" data-map-location>حدّد موقعي</button>
-          <span data-map-location-status role="status"></span></div>
+          <button type="button" class="secondary" data-map-draw aria-pressed="false" disabled>ارسم منطقة البحث</button>
+          <button type="button" class="secondary" data-map-undo hidden>احذف آخر نقطة</button>
+          <button type="button" class="secondary" data-map-apply hidden>ابحث داخل المنطقة</button>
+          <button type="button" class="secondary" data-map-clear-area ${ring.length ? '' : 'hidden'}>امسح المنطقة</button>
+        </div>
+        <p data-map-location-status role="status"></p><p data-map-area-status role="status"></p>
+        ${window.AqerGoogleMaps?.placesMarkup() ?? ''}
         <div class="map-layout">
           <div class="explore-map" id="property-map" aria-label="خريطة الإعلانات المنشورة"></div>
           <div class="map-results" aria-label="إعلانات النطاق المرئي">
@@ -615,6 +621,61 @@
     let lastVisibleRows = [];
     window.AqerExplore.mountMap([], {
       catalog, initialBounds, controls, caption: item => item.type, link: liveLink,
+      bindTools: map => {
+        const draw = target.querySelector('[data-map-draw]');
+        const undo = target.querySelector('[data-map-undo]');
+        const apply = target.querySelector('[data-map-apply]');
+        const clear = target.querySelector('[data-map-clear-area]');
+        const areaStatus = target.querySelector('[data-map-area-status]');
+        const previous = ring.slice(0, -1).map(([lng, lat]) => [lat, lng]);
+        let corners = [...previous], drawing = false;
+        const update = () => {
+          draw.setAttribute('aria-pressed', String(drawing));
+          draw.textContent = drawing ? 'ألغِ الرسم' : 'ارسم منطقة البحث';
+          undo.hidden = apply.hidden = !drawing;
+          undo.disabled = !corners.length;
+          apply.disabled = corners.length < 3;
+          map.setArea(corners);
+          areaStatus.textContent = drawing
+            ? 'اضغط على زوايا المنطقة على الخريطة. النقاط المحددة: ' + number.format(corners.length)
+            : ring.length ? 'البحث مقيّد بالمنطقة المرسومة.' : '';
+        };
+        function updateFilter(area_polygon) {
+          const next = { ...parameters, area_polygon };
+          if (area_polygon) for (const key of [...edges, 'latitude', 'longitude', 'radius_km']) next[key] = '';
+          parameters = chooseFilters(next);
+          page = 1;
+          window.AqerExplore.disposeMap();
+          ui().catalogAddress();
+          mountCatalogMap(target);
+          target.querySelector('[data-map-location]')?.focus();
+        }
+        draw.disabled = false;
+        draw.onclick = () => { drawing = !drawing; corners = drawing ? [] : [...previous]; update(); };
+        undo.onclick = () => { corners.pop(); update(); };
+        clear.onclick = () => updateFilter('');
+        apply.onclick = () => {
+          const polygon = window.AqerExplore.closedArea(corners);
+          if (polygon) updateFilter(JSON.stringify(polygon));
+          else areaStatus.textContent = 'حدّد ثلاث زوايا مختلفة على الأقل لتكوين منطقة.';
+        };
+        map.onClick(([lat, lng]) => {
+          if (!drawing) return;
+          if (corners.length >= 80) { areaStatus.textContent = 'الحد الأقصى ٨٠ نقطة.'; return; }
+          const normalize = value => Number(value.toFixed(6));
+          const point = [normalize(lat), normalize(((lng + 180) % 360 + 360) % 360 - 180)];
+          if (corners.some(([a, b]) => a === point[0] && b === point[1])) return;
+          corners.push(point);
+          update();
+        });
+        update();
+        const unbindPlaces = window.AqerGoogleMaps?.bindPlaces(target, map);
+        return () => {
+          draw.onclick = undo.onclick = apply.onclick = clear.onclick = null;
+          draw.disabled = true;
+          unbindPlaces?.();
+        };
+      },
       loadViewport: async (bounds, mapPage, signal) => {
         const params = new URLSearchParams(query);
         params.set('representation', 'markers');
@@ -975,15 +1036,17 @@
 
   async function share(target, trigger) {
     const url = new URL(window.location.href);
+    url.search = '';
     url.hash = target === 'catalog' ? catalogRoute() : 'live-property/' + target;
+    const shareUrl = window.AqerApi.publicListingUrl?.(target) || url.href;
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard is unavailable');
-      await navigator.clipboard.writeText(url.href);
+      await navigator.clipboard.writeText(shareUrl);
       ui().toast('تم نسخ الرابط.');
     } catch {
       const slot = trigger.closest('[data-live-content]')?.querySelector('[data-live-share-fallback]');
       if (!slot) return;
-      slot.innerHTML = `<label>رابط المشاركة<input dir="ltr" readonly value="${esc(url.href)}"></label>`;
+      slot.innerHTML = `<label>رابط المشاركة<input dir="ltr" readonly value="${esc(shareUrl)}"></label>`;
       const input = slot.querySelector('input');
       input.focus();
       input.select();

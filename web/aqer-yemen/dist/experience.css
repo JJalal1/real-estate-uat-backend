@@ -100,6 +100,12 @@ body{color:var(--ink)}
 .live-facts{display:flex;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:13px}
 .live-pager{display:flex;align-items:center;justify-content:center;gap:9px;margin-top:8px}
 .privacy-note{color:var(--muted);font-size:13px}
+.map-places{margin-block:.75rem}
+.map-places input{margin-inline:.5rem;max-width:90%}
+.aqer-google-container{position:relative;overflow:hidden}
+.aqer-google-map{position:absolute;inset:0;direction:ltr}
+[data-notification-badge]{display:inline-block;background:#087c7c;color:#fff;border-radius:1em;padding:0 .28em;font-size:11px}
+[data-notification-badge][hidden]{display:none}
 .auth-card{box-shadow:var(--visit-shadow)}
 .auth-card h2{color:var(--dark)}
 [hidden]{display:none!important}

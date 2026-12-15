@@ -1,21 +1,55 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_estate_mobile/core/local/stage6_secure_session_store.dart';
 import 'package:real_estate_mobile/core/network/api_client.dart';
 import 'package:real_estate_mobile/core/release/release_gate.dart';
 import 'package:real_estate_mobile/core/theme/app_theme.dart';
 import 'package:real_estate_mobile/core/widgets/app_components.dart';
 import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
+import 'package:real_estate_mobile/features/discovery/data/ai_repository.dart';
+import 'package:real_estate_mobile/features/properties/data/favorites_repository.dart';
 import 'package:real_estate_mobile/features/properties/data/recent_properties_store.dart';
 import 'package:real_estate_mobile/features/properties/domain/property_details.dart';
 import 'package:real_estate_mobile/features/properties/presentation/property_details_screen.dart';
+import 'package:real_estate_mobile/features/properties/presentation/property_location_preview.dart';
+import 'package:real_estate_mobile/features/properties/presentation/property_question_section.dart';
+
+import 'support/wave3_fakes.dart';
 
 class _Guest extends AuthController {
   @override
   Future<AuthUser?> build() async => null;
+}
+
+class _QuestionActor extends AuthController {
+  AuthUser user(int id) => AuthUser.fromJson({'id': id, 'name': 'Synthetic', 'account_status': 'active'});
+
+  @override
+  Future<AuthUser?> build() async => user(1);
+
+  void switchAccount() {
+    Stage6SecureSessionStore.instance.beginSessionChange();
+    state = AsyncData(user(2));
+  }
+}
+
+class _PropertyQuestions extends Wave3AiFake {
+  final asked = <(int, String)>[];
+  final replies = <Completer<Map<String, dynamic>>>[];
+
+  @override
+  Future<Map<String, dynamic>> question(int id, String question) {
+    asked.add((id, question));
+    final reply = Completer<Map<String, dynamic>>();
+    replies.add(reply);
+    return reply.future;
+  }
 }
 
 void main() {
@@ -111,6 +145,62 @@ void main() {
     final action = tester.widget<AppIconButton>(find.ancestor(of: find.byTooltip('مشاركة العقار'), matching: find.byType(AppIconButton)));
     expect(action.onPressed, isNull);
     expect(calls, hasLength(2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('public details ask through the existing repository and discard the previous account reply', (tester) async {
+    final questions = _PropertyQuestions();
+    final actor = _QuestionActor();
+    var status = 'published';
+    final container = ProviderContainer(overrides: [
+      authControllerProvider.overrideWith(() => actor),
+      favoritePropertyIdsProvider.overrideWith((_) async => <int>{}),
+      aiRepositoryProvider.overrideWithValue(questions),
+      recentPropertiesStoreProvider.overrideWithValue(RecentPropertiesStore(enabled: false)),
+      propertyMapPreviewBuilderProvider.overrideWithValue((context, lat, lon) => const SizedBox()),
+      propertyDetailsProvider.overrideWith((ref, id) async => PropertyDetails.fromJson({
+        'id': id, 'title': 'Synthetic listing', 'status': status, 'availability_status': 'available',
+        'is_owner': true, 'type': 'apartment', 'purpose': 'sale', 'price': 75000, 'currency': 'YER',
+      })),
+    ]);
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(home: PropertyDetailsScreen(propertyId: 42)),
+    ));
+    await tester.pumpAndSettle();
+    final section = find.byType(PropertyQuestionSection);
+    await tester.scrollUntilVisible(section, 250, scrollable: find.byType(Scrollable).first);
+    final field = find.descendant(of: section, matching: find.byType(TextField));
+    final ask = find.text('عرض الإجابة');
+    await tester.enterText(field, 'هل يوجد مصعد؟');
+    await tester.ensureVisible(ask);
+    await tester.tap(ask);
+    await tester.pump();
+    expect(questions.asked, [(42, 'هل يوجد مصعد؟')]);
+    actor.switchAccount();
+    await tester.pump();
+    questions.replies.single.complete({
+      'answer': 'إجابة من الجلسة السابقة',
+      'ai_receipt': '11111111-1111-1111-1111-111111111111',
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('إجابة من الجلسة السابقة'), findsNothing);
+    expect(tester.widget<TextField>(field).controller?.text, isEmpty);
+
+    await tester.enterText(field, 'ما المساحة؟');
+    await tester.ensureVisible(ask);
+    await tester.tap(ask);
+    await tester.pump();
+    questions.replies.last.complete({'answer': 'المساحة ١٠٠ متر مربع'});
+    await tester.pumpAndSettle();
+    expect(find.text('المساحة ١٠٠ متر مربع'), findsOneWidget);
+
+    status = 'draft';
+    container.invalidate(propertyDetailsProvider(42));
+    await tester.pumpAndSettle();
+    expect(section, findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

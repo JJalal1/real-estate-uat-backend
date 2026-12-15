@@ -40,7 +40,7 @@ void main() {
   });
 
   for (final valid in [true, false]) {
-    testWidgets('details ${valid ? 'routes the exact saved point' : 'shows no fabricated point'} and removes questions', (tester) async {
+    testWidgets('public details ${valid ? 'route the exact saved point' : 'show no fabricated point'} and offer property questions', (tester) async {
       const lat = 13.966723, lon = 44.182451;
       final seen = <(double, double)>[];
       final scope = uxContainer(extra: [
@@ -57,7 +57,7 @@ void main() {
       ]);
       addTearDown(router.dispose);
       await pumpUx(tester, scope, const SizedBox.shrink(), router: router);
-      expect(find.text('اسأل عن هذا العقار'), findsNothing);
+      expect(find.text('اسأل عن هذا العقار'), findsOneWidget);
       if (valid) {
         expect(seen, isNotEmpty); expect(seen.every((point) => point == (lat, lon)), isTrue);
         final open = find.byKey(const ValueKey('property-open-map'));

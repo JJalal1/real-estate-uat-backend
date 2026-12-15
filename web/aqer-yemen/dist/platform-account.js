@@ -180,10 +180,15 @@
       const values = await ctx.api('/notification-preferences');
       const checks = Object.entries(preferenceLabels).map(([name,label]) => `<label class="platform-toggle"><input type="checkbox"
         name="${name}"${values[name] === false ? '' : ' checked'}> ${label}</label>`).join('');
-      const push = await window.AqerWebPush?.ready() ? '<div class="web-actions">' +
+      const profile = await window.AqerWebPush?.settings();
+      const push = profile?.push ? '<div class="web-actions">' +
         button('enable-web-push','فعّل تنبيهات هذا المتصفح') + button('disable-web-push','أوقف تنبيهات هذا المتصفح') + '</div>' : '';
+      const telemetry = profile?.telemetry ? form('web-telemetry',
+        '<label class="platform-toggle"><input type="checkbox" name="enabled"' + (profile.optedIn ? ' checked' : '') +
+        '> أسمح بقياسات الاستخدام والأداء الاختيارية لهذا الحساب على هذا المتصفح</label>',
+        'احفظ تفضيل القياسات', 'تُرسل قياسات عامة إلى Firebase دون أسماء أو نصوص الإشعارات.') : '';
       return surface('تفضيلات حسابك',form('preferences',checks,'احفظ التفضيلات',
-        'تتعلق الاختيارات بأنواع الإشعارات التي يرسلها الخادم لحسابك.') + push);
+        'تتعلق الاختيارات بأنواع الإشعارات التي يرسلها الخادم لحسابك.') + push + telemetry);
     },
     async action(_, op) {
       if (op === 'enable-web-push') {
@@ -198,6 +203,12 @@
       }
     },
     async submit(ctx, op, input) {
+      if (op === 'web-telemetry') {
+        if (!ctx.active() || !window.AqerWebPush?.setTelemetryOptIn(input.has('enabled'))) {
+          throw p.valueError('تعذّر حفظ تفضيل القياسات في هذا المتصفح.');
+        }
+        return { message:'حُفظ تفضيل القياسات في هذا المتصفح.' };
+      }
       if (op !== 'preferences') return;
       const values = Object.fromEntries(Object.keys(preferenceLabels).map(key => [key,input.has(key)]));
       await ctx.api('/notification-preferences',{method:'PATCH',body:values});

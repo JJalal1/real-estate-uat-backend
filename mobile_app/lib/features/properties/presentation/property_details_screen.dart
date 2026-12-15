@@ -45,6 +45,7 @@ import 'add_property_wizard_screen.dart';
 import 'my_listings_screen.dart';
 import 'property_sai_public_line.dart';
 import 'property_favorite_status.dart';
+import 'property_question_section.dart';
 import 'property_share.dart';
 
 final propertyDetailsProvider =
@@ -349,6 +350,13 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
               style: Theme.of(context).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500),
             ),
           ),
+          if (published && property.availabilityStatus == 'available') ...[
+            const SizedBox(height: AppSpacing.s24),
+            PropertyQuestionSection(
+              key: ValueKey(property.id),
+              propertyId: property.id,
+            ),
+          ],
           if (facts.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.s24),
             EbrokerSectionPanel(title: 'مواصفات العقار',

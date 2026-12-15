@@ -83,6 +83,12 @@ self.addEventListener('push', event => {
     // Logout may finish while showNotification is in flight.
     if (!(await withState(state => state.binding?.revision === revision))) {
       for (const notice of await self.registration.getNotifications({tag})) notice.close();
+      return;
+    }
+    for (const client of await self.clients.matchAll({type:'window', includeUncontrolled:true})) {
+      if (client.url.startsWith(self.registration.scope)) {
+        client.postMessage({type:'aqer-inbox-changed', actor:data.recipient_id});
+      }
     }
   })().catch(() => {}));
 });
