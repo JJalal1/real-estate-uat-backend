@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:real_estate_mobile/core/network/private_acceptance.dart';
 import 'package:real_estate_mobile/core/network/private_acceptance_gate.dart';
 import 'package:real_estate_mobile/core/network/private_google_identity.dart';
@@ -24,22 +25,37 @@ String testToken(
   DateTime expires, {
   String subject = 'approved-tester',
   String recipient = audience,
+  DateTime? issuedAt,
 }) {
   String encode(Object item) =>
       base64Url.encode(utf8.encode(jsonEncode(item))).replaceAll('=', '');
-  return '${encode({'alg': 'test'})}.${encode({'iss': 'https://accounts.google.com', 'aud': recipient, 'sub': subject, 'exp': expires.millisecondsSinceEpoch ~/ 1000})}.synthetic';
+  final claims = encode({
+    'iss': 'https://accounts.google.com',
+    'aud': recipient,
+    'sub': subject,
+    'iat':
+        (issuedAt ?? expires.subtract(const Duration(hours: 1)))
+            .millisecondsSinceEpoch ~/
+        1000,
+    'exp': expires.millisecondsSinceEpoch ~/ 1000,
+  });
+  return '${encode({'alg': 'test'})}.$claims.synthetic';
 }
 
 class _LocalHttp extends HttpOverrides {}
 
 class _Google implements PrivateGoogleIdentity {
   String? credential;
+  GoogleSignInException? signInError;
   Future<String?> Function()? renewal;
   var renewals = 0;
   var signOuts = 0;
 
   @override
-  Future<String?> signIn() async => credential;
+  Future<String?> signIn() async {
+    if (signInError case final error?) throw error;
+    return credential;
+  }
 
   @override
   Future<String?> renew() async {
@@ -63,6 +79,11 @@ class _Accounts extends AuthController {
     state = const AsyncData(null);
   }
 
+  @override
+  Future<void> preparePrivateAcceptanceSession() => logout();
+
+  void loading() => state = const AsyncLoading();
+
   void changeTo(int id) => state = AsyncData(AuthUser.fromJson({'id': id}));
 }
 
@@ -82,6 +103,7 @@ void main() {
   var transient = false;
   var deferRange = false;
   var timeoutRange = false;
+  int? iapStatus;
 
   String origin(HttpServer server) => 'https://127.0.0.1:${server.port}';
   IOHttpClientAdapter localAdapter() => IOHttpClientAdapter(
@@ -134,6 +156,7 @@ void main() {
     transient = false;
     deferRange = false;
     timeoutRange = false;
+    iapStatus = null;
     pending = Completer<void>();
     finishPending = Completer<void>();
     clip = Uint8List.fromList(List.generate(640, (index) => index % 256));
@@ -168,7 +191,7 @@ void main() {
       if (request.uri.path == '/api/default') {
         response.write('{"status":"ok"}');
       } else if (row['gateway'] != 'Bearer $accepted') {
-        response.statusCode = HttpStatus.unauthorized;
+        response.statusCode = iapStatus ?? HttpStatus.unauthorized;
         response.headers.set('X-Goog-IAP-Generated-Response', 'true');
       } else if (request.uri.path == '/api/redirect') {
         response.statusCode = HttpStatus.temporaryRedirect;
@@ -282,6 +305,193 @@ void main() {
     );
     gate.install(dio, delegate: localAdapter());
   }
+
+  test(
+    'Google diagnoses SDK, JWT, clock and local cleanup without a network request',
+    () async {
+      final google = _Google();
+      useGoogle(google);
+      var prepared = 0;
+      Future<bool> prepare() async {
+        prepared++;
+        return true;
+      }
+
+      google.signInError = const GoogleSignInException(
+        code: GoogleSignInExceptionCode.interrupted,
+        description: 'synthetic account and payload details',
+      );
+      expect(await gate.signInGoogle(prepare), isFalse);
+      expect(gate.diagnosticCode, 'googleSdk.interrupted');
+      google.signInError = null;
+      expect(await gate.signInGoogle(prepare), isFalse);
+      expect(gate.diagnosticCode, 'googleMissingIdToken');
+      for (final (token, code) in [
+        ('bad-token', 'jwtFormat'),
+        (
+          testToken(
+            now.add(const Duration(minutes: 20)),
+            recipient: 'unexpected',
+          ),
+          'jwtAudience',
+        ),
+        (testToken(now.subtract(const Duration(seconds: 1))), 'jwtExpired'),
+        (
+          testToken(now.add(const Duration(minutes: 61)), issuedAt: now),
+          'jwtLifetime',
+        ),
+        (
+          testToken(now.add(const Duration(hours: 1, seconds: 90))),
+          'jwtClockSkew',
+        ),
+      ]) {
+        google.credential = token;
+        expect(await gate.signInGoogle(prepare), isFalse);
+        expect(gate.diagnosticCode, code);
+      }
+      expect(prepared, 0);
+      google.credential = testToken(
+        now.add(const Duration(hours: 1, seconds: 30)),
+      );
+      expect(await gate.signInGoogle(() async => false), isFalse);
+      expect(gate.diagnosticCode, 'laravelSessionNotCleared');
+      expect(await gate.signInGoogle(prepare), isTrue);
+      expect(gate.diagnosticCode, isNull);
+      expect(prepared, 1);
+      expect(hits, isEmpty);
+      now = now.add(const Duration(hours: 1, seconds: 1));
+      expect(
+        gate.ready,
+        isFalse,
+        reason: 'the local lease is still capped at an hour',
+      );
+    },
+  );
+
+  test(
+    'expired background access renews for the same identity on resume',
+    () async {
+      final google = _Google()..credential = accepted;
+      useGoogle(google);
+      expect(await gate.signInGoogle(() async => true), isTrue);
+      final revision = gate.sessionRevision;
+      gate.setGoogleForeground(false);
+      now = now.add(const Duration(minutes: 26));
+      await expectLater(dio.get('/health'), throwsA(isA<DioException>()));
+      expect(google.renewals, 0);
+      expect(hits, isEmpty);
+      accepted = testToken(now.add(const Duration(minutes: 25)));
+      google.renewal = () async => accepted;
+      gate.setGoogleForeground(true);
+      expect((await dio.get('/health')).statusCode, 200);
+      expect(google.renewals, 1);
+      expect(gate.sessionRevision, revision);
+    },
+  );
+
+  test(
+    'an IAP authentication response renews once without replaying a write',
+    () async {
+      final google = _Google()..credential = accepted;
+      useGoogle(google);
+      expect(await gate.signInGoogle(() async => true), isTrue);
+      final old = accepted;
+      accepted = testToken(now.add(const Duration(minutes: 30)));
+      google.renewal = () async => accepted;
+      await expectLater(
+        dio.post('/write', data: {'fixture': true}),
+        throwsA(isA<DioException>()),
+      );
+      expect(await gate.ensureReady(), isTrue);
+      expect(google.renewals, 1);
+      expect(hits.single['path'], '/api/write');
+      expect(hits.single['gateway'], 'Bearer $old');
+      expect((await dio.get('/health')).statusCode, 200);
+      expect(hits.last['gateway'], 'Bearer $accepted');
+    },
+  );
+
+  test(
+    'a second IAP challenge locks access and rejects the latest declined credential',
+    () async {
+      final google = _Google()..credential = accepted;
+      useGoogle(google);
+      expect(await gate.signInGoogle(() async => true), isTrue);
+      final fresh = testToken(now.add(const Duration(minutes: 27)));
+      google.renewal = () async => fresh;
+      accepted = testToken(now.add(const Duration(minutes: 30)));
+      await expectLater(dio.get('/health'), throwsA(isA<DioException>()));
+      expect(await gate.ensureReady(), isTrue);
+      await expectLater(dio.get('/health'), throwsA(isA<DioException>()));
+      expect(gate.diagnosticCode, 'iapAuthenticationRequired');
+      expect(gate.ready, isFalse);
+      expect(google.renewals, 1);
+      google.credential = fresh;
+      expect(await gate.signInGoogle(() async => true), isFalse);
+      expect(gate.diagnosticCode, 'iapCredentialUnchanged');
+      expect(hits, hasLength(2));
+    },
+  );
+
+  test(
+    'IAP refusal, infrastructure errors and a repeated credential stay distinct',
+    () async {
+      final google = _Google()..credential = accepted;
+      useGoogle(google);
+      expect(await gate.signInGoogle(() async => true), isTrue);
+      final old = accepted;
+      accepted = testToken(now.add(const Duration(minutes: 30)));
+      iapStatus = HttpStatus.serviceUnavailable;
+      await expectLater(dio.get('/health'), throwsA(isA<DioException>()));
+      expect(gate.ready, isTrue);
+      expect(google.renewals, 0);
+      iapStatus = HttpStatus.forbidden;
+      await expectLater(dio.get('/health'), throwsA(isA<DioException>()));
+      expect(gate.diagnosticCode, 'iapAccessDenied');
+      expect(gate.ready, isFalse);
+      expect(google.renewals, 0);
+      expect(
+        await gate.signInGoogle(
+          () async => fail('the same account requires no cleanup'),
+        ),
+        isTrue,
+      );
+      google.renewal = () async => old;
+      iapStatus = HttpStatus.unauthorized;
+      await expectLater(dio.get('/health'), throwsA(isA<DioException>()));
+      expect(await gate.ensureReady(), isFalse);
+      expect(gate.diagnosticCode, 'iapCredentialUnchanged');
+      expect(google.renewals, 1);
+    },
+  );
+
+  test(
+    'Google account switch keeps the old identity fenced until Laravel cleanup succeeds',
+    () async {
+      final google = _Google()..credential = accepted;
+      useGoogle(google);
+      expect(await gate.signInGoogle(() async => true), isTrue);
+      gate.suspend(issue: PrivateAcceptanceIssue.iapAccessDenied);
+      expect(await gate.switchGoogleAccount(() async => false), isFalse);
+      expect(gate.hasGoogleSession, isTrue);
+      final replacement = testToken(
+        now.add(const Duration(minutes: 30)),
+        subject: 'other-tester',
+      );
+      google.credential = replacement;
+      expect(await gate.signInGoogle(() async => true), isFalse);
+      expect(gate.diagnosticCode, 'googleAccountChanged');
+      final cleanup = Completer<bool>();
+      final switching = gate.switchGoogleAccount(() => cleanup.future);
+      expect(await gate.signInGoogle(() async => true), isFalse);
+      cleanup.complete(true);
+      expect(await switching, isTrue);
+      accepted = replacement;
+      expect(await gate.signInGoogle(() async => true), isTrue);
+      expect(google.signOuts, 1);
+      expect((await dio.get('/health')).statusCode, 200);
+    },
+  );
 
   test(
     'Google renews once across video, images and Laravel requests',
@@ -663,11 +873,16 @@ void main() {
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       var priorTokenRemains = true;
-      messenger.setMockMethodCallHandler(
-        store,
-        (_) async =>
-            priorTokenRemains ? 'synthetic-prior-laravel-session' : null,
-      );
+      var storageUnavailable = false;
+      messenger.setMockMethodCallHandler(store, (_) async {
+        if (storageUnavailable) {
+          throw PlatformException(
+            code: 'SECURE_STORAGE_FAILED',
+            message: 'raw fixture detail',
+          );
+        }
+        return priorTokenRemains ? 'synthetic-prior-laravel-session' : null;
+      });
       addTearDown(() => messenger.setMockMethodCallHandler(store, null));
       await tester.pumpWidget(
         ProviderScope(
@@ -683,12 +898,26 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Protected fixture'), findsNothing);
       expect(accounts.logouts, 1);
+      expect(gate.diagnosticCode, 'laravelSessionNotCleared');
+      expect(find.text('laravelSessionNotCleared'), findsOneWidget);
+      storageUnavailable = true;
+      await tester.tap(find.text('الدخول باستخدام Google'));
+      await tester.pumpAndSettle();
+      expect(find.text('laravelStoreUnavailable'), findsOneWidget);
+      expect(find.textContaining('raw fixture detail'), findsNothing);
+      storageUnavailable = false;
       priorTokenRemains = false;
       await tester.tap(find.text('الدخول باستخدام Google'));
       await tester.pumpAndSettle();
       expect(find.text('Protected fixture'), findsOneWidget);
       accounts.changeTo(18);
       await tester.pumpAndSettle();
+      accounts.loading();
+      await tester.pumpAndSettle();
+      expect(find.text('Protected fixture'), findsOneWidget);
+      gate.suspend(issue: PrivateAcceptanceIssue.iapAccessDenied);
+      await tester.pumpAndSettle();
+      expect(find.text('iapAccessDenied'), findsOneWidget);
       await accounts.logout();
       await tester.pumpAndSettle();
       expect(find.text('Protected fixture'), findsNothing);

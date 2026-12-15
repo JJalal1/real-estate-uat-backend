@@ -164,18 +164,27 @@ class AuthController extends AsyncNotifier<AuthUser?> {
     return result;
   }
 
-  Future<void> logout() {
+  Future<void> logout() => _endSession();
+
+  Future<void> preparePrivateAcceptanceSession() => _endSession(localOnly: true);
+
+  Future<void> _endSession({bool localOnly = false}) {
     final running = _logoutOperation;
     if (running != null) return running;
-    final operation = _performLogout().whenComplete(() => _logoutOperation = null);
+    final operation = _performLogout(localOnly: localOnly)
+        .whenComplete(() => _logoutOperation = null);
     _logoutOperation = operation;
     return operation;
   }
 
-  Future<void> _performLogout() async {
+  Future<void> _performLogout({required bool localOnly}) async {
     final revision = ++_revision;
     Stage6SecureSessionStore.instance.beginSessionChange();
     try {
+      if (localOnly) {
+        await _repository.clearPrivateAcceptanceSession();
+        return;
+      }
       try {
         await ref.read(pushRegistrationRepositoryProvider).unregister();
       } catch (_) {

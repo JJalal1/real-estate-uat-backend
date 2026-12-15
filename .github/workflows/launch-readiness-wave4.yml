@@ -8,11 +8,15 @@ on:
       - 'backend-api-runtime/**'
       - 'mobile_app/**'
       - '.github/workflows/launch-readiness-wave4.yml'
+      - 'scripts/check_v3_analysis.py'
+      - 'scripts/launch_readiness_flutter_infos.json'
   pull_request:
     paths:
       - 'backend-api-runtime/**'
       - 'mobile_app/**'
       - '.github/workflows/launch-readiness-wave4.yml'
+      - 'scripts/check_v3_analysis.py'
+      - 'scripts/launch_readiness_flutter_infos.json'
 
 permissions:
   contents: read
@@ -79,33 +83,35 @@ jobs:
           java-version: '17'
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.27.3'
+          flutter-version: '3.38.10'
           channel: stable
           cache: true
-      - name: Resolve protected dependencies
+      - name: Verify SDK and resolve the committed Pub lock
         working-directory: mobile_app
-        env:
-          AQER_CLEANUP_PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-          cp ../docs/ui-transplant-v3/pubspec_overrides.yaml pubspec_overrides.yaml
-          flutter pub get
-          if git merge-base --is-ancestor eb4df35101387bdb0cc969224cdd28f5d5b913d9 HEAD; then
-            python3 -B ../scripts/verify_v3_dependency_lock.py --resolved pubspec.lock --approved-uat1829
-            flutter pub get --enforce-lockfile
-          elif [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$AQER_CLEANUP_PR_HEAD_REPO" = JJalal1/real-estate-uat-backend ] && { { [ "$GITHUB_HEAD_REF" = work/apk-cleanup-1817-20261117 ] && [ "$GITHUB_BASE_REF" = work/fix-connectivity-1815-20261117 ]; } || { [ "$GITHUB_HEAD_REF" = work/map-search-ux-1820-20261117 ] && [ "$GITHUB_BASE_REF" = work/apk-cleanup-1817-20261117 ]; }; }; then
-            python3 -B ../scripts/verify_v3_dependency_lock.py --resolved pubspec.lock --cleanup1818
-          else
-            python3 -B ../scripts/verify_v3_dependency_lock.py --resolved pubspec.lock
-          fi
+          set -euo pipefail
+          flutter --version --machine | python3 -c 'import json, sys; v = json.load(sys.stdin); sys.exit(0 if (v["frameworkVersion"], v["dartSdkVersion"]) == ("3.38.10", "3.10.9") else "Unexpected Flutter or Dart version")'
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
       - name: Check focused diff
-        run: git diff --check a080755fd7cea731bded2a7e8e34aa7f4a8766be..HEAD -- mobile_app backend-api-runtime
+        env:
+          DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$DIFF_BASE" = '0000000000000000000000000000000000000000' ]; then
+            DIFF_BASE=HEAD^
+          fi
+          git diff --check "$DIFF_BASE"..HEAD
       - name: Strict Flutter analysis
         working-directory: mobile_app
-        run: python3 -B ../scripts/check_v3_analysis.py
+        run: python3 -B ../scripts/check_v3_analysis.py --info-baseline ../scripts/launch_readiness_flutter_infos.json
       - name: Run launch readiness tests
         working-directory: mobile_app
         run: >-
-          flutter test
+          flutter test --no-pub
+          --dart-define=APP_ENVIRONMENT=uat
+          --dart-define=API_BASE_URL=${UAT_API_BASE_URL}
+          --dart-define=APP_SHARE_BASE_URL=${UAT_SHARE_BASE_URL}
           test/launch_readiness_wave4_test.dart
           test/search_query_wave_test.dart
           test/property_marker_cluster_test.dart
@@ -115,12 +121,16 @@ jobs:
           test/saved_search_persistence_ui_test.dart
           test/private_journey_actor_scope_test.dart
           test/buyer_loading_recovery_test.dart
+          test/private_acceptance_transport_test.dart
           --reporter expanded
+      - name: Install the Android SDK packages used by the UAT build
+        if: github.head_ref != 'work/uat-acceptance-1830-20261121'
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.1.13356709'
       - name: Build UAT release APK with explicit non-production signing allowance
         if: github.head_ref != 'work/uat-acceptance-1830-20261121'
         working-directory: mobile_app
         run: >-
-          flutter build apk --flavor uat --release
+          flutter build apk --flavor uat --release --no-pub
           --build-number=1125
           --dart-define=APP_ENVIRONMENT=uat
           --dart-define=API_BASE_URL=${UAT_API_BASE_URL}

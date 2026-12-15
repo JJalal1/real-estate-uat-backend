@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show Digest, sha256;
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import '../firebase/firebase_debug_app_check.dart';
 import '../firebase/firebase_signals.dart';
@@ -14,6 +16,30 @@ import 'private_google_identity.dart';
 
 const privateAcceptanceEnabled = bool.fromEnvironment('AQARI_PRIVATE_IAP');
 const privateGoogleEnabled = bool.fromEnvironment('AQARI_PRIVATE_IAP_GOOGLE');
+
+enum PrivateAcceptanceIssue implements Exception {
+  jwtFormat,
+  jwtAudience,
+  jwtIssuer,
+  jwtSubject,
+  jwtTime,
+  jwtExpired,
+  jwtLifetime,
+  jwtClockSkew,
+  googleMissingIdToken,
+  googleSdkUnavailable,
+  googleOperationPending,
+  googleRenewalTimedOut,
+  googleAccountChanged,
+  googleSignOutFailed,
+  laravelCleanupFailed,
+  laravelStoreUnavailable,
+  laravelSessionNotCleared,
+  sessionRevisionChanged,
+  iapAuthenticationRequired,
+  iapAccessDenied,
+  iapCredentialUnchanged,
+}
 
 final privateAcceptanceProvider = Provider<PrivateAcceptanceTransport?>((ref) {
   if (!privateAcceptanceEnabled) return null;
@@ -54,7 +80,7 @@ final privateAcceptanceProvider = Provider<PrivateAcceptanceTransport?>((ref) {
 });
 
 /// The gateway verifies the signature. The app only checks scope and lifetime
-/// before it attempts to use the operator-supplied, in-memory credential.
+/// before it attempts to use the in-memory credential.
 class PrivateAcceptanceTransport extends ChangeNotifier {
   PrivateAcceptanceTransport({
     required this.origin,
@@ -68,6 +94,9 @@ class PrivateAcceptanceTransport extends ChangeNotifier {
   static const noSnapshot = 'aqari_private_iap_request';
   static const _proxyAuthorization = 'Proxy-Authorization';
   static const _renewalDeadline = Duration(seconds: 8);
+  static const _maxLifetime = Duration(hours: 1);
+  static const _maxClockSkew = Duration(minutes: 1);
+  static const _renewAhead = Duration(minutes: 1);
   final String origin;
   final String audience;
   final FirebaseDebugAppCheck? debugAppCheck;
@@ -80,8 +109,15 @@ class PrivateAcceptanceTransport extends ChangeNotifier {
   Timer? _timer;
   Timer? _renewal;
   Future<bool>? _googleAuthentication;
+  int? _authenticationRevision;
   Future<bool>? _googleSignOut;
   bool _renewing = false;
+  bool _foreground = true;
+  bool _renewOnResume = false;
+  bool _switching = false;
+  bool _gatewayRecoveryAttempted = false;
+  Digest? _rejectedCredential;
+  String? _diagnosticCode;
   bool _disposed = false;
 
   bool get ready => _current(_lease);
@@ -89,6 +125,19 @@ class PrivateAcceptanceTransport extends ChangeNotifier {
   bool get usesGoogle => _google != null;
   bool get hasGoogleSession => usesGoogle && _subject != null;
   int get sessionRevision => _revision;
+  String? get diagnosticCode => _diagnosticCode;
+
+  void setGoogleForeground(bool foreground) {
+    if (!usesGoogle || _disposed || _foreground == foreground) return;
+    _foreground = foreground;
+    if (!foreground || !hasGoogleSession) return;
+    if (_renewOnResume || (_lease != null && !ready)) {
+      _renewAfterAccessLoss();
+    } else if (_lease case final lease?
+        when lease.expires.difference(_now()) <= _renewAhead) {
+      unawaited(_renew());
+    }
+  }
 
   Future<bool> ensureReady() async {
     if (ready) return true;
@@ -117,51 +166,75 @@ class PrivateAcceptanceTransport extends ChangeNotifier {
 
   bool accept(String input) {
     if (usesGoogle) return false;
-    final credential = _credential(input);
-    return credential != null && _install(credential, extend: false);
+    try {
+      return _install(_credential(input, google: false), extend: false);
+    } on PrivateAcceptanceIssue {
+      return false;
+    }
   }
 
-  ({String token, String subject, DateTime expires})? _credential(
-    String input,
-  ) {
+  ({String token, String subject, DateTime expires}) _credential(
+    String input, {
+    required bool google,
+  }) {
     final token = input.trim();
     final pieces = token.split('.');
     if (token.length > 8192 ||
         pieces.length != 3 ||
         pieces.any((part) => !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(part))) {
-      return null;
+      throw PrivateAcceptanceIssue.jwtFormat;
     }
+    final Object? decoded;
     try {
-      final claims = jsonDecode(
+      decoded = jsonDecode(
         utf8.decode(base64Url.decode(base64Url.normalize(pieces[1]))),
       );
-      if (claims is! Map ||
-          claims['aud'] != audience ||
-          !const {
-            'https://accounts.google.com',
-            'accounts.google.com',
-          }.contains(claims['iss']) ||
-          claims['sub'] is! String ||
-          claims['exp'] is! int) {
-        return null;
-      }
-      final subject = claims['sub'] as String;
-      final expires = DateTime.fromMillisecondsSinceEpoch(
-        (claims['exp'] as int) * 1000,
-        isUtc: true,
-      );
-      final lifetime = expires.difference(_now());
-      if (subject.isEmpty ||
-          lifetime <= Duration.zero ||
-          lifetime > const Duration(minutes: 60)) {
-        return null;
-      }
-      return (token: token, subject: subject, expires: expires);
     } on FormatException {
-      return null;
-    } on ArgumentError {
-      return null;
+      throw PrivateAcceptanceIssue.jwtFormat;
     }
+    if (decoded is! Map) throw PrivateAcceptanceIssue.jwtFormat;
+    if (decoded['aud'] != audience) throw PrivateAcceptanceIssue.jwtAudience;
+    if (!const {
+      'https://accounts.google.com',
+      'accounts.google.com',
+    }.contains(decoded['iss'])) {
+      throw PrivateAcceptanceIssue.jwtIssuer;
+    }
+    final subject = decoded['sub'];
+    if (subject is! String || subject.isEmpty) {
+      throw PrivateAcceptanceIssue.jwtSubject;
+    }
+    final exp = decoded['exp'];
+    if (exp is! int || exp <= 0) throw PrivateAcceptanceIssue.jwtTime;
+    final now = _now();
+    final nowSeconds = now.millisecondsSinceEpoch ~/ 1000;
+    if (exp <= nowSeconds) throw PrivateAcceptanceIssue.jwtExpired;
+    if (google) {
+      final iat = decoded['iat'];
+      if (iat is! int || iat <= 0 || iat >= exp) {
+        throw PrivateAcceptanceIssue.jwtTime;
+      }
+      if (exp - iat > _maxLifetime.inSeconds) {
+        throw PrivateAcceptanceIssue.jwtLifetime;
+      }
+      if (iat > nowSeconds + _maxClockSkew.inSeconds) {
+        throw PrivateAcceptanceIssue.jwtClockSkew;
+      }
+    } else if (exp > nowSeconds + _maxLifetime.inSeconds) {
+      throw PrivateAcceptanceIssue.jwtLifetime;
+    }
+    // A modestly slow device may see a fresh Google token as >60 minutes.
+    // Cap the local lease and never add grace to the actual expiration.
+    final expires = DateTime.fromMillisecondsSinceEpoch(
+      exp * 1000,
+      isUtc: true,
+    );
+    final cap = now.add(_maxLifetime);
+    return (
+      token: token,
+      subject: subject,
+      expires: expires.isAfter(cap) ? cap : expires,
+    );
   }
 
   bool _install(
@@ -169,14 +242,17 @@ class PrivateAcceptanceTransport extends ChangeNotifier {
     required bool extend,
   }) {
     final lifetime = credential.expires.difference(_now());
-    if (lifetime <= Duration.zero ||
-        (_subject != null && credential.subject != _subject)) {
-      return false;
+    if (lifetime <= Duration.zero) throw PrivateAcceptanceIssue.jwtExpired;
+    if (_subject != null && credential.subject != _subject) {
+      throw PrivateAcceptanceIssue.googleAccountChanged;
     }
     final lease = _lease;
     final sameLease = extend && _current(lease);
     if (sameLease) {
-      if (!credential.expires.isAfter(lease!.expires)) return false;
+      if (lease!.token == credential.token ||
+          !credential.expires.isAfter(lease.expires)) {
+        return false;
+      }
       lease.token = credential.token;
       lease.expires = credential.expires;
     } else {
@@ -184,12 +260,13 @@ class PrivateAcceptanceTransport extends ChangeNotifier {
       _lease = _Lease(credential.token, credential.expires, ++_generation);
     }
     _subject = credential.subject;
+    _diagnosticCode = null;
+    _renewOnResume = false;
     _timer?.cancel();
     _renewal?.cancel();
     _timer = Timer(lifetime, _expire);
-    const ahead = Duration(minutes: 1);
-    if (usesGoogle && lifetime > ahead) {
-      _renewal = Timer(lifetime - ahead, () => unawaited(_renew()));
+    if (usesGoogle && lifetime > _renewAhead) {
+      _renewal = Timer(lifetime - _renewAhead, () => unawaited(_renew()));
     }
     if (!sameLease) notifyListeners();
     return true;
@@ -197,19 +274,77 @@ class PrivateAcceptanceTransport extends ChangeNotifier {
 
   Future<bool> signInGoogle(Future<bool> Function() prepareNewSession) async {
     final google = _google;
-    if (google == null || ready || _disposed) return false;
+    if (google == null || ready || _disposed || _switching) return false;
     final revision = _revision;
     final signingOut = _googleSignOut;
-    if (signingOut != null && !await signingOut) {
-      if (revision != _revision || !await _signOutGoogle(google)) return false;
+    try {
+      if (signingOut != null && !await signingOut.timeout(_renewalDeadline)) {
+        if (!_isCurrent(revision)) return false;
+        if (!await _signOutGoogle(google).timeout(_renewalDeadline)) {
+          return _isCurrent(revision) &&
+              _failure(PrivateAcceptanceIssue.googleSignOutFailed.name);
+        }
+      }
+      final stale = _googleAuthentication;
+      if (stale != null && _authenticationRevision != revision) {
+        await stale.timeout(_renewalDeadline);
+      }
+    } on TimeoutException {
+      return _isCurrent(revision) &&
+          _failure(PrivateAcceptanceIssue.googleOperationPending.name);
     }
-    if (revision != _revision || _disposed) return false;
+    if (!_isCurrent(revision) || _switching) return false;
     return _runGoogle(google.signIn, prepareNewSession: prepareNewSession);
+  }
+
+  Future<bool> switchGoogleAccount(
+    Future<bool> Function() prepareNewSession,
+  ) async {
+    if (!hasGoogleSession || _disposed || _switching) return false;
+    _switching = true;
+    suspend();
+    final revision = _revision;
+    try {
+      await _prepareLaravel(prepareNewSession);
+      if (_isCurrent(revision)) accountEnded();
+      // The Laravel account listener may already have ended the same scope.
+      return !_disposed && !hasGoogleSession;
+    } on PrivateAcceptanceIssue catch (issue) {
+      return !_disposed &&
+          (_isCurrent(revision) || !hasGoogleSession) &&
+          _failure(issue.name);
+    } finally {
+      _switching = false;
+    }
+  }
+
+  bool _isCurrent(int revision) => !_disposed && _revision == revision;
+
+  bool _failure(String code) {
+    _diagnosticCode = code;
+    if (!_disposed) notifyListeners();
+    return false;
+  }
+
+  Future<void> _prepareLaravel(Future<bool> Function() prepare) async {
+    try {
+      if (!await prepare()) {
+        throw PrivateAcceptanceIssue.laravelSessionNotCleared;
+      }
+    } on PrivateAcceptanceIssue {
+      rethrow;
+    } catch (_) {
+      throw PrivateAcceptanceIssue.laravelCleanupFailed;
+    }
   }
 
   Future<bool> _renew() {
     final google = _google;
-    if (google == null || _subject == null || _disposed) {
+    if (google == null ||
+        _subject == null ||
+        _disposed ||
+        _switching ||
+        !_foreground) {
       return Future.value(false);
     }
     return _runGoogle(google.renew);
@@ -220,30 +355,57 @@ class PrivateAcceptanceTransport extends ChangeNotifier {
     Future<bool> Function()? prepareNewSession,
   }) {
     final pending = _googleAuthentication;
-    if (pending != null) return pending;
+    if (pending != null) {
+      if (_authenticationRevision == _revision) return pending;
+      return Future.value(false);
+    }
     final revision = _revision;
-    _renewing = prepareNewSession == null;
-    bool current() => !_disposed && revision == _revision;
+    final renewal = prepareNewSession == null;
+    _authenticationRevision = revision;
+    _renewing = renewal;
+    bool current() => _isCurrent(revision);
     return _googleAuthentication = Future<bool>(() async {
       try {
         if (!current()) return false;
+        if (renewal && !_foreground) {
+          _renewOnResume = !ready;
+          return false;
+        }
         final value = await operation();
-        final credential = value == null ? null : _credential(value);
-        if (!current() || credential == null) return false;
+        if (!current()) return false;
+        if (value == null || value.isEmpty) {
+          throw PrivateAcceptanceIssue.googleMissingIdToken;
+        }
+        final credential = _credential(value, google: true);
         if (_subject != null && credential.subject != _subject) {
-          if (_renewing) suspend();
-          return false;
+          if (renewal) {
+            suspend(issue: PrivateAcceptanceIssue.googleAccountChanged);
+            return false;
+          }
+          throw PrivateAcceptanceIssue.googleAccountChanged;
         }
-        if (_subject == null &&
-            (prepareNewSession == null || !await prepareNewSession())) {
-          return false;
+        if (_rejectedCredential != null &&
+            sha256.convert(utf8.encode(credential.token)) ==
+                _rejectedCredential) {
+          throw PrivateAcceptanceIssue.iapCredentialUnchanged;
         }
-        return current() && _install(credential, extend: _renewing);
+        if (_subject == null && prepareNewSession != null) {
+          await _prepareLaravel(prepareNewSession);
+        }
+        if (!current()) return false;
+        if (!renewal) _resetGatewayRecovery();
+        return _install(credential, extend: renewal);
+      } on PrivateAcceptanceIssue catch (issue) {
+        return current() && _failure(issue.name);
+      } on GoogleSignInException catch (error) {
+        return current() && _failure('googleSdk.${error.code.name}');
       } catch (_) {
-        return false;
+        return current() &&
+            _failure(PrivateAcceptanceIssue.googleSdkUnavailable.name);
       } finally {
         _googleAuthentication = null;
-        if (current() && _renewing) {
+        _authenticationRevision = null;
+        if (current() && renewal) {
           _renewing = false;
           if (!ready) {
             _timer?.cancel();
@@ -259,10 +421,46 @@ class PrivateAcceptanceTransport extends ChangeNotifier {
       suspend();
       return;
     }
+    _renewAfterAccessLoss();
+  }
+
+  void _renewAfterAccessLoss({PrivateAcceptanceIssue? issue}) {
     _clear();
-    unawaited(_renew());
-    _timer = Timer(_renewalDeadline, suspend);
+    if (issue != null) _diagnosticCode = issue.name;
+    _renewOnResume = !_foreground;
+    if (_foreground) {
+      unawaited(_renew());
+      _timer = Timer(_renewalDeadline, () {
+        suspend(issue: PrivateAcceptanceIssue.googleRenewalTimedOut);
+      });
+    }
     notifyListeners();
+  }
+
+  void _resetGatewayRecovery() {
+    _gatewayRecoveryAttempted = false;
+    _rejectedCredential = null;
+  }
+
+  void _gatewayRejected(_Lease lease, String token, int status) {
+    if (!_current(lease) || lease.token != token) return;
+    if (status == 403) {
+      suspend(issue: PrivateAcceptanceIssue.iapAccessDenied);
+    } else if (status == 401 ||
+        const {301, 302, 303, 307, 308}.contains(status)) {
+      const issue = PrivateAcceptanceIssue.iapAuthenticationRequired;
+      if (!hasGoogleSession) {
+        suspend(issue: issue);
+        return;
+      }
+      _rejectedCredential = sha256.convert(utf8.encode(token));
+      if (_gatewayRecoveryAttempted) {
+        suspend(issue: issue);
+        return;
+      }
+      _gatewayRecoveryAttempted = true;
+      _renewAfterAccessLoss(issue: issue);
+    }
   }
 
   void _clear() {
@@ -272,9 +470,15 @@ class PrivateAcceptanceTransport extends ChangeNotifier {
     _lease = null;
   }
 
-  void suspend() {
+  void suspend({PrivateAcceptanceIssue? issue}) {
+    _diagnosticCode =
+        issue?.name ??
+        (_googleAuthentication != null
+            ? PrivateAcceptanceIssue.sessionRevisionChanged.name
+            : null);
     _revision++;
     _renewing = false;
+    _renewOnResume = false;
     _clear();
     if (!_disposed) notifyListeners();
   }
@@ -282,9 +486,10 @@ class PrivateAcceptanceTransport extends ChangeNotifier {
   void accountEnded() {
     _subject = null;
     debugAppCheck?.clear();
-    suspend();
+    _resetGatewayRecovery();
     final google = _google;
     if (google != null) unawaited(_signOutGoogle(google));
+    suspend();
   }
 
   Future<bool> _signOutGoogle(PrivateGoogleIdentity google) {
@@ -514,13 +719,12 @@ class _AcceptanceAdapter implements HttpClientAdapter {
       if (!transport._current(activeLease) || gateway || redirect) {
         stop();
         await response.stream.listen(null, onError: (Object _) {}).cancel();
-        if (gateway &&
-            transport._current(activeLease) &&
-            activeLease.token == token) {
-          transport.suspend();
+        if (gateway) {
+          transport._gatewayRejected(activeLease, token, response.statusCode);
         }
         throw PrivateAcceptanceTransport._unavailable(options);
       }
+      if (activeLease.token == token) transport._resetGatewayRecovery();
       final stream = response.stream;
       var listened = false;
       Stream<Uint8List> guarded() async* {

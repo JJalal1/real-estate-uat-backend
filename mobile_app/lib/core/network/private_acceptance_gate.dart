@@ -1,11 +1,13 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/account/data/auth_controller.dart';
 import '../local/stage6_secure_session_store.dart';
 import 'private_acceptance.dart';
 
-class PrivateAcceptanceGate extends ConsumerWidget {
+class PrivateAcceptanceGate extends ConsumerStatefulWidget {
   const PrivateAcceptanceGate({
     super.key,
     required this.transport,
@@ -15,52 +17,109 @@ class PrivateAcceptanceGate extends ConsumerWidget {
   final PrivateAcceptanceTransport transport;
   final Widget child;
 
-  Future<bool> _endLaravelSession(WidgetRef ref) async {
+  @override
+  ConsumerState<PrivateAcceptanceGate> createState() =>
+      _PrivateAcceptanceGateState();
+}
+
+class _PrivateAcceptanceGateState extends ConsumerState<PrivateAcceptanceGate> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onStateChange: _lifecycleChanged);
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null) _lifecycleChanged(state);
+  }
+
+  void _lifecycleChanged(AppLifecycleState state) {
+    // Transient interruptions (including the Google account picker) do not
+    // count as leaving the foreground.
+    if (state != AppLifecycleState.inactive) {
+      widget.transport.setGoogleForeground(state == AppLifecycleState.resumed);
+    }
+  }
+
+  Future<bool> _endLaravelSession() async {
     try {
-      await ref.read(authControllerProvider.notifier).logout();
+      await ref
+          .read(authControllerProvider.notifier)
+          .preparePrivateAcceptanceSession();
+    } on DioException {
+      // A concurrent online logout can fail at the gateway after it has
+      // cleared the token. The local check below still has to succeed.
+    } on PlatformException {
+      throw PrivateAcceptanceIssue.laravelStoreUnavailable;
+    } on MissingPluginException {
+      throw PrivateAcceptanceIssue.laravelStoreUnavailable;
     } catch (_) {
-      // A closed gateway cannot deliver the remote logout. The secure store
-      // must still be empty before Google access can open a new session.
+      throw PrivateAcceptanceIssue.laravelCleanupFailed;
     }
     try {
       return await Stage6SecureSessionStore.instance.readToken() == null;
     } catch (_) {
-      return false;
+      throw PrivateAcceptanceIssue.laravelStoreUnavailable;
     }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ListenableBuilder(
-    listenable: transport,
-    builder: (context, _) => transport.showApp
-        ? _AccountFence(transport: transport, child: child)
-        : MaterialApp(
-            debugShowCheckedModeBanner: false,
-            home: Directionality(
-              textDirection: TextDirection.rtl,
-              child: _AcceptancePrompt(
-                transport: transport,
-                endLaravelSession: () => _endLaravelSession(ref),
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.transport,
+    builder: (context, _) {
+      final transport = widget.transport;
+      final showApp = transport.showApp;
+      final content = showApp
+          ? widget.child
+          : MaterialApp(
+              debugShowCheckedModeBanner: false,
+              home: Directionality(
+                textDirection: TextDirection.rtl,
+                child: _AcceptancePrompt(
+                  transport: transport,
+                  endLaravelSession: _endLaravelSession,
+                ),
               ),
-            ),
-          ),
+            );
+      // An online Laravel logout may finish after the gate has closed.
+      return showApp || transport.hasGoogleSession
+          ? _AccountFence(transport: transport, child: content)
+          : content;
+    },
   );
 }
 
-class _AccountFence extends ConsumerWidget {
+class _AccountFence extends ConsumerStatefulWidget {
   const _AccountFence({required this.transport, required this.child});
   final PrivateAcceptanceTransport transport;
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    ref.listen(
-      authControllerProvider.select((state) => state.asData?.value?.id),
-      (previous, next) {
-        if (previous != null && previous != next) transport.accountEnded();
-      },
-    );
-    return child;
+  ConsumerState<_AccountFence> createState() => _AccountFenceState();
+}
+
+class _AccountFenceState extends ConsumerState<_AccountFence> {
+  int? _actor;
+
+  @override
+  Widget build(BuildContext context) {
+    _actor ??= ref.read(authControllerProvider).valueOrNull?.id;
+    ref.listen(authControllerProvider, (_, next) {
+      final settled = next.asData;
+      if (settled == null) return;
+      final previous = _actor;
+      _actor = settled.value?.id;
+      if (previous != null && previous != _actor) {
+        widget.transport.accountEnded();
+      }
+    });
+    return widget.child;
   }
 }
 
@@ -96,9 +155,8 @@ class _AcceptancePromptState extends State<_AcceptancePrompt> {
     });
     final transport = widget.transport;
     final accepted = switching
-        ? await widget.endLaravelSession()
+        ? await transport.switchGoogleAccount(widget.endLaravelSession)
         : await transport.signInGoogle(widget.endLaravelSession);
-    if (switching && accepted) transport.accountEnded();
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -150,10 +208,12 @@ class _AcceptancePromptState extends State<_AcceptancePrompt> {
                       onPressed: _busy ? null : () => _google(switching: true),
                       child: const Text('تبديل حساب Google'),
                     ),
-                  if (_rejected)
-                    const Text(
-                      'تعذر الدخول. اختر حساب Google المخوّل للاختبار.',
-                    ),
+                  if (!_busy &&
+                      (_rejected || widget.transport.diagnosticCode != null))
+                    const Text('تعذر إكمال دخول Google للقبول الخاص.'),
+                  if (widget.transport.diagnosticCode case final code?
+                      when !_busy)
+                    Text(code, textDirection: TextDirection.ltr),
                 ] else ...[
                   TextField(
                     controller: _input,
