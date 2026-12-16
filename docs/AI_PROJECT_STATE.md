@@ -1,3 +1,7 @@
+# December 16 AQARI PostgreSQL follow-up on #275
+
+The source pin is PR #275 at `29d315caa0c390b298c62fa2c04f65eff5e3f5bd`. The follow-up initializes the partial consent fixture, makes fresh test schemas repeatable without changing moderation function bodies, and documents the API, event, video, reminder and migration authority. See [the follow-up](AQARI_275_POSTGRES_FOLLOWUP_AR.md) and [the PostgreSQL permissions matrix](AQARI_275_POSTGRES_ROLE_MATRIX_AR.md) for evidence and the remaining isolated database acceptance.
+
 # December 16 AQARI AI closure candidate
 
 The source pin is PR #274 at `020925c2897a657e63ef7095605c544d9bf19f88`. The candidate extends project-wide Gemini accounting with daily per-account and per-task limits, shares provider backoff across generation and embeddings, guards semantic retrieval with current listing consent and eligibility, and aligns the Web support handoff and semantic suggestion contracts with Laravel and Flutter. See [the AI acceptance matrix and handoff](AQARI_274_AI_CLOSURE_AR.md) for feature coverage, isolated test evidence, production configuration, and the cost-bounded acceptance window. The database and provider acceptance gates remain separate approvals.

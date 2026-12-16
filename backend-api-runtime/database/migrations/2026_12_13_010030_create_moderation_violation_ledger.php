@@ -77,7 +77,7 @@ return new class extends Migration
                 fn (string $field) => "OLD.$field IS DISTINCT FROM NEW.$field", self::FACT_FIELDS,
             ));
             DB::unprepared(<<<SQL
-CREATE FUNCTION public.keep_moderation_violation_facts() RETURNS trigger
+CREATE OR REPLACE FUNCTION public.keep_moderation_violation_facts() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog AS \$\$
 BEGIN
     IF $changed THEN

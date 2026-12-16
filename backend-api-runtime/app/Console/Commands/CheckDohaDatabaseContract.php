@@ -23,6 +23,17 @@ class CheckDohaDatabaseContract extends Command
         'privacy_erasure_cleanup_work_id_seq', 'moderation_violations_id_seq', 'moderation_enforcement_sanctions_id_seq',
     ];
 
+    private const PUSH_READS = [
+        'api_tokens' => ['id', 'user_id', 'expires_at'],
+        'private_messages' => ['id', 'thread_id', 'sender_user_id'],
+    ];
+
+    private const VIDEO_UPDATES = [
+        'cloud_task_events' => ['state', 'attempts', 'lease_until', 'run_token', 'finished_at', 'last_failure', 'updated_at'],
+        'listing_videos' => ['state', 'attempt', 'work_token', 'work_until', 'renditions', 'duration_ms',
+            'session_uri', 'cleaned_at', 'updated_at'],
+    ];
+
     private const DEADLINE_COLUMNS = [
         'moderation_violations' => [
             'SELECT' => ['id', 'user_id', 'points', 'expires_at', 'voided_at', 'enforcement_review_pending_at'],
@@ -100,7 +111,9 @@ SQL;
         if ($scope === 'reminders') return DB::scalar("SELECT has_table_privilege(current_user, 'public.property_platform_receivables', 'SELECT')") === true;
         $required = $scope === 'api'
             ? ['users','properties','api_tokens','account_erasure_receipts','ai_transfer_decisions','listing_videos']
-            : ['users','properties','cloud_task_events','listing_media_uploads','user_push_devices'];
+            : ['cloud_task_events','listing_media_uploads'];
+        $deliversPush = $scope === 'worker' && config('cloud_events.push') && config('push.enabled');
+        if ($deliversPush) $required[] = 'user_push_devices';
         foreach ($required as $table) {
             if (!DB::scalar('SELECT has_table_privilege(current_user, ?, ?)', ["public.$table", 'SELECT'])) return false;
         }
@@ -113,8 +126,12 @@ SQL;
             return true;
         }
 
-        foreach (['account_verification_documents','listing_documents','support_case_files','private_messages','api_tokens','android_restore_credentials'] as $table) {
-            if (DB::scalar('SELECT has_table_privilege(current_user, ?, ?)', ["public.$table", 'SELECT, INSERT, UPDATE, DELETE'])) return false;
+        if (!$this->columnGrant('users', 'id', 'SELECT') || !$this->columnGrant('properties', 'id', 'SELECT')) return false;
+        foreach (['account_verification_documents','listing_documents','support_case_files','android_restore_credentials'] as $table) {
+            if (!$this->matchesTableGrants($table, [])) return false;
+        }
+        foreach (self::PUSH_READS as $table => $columns) {
+            if (!$this->matchesTableGrants($table, $deliversPush ? ['SELECT' => $columns] : [])) return false;
         }
         return true;
     }
@@ -135,7 +152,7 @@ SQL;
         }
 
         $workerDeadlines = $scope === 'worker' && config('cloud_events.moderation');
-        foreach ([...array_keys(self::API_TABLES), 'account_erasure_receipts', 'property_financial_disputes', 'private_messages'] as $table) {
+        foreach ([...array_keys(self::API_TABLES), 'account_erasure_receipts', 'property_financial_disputes'] as $table) {
             $expected = $workerDeadlines ? self::DEADLINE_COLUMNS[$table] ?? [] : [];
             if (!$this->matchesTableGrants($table, $expected)) return false;
         }
@@ -143,7 +160,9 @@ SQL;
             if (DB::scalar("SELECT has_sequence_privilege(current_user, to_regclass(?), 'USAGE, SELECT, UPDATE')", ['public.'.$sequence])) return false;
         }
 
-        if ($scope !== 'worker') return true;
+        if ($scope !== 'worker') {
+            return $this->matchesTableGrants('private_messages', []) && $this->matchesTableGrants('api_tokens', []);
+        }
         foreach (['user_id', 'category', 'released_at'] as $column) {
             if (!$this->columnGrant('privacy_retention_holds', $column, 'SELECT')) return false;
         }
@@ -206,12 +225,13 @@ SQL, ['public.'.$sequence]);
 
     private function videoRoleIsIsolated(string $tables): bool
     {
-        $writes = ['cloud_task_events', 'listing_videos'];
+        $writes = array_keys(self::VIDEO_UPDATES);
         $reads = ['users', 'properties', 'listing_editor_drafts', 'support_moderation_actions',
             'account_verification_profiles', 'privacy_retention_holds', 'support_cases'];
-        foreach ($writes as $table) {
-            foreach (['SELECT', 'UPDATE'] as $permission) {
-                if (!DB::scalar('SELECT has_table_privilege(current_user, ?, ?)', ["public.$table", $permission])) return false;
+        foreach (self::VIDEO_UPDATES as $table => $columns) {
+            if (!DB::scalar('SELECT has_table_privilege(current_user, ?, ?)', ["public.$table", 'SELECT'])) return false;
+            foreach ($columns as $column) {
+                if (!$this->columnGrant($table, $column, 'UPDATE')) return false;
             }
         }
         $available = DB::select("WITH tables AS ($tables) SELECT relname FROM tables");
