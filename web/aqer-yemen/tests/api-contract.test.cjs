@@ -3,6 +3,7 @@ const { test } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { webcrypto } = require('node:crypto');
 const dist = path.join(__dirname, '../dist');
 const json = (payload, status = 200, headers = {}) => new Response(JSON.stringify(payload), {
   status, headers: { 'Content-Type': 'application/json', ...headers },
@@ -22,7 +23,7 @@ function environment({ base = 'http://127.0.0.1:8765/api', hostname = '127.0.0.1
     AQARI_PRIVATE_IAP_ORIGIN: privateOrigin,
     AqerWeb: { notice: value => `<p>${ui.esc(value)}</p>`, anchor: () => '', page: value => value },
     AqerExplore: { mountMap() {} } };
-  const context = vm.createContext({ window, document, console, URL, URLSearchParams, Intl, Date, AbortController,
+  const context = vm.createContext({ window, document, console, URL, URLSearchParams, Intl, Date, AbortController, crypto: webcrypto,
     FormData, File, Blob, Response, setTimeout, clearTimeout, fetch: fetch ?? (() => { throw new Error('Unexpected fetch'); }),
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key,value) => storage.set(key,value) } });
   const run = filename => vm.runInContext(fs.readFileSync(path.join(dist, filename), 'utf8'), context, { filename });
@@ -173,6 +174,51 @@ test('validation preserves individual nested field messages and retry headers', 
   assert.equal(trace.requestId,'ab-cors-403');
   assert.match(window.AqerApi.restrictionMessage(trace),/سبب اصطناعي/);
   assert.equal(window.AqerApi.failure(json({},403,{'X-Request-ID':'<unsafe>'})).requestId,undefined);
+});
+
+test('quota responses give each feature an Arabic message and preserve provider retry handling', () => {
+  const { AqerApi } = environment().window;
+  const labels = {
+    smart_search: 'البحث الذكي', semantic_search: 'البحث حسب المعنى', voice_transcription: 'تفريغ الصوت',
+    listing_assistant: 'تجهيز الإعلان', listing_description: 'إنشاء الوصف', property_question: 'سؤال العقار',
+  };
+  for (const [feature, label] of Object.entries(labels)) {
+    const error = AqerApi.failure(json({}, 429), { code: 'ai_feature_quota_exceeded', feature, message: 'untrusted detail' });
+    assert.match(AqerApi.moderationMessage(error), /محاولاتك الخمس/);
+    assert.ok(AqerApi.moderationMessage(error).includes(label));
+    assert.ok(AqerApi.moderationMessage(error).includes('يمكنك'));
+    assert.ok(!AqerApi.moderationMessage(error).includes('untrusted detail'));
+  }
+  const unrelated = AqerApi.failure(json({}, 429, {'Retry-After':'19'}), {code:'ai_unavailable'});
+  assert.equal(AqerApi.moderationMessage(unrelated), '');
+  assert.match(AqerApi.retryMessage(unrelated), /١٩/);
+  assert.equal(AqerApi.moderationMessage(AqerApi.failure(json({}, 429),
+    {code:'ai_feature_quota_exceeded', feature:'constructor'})), '');
+});
+
+test('AI retry reuses an in-memory operation ID and exempt requests carry none', async () => {
+  const requests = [];
+  const env = environment({fetch: async (url, options) => {
+    requests.push({url, headers: options.headers});
+    return json({data:{}});
+  }});
+  env.run('web-auth.js');
+  const post = (path, body) => env.window.AqerAuth.request(path, {method:'POST', body});
+  const clip = new FormData();
+  clip.append('audio', 'synthetic bytes');
+  await post('/ai/transcribe', clip);
+  await post('/ai/transcribe', clip);
+  await post('/ai/search', {message:'اختبار'});
+  await post('/ai/listing-draft', {mode:'copy'});
+  await post('/ai/property-matches', {mode:'lexical'});
+  await post('/support/cases/42/assistant-reply', {message_id:2});
+  const ids = requests.map(request => request.headers['X-Aqari-AI-Operation']);
+  assert.match(ids[0], /^[a-f0-9]{32}$/);
+  assert.equal(ids[1], ids[0]);
+  assert.match(ids[2], /^[a-f0-9]{32}$/);
+  assert.notEqual(ids[2], ids[0]);
+  assert.deepEqual(ids.slice(3), [undefined, undefined, undefined]);
+  assert.ok(requests.every(request => request.url.startsWith('http://127.0.0.1:8765/api/')));
 });
 
 test('authenticated JSON and private files use configured API and no-store, 403 retains session, 401 clears it', async () => {

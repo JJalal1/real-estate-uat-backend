@@ -293,6 +293,21 @@
     }
   }
 
+  const aiOperationIds = new WeakMap();
+  function aiOperationId(path, body, method) {
+    if (method !== 'POST' || !body || typeof body !== 'object'
+        || !/^\/(?:ai\/(?:search|property-matches|transcribe|listing-draft|listing-fields|listing-description)|properties\/[1-9]\d{0,13}\/ask)$/.test(path)
+        || path === '/ai/listing-draft' && body.mode !== 'prepare'
+        || path === '/ai/property-matches' && body.mode === 'lexical') return null;
+    let id = aiOperationIds.get(body);
+    if (!id) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      id = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+      aiOperationIds.set(body, id);
+    }
+    return id;
+  }
+
   async function apiRequest(path, body, credential, method = 'POST', scoped = false, signal, onFrame) {
     if (!/^\/(?!\/)[\w/-]+(?:\?[^#]*)?$/.test(path)) throw new Error('Invalid API path');
     const controller = new AbortController();
@@ -308,6 +323,8 @@
       const headers = {Accept: onFrame ? 'application/x-ndjson' : 'application/json',...options.headers};
       if (['POST','PUT','PATCH'].includes(method)) headers['X-Aqari-UGC'] = '1';
       if (body && !multipart) headers['Content-Type'] = 'application/json';
+      const operation = aiOperationId(path, body, method);
+      if (operation) headers['X-Aqari-AI-Operation'] = operation;
       if (scoped && method === 'POST' && window.AqerWebPush?.proof) {
         const attestation = await Promise.race([window.AqerWebPush.proof(path),new Promise(resolve => setTimeout(() => resolve(null),2400))]);
         if (attestation && !controller.signal.aborted) headers['X-Firebase-AppCheck'] = attestation;

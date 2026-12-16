@@ -266,19 +266,18 @@ class Wave3AiAssistantTest extends TestCase
         $this->assertStringNotContainsString('private-provider-details', $r->getContent());
     }
 
-    public function test_shared_budget_stops_outbound_requests_before_provider_cost(): void
+    public function test_retired_shared_budget_has_no_effect_on_provider_metrics(): void
     {
-        config(['gemini.daily_limit' => 1]);
+        config(['gemini.daily_limit' => 1, 'gemini.user_daily_limit' => 1, 'gemini.task_daily_limits' => ['search' => 1]]);
         $this->model(['set' => (object) [], 'remove' => []]);
         $request = ['message' => 'شقة', 'filters' => (object) [], 'revision' => 0];
         $this->postJson('/api/ai/search', $request)->assertOk();
-        \Illuminate\Support\Facades\Cache::flush();
-        $this->postJson('/api/ai/search', $request)->assertStatus(429);
-        Http::assertSentCount(1);
-        $this->assertDatabaseHas('ai_daily_usage', ['day' => now('UTC')->toDateString(), 'request_count' => 1]);
+        $this->postJson('/api/ai/search', array_replace($request, ['message' => 'أرض']))->assertOk();
+        Http::assertSentCount(2);
+        $this->assertDatabaseHas('ai_daily_usage', ['day' => now('UTC')->toDateString(), 'request_count' => 2]);
         $this->travel(1)->days();
         $this->postJson('/api/ai/search', $request)->assertOk();
-        Http::assertSentCount(2);
+        Http::assertSentCount(3);
     }
 
     public function test_listing_helper_is_owned_authorized_and_non_mutating(): void

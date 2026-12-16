@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Property;
 use App\Services\AiAnswerFeedback;
+use App\Services\AiFeatureQuota;
 use App\Services\AiProviderAccess;
 use App\Services\GeminiClient;
 use App\Services\ListingAiService;
@@ -26,11 +27,13 @@ class AiAssistantController extends Controller
     {
         $v = $request->validate(['message' => ['required', 'string', 'max:5000'], 'filters' => ['present', 'array'],
             'revision' => ['required', 'integer', 'between:0,1000000000']]);
-        $result = $service->update($v['message'], $v['filters']);
-        $result['filters'] = (object) $result['filters'];
-        $result['revision'] = $v['revision'];
-        if (config('ai_semantic.enabled')) $result['semantic_experiment'] = true;
-        return $this->answer($request, 'search', $result);
+        return app(AiFeatureQuota::class)->run('smart_search', function () use ($request, $service, $v) {
+            $result = $service->update($v['message'], $v['filters']);
+            $result['filters'] = (object) $result['filters'];
+            $result['revision'] = $v['revision'];
+            if (config('ai_semantic.enabled')) $result['semantic_experiment'] = true;
+            return $this->answer($request, 'search', $result);
+        });
     }
 
     public function transcribe(Request $request, GeminiClient $client): JsonResponse
@@ -42,7 +45,9 @@ class AiAssistantController extends Controller
         $bytes = file_get_contents($audio->getRealPath());
         $providerMime = is_string($bytes) ? \App\Services\AiVoiceInput::providerMime((string) $mime, $bytes) : null;
         abort_unless($providerMime !== null, 422, 'ملف الصوت غير صالح أو غير مدعوم.');
-        return $this->answer($request, 'voice', ['transcript' => $client->transcribe($bytes, $providerMime), 'complete' => true]);
+        return app(AiFeatureQuota::class)->run('voice_transcription',
+            fn () => $client->transcribe($bytes, $providerMime), fn (string $value) => trim($value) !== '',
+            fn (string $value) => $this->answer($request, 'voice', ['transcript' => $value, 'complete' => true]));
     }
 
     public function rentalConditions(Request $request): JsonResponse
@@ -62,8 +67,11 @@ class AiAssistantController extends Controller
             'facts' => ['present', 'array'], 'property_id' => ['nullable', 'integer', 'min:1']]);
         $facts = $listing->facts($v['facts']);
         $version = (int) ($v['sai_policy_version'] ?? 1);
-        $result = $v['mode'] === 'copy' ? $service->copy($facts, $version) : $service->prepare(trim($v['message']), $facts, $request->boolean('supports_sale_currencies'), $version);
-        return $this->answer($request, 'listing_draft', $result);
+        if ($v['mode'] === 'copy') return $this->answer($request, 'listing_draft', $service->copy($facts, $version));
+        return app(AiFeatureQuota::class)->run('listing_assistant',
+            fn () => $service->prepare(trim($v['message']), $facts, $request->boolean('supports_sale_currencies'), $version),
+            fn (array $draft) => $draft['source'] === 'ai',
+            fn (array $draft) => $this->answer($request, 'listing_draft', $draft));
     }
 
     public function extract(Request $request, ListingAiService $service): JsonResponse
@@ -72,8 +80,8 @@ class AiAssistantController extends Controller
         $v = $request->validate(['message' => ['required', 'string', 'max:5000'], 'facts' => ['present', 'array'],
             'property_id' => ['nullable', 'integer', 'min:1']]);
         $request->validate(['sai_policy_version'=>['sometimes','integer','in:2']]);
-        return $this->answer($request, 'listing_fields',
-            $service->extract($v['message'], $service->facts($v['facts']), null, $request->integer('sai_policy_version', 1)));
+        return app(AiFeatureQuota::class)->run('listing_assistant', fn () => $this->answer($request, 'listing_fields',
+            $service->extract($v['message'], $service->facts($v['facts']), null, $request->integer('sai_policy_version', 1))));
     }
 
     public function description(Request $request, ListingAiService $service): JsonResponse
@@ -81,14 +89,16 @@ class AiAssistantController extends Controller
         $this->advertiser($request);
         $v = $request->validate(['facts' => ['present', 'array'], 'description' => ['nullable','string','max:5000'],
             'property_id' => ['nullable', 'integer', 'min:1']]);
-        return $this->answer($request, 'listing_description', $service->description($service->facts($v['facts']), $v['description'] ?? ''));
+        return app(AiFeatureQuota::class)->run('listing_description', fn () => $this->answer($request, 'listing_description',
+            $service->description($service->facts($v['facts']), $v['description'] ?? '')));
     }
 
     public function question(Request $request, Property $property, ListingAiService $service): JsonResponse
     {
         abort_unless($property->isPubliclyVisible(), 404);
         $v = $request->validate(['question' => ['required', 'string', 'max:800']]);
-        return $this->answer($request, 'property_question', $service->question($property, $v['question']));
+        return app(AiFeatureQuota::class)->run('property_question',
+            fn () => $this->answer($request, 'property_question', $service->question($property, $v['question'])));
     }
 
     private function answer(Request $request, string $surface, array $data): JsonResponse

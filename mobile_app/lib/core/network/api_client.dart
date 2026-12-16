@@ -9,6 +9,7 @@ import '../offline/offline_store.dart';
 import '../offline/offline_connection.dart';
 import 'content_moderation_response.dart';
 import 'ugc_policy.dart';
+import 'ai_feature_quota.dart';
 import 'ai_privacy.dart';
 import 'private_acceptance.dart';
 
@@ -88,6 +89,7 @@ final dioProvider = Provider<Dio>((ref) {
     ),
   );
   ref.watch(privateAcceptanceProvider)?.install(dio);
+  dio.interceptors.add(AiOperationInterceptor(Uri.parse(dio.options.baseUrl).origin));
   dio.interceptors.add(OfflineHttpInterceptor(ref.watch(offlineStoreProvider), ref.read(offlineConnectionProvider.notifier)));
   dio.interceptors.add(UgcPolicyInterceptor(dio, (prompt) {
     ref.read(ugcPolicyPromptProvider.notifier).state = prompt;

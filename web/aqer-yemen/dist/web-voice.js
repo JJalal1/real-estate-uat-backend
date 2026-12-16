@@ -55,7 +55,7 @@
     const worklet = new URL('./web-voice-processor.js', document.baseURI);
     const capable = window.isSecureContext && typeof AudioWorkletNode === 'function'
       && typeof AudioContext === 'function' && navigator.mediaDevices?.getUserMedia && worklet.origin === location.origin;
-    let allowed = false, clip, recording, transfer, disposed = false;
+    let allowed = false, clip, transcriptionBody, recording, transfer, disposed = false;
     const current = () => !disposed && host.isConnected && !host.closest('[hidden]') && active() && auth.scope() === epoch;
     const controls = () => {
       field('start').hidden = !allowed || Boolean(recording || clip || transfer);
@@ -95,7 +95,10 @@
         capture.node.port.close();
         capture.node.disconnect();
       }
-      if (keep) clip = wav(capture.chunks, capture.context.sampleRate);
+      if (keep) {
+        clip = wav(capture.chunks, capture.context.sampleRate);
+        transcriptionBody = null;
+      }
       capture.chunks.length = 0;
       void capture.context.close().catch(() => {});
     }
@@ -105,6 +108,7 @@
       transfer?.abort();
       transfer = null;
       clip = null;
+      transcriptionBody = null;
       review.hidden = true;
       output.value = '';
       field('report').replaceChildren();
@@ -225,11 +229,14 @@
         if (!current() || transfer !== controller) return;
         allowed = accepted;
         if (!allowed || !current() || transfer !== controller) return;
-        const body = new FormData();
-        body.append('audio', clip, 'voice.wav');
-        const { data } = await request('/ai/transcribe', controller.signal, body);
+        if (!transcriptionBody) {
+          transcriptionBody = new FormData();
+          transcriptionBody.append('audio', clip, 'voice.wav');
+        }
+        const { data } = await request('/ai/transcribe', controller.signal, transcriptionBody);
         if (!current() || transfer !== controller) return;
         clip = null;
+        transcriptionBody = null;
         if (data?.complete !== true || typeof data.transcript !== 'string' || data.transcript.length > 5000) {
           throw new Error('Invalid transcription');
         }

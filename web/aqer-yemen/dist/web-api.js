@@ -89,6 +89,8 @@
     ugc_policy_unavailable: [503, 'تعذّر تحميل الإصدار الساري من شروط النشر. حاول لاحقًا.'],
     ai_consent_required: [428, 'راجع موافقة إرسال البيانات إلى Gemini ثم أعد المحاولة.'],
     ai_policy_unavailable: [503, 'المساعد غير متاح لهذا الطلب. يمكنك متابعة البحث العادي.'],
+    ai_operation_pending: [409, 'هناك طلبات قيد المعالجة لهذه الميزة. انتظر اكتمالها ثم حاول مجددًا.'],
+    ai_operation_completed: [409, 'اكتمل هذا الطلب من قبل. يمكنك متابعة العمل أو بدء طلب جديد.'],
     content_moderation_review_required: [202, 'أُحيل النص إلى المراجعة. احتفظ بالمدخلات وأعد الإرسال بعد الموافقة.'],
     content_moderation_blocked: [422, 'تعذّر إرسال النص بسبب سياسة المحتوى. عدّل الحقول المحددة وحاول مجددًا.'],
     content_moderation_review_requires_identity: [422, 'عدّل الاسم لإكمال التسجيل. يمكنك طلب مراجعته من الحساب بعد الدخول.'],
@@ -98,8 +100,22 @@
     moderation_event_revision_conflict: [409, 'تغيّرت حالة المراجعة. راجع القرار الحالي.'],
     moderation_catalog_changed: [409, 'تغيّرت سياسة الرقابة. يلزم إعادة إرسال النص للفحص وفق السياسة الحالية.'],
   };
-  const moderationMessage = error => Object.hasOwn(moderationErrors, error.code)
-    && moderationErrors[error.code][0] === error.status ? moderationErrors[error.code][1] : '';
+  const aiQuotaFeatures = {
+    smart_search: ['من البحث الذكي', 'يمكنك متابعة البحث العادي واستخدام الفلاتر.'],
+    semantic_search: ['من البحث حسب المعنى', 'يمكنك متابعة البحث العادي واستخدام الفلاتر.'],
+    voice_transcription: ['من تفريغ الصوت', 'يمكنك كتابة النص يدويًا.'],
+    listing_assistant: ['من تجهيز الإعلان', 'يمكنك تعبئة بيانات إعلانك يدويًا.'],
+    listing_description: ['من إنشاء الوصف وتحسينه', 'يمكنك كتابة الوصف وتعديله يدويًا.'],
+    property_question: ['من سؤال العقار', 'يمكنك مراجعة تفاصيل العقار أو التواصل مع المعلن.'],
+  };
+  const moderationMessage = error => {
+    if (error.status === 429 && error.code === 'ai_feature_quota_exceeded' && Object.hasOwn(aiQuotaFeatures, error.aiFeature)) {
+      const [label, alternative] = aiQuotaFeatures[error.aiFeature];
+      return `استخدمت محاولاتك الخمس اليوم ${label}. تتجدد الحصة عند منتصف الليل بتوقيت اليمن. ${alternative}`;
+    }
+    return Object.hasOwn(moderationErrors, error.code) && moderationErrors[error.code][0] === error.status
+      ? moderationErrors[error.code][1] : '';
+  };
   const maskedNotice = payload => payload?.moderation?.action === 'hide'
     ? 'أُخفيت بعض العبارات في النص الذي حفظه الخادم.' : '';
   const restrictionScopes = {
@@ -116,6 +132,10 @@
       'WEB_SESSION_CSRF_INVALID','WEB_SESSION_HTTPS_REQUIRED','WEB_SESSION_ORIGIN_REJECTED','draft_revision_conflict','ai_unavailable',
       'report_already_received','registration_terms_required','registration_terms_changed','registration_terms_unavailable'].includes(payload?.code) ? payload.code : '';
     if (error.code === 'report_already_received') error.reference = payload.reference;
+    if (response.status === 429 && payload?.code === 'ai_feature_quota_exceeded' && Object.hasOwn(aiQuotaFeatures, payload.feature)) {
+      error.code = payload.code;
+      error.aiFeature = payload.feature;
+    }
     if (Object.hasOwn(moderationErrors,payload?.code) && moderationErrors[payload.code][0] === response.status) {
       error.code=payload.code;
       if (error.code === 'ugc_policy_acceptance_required') error.policy = payload.policy;

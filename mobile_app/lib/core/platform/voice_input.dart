@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:dio/dio.dart';
 import '../network/api_client.dart';
+import '../network/ai_feature_quota.dart';
 import '../../features/account/data/auth_repository.dart';
 import '../local/stage6_secure_session_store.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,7 +30,7 @@ abstract class VoiceInput {
   VoiceRecording start();
 }
 
-typedef VoiceTranscriber = Future<String> Function(String path, CancelToken token);
+typedef VoiceTranscriber = Future<String> Function(String path, CancelToken token, String operationId);
 
 /// Keep typed context when a user dictates more. Previews are never submissions.
 String appendDictation(String draft, String speech) {
@@ -54,6 +55,7 @@ class _NativeVoiceRecording implements RetryableVoiceRecording {
   bool _dictating = false;
   CancelToken _cancelToken = CancelToken();
   String? _clipPath;
+  late final String _operationId = newAiOperationId();
   int _attempt = 0;
   @override
   bool get canRetry => !_ended && _clipPath != null;
@@ -111,10 +113,13 @@ class _NativeVoiceRecording implements RetryableVoiceRecording {
       if (_transcribe == null || _sessionEpoch != Stage6SecureSessionStore.instance.sessionEpoch) {
         throw StateError('Transcription unavailable for this session');
       }
-      final text = (await _transcribe(path, _cancelToken)).trim();
+      final text = (await _transcribe(path, _cancelToken, _operationId)).trim();
       outcome = text.isEmpty ? const VoiceEvent('error', code: 'SPEECH_NO_MATCH') : VoiceEvent('final', text: text);
     } on DioException catch (error) {
-      outcome = VoiceEvent('error', code: error.response?.statusCode == 413 ? 'SPEECH_TOO_LARGE' : 'SPEECH_NETWORK');
+      final quota = aiFeatureQuotaMessage(error);
+      outcome = quota == null
+          ? VoiceEvent('error', code: error.response?.statusCode == 413 ? 'SPEECH_TOO_LARGE' : 'SPEECH_NETWORK')
+          : VoiceEvent('error', code: 'SPEECH_QUOTA', text: quota);
     } catch (_) { outcome = const VoiceEvent('error', code: 'SPEECH_UNAVAILABLE'); }
     if (_ended || attempt != _attempt) return;
     _transcribing = false;
@@ -171,7 +176,7 @@ class _NativeVoiceRecording implements RetryableVoiceRecording {
 final voiceInputProvider = Provider<VoiceInput>((ref) {
   final dio = ref.watch(dioProvider);
   final auth = ref.watch(authRepositoryProvider);
-  return SystemVoiceInput(liveDictation: true, transcribe: (path, token) async {
+  return SystemVoiceInput(liveDictation: true, transcribe: (path, token, operationId) async {
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final authorization = await auth.optionalAuthOptions();
     final audio = await MultipartFile.fromFile(path, filename: 'speech.m4a');
@@ -181,6 +186,7 @@ final voiceInputProvider = Provider<VoiceInput>((ref) {
     final response = await dio.post<Map<String, dynamic>>('/ai/transcribe',
       data: FormData.fromMap({'audio': audio}), cancelToken: token,
       options: (authorization ?? Options()).copyWith(
+        headers: {...?authorization?.headers, aiOperationHeader: operationId},
         sendTimeout: const Duration(seconds: 90), receiveTimeout: const Duration(seconds: 90),
       ));
     final data = response.data?['data'];

@@ -62,6 +62,11 @@ class PropertySemanticSearch
                 } else {
                     $provider = 'empty';
                 }
+            } catch (AiFeatureQuotaException $error) {
+                if ($mode === 'semantic') throw $error;
+                $notice = $error->getResponse()->getData(true);
+                return ['rows' => $rows, 'vector_status' => 'unavailable', 'limited' => false,
+                    'ai_notice' => array_intersect_key($notice, array_flip(['code', 'message', 'feature', 'resets_at']))];
             } catch (HttpResponseException $error) {
                 // Suggestion panels keep their existing lexical results and need the normal consent/Retry-After contract.
                 if ($mode === 'semantic' && in_array($error->getResponse()->getStatusCode(), [428, 429], true)) throw $error;

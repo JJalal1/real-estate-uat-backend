@@ -68,6 +68,7 @@ class AiProviderAccessTest extends TestCase
             'sha256'=>hash('sha256','اختبار إرسال مستقل إلى Gemini'),
         ];
         config([
+            'app.key'=>'synthetic-quota-scope',
             'gemini.enabled'=>true,'gemini.key'=>'synthetic-aisuite',
             'ai_access.private_enabled'=>true,'ai_access.eligibility_approval'=>'test-cohort','ai_access.regions'=>'YE',
             'legal_documents.origin'=>'https://example.test','legal_documents.catalog'=>[$version],
@@ -82,6 +83,7 @@ class AiProviderAccessTest extends TestCase
         $otherToken = app(ApiTokenService::class)->issue($other, request())['plain_text_token'];
         $this->withToken($token)->postJson($answerPath, $input)->assertServiceUnavailable();
         $this->assertDatabaseCount('ai_answer_receipts', 0);
+        $this->assertDatabaseCount('ai_feature_usage', 0);
         Http::assertNothingSent();
         DB::table('ai_review_eligibilities')->insert([
             'user_id'=>$user->id,'region_code'=>'YE','approval_reference'=>'test-cohort',
@@ -98,6 +100,7 @@ class AiProviderAccessTest extends TestCase
         $this->putJson($path, $decision)->assertOk();
         $payload = $this->postJson($answerPath, $input)->assertOk()->assertJsonPath('data.not_mentioned', true)
             ->assertDontSee('9999999')->json('data');
+        $this->assertDatabaseCount('ai_feature_usage', 1);
         $report = '/api/ai/feedback/'.$payload['ai_receipt'];
         $this->withToken($otherToken)->postJson($report,['reason'=>'incorrect'])->assertNotFound();
         $reference = $this->withToken($token)->postJson($report,['reason'=>'incorrect'])->assertOk()->json('data.reference');

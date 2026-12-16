@@ -25,7 +25,7 @@ void main() {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async { commands.add(call); return null; });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
     var uploads = 0;
-    final capture = VoiceCaptureController(SystemVoiceInput(liveDictation: true, transcribe: (_, __) async { uploads++; return 'unused'; }));
+    final capture = VoiceCaptureController(SystemVoiceInput(liveDictation: true, transcribe: (_, _, _) async { uploads++; return 'unused'; }));
     addTearDown(capture.dispose);
     Future<void> event(int id, String type, {String text = '', String code = '', bool complete = false}) async {
       await tester.binding.defaultBinaryMessenger.handlePlatformMessage(channel.name,
@@ -58,7 +58,7 @@ void main() {
     final uploaded = Completer<String>();
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async { commands.add(call); return null; });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
-    final capture = VoiceCaptureController(SystemVoiceInput(liveDictation: true, transcribe: (path, _) { paths.add(path); return uploaded.future; }));
+    final capture = VoiceCaptureController(SystemVoiceInput(liveDictation: true, transcribe: (path, _, _) { paths.add(path); return uploaded.future; }));
     addTearDown(capture.dispose);
     Future<void> event(int id, String type, {String code = '', String path = ''}) async {
       await tester.binding.defaultBinaryMessenger.handlePlatformMessage(channel.name,
@@ -81,7 +81,7 @@ void main() {
     final uploaded = Completer<String>();
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async { commands.add(call); return null; });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
-    final capture = VoiceCaptureController(SystemVoiceInput(liveDictation: true, transcribe: (path, _) {
+    final capture = VoiceCaptureController(SystemVoiceInput(liveDictation: true, transcribe: (path, _, _) {
       paths.add(path); return uploaded.future;
     }));
     addTearDown(capture.dispose);

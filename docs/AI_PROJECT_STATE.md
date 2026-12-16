@@ -1,3 +1,7 @@
+# AQARI daily AI feature quotas
+
+The source pin is PR #276 at `70c879cbbb3467cbdc6d44efc4a664cbfd185f76`. Laravel shares five successful daily uses per account and feature across Android, iOS and Web. Provider attempts and costs are measured independently. Read the [quota matrix and operational contract](AQARI_276_AI_FEATURE_QUOTAS_AR.md) for exceptions, Yemen midnight reset, runtime grants and isolated test evidence.
+
 # December 16 AQARI PostgreSQL follow-up on #275
 
 The source pin is PR #275 at `29d315caa0c390b298c62fa2c04f65eff5e3f5bd`. The follow-up initializes the partial consent fixture, makes fresh test schemas repeatable without changing moderation function bodies, and documents the API, event, video, reminder and migration authority. See [the follow-up](AQARI_275_POSTGRES_FOLLOWUP_AR.md) and [the PostgreSQL permissions matrix](AQARI_275_POSTGRES_ROLE_MATRIX_AR.md) for evidence and the remaining isolated database acceptance.

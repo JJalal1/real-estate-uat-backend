@@ -244,16 +244,19 @@ class Wave6EditorDiscoveryTest extends TestCase
         $this->assertDatabaseCount('properties',0);$this->assertDatabaseCount('property_sai_terms',0);
     }
 
-    public function test_description_daily_budget_waits_until_utc_reset_without_an_outbound_request(): void
+    public function test_previous_utc_provider_total_does_not_block_a_description(): void
     {
         $this->travelTo(\Illuminate\Support\Carbon::parse('2026-10-18T23:59:00Z'));
         [, $headers]=$this->actor('description-budget','broker');
         config(['gemini.enabled'=>true,'gemini.key'=>'fixture-key','gemini.model'=>'gemini-3.1-flash-lite','gemini.daily_limit'=>1]);
         \Illuminate\Support\Facades\DB::table('ai_daily_usage')->insert(['day'=>'2026-10-18','request_count'=>1]);
-        \Illuminate\Support\Facades\Http::fake();
-        $this->withHeaders($headers)->postJson('/api/ai/listing-description',['facts'=>['type'=>'house']])
-            ->assertStatus(429)->assertHeader('Retry-After','60');
-        \Illuminate\Support\Facades\Http::assertNothingSent();
+        \Illuminate\Support\Facades\Http::fake(['generativelanguage.googleapis.com/*'=>\Illuminate\Support\Facades\Http::response([
+            'candidates'=>[['content'=>['parts'=>[['text'=>'{"detail_order":[0]}']]]]],
+        ])]);
+        $this->withHeaders($headers)->postJson('/api/ai/listing-description',['facts'=>[], 'description'=>'منزل بغرف واسعة'])
+            ->assertOk()->assertJsonPath('data.description', 'منزل بغرف واسعة.');
+        \Illuminate\Support\Facades\Http::assertSentCount(1);
+        $this->assertDatabaseHas('ai_daily_usage', ['day'=>'2026-10-18', 'request_count'=>2]);
     }
 
     private function actor(string $name, ?string $type): array
