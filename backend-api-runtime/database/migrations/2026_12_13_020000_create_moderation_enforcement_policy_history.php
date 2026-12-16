@@ -43,7 +43,7 @@ return new class extends Migration
                 }
             }
             DB::unprepared(<<<'SQL'
-CREATE FUNCTION public.protect_moderation_enforcement_policy_history() RETURNS trigger
+CREATE OR REPLACE FUNCTION public.protect_moderation_enforcement_policy_history() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 BEGIN
     RAISE EXCEPTION 'moderation enforcement policy history is immutable';

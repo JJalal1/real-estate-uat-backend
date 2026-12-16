@@ -94,12 +94,13 @@ class AiProviderAccess
     {
         $document = $this->document();
         if ($purposes === [] || ! $document || ! config('ai_access.private_enabled')) $this->unavailable();
-        $actor = $this->actor(request());
+        // Cloud Tasks supplies a service identity, while the signed event supplies the data subject.
+        $actor = config('cloud_events.worker_only') ? null : $this->actor(request());
         $subjectIds ??= $actor ? [(int) $actor->id] : [];
         if ($subjectIds === []) $this->unavailable();
         $subjects = array_values(array_unique(array_map('intval', $subjectIds)));
         foreach ($subjects as $id) {
-            if (! $this->eligible(User::query()->find($id))) $this->unavailable();
+            if (! $this->eligible(User::query()->find($id, ['id', 'account_status']))) $this->unavailable();
             foreach ($purposes as $purpose) {
                 if ($this->accepted($this->lastDecision($id, $purpose), $document)) continue;
                 if (! $actor || (int) $actor->id !== $id || ! isset(self::PURPOSES[$purpose])) $this->unavailable();

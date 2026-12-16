@@ -4,8 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Property;
 use App\Models\User;
+use App\Services\AiProviderAccess;
 use App\Services\ApiTokenService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -13,6 +16,39 @@ use Tests\TestCase;
 class AiProviderAccessTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_cloud_worker_uses_the_explicit_listing_owner_without_looking_up_oauth_as_a_laravel_token(): void
+    {
+        $owner = User::factory()->create(['account_status' => User::STATUS_ACTIVE]);
+        $disclosure = [
+            'key' => 'ai', 'locale' => 'ar', 'version' => 'worker-test',
+            'effective_at' => '2026-01-01T00:00:00+03:00', 'approval_reference' => 'test-policy',
+            'text' => 'إفصاح اصطناعي للفهرسة', 'sha256' => hash('sha256', 'إفصاح اصطناعي للفهرسة'),
+        ];
+        config([
+            'cloud_events.worker_only' => true,
+            'ai_access.private_enabled' => true, 'ai_access.eligibility_approval' => 'test-cohort', 'ai_access.regions' => 'YE',
+            'legal_documents.origin' => 'https://example.test', 'legal_documents.catalog' => [$disclosure],
+        ]);
+        DB::table('ai_review_eligibilities')->insert([
+            'user_id' => $owner->id, 'approval_reference' => 'test-cohort', 'region_code' => 'YE',
+            'adult_verified_at' => now()->subHour(), 'expires_at' => now()->addHour(),
+        ]);
+        DB::table('ai_transfer_decisions')->insert([
+            'user_id' => $owner->id, 'purpose' => 'listing_index', 'decision' => 'accepted',
+            'version' => $disclosure['version'], 'document_sha256' => $disclosure['sha256'], 'decided_at' => now(),
+        ]);
+        $this->app->instance('request', Request::create('/api/internal/cloud-events', 'POST', server: [
+            'HTTP_AUTHORIZATION' => 'Bearer synthetic-service-identity',
+        ]));
+        $this->mock(ApiTokenService::class)->shouldNotReceive('authenticate');
+        Http::preventStrayRequests();
+
+        $access = app(AiProviderAccess::class);
+        $this->assertSame([$owner->id], $access->authorizeTransfer(['listing_index'], [$owner->id]));
+        $this->expectException(HttpResponseException::class);
+        $access->authorizeTransfer(['listing_index']);
+    }
 
     public function test_eligibility_consent_version_reporting_and_withdrawal_use_distinct_account_bound_records(): void
     {

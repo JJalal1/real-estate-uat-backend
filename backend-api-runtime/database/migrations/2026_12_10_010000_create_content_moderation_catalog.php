@@ -53,8 +53,9 @@ return new class extends Migration {
             ...$rule, 'surfaces' => json_encode($rule['surfaces']), 'created_at' => now(), 'updated_at' => now(),
         ]);
         if (DB::getDriverName() === 'pgsql') {
+            // A disposable migrate:fresh drops tables and triggers, but standalone functions survive.
             DB::unprepared(<<<'SQL'
-CREATE FUNCTION public.prevent_content_moderation_review_mutation() RETURNS trigger
+CREATE OR REPLACE FUNCTION public.prevent_content_moderation_review_mutation() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 BEGIN
     RAISE EXCEPTION 'moderation review history is immutable';
@@ -63,7 +64,7 @@ $$;
 CREATE TRIGGER content_moderation_decisions_immutable_update BEFORE UPDATE ON public.content_moderation_review_decisions FOR EACH ROW EXECUTE FUNCTION public.prevent_content_moderation_review_mutation();
 CREATE TRIGGER content_moderation_decisions_immutable_delete BEFORE DELETE ON public.content_moderation_review_decisions FOR EACH ROW EXECUTE FUNCTION public.prevent_content_moderation_review_mutation();
 REVOKE ALL ON FUNCTION public.prevent_content_moderation_review_mutation() FROM PUBLIC;
-CREATE FUNCTION public.protect_content_moderation_event_metadata() RETURNS trigger
+CREATE OR REPLACE FUNCTION public.protect_content_moderation_event_metadata() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
