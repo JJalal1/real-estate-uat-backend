@@ -44,7 +44,8 @@
 | `user_worker` | أعمدة `user_video`، و`is_platform_owner,updated_at` عند تشغيل مهل الرقابة. يحتاج فحص Gemini الأساسي `id,account_status` فقط. |
 | `user_reminders` | `id,name,email,account_status,phone_verified_at,is_platform_owner,broker_enrolled_at,account_type,broker_verification_status,broker_verified_at,support_publication_hold_case_id,marketplace_governorate` وفق عرض التذكيرات الموروث. |
 | `profile` | `user_id,type,status,reviewed_at` |
-| `property_worker` | `id,user_id,title,description,status,review_status,availability_status,availability_notified_at,availability_due_at,availability_confirmed_at,availability_event_id,purpose,property_asset_id,created_at,published_at,updated_at`. التضمين يقرأ العنوان والوصف والحالة فقط، والوسائط تقرأ المالك وحالة المراجعة، وأحداث التوفر توسع القراءة إلى حقول المواعيد. |
+| `property_worker` | `id,user_id,title,description,status,review_status,availability_status,availability_notified_at,availability_due_at,availability_confirmed_at,availability_event_id,purpose,property_asset_id,created_at,published_at,updated_at,draft_expires_at`. يعتمد نطاق Laravel العام على انتهاء المسودة حتى في الاستعلام الذي ينتقي عنوان الإعلان ووصفه فقط. |
+| `property_video` | `id,user_id,status,review_status,availability_status,draft_expires_at`. يشترط مسار حجز الفيديو بقاء المسودة متاحة وفق نطاق Laravel العام. |
 | `availability_worker` و`availability_reminder` | `availability_status,availability_confirmed_at,availability_due_at,availability_notified_at,updated_at`. يضيف التذكير `availability_event_id` عند تشغيل جدولة كل عقار عبر Cloud Tasks. |
 | `moderation_read` | `id,user_id,scope,property_id,restriction_kind,lifted_at,expires_at` |
 | `moderation_video_read` | `id,user_id,scope,listing_video_id,restriction_kind,lifted_at,expires_at` |
@@ -59,6 +60,8 @@
 `cache` يستخدم `key,value,expiration` وتضمّن حزمة Laravel المثبّتة `key` في أعمدة التحديث عند `upsert`. يستخدم `cache_locks` الحقول `key,owner,expiration`. الحساب المؤهل نفسه يُقيّم لدى API والعامل عبر حقول الموافقة. لا تسلسل للحصة والقياس والأقفال و`property_search_embeddings`. يعمل سجل الحصة على `scope_key,operations,expires_at` لدى API. يسجّل `ai_daily_usage` قياس الاتصال بواسطة `day,request_count` لدى API والعامل. يغطي منح API `DELETE` في `ai_review_eligibilities` إزالة أهلية الحساب بعد حذفه. تبقى كتابة أهلية جديدة أو تغيير إثباتها في المسار الإداري المعتمد. [مصدر DatabaseStore المثبّت](https://github.com/laravel/framework/blob/7129f8a374a0fa604800440050edb827a3d9113e/src/Illuminate/Cache/DatabaseStore.php)
 
 تحتاج بعض استعلامات القراءة إلى أسماء النماذج الأصلية مع `SELECT *` أو `EXISTS`. لمنح أعمدة فقط دون كشف بقية الحقول، اتّبع نمط عرض التذكيرات الموجود في المستودع. تُنشأ لكل خدمة مخططات إسقاط مملوكة لدور الهجرات عند اعتماد الإعداد وتسبق `public,extensions` في `DB_SEARCH_PATH` لتلك الخدمة وحدها. تعرض فيها الأعمدة المعتمدة من الصف المطابق في `public` باستخدام `security_invoker=true`. يمنح الدور `USAGE` على مخطط العرض ورخصة العملية على العرض والأعمدة المقابلة في الجدول الأساسي. يُستخدم العرض في القراءات اللازمة مثل `users` للعامل والتذكيرات، و`account_verification_profiles` و`support_cases` و`privacy_retention_holds` للفيديو، وإسقاطات القراءة المقيدة في مصفوفة العامل. لا تغير هذه الإسقاطات طريق قراءة API. يُستخدم الجدول الأساسي مباشرةً حيث يُدرج التطبيق أو يستعمل `ON CONFLICT` على مفتاحه. [نمط عرض التذكيرات المعزول](../infra/google-cloud/doha-reminder-job-role.sql) · [عروض PostgreSQL 17](https://www.postgresql.org/docs/17/sql-createview.html)
+
+إضافة إغلاق ملاحظتي `ROLE-SEMANTIC-01` و`ROLE-VIDEO-02` فوق ‎#277 تمنح `SELECT(draft_expires_at)` فقط على الجدول الأساسي لكل من العامل والفيديو، وتضيف العمود إلى عرض `properties` الذي يحلّه مسار كل دور. يحافظ [ملف التصحيح](../infra/google-cloud/doha-ai-property-projections.sql) على ترتيب الأعمدة والمنح القائمة، بما فيه ترتيب Codex الأبجدي، ويتحقق من العرض المقيد وRLS قبل التغيير. يحتاج الملف اسمي مخططي الإسقاط القائمين، ويُطبق بعد الاعتماد بهوية مالكهما. [العقد البرمجي](../backend-api-runtime/app/Services/DohaPropertyReadContract.php)
 
 ## سياسات RLS حسب المسار
 
@@ -145,7 +148,7 @@
 | `privacy_retention_holds` | `S` | `S(user_id,category,released_at)` | `S(user_id,category,released_at)` | — | — |
 | `private_message_access_events` | `S,I` | — | — | — | `private_message_access_events_id_seq` · API |
 | `private_messages` | `S,I,U(sender_name_snapshot)` | `P·S(id,thread_id,sender_user_id)` | — | — | `private_messages_id_seq` · API |
-| `properties` | `S,I,U,D` | `S(property_worker), A·LOCK(id) / DUE·U(availability_worker)` | `S(id,user_id,status,review_status,availability_status)` | `S,U(availability_reminder)` | `properties_id_seq` · API |
+| `properties` | `S,I,U,D` | `S(property_worker), A·LOCK(id) / DUE·U(availability_worker)` | `S(property_video)` | `S,U(availability_reminder)` | `properties_id_seq` · API |
 | `property_agreement_acceptances` | `S,I` | — | — | — | `property_agreement_acceptances_id_seq` · API |
 | `property_agreement_revisions` | `S,I,U` | — | — | — | `property_agreement_revisions_id_seq` · API |
 | `property_agreements` | `S,I,U` | — | — | — | `property_agreements_id_seq` · API |
