@@ -3,10 +3,10 @@
 namespace App\Services;
 
 use Closure;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Cache;
 use Psr\Http\Message\StreamInterface;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 class GeminiClient
@@ -65,7 +65,7 @@ class GeminiClient
     {
         $attachments = $jpeg === null ? [] : [$this->jpegAttachment($jpeg)];
 
-        return $this->forTask('support', fn () =>
+        return $this->forTask($jpeg === null ? 'support' : 'support_image', fn () =>
             $this->generateObject($instruction, $input, $schema, $attachments, support: true));
     }
 
@@ -133,29 +133,21 @@ class GeminiClient
             'listing_extract', 'listing_description' => ['listing_text'],
             'property_question' => ['property_question'],
             'transcribe' => ['voice'],
-            'support' => $attachments === [] ? ['support_text'] : ['support_text', 'support_image'],
+            'support' => ['support_text'],
+            'support_image' => ['support_text', 'support_image'],
             'listing_photo', 'duplicate_photo' => ['duplicate_image'],
             default => [],
         };
         try {
-            if ($efficient && $this->task === 'search') {
-                $fingerprint = hash_hmac('sha256', $model."
-".$payload, (string) config('app.key'));
-                $lease = Cache::lock('ai:active:'.$fingerprint, (int) config('gemini.timeout', 25) + 2);
-                if (! $lease->get()) {
-                    $lease = null;
-                    $this->probeFailure = 'duplicate_in_flight';
-                    $this->unavailable(409, 2);
-                }
-            }
+            $access = app(AiProviderAccess::class);
+            $subjects = $access->authorizeTransfer($purposes, $this->dataSubjects);
+            $signature = [$instruction, $payload, $generationConfig,
+                array_map(static fn (array $part): string => hash('sha256', $part['mimeType']."\n".$part['data']), $attachments)];
+            [$lease, $recent] = $this->lockRequest($this->task, $model, $subjects, $signature,
+                (int) config('gemini.timeout', 25) + 2);
             for ($attempt = 0; $attempt < 2; $attempt++) {
-                app(AiProviderAccess::class)->authorizeTransfer($purposes, $this->dataSubjects);
-                // Charge every outbound attempt, including the one retry, to
-                // the persistent UTC budget. No request lock spans network I/O.
-                if (! $this->reserveRequest()) {
-                    $this->probeFailure = 'daily_budget';
-                    $this->unavailable(429, max(1, (int)ceil(now('UTC')->diffInSeconds(now('UTC')->addDay()->startOfDay(), absolute: true))));
-                }
+                if ($attempt !== 0) $subjects = $access->authorizeTransfer($purposes, $this->dataSubjects);
+                $this->reserveAttempt($this->task, $subjects[0] ?? null);
                 $started = hrtime(true);
                 $this->probeFailure = 'network_or_timeout';
                 $remaining = max(1, (int) ceil($deadline - microtime(true)));
@@ -181,11 +173,7 @@ class GeminiClient
             }
             // Probe diagnostics use a status code only, never provider text.
             $this->probeFailure = 'provider_http_'.$response->status();
-            if ($response->status() === 429) {
-                $raw = trim((string)$response->header('Retry-After'));
-                $seconds = ctype_digit($raw) ? (int)$raw : (($time = strtotime($raw)) === false ? 60 : $time - time());
-                $this->unavailable(429, max(1, min(86400, $seconds)));
-            }
+            $this->checkProviderLimit($response->status(), (string) $response->header('Retry-After'));
             if (! $response->successful()) $this->unavailable();
             $this->probeFailure = 'invalid_json_output';
             if ($stream) {
@@ -201,6 +189,7 @@ class GeminiClient
             $value = json_decode($text, true, 16, JSON_THROW_ON_ERROR);
             if (! is_array($value) || ($value !== [] && array_is_list($value))) $this->unavailable();
             $this->probeFailure = 'none';
+            $this->markRecent($recent);
             request()->attributes->set('aqari_ai_answer_generated', true);
             return $value;
         } catch (HttpResponseException $error) {
@@ -212,9 +201,7 @@ class GeminiClient
         } finally {
             if ($started !== null) $this->record($model, $started, $usage, $first);
             if (isset($response) && $stream) $response->toPsrResponse()->getBody()->close();
-            if ($lease !== null) {
-                try { $lease->release(); } catch (\Throwable) { /* The lock expires. */ }
-            }
+            $this->release($lease);
         }
     }
 
@@ -276,13 +263,16 @@ class GeminiClient
             || AiInputPrivacy::containsSecrets($text)) {
             $this->unavailable();
         }
-        app(AiProviderAccess::class)->authorizeTransfer([$query ? 'search_text' : 'listing_index'], $this->dataSubjects);
-        if (! $this->reserveRequest()) $this->unavailable(429, 60);
+        $task = $query ? 'embedding_query' : 'embedding_listing';
+        $subjects = app(AiProviderAccess::class)->authorizeTransfer([$query ? 'search_text' : 'listing_index'], $this->dataSubjects);
         $prefix = $query ? "task: search result | query: " : "title: Yemeni real estate listing | text: ";
-        $start = hrtime(true);
+        $lease = $start = null;
         $status = 'network_or_timeout';
         $usage = [];
         try {
+            [$lease, $recent] = $this->lockRequest($task, self::EMBEDDING_MODEL, $subjects, [$prefix.$text], 14);
+            $this->reserveAttempt($task, $subjects[0] ?? null);
+            $start = hrtime(true);
             $response = Http::acceptJson()->withHeaders(['x-goog-api-key' => (string) config('gemini.key')])
                 ->withOptions(['allow_redirects' => false])->connectTimeout(3)->timeout(12)
                 ->post('https://generativelanguage.googleapis.com/v1beta/models/'.self::EMBEDDING_MODEL.':embedContent', [
@@ -290,7 +280,7 @@ class GeminiClient
                     'outputDimensionality' => self::EMBEDDING_DIMENSIONS,
                 ]);
             $status = 'provider_http_'.$response->status();
-            if ($response->status() === 429) $this->unavailable(429, 60);
+            $this->checkProviderLimit($response->status(), (string) $response->header('Retry-After'));
             if (! $response->successful() || strlen($response->body()) > 40000) $this->unavailable();
             $status = 'invalid_embedding';
             $values = $response->json('embedding.values');
@@ -305,6 +295,8 @@ class GeminiClient
             if ($norm <= 1.0e-14) $this->unavailable();
             $status = 'none';
             $norm = sqrt($norm);
+            // Listing jobs already reuse a persisted revision. Query repetitions use the same brief cooldown as text.
+            if ($query) $this->markRecent($recent);
 
             return array_map(static fn ($value) => $value / $norm, $values);
         } catch (HttpResponseException $error) {
@@ -312,25 +304,98 @@ class GeminiClient
         } catch (\Throwable) {
             $this->unavailable();
         } finally {
-            app(AiUsageMetrics::class)->record($query ? 'embedding_query' : 'embedding_listing', self::EMBEDDING_MODEL,
-                $status, (int) ((hrtime(true) - $start) / 1000000), $usage);
+            if ($start !== null) {
+                app(AiUsageMetrics::class)->record($task, self::EMBEDDING_MODEL, $status,
+                    (int) ((hrtime(true) - $start) / 1000000), $usage);
+            }
+            $this->release($lease);
         }
     }
 
-    private function reserveRequest(): bool
+    /** @return array{Lock, string} A per-actor, per-task lease with no raw input in the cache. */
+    private function lockRequest(string $task, string $model, array $subjects, array $signature, int $seconds): array
+    {
+        $this->probeFailure = 'request_guard';
+        $digest = hash_hmac('sha256', json_encode([$task, $model, $subjects, $signature], JSON_THROW_ON_ERROR),
+            (string) (config('app.key') ?: config('gemini.key')));
+        $recent = 'ai:recent:'.$digest;
+        $lock = Cache::lock('ai:active:'.$digest, $seconds);
+        if (! $lock->get()) {
+            $this->probeFailure = 'duplicate_in_flight';
+            $this->unavailable(429, 2);
+        }
+        try {
+            $seconds = (int) Cache::get($recent, 0) - time();
+            if ($seconds > 0) {
+                $this->probeFailure = 'duplicate_recent';
+                $this->unavailable(429, $seconds);
+            }
+            return [$lock, $recent];
+        } catch (\Throwable $error) {
+            $this->release($lock);
+            throw $error;
+        }
+    }
+
+    private function release(?Lock $lease): void
     {
         try {
-            return DB::transaction(function (): bool {
-                $day = now('UTC')->toDateString();
-                DB::table('ai_daily_usage')->insertOrIgnore(['day' => $day, 'request_count' => 0]);
-                $usage = DB::table('ai_daily_usage')->where('day', $day)->lockForUpdate()->first();
-                if (! $usage || $usage->request_count >= (int) config('gemini.daily_limit')) return false;
-                DB::table('ai_daily_usage')->where('day', $day)->increment('request_count');
-                return true;
-            }, 3);
+            $lease?->release();
         } catch (\Throwable) {
-            return false;
+            // The lease expires independently if the cache is interrupted.
         }
+    }
+
+    private function markRecent(string $key): void
+    {
+        $seconds = (int) config('gemini.repeat_cooldown_seconds');
+        if ($seconds <= 0) return;
+        try {
+            Cache::put($key, time() + $seconds, $seconds);
+        } catch (\Throwable) {
+            // The shared reservation remains authoritative.
+        }
+    }
+
+    private function reserveAttempt(string $task, ?int $subject): void
+    {
+        $until = (int) Cache::get($this->providerBackoffKey(), 0);
+        $seconds = $until - time();
+        if ($seconds > 0) {
+            $this->probeFailure = 'provider_backoff';
+            $this->unavailable(429, $seconds);
+        }
+        // The transaction only updates counters. Never hold a database lock during a provider call.
+        if (! app(AiProviderBudget::class)->reserve($task, $subject)) {
+            $this->probeFailure = 'daily_budget';
+            $now = now('UTC');
+            $this->unavailable(429, max(1, $now->copy()->addDay()->startOfDay()->timestamp - $now->timestamp));
+        }
+    }
+
+    private function providerBackoffKey(): string
+    {
+        return 'ai:backoff:'.hash_hmac('sha256', (string) config('gemini.key'), (string) config('app.key'));
+    }
+
+    private function checkProviderLimit(int $status, string $retryAfter): void
+    {
+        if (! in_array($status, [402, 429], true)) return;
+        $raw = trim($retryAfter);
+        $timestamp = strtotime($raw);
+        $seconds = ctype_digit($raw) ? (int) $raw : ($timestamp === false ? ($status === 402 ? 300 : 60) : $timestamp - time());
+        $seconds = max(1, min(86400, $seconds));
+        $key = $this->providerBackoffKey();
+        try {
+            Cache::lock($key.':write', 3)->get(function () use ($key, $seconds): void {
+                $now = time();
+                $until = max($now + $seconds, (int) Cache::get($key, 0));
+                Cache::put($key, $until, $until - $now);
+            });
+        } catch (\Throwable) {
+            // Surface the provider refusal even if this worker cannot share the cooldown.
+        }
+        $this->unavailable(429, $seconds);
     }
 
     public function transcribe(string $bytes, string $mime = 'audio/mp4'): string

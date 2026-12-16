@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/network/api_client.dart';
 import '../../account/data/auth_controller.dart';
 import '../../account/data/auth_repository.dart';
@@ -27,7 +28,12 @@ class AiRepository {
   final AuthRepository _auth;
   final bool Function()? _hasAccount;
   final Map<String, Future<Map<String, dynamic>>> _descriptions = {};
-  DateTime? descriptionRetryAt;
+  ({int epoch, DateTime until})? _descriptionCooldown;
+
+  DateTime? get descriptionRetryAt {
+    final cooldown = _descriptionCooldown;
+    return cooldown?.epoch == Stage6SecureSessionStore.instance.sessionEpoch ? cooldown?.until : null;
+  }
 
   Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> data, {bool private = false, Options? authOptions}) async {
     var auth = authOptions;
@@ -38,7 +44,7 @@ class AiRepository {
     }
     final response = await _dio.post<Map<String, dynamic>>(path, data: data,
       cancelToken: Zone.current[_cancelKey] as CancelToken?,
-      options: (auth ?? Options()).copyWith(receiveTimeout: const Duration(seconds: 40)));
+      options: (auth ?? Options()).copyWith(receiveTimeout: const Duration(seconds: 45)));
     final body = response.data?['data'];
     if (body is! Map) throw StateError('Invalid assistant response.');
     return Map<String, dynamic>.from(body);
@@ -94,23 +100,25 @@ class AiRepository {
       if (propertyId != null) 'property_id': propertyId, if (draftKey != null) 'editor_draft_key': draftKey}, private: true);
 
   Future<Map<String, dynamic>> description(Map<String, dynamic> facts, {int? propertyId, String? draftKey, String sourceDescription = ''}) async {
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final auth = await _auth.requiredAuthOptions();
+    if (epoch != Stage6SecureSessionStore.instance.sessionEpoch) throw StateError('ACCOUNT_CHANGED');
     final input = {'facts': _listingFacts(facts), if (sourceDescription.trim().isNotEmpty) 'description': sourceDescription.trim(),
       if (propertyId != null) 'property_id': propertyId, if (draftKey != null) 'editor_draft_key': draftKey};
     // In-memory only; requests from different authenticated sessions never coalesce.
-    final key = jsonEncode([auth.headers, input]);
+    final key = jsonEncode([epoch, auth.headers, input]);
     final pending = _descriptions[key];
     if (pending != null) return pending;
     if (descriptionRetryAt?.isAfter(DateTime.now()) == true) return Future.error(DescriptionRateLimit(descriptionRetryAt!));
-    final request = _description(input, auth).whenComplete(() { _descriptions.remove(key); });
+    final request = _description(input, auth, epoch).whenComplete(() { _descriptions.remove(key); });
     _descriptions[key] = request;
     return request;
   }
 
-  Future<Map<String, dynamic>> _description(Map<String, dynamic> input, Options auth) async {
+  Future<Map<String, dynamic>> _description(Map<String, dynamic> input, Options auth, int epoch) async {
     try { return await _post('/ai/listing-description', input, authOptions: auth); }
     on DioException catch (error) {
-      if (error.response?.statusCode == 429) {
+      if (error.response?.statusCode == 429 && epoch == Stage6SecureSessionStore.instance.sessionEpoch) {
         final raw = error.response?.headers.value('retry-after');
         int? seconds = int.tryParse(raw ?? '');
         if (seconds == null && raw != null) {
@@ -118,8 +126,9 @@ class AiRepository {
         }
         final data = error.response?.data;
         if (seconds == null && data is Map && data['retry_after_seconds'] is num) seconds = (data['retry_after_seconds'] as num).toInt();
-        descriptionRetryAt = DateTime.now().add(Duration(seconds: (seconds ?? 60).clamp(1, 86400).toInt()));
-        throw DescriptionRateLimit(descriptionRetryAt!);
+        final until = DateTime.now().add(Duration(seconds: (seconds ?? 60).clamp(1, 86400).toInt()));
+        _descriptionCooldown = (epoch: epoch, until: until);
+        throw DescriptionRateLimit(until);
       }
       rethrow;
     }

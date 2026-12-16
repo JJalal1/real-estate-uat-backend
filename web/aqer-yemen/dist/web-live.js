@@ -542,7 +542,8 @@
     slot.innerHTML = '';
     try {
       const result = await window.AqerAuth.request('/ai/property-matches', {
-        method: 'POST', signal: transfer.signal, ...(window.AqerAuth.signedIn?.() ? {authorized:true} : {}), body: { query, filters, exclude },
+        method: 'POST', signal: transfer.signal, ...(window.AqerAuth.signedIn?.() ? {authorized:true} : {}),
+        body: { query, filters, exclude, mode:'semantic' },
       });
       if (!current() || transfer.signal.aborted) return;
       const rows = (result.data || []).filter(row => row.match === 'semantic').map(normalize).filter(Boolean);
@@ -551,7 +552,9 @@
         : rows.length ? 'عقارات قريبة من معنى طلبك ضمن الفلاتر الحالية.' : 'لم تظهر عقارات إضافية ضمن الفلاتر.';
     } catch (error) {
       if (current()) status.textContent = transfer.signal.aborted ? 'أُلغي طلب الاقتراحات.'
-        : 'تعذّرت الاقتراحات. يمكنك متابعة البحث الحالي.';
+        : window.AqerApi.moderationMessage(error) || (error.status === 429
+          ? window.AqerApi.retryMessage(error) + ' يمكنك متابعة البحث الحالي.'
+          : 'تعذّرت الاقتراحات. يمكنك متابعة البحث الحالي.');
     } finally {
       if (current()) {
         semanticTransfer = undefined;
@@ -821,7 +824,9 @@
       status.textContent = result.data.answer;
       feedback.innerHTML = window.AqerAiPrivacy?.reportButton(result.data.ai_receipt) ?? '';
     } catch (error) {
-      if (current()) status.textContent = window.AqerApi.moderationMessage(error) || 'تعذّر عرض الإجابة. يمكنك مراجعة الإعلان أو التواصل مع المعلن.';
+      if (current()) status.textContent = window.AqerApi.moderationMessage(error) || (error.status === 429
+        ? window.AqerApi.retryMessage(error) + ' يمكنك التواصل مع المعلن.'
+        : 'تعذّر عرض الإجابة. يمكنك مراجعة الإعلان أو التواصل مع المعلن.');
     } finally {
       if (form.isConnected) submit.disabled = false;
     }

@@ -326,6 +326,7 @@
     if (body) pair.append('body',body);
     if (size) pair.append('attachment',attachment);
     pair.append('client_key',stableId(ctx,JSON.stringify([body,attachment?.name,size,attachment?.lastModified])));
+    pair.append('defer_assistant','1');
     if (first) pair.append('channel','assistant');
     return pair;
   }
@@ -364,7 +365,8 @@
       const faq = await ctx.api('/support/help').catch(() => []);
       const triggers = rows(list(faq,['questions','items']).map(item => row(text(item.question,item.title),text(item.answer,item.body))));
       return surface('كيف نساعدك؟',form('new-help',p.paragraph('وصف المشكلة','body',5000).replace(' required','') + attachmentField,
-        'ابدأ مع المساعد','تستطيع طلب التحويل لموظف عندما يعرض المساعد هذا الخيار.') + links(['help-cases','طلباتي']))
+        'ابدأ مع المساعد','تستطيع طلب التحويل لموظف عندما يعرض المساعد هذا الخيار.')
+        + '<button type="button" class="secondary" data-ai-privacy>خصوصية المساعد الذكي</button>' + links(['help-cases','طلباتي']))
         + (list(faq,['questions','items']).length ? surface('الأسئلة الشائعة',triggers) : '');
     },
     async submit(ctx,op,input) {
@@ -376,19 +378,28 @@
     },
   });
 
+  const attemptedReplies = new WeakMap();
   register('help-case', {
     detail:true,title:'محادثة الدعم',parent:'help-cases',
     async show(ctx) {
       const raw = await ctx.api('/support/cases/' + ctx.id);
       const item = raw?.case ?? raw ?? {};
       const messages = list(raw?.messages ?? item.messages,['items']);
-      const offer = [...messages].reverse().find(m => (m.handoff_offer === true || m.handoff_offer?.status === 'pending'
-        || m.kind === 'handoff_offer' || m.message_kind === 'handoff_offer') && id(m.id));
+      const offer = item.assistant_handoff_state === 'offered' ? id(item.assistant_handoff_offer_message_id) : '';
+      const pending = id(item.assistant_pending_message_id);
       return surface(text(item.title,'محادثة الدعم'),details([['رقم الطلب',item.reference],['الحالة',item.status]])
-        + lines(messages) + (offer ? '<div class="web-actions">' + button('handoff/' + id(offer.id),'التحويل إلى موظف','primary')
-          + button('continue/' + id(offer.id),'المتابعة مع المساعد') + '</div>' : '')
-        + (!['closed','resolved'].includes(item.status) ? form('support-reply',p.paragraph('رسالتك','body',5000).replace(' required','') + attachmentField,'أرسل للدعم') : '')
+        + lines(messages) + (offer ? '<div class="web-actions">' + button('handoff/' + offer,'التحويل إلى موظف','primary')
+          + button('continue/' + offer,'المتابعة مع المساعد') + '</div>' : '')
+        + (pending ? button('answer-pending/' + pending,'أكمل ردّ المساعد')
+          : !['closed','resolved'].includes(item.status) ? form('support-reply',p.paragraph('رسالتك','body',5000).replace(' required','') + attachmentField,'أرسل للدعم') : '')
         + links(['help-cases','طلباتي']) + '<div class="web-actions">' + button('reload','تحديث المحادثة') + '</div>');
+    },
+    after(ctx, slot) {
+      const trigger = slot.querySelector('[data-web-action^="platform:answer-pending/"]');
+      const operation = trigger?.dataset.webAction;
+      if (!operation || attemptedReplies.get(ctx.root) === operation) return;
+      attemptedReplies.set(ctx.root, operation);
+      setTimeout(() => { if (ctx.active() && trigger.isConnected) p.action(operation, trigger); }, 0);
     },
     async submit(ctx,op,input) {
       if (op !== 'support-reply') return;
@@ -397,6 +408,14 @@
       return {reload:true,message:'أُرسلت الرسالة إلى الدعم.'};
     },
     async action(ctx,op) {
+      const pending = /^answer-pending\/([1-9]\d{0,11})$/.exec(op)?.[1];
+      if (pending) {
+        ctx.status('أُرسلت رسالتك، ويُعدّ المساعد ردّه…');
+        const result = await ctx.api('/support/cases/' + ctx.id + '/assistant-reply',
+          {method:'POST',body:{message_id:Number(pending)}});
+        return id(result?.assistant_pending_message_id)
+          ? {message:'حُفظت رسالتك. يمكنك تحديث المحادثة أو متابعة الرد.'} : {reload:true};
+      }
       const match = /^(handoff|continue)\/([1-9]\d{0,11})$/.exec(op);
       if (!match) return;
       await ctx.api('/support/cases/' + ctx.id + '/handoff',{

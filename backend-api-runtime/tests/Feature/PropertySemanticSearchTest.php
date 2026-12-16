@@ -6,6 +6,7 @@ use App\Models\CloudTaskEvent;
 use App\Models\Property;
 use App\Models\SupportModerationAction;
 use App\Models\User;
+use App\Services\ApiTokenService;
 use App\Services\CloudEventOutbox;
 use App\Services\PropertySemanticIndex;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -105,9 +106,63 @@ class PropertySemanticSearchTest extends TestCase
         }
     }
 
+    public function test_current_grant_fences_queued_edits_revocations_and_reacceptance(): void
+    {
+        $this->enableExperiment();
+        $owner = $this->owner();
+        $token = app(ApiTokenService::class)->issue($owner, request())['plain_text_token'];
+        DB::table('ai_transfer_decisions')->where('user_id', $owner->id)->delete();
+        $property = $this->property($owner, 'محل', 'وصف منشور اصطناعي.');
+        $this->assertDatabaseMissing('property_search_embeddings', ['property_id' => $property->id]);
+        $this->assertDatabaseMissing('cloud_task_events', ['kind' => PropertySemanticIndex::REFRESH]);
+
+        $path = '/api/ai/privacy/listing_index';
+        $this->withToken($token)->putJson($path, $this->approval())->assertOk();
+        $index = app(PropertySemanticIndex::class);
+        $this->assertTrue($index->queue($property->id));
+        $this->assertFalse($index->queue($property->id, retry: true));
+        $old = CloudTaskEvent::query()->where('kind', PropertySemanticIndex::REFRESH)->sole();
+        $this->runRecordedTasks();
+        $entry = DB::table('property_search_embeddings')->where('property_id', $property->id)->first();
+
+        $this->putJson($path, ['decision' => 'revoked'])->assertOk();
+        $this->assertDatabaseMissing('property_search_embeddings', ['property_id' => $property->id]);
+        $this->assertTrue($this->deliver($old));
+        Http::assertSentCount(1);
+        $this->putJson($path, $this->approval())->assertOk();
+        $this->assertTrue($index->queue($property->id));
+        $next = DB::table('property_search_embeddings')->where('property_id', $property->id)->first();
+        $this->assertNotSame($entry->fingerprint, $next->fingerprint);
+        $this->assertNotSame($entry->consent_decision_id, $next->consent_decision_id);
+        $this->assertNull($next->embedding);
+        $this->runRecordedTasks();
+
+        // A rollout-era unbound vector cannot trigger a provider query or appear as a match.
+        DB::table('property_search_embeddings')->where('property_id', $property->id)->update(['consent_decision_id' => null]);
+        $this->postJson(self::ENDPOINT, ['query' => 'محل', 'filters' => [], 'mode' => 'semantic'])
+            ->assertOk()->assertJsonPath('meta.vector_status', 'empty')->assertJsonCount(0, 'data');
+        Http::assertSentCount(2);
+        DB::table('property_search_embeddings')->where('property_id', $property->id)
+            ->update(['consent_decision_id' => $next->consent_decision_id]);
+
+        DB::table('ai_review_eligibilities')->where('user_id', $owner->id)->update(['expires_at' => now()->subSecond()]);
+        $this->postJson(self::ENDPOINT, ['query' => 'محل', 'filters' => [], 'mode' => 'semantic'])
+            ->assertOk()->assertJsonPath('meta.vector_status', 'empty')->assertJsonCount(0, 'data');
+        Http::assertSentCount(2);
+        $property->delete();
+        $this->assertDatabaseMissing('property_search_embeddings', ['property_id' => $property->id]);
+    }
+
     private function enableExperiment(?int &$transientAttempts = null): void
     {
-        config(['ai_semantic.enabled' => true, 'gemini.enabled' => true, 'gemini.key' => 'synthetic-key', 'cloud_events.dispatch' => false]);
+        config(['ai_semantic.enabled' => true, 'gemini.enabled' => true, 'gemini.key' => 'synthetic-key',
+            'cloud_events.dispatch' => false, 'ai_access.private_enabled' => true, 'ai_access.regions' => 'YE',
+            'ai_access.eligibility_approval' => 'semantic-fixture', 'legal_documents.origin' => 'https://example.test',
+            'legal_documents.catalog' => [[
+                'key' => 'ai', 'version' => 'synthetic-v1', 'locale' => 'ar', 'effective_at' => '2026-01-01T00:00:00+03:00',
+                'approval_reference' => 'synthetic-approval', 'text' => 'إفصاح اصطناعي',
+                'sha256' => hash('sha256', 'إفصاح اصطناعي'),
+            ]]]);
         Http::fake(['generativelanguage.googleapis.com/*' => function ($request) use (&$transientAttempts) {
             $text = $request['content']['parts'][0]['text'];
             if (str_contains($text, 'إعادة المحاولة الاصطناعية') && $transientAttempts++ === 0) return Http::response([], 503);
@@ -119,8 +174,20 @@ class PropertySemanticSearchTest extends TestCase
 
     private function owner(): User
     {
-        return User::create(['name' => 'Synthetic semantic owner', 'email' => 'semantic-owner@example.test',
+        $owner = User::create(['name' => 'Synthetic semantic owner', 'email' => 'semantic-owner@example.test',
             'password' => 'fixture-only', 'account_status' => 'active', 'phone_verified_at' => now()]);
+        DB::table('ai_review_eligibilities')->insert(['user_id' => $owner->id, 'approval_reference' => 'semantic-fixture',
+            'region_code' => 'YE', 'adult_verified_at' => now()->subDay(), 'expires_at' => now()->addDay()]);
+        $approval = $this->approval();
+        DB::table('ai_transfer_decisions')->insert(['user_id' => $owner->id, 'purpose' => 'listing_index',
+            'decision' => 'accepted', 'version' => $approval['version'], 'document_sha256' => $approval['sha256'], 'decided_at' => now()]);
+
+        return $owner;
+    }
+
+    private function approval(): array
+    {
+        return ['decision' => 'accepted', 'version' => 'synthetic-v1', 'sha256' => hash('sha256', 'إفصاح اصطناعي')];
     }
 
     private function property(User $owner, string $title, string $description, array $override = []): Property

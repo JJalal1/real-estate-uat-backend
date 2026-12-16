@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -40,14 +41,40 @@ class AiProviderAccess
             || $user->supportAccountRestriction()) {
             return false;
         }
+        return $this->eligibleRoster()->where('eligible.user_id', $user->id)->exists();
+    }
+
+    private function eligibleRoster(): Builder
+    {
+        $roster = DB::table('ai_review_eligibilities as eligible');
         $approval = trim((string) config('ai_access.eligibility_approval'));
         $regions = array_values(array_filter(array_map('trim', explode(',', (string) config('ai_access.regions'))),
             static fn (string $code): bool => preg_match('/\A[A-Z]{2}\z/', $code) === 1));
-        if ($approval === '' || $regions === []) return false;
 
-        return DB::table('ai_review_eligibilities')->where('user_id', $user->id)
-            ->where('approval_reference', $approval)->whereIn('region_code', $regions)
-            ->where('adult_verified_at', '<=', now())->where('expires_at', '>', now())->exists();
+        if (! config('ai_access.private_enabled') || $approval === '' || $regions === []) {
+            return $roster->whereRaw('1 = 0');
+        }
+        return $roster->where('eligible.approval_reference', $approval)->whereIn('eligible.region_code', $regions)
+            ->where('eligible.adult_verified_at', '<=', now())->where('eligible.expires_at', '>', now());
+    }
+
+    /** Property callers also apply publiclyVisible, which checks the owner's effective restrictions. */
+    public function listingIndexGrants(): Builder
+    {
+        $query = $this->eligibleRoster()
+            ->join('users as owner', 'owner.id', '=', 'eligible.user_id')
+            ->join('ai_transfer_decisions as decision', 'decision.user_id', '=', 'eligible.user_id')
+            ->where('owner.account_status', User::STATUS_ACTIVE)
+            ->select('eligible.user_id', 'decision.id');
+        $document = $this->document();
+        if ($document === null) return $query->whereRaw('1 = 0');
+
+        return $query->where('decision.id', DB::table('ai_transfer_decisions as latest')
+            ->select('latest.id')->whereColumn('latest.user_id', 'eligible.user_id')
+            ->where('latest.purpose', 'listing_index')->orderByDesc('latest.id')->limit(1))
+            ->where('decision.decision', 'accepted')
+            ->where('decision.version', $document['version'])
+            ->where('decision.document_sha256', $document['sha256']);
     }
 
     public function lastDecision(int $userId, string $purpose): ?object
@@ -63,14 +90,15 @@ class AiProviderAccess
     }
 
     /** Check again on each provider retry. Queued work supplies each data subject explicitly. */
-    public function authorizeTransfer(array $purposes, ?array $subjectIds = null): void
+    public function authorizeTransfer(array $purposes, ?array $subjectIds = null): array
     {
         $document = $this->document();
         if ($purposes === [] || ! $document || ! config('ai_access.private_enabled')) $this->unavailable();
         $actor = $this->actor(request());
         $subjectIds ??= $actor ? [(int) $actor->id] : [];
         if ($subjectIds === []) $this->unavailable();
-        foreach (array_unique($subjectIds) as $id) {
+        $subjects = array_values(array_unique(array_map('intval', $subjectIds)));
+        foreach ($subjects as $id) {
             if (! $this->eligible(User::query()->find($id))) $this->unavailable();
             foreach ($purposes as $purpose) {
                 if ($this->accepted($this->lastDecision($id, $purpose), $document)) continue;
@@ -82,6 +110,7 @@ class AiProviderAccess
                 ], 428)->header('Cache-Control', 'no-store'));
             }
         }
+        return $subjects;
     }
 
     private function unavailable(): never
