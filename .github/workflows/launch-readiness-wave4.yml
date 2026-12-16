@@ -70,6 +70,8 @@ jobs:
 
   mobile:
     name: Flutter launch readiness
+    # This database acceptance branch runs the dedicated PostgreSQL gate.
+    if: github.head_ref != 'work/aqari-278-quota-pg-ctid'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

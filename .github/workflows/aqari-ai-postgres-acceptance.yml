@@ -1,0 +1,142 @@
+name: AQARI isolated AI PostgreSQL acceptance
+
+on:
+  push:
+    branches: [work/aqari-278-quota-pg-ctid]
+  pull_request:
+    branches: [work/aqari-277-ai-role-acceptance]
+    paths:
+      - backend-api-runtime/**
+      - .github/workflows/aqari-ai-postgres-acceptance.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aqari-ai-postgres-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  postgres:
+    name: AI quotas and restricted roles on PostgreSQL 17
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgis/postgis:17-3.7
+        env:
+          POSTGRES_DB: real_estate_audit
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d real_estate_audit"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      APP_ENV: testing
+      APP_URL: http://127.0.0.1
+      DB_CONNECTION: pgsql
+      DB_DATABASE: real_estate_audit
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_USERNAME: postgres
+      DB_PASSWORD: ''
+      DB_URL: ''
+      DB_PERSISTENT: 'false'
+      DB_SEARCH_PATH: public,extensions
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      MAIL_MAILER: array
+      QUEUE_CONNECTION: sync
+      GEMINI_ENABLED: 'false'
+      GEMINI_API_KEY: ''
+      GEMINI_MEASURE_USAGE: 'false'
+      AQARI_AI_PRIVATE_ENABLED: 'false'
+      AQER_CLOUD_EVENTS_DISPATCH: 'false'
+      AQER_CLOUD_EVENTS_RECEIVE: 'false'
+      PUSH_NOTIFICATIONS_ENABLED: 'false'
+      ASSET_STORAGE_ENABLED: 'false'
+    defaults:
+      run:
+        working-directory: backend-api-runtime
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bcmath, curl, dom, exif, fileinfo, gd, intl, mbstring, pdo_pgsql
+          coverage: none
+      - name: Install locked PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Install pgvector in the disposable database container
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec --user root "$POSTGRES_CONTAINER" sh -eu -c \
+            'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-17-pgvector'
+      - name: Prepare local schema and record extension versions
+        run: |
+          set -euo pipefail
+          mkdir -p test-results
+          install -m 600 /dev/null .env
+          printf 'APP_KEY=\n' > .env
+          php artisan key:generate --force --no-interaction
+          psql -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA extensions; CREATE EXTENSION vector WITH SCHEMA extensions;'
+          psql -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;'
+          psql -v ON_ERROR_STOP=1 \
+            -c 'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;'
+          psql -v ON_ERROR_STOP=1 -At -c 'SHOW server_version; SELECT extname,extversion FROM pg_extension ORDER BY extname;' \
+            > test-results/postgres-extensions.txt
+          php -r 'if (getenv("APP_ENV") !== "testing" || getenv("DB_DATABASE") !== "real_estate_audit" || getenv("DB_HOST") !== "127.0.0.1" || getenv("DB_URL") !== "" || getenv("GEMINI_API_KEY") !== "") { exit(1); }'
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGDATABASE: real_estate_audit
+      - name: Migrate the disposable database
+        id: migrate
+        run: php artisan migrate --force --no-interaction
+      - name: Explicit PostgreSQL quota and worker tests
+        if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
+        run: >-
+          php artisan test
+          tests/Postgres/AiFeatureQuotaPostgresTest.php
+          tests/Postgres/AiPropertyReadRolePostgresTest.php
+          --log-junit test-results/ai-postgres-17.xml
+          --display-warnings --fail-on-warning --fail-on-risky --fail-on-skipped
+      - name: AI, consent and moderation regressions
+        if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
+        run: >-
+          php artisan test
+          tests/Feature/AiFeatureUsageStoreQueryTest.php
+          tests/Feature/AiFeatureUsageStoreDatabaseTest.php
+          tests/Feature/AiFeatureQuotaTest.php
+          tests/Feature/DohaPropertyReadContractTest.php
+          tests/Feature/PropertySemanticSearchTest.php
+          tests/Feature/AiClosureIsolatedTest.php
+          tests/Feature/AiProviderAccessTest.php
+          tests/Feature/GeminiEfficiencyTest.php
+          tests/Feature/GeneralManagerAssistantTest.php
+          tests/Feature/Wave3AiAssistantTest.php
+          tests/Feature/ContentModerationAdminTest.php
+          tests/Feature/ModerationEnforcementPipelineTest.php
+          --log-junit test-results/ai-features.xml
+          --display-warnings --fail-on-warning --fail-on-risky --fail-on-skipped
+      - name: Explicit PostgreSQL schema security regressions
+        if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
+        run: >-
+          php artisan test
+          tests/Postgres/ContentModerationSchemaTest.php
+          tests/Postgres/UatSchemaAuditTest.php
+          --log-junit test-results/postgres-security.xml
+          --display-warnings --fail-on-warning --fail-on-risky --fail-on-skipped
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aqari-ai-postgres-${{ github.sha }}
+          path: backend-api-runtime/test-results/
+          if-no-files-found: error
+          retention-days: 14
