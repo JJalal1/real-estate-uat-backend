@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:real_estate_mobile/core/local/stage6_secure_session_store.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
 import 'package:real_estate_mobile/features/discovery/data/ai_repository.dart';
 import 'package:real_estate_mobile/features/discovery/data/discovery_location.dart';
@@ -162,5 +163,27 @@ void main() {
     final ai=AiRepository(dio,auth),a=ai.description({'type':'house'});
     await first.future;auth.token='fixture-b';final b=ai.description({'type':'house'});
     await second.future;expect(calls,2);pending.complete();await Future.wait([a,b]);dio.close();
+  });
+  test('a description quota delay is scoped to the account session', () async {
+    final dio = Dio(), auth = DescriptionAuth();
+    final ai = AiRepository(dio, auth);
+    addTearDown(dio.close);
+    var calls = 0;
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      if (++calls == 1) {
+        handler.reject(DioException(requestOptions: request, type: DioExceptionType.badResponse,
+          response: Response(requestOptions: request, statusCode: 429,
+            headers: Headers.fromMap({'retry-after': ['3600']}))));
+      } else {
+        handler.resolve(Response(requestOptions: request, data: {'data': {'description': 'وصف اصطناعي'}}));
+      }
+    }));
+    await expectLater(ai.description({'type': 'house'}), throwsA(isA<DescriptionRateLimit>()));
+    expect(ai.descriptionRetryAt, isNotNull);
+    Stage6SecureSessionStore.instance.beginSessionChange();
+    auth.token = 'fixture-next-account';
+    expect(ai.descriptionRetryAt, isNull);
+    expect((await ai.description({'type': 'house'}))['description'], 'وصف اصطناعي');
+    expect(calls, 2);
   });
 }

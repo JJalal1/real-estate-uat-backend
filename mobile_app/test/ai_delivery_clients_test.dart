@@ -6,9 +6,12 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_estate_mobile/core/local/stage6_secure_session_store.dart';
 import 'package:real_estate_mobile/core/network/api_client.dart';
 import 'package:real_estate_mobile/features/account/data/account_request_scope.dart';
+import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
+import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
 import 'package:real_estate_mobile/features/admin/data/general_manager_repository.dart';
 import 'package:real_estate_mobile/features/admin/presentation/general_manager_operations_screen.dart';
 import 'package:real_estate_mobile/features/discovery/presentation/semantic_suggestions.dart';
@@ -19,6 +22,25 @@ class _Auth extends AuthRepository {
   @override
   Future<Options> requiredAuthOptions() async =>
       Options(headers: {'Authorization': 'Bearer synthetic-executive'});
+
+  @override
+  Future<Options?> optionalAuthOptions() => requiredAuthOptions();
+}
+
+class _Actors extends AuthController {
+  AuthUser _user(int id) => AuthUser.fromJson({
+    'id': id,
+    'name': 'Synthetic',
+    'account_status': 'active',
+  });
+
+  @override
+  Future<AuthUser?> build() async => _user(10);
+
+  void changeActor() {
+    Stage6SecureSessionStore.instance.beginSessionChange();
+    state = AsyncData(_user(11));
+  }
 }
 
 Uint8List _frame(String event, [Map<String, Object?> data = const {}]) =>
@@ -68,9 +90,13 @@ void main() {
             handler.resolve(
               Response(
                 requestOptions: request,
-                data: ResponseBody(stream.stream, 200, headers: {
-                  'content-type': ['application/x-ndjson'],
-                }),
+                data: ResponseBody(
+                  stream.stream,
+                  200,
+                  headers: {
+                    'content-type': ['application/x-ndjson'],
+                  },
+                ),
               ),
             );
           },
@@ -185,6 +211,7 @@ void main() {
         'query': 'دكان',
         'filters': {'currency': 'YER', 'max_price': 90000, 'search': 'حدة'},
         'exclude': [12],
+        'mode': 'semantic',
       });
       await tester.tap(find.text('إلغاء البحث حسب المعنى'));
       expect(requests.single.cancelToken!.isCancelled, isTrue);
@@ -200,6 +227,87 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('نتيجة متأخرة'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'semantic suggestions are reset when filters or the account change',
+    (tester) async {
+      final dio = Dio();
+      final actor = _Actors();
+      final city = ValueNotifier('حدة');
+      final requests = <RequestOptions>[];
+      final pending = <RequestInterceptorHandler>[];
+      addTearDown(city.dispose);
+      addTearDown(() => dio.close(force: true));
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            requests.add(request);
+            pending.add(handler);
+          },
+        ),
+      );
+      final scope = ProviderContainer(
+        overrides: [
+          authControllerProvider.overrideWith(() => actor),
+          authRepositoryProvider.overrideWithValue(_Auth(dio)),
+          dioProvider.overrideWithValue(dio),
+        ],
+      );
+      addTearDown(scope.dispose);
+      await scope.read(authControllerProvider.future);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: scope,
+          child: MaterialApp(
+            home: Scaffold(
+              body: ValueListenableBuilder<String>(
+                valueListenable: city,
+                builder: (context, value, _) => SemanticSuggestions(
+                  query: 'دكان',
+                  filters: {'search': value},
+                  exclude: const [],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final button = find.text('اقترح عقارات حسب المعنى');
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(
+        requests.single.headers['Authorization'],
+        'Bearer synthetic-executive',
+      );
+      city.value = 'إب';
+      await tester.pump();
+      expect(requests.first.cancelToken!.isCancelled, isTrue);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(requests.last.data['filters'], {'search': 'إب'});
+
+      void deliver(int index, String title) => pending[index].resolve(
+        Response(
+          requestOptions: requests[index],
+          data: <String, dynamic>{
+            'data': [
+              {'id': 17, 'title': title, 'match': 'semantic'},
+            ],
+          },
+        ),
+      );
+      deliver(0, 'اقتراح خارج الفلاتر الحالية');
+      deliver(1, 'اقتراح حساب الاختبار');
+      await tester.pumpAndSettle();
+      expect(find.text('اقتراح خارج الفلاتر الحالية'), findsNothing);
+      expect(find.text('اقتراح حساب الاختبار'), findsOneWidget);
+      actor.changeActor();
+      await tester.pumpAndSettle();
+      expect(find.text('اقتراح حساب الاختبار'), findsNothing);
+      expect(button, findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 }

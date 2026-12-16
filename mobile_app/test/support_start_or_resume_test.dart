@@ -367,6 +367,7 @@ void main() {
     expect(find.text('المساعد يكتب…'), findsOneWidget);
     expect(api.sends.last.path, '/support/cases/42/assistant-reply');
     expect(api.sends.last.data, {'message_id': 42});
+    expect(api.sends.last.receiveTimeout, const Duration(seconds: 45));
     expect(find.text('تواصل مع موظف الدعم'), findsNothing);
     expect(find.text('أوافق على التحويل'), findsNothing);
 

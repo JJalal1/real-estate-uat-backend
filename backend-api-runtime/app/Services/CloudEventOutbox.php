@@ -117,7 +117,7 @@ class CloudEventOutbox
         try {
             $handler($claim);
             $complete=true;
-        } catch (PushDeliveryException $failure) {
+        } catch (PushDeliveryException|CloudEventRetryAfter $failure) {
             $complete=false;
             $delay=now()->addSeconds($failure->retryAfterSeconds);
         } catch (\Throwable) {

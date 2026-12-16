@@ -16,8 +16,12 @@ class Fixture(integration['Fixture']):
     def __init__(self):
         super().__init__()
         self.semantic_unavailable = False
+        self.semantic_denial = None
+        self.search_accepted = False
         self.ai_decision = None
         self.ai_reported = False
+        self.support_state = None
+        self.support_answers = 0
 
     def user(self, actor):
         user = super().user(actor)
@@ -37,17 +41,21 @@ class Fixture(integration['Fixture']):
         if path == '/api/properties/42':
             return 200, {'data': {**self.property, 'id': 42, 'title': 'دكان مطابق في حدة',
                 'status': 'published', 'type': 'shop'}}, {}
-        if path in ('/api/ai/privacy', '/api/ai/privacy/property_question', '/api/properties/42/ask',
+        if path in ('/api/ai/privacy', '/api/ai/privacy/property_question', '/api/ai/privacy/search_text', '/api/properties/42/ask',
                     '/api/ai/feedback/12345678-1234-1234-1234-123456789abc'):
             assert request['headers'].get('authorization') == integration['SECRET_HEADER'](2)
             document = {'url': 'https://fixture.example.test/legal/ai/review', 'version': 'review', 'sha256': 'a' * 64}
             if path == '/api/ai/privacy/property_question':
                 assert payload['version'] == 'review' and payload['sha256'] == 'a' * 64
                 self.ai_decision = payload['decision']
+            if path == '/api/ai/privacy/search_text':
+                assert payload == {'decision': 'accepted', 'version': 'review', 'sha256': 'a' * 64}
+                self.search_accepted = True
             if path.startswith('/api/ai/privacy'):
                 return 200, {'data': {'eligible': True, 'document': document,
                     'purposes': [{'key': 'property_question', 'label': 'سؤال عن الإعلان',
-                                  'accepted': self.ai_decision == 'accepted', 'decision': self.ai_decision}]}}, {}
+                                  'accepted': self.ai_decision == 'accepted', 'decision': self.ai_decision},
+                                 {'key': 'search_text', 'label': 'نص البحث', 'accepted': self.search_accepted}]}}, {}
             if path.startswith('/api/ai/feedback'):
                 assert payload == {'reason': 'incorrect'}
                 self.ai_reported = True
@@ -62,10 +70,46 @@ class Fixture(integration['Fixture']):
             assert payload['filters']['type'] == 'shop'
             assert payload['filters']['max_price'] == 100000
             assert payload['exclude'] == [42]
+            assert payload['mode'] == 'semantic'
+            if self.semantic_denial == 'consent' and not self.search_accepted:
+                return 428, {'code': 'ai_consent_required', 'consent': {'purpose': 'search_text'}}, {}
+            if self.semantic_denial == 'quota':
+                return 429, {'code': 'ai_unavailable'}, {'Retry-After': '19'}
             rows = [] if self.semantic_unavailable else [{**self.property, 'id': 43, 'title': 'محل مقترح في حدة',
                 'status': 'published', 'match': 'semantic', 'match_reason': 'وصف قريب', 'type': 'shop'}]
             return 200, {'data': rows, 'meta': {'vector_status': 'unavailable' if self.semantic_unavailable else 'ready'}}, {}
+        if path.startswith('/api/support/'):
+            assert request['headers'].get('authorization') == integration['SECRET_HEADER'](2)
+            if path == '/api/support/help':
+                return 200, {'data': []}, {}
+            if path == '/api/support/interactions':
+                assert payload['channel'] == 'assistant' and payload['defer_assistant'] == '1'
+                assert payload['body'] == 'يا خبير، حوّلني لموظف عشان أراجع هذي المشكلة.'
+                self.support_state = 'pending'
+                return 201, {'data': self.support_case()}, {}
+            if path == '/api/support/cases/63/assistant-reply':
+                assert payload == {'message_id': 77}
+                self.support_answers += 1
+                self.support_state = 'offered'
+                return 200, {'data': self.support_case()}, {}
+            if path == '/api/support/cases/63/handoff':
+                assert payload == {'offer_message_id': 78, 'accepted': True}
+                self.support_state = 'waiting'
+                return 200, {'data': self.support_case()}, {}
+            if path == '/api/support/cases/63':
+                return 200, {'data': self.support_case()}, {}
         return super().reply(request, payload)
+
+    def support_case(self):
+        messages = [{'id': 77, 'actor_role': 'requester', 'body': 'أحتاج مساعدة بخصوص إعلاني.'}]
+        if self.support_state in ('offered', 'waiting'):
+            messages.append({'id': 78, 'actor_role': 'assistant', 'body': 'هل تريد التحويل إلى موظف؟'})
+        if self.support_state == 'waiting':
+            messages.append({'id': 79, 'actor_role': 'assistant', 'body': 'بانتظار موظف الدعم.'})
+        return {'id': 63, 'title': 'محادثة اصطناعية للدعم', 'status': 'open', 'messages': messages,
+                'assistant_pending_message_id': 77 if self.support_state == 'pending' else None,
+                'assistant_handoff_state': self.support_state,
+                'assistant_handoff_offer_message_id': 78 if self.support_state == 'offered' else None}
 
 
 MOCK_STREAM = """(() => {
@@ -135,6 +179,21 @@ def exercise(browser, fixture, api, width):
     catalog.get_by_text('اقترح عقارات حسب المعنى').click()
     expect(catalog.locator('[data-semantic-status]')).to_contain_text('تعذّرت الاقتراحات')
     expect(catalog).to_contain_text('دكان مطابق في حدة')
+    fixture.semantic_unavailable = False
+    fixture.semantic_denial = 'consent'
+    catalog.get_by_text('اقترح عقارات حسب المعنى').click()
+    consent = page.get_by_role('dialog', name='خصوصية المساعد الذكي')
+    expect(consent.get_by_text('نص البحث', exact=True)).to_be_visible()
+    consent.get_by_role('button', name='أوافق على الإرسال').click()
+    expect(consent.get_by_role('status')).to_contain_text('حُفظ اختيارك')
+    consent.get_by_role('button', name='إغلاق').click()
+    expect(catalog.locator('[data-semantic-results]')).to_be_empty()
+    catalog.get_by_text('اقترح عقارات حسب المعنى').click()
+    expect(catalog.locator('[data-semantic-results]')).to_contain_text('محل مقترح في حدة')
+    fixture.semantic_denial = 'quota'
+    catalog.get_by_text('اقترح عقارات حسب المعنى').click()
+    expect(catalog.locator('[data-semantic-status]')).to_contain_text('يمكنك متابعة البحث الحالي')
+    expect(catalog).to_contain_text('دكان مطابق في حدة')
     page.evaluate("location.hash = 'live-property/42'")
     ask = page.locator('[data-ai-property-question]')
     ask.locator('input').fill('أين يقع الدكان؟')
@@ -156,13 +215,27 @@ def exercise(browser, fixture, api, width):
     expect(report.get_by_role('status')).to_have_text('وصل البلاغ إلى الدعم.')
     assert fixture.ai_reported
     report.get_by_role('button', name='إغلاق').click()
-    page.evaluate("AqerAiPrivacy.openPreferences()")
+    page.evaluate("AqerAiPrivacy.openPreferences(AqerAuth.scope(), 'property_question')")
     consent.get_by_role('button', name='اسحب الموافقة').click()
     expect(consent.get_by_role('status')).to_contain_text('حُفظ اختيارك')
     assert fixture.ai_decision == 'revoked'
     consent.get_by_role('button', name='إغلاق').click()
+
+    page.evaluate("location.hash = 'help-assistant'")
+    form = page.locator("[data-web-form='platform:new-help']")
+    form.locator('textarea').fill('يا خبير، حوّلني لموظف عشان أراجع هذي المشكلة.')
+    form.locator('[type=submit]').click()
+    expect(page.get_by_text('أحتاج مساعدة بخصوص إعلاني.')).to_be_visible()
+    handoff = page.get_by_role('button', name='التحويل إلى موظف')
+    expect(handoff).to_be_visible()
+    assert fixture.support_answers == 1
+    handoff.click()
+    expect(page.get_by_text('بانتظار موظف الدعم.')).to_be_visible()
+    expect(handoff).to_have_count(0)
+    assert fixture.support_answers == 1
+
     context.close()
-    return 4
+    return 6
 
 
 def main():
@@ -178,7 +251,7 @@ def main():
         for width in (390, 1280):
             with integration['local_servers'](Fixture) as (fixture, api):
                 total += exercise(browser, fixture, api, width)
-            print(f'PASS {width} executive stream, cancellation/account boundary, semantic suggestions, and AI consent/report', flush=True)
+            print(f'PASS {width} executive stream, session boundary, semantic consent/quota, property AI feedback and support handoff', flush=True)
     summary = {'passed': total, 'failed': 0}
     (args.out / 'results.json').write_text(json.dumps(summary))
     print(json.dumps(summary), flush=True)

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Property;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
 
@@ -16,6 +17,7 @@ class PropertySemanticSearch
         private readonly PropertyDiscoveryFilterService $filters,
         private readonly PropertySemanticIndex $index,
         private readonly GeminiClient $gemini,
+        private readonly AiProviderAccess $access,
     ) {}
 
     public function search(string $text, array $filters, string $mode, array $excluded): array
@@ -45,8 +47,10 @@ class PropertySemanticSearch
             try {
                 $query = (clone $base)->whereIntegerNotInRaw('properties.id', $excluded)
                     ->join('property_search_embeddings as stored', 'stored.property_id', '=', 'properties.id')
+                    ->joinSub($this->access->listingIndexGrants(), 'grant', 'grant.user_id', '=', 'properties.user_id')
                     ->where('stored.model', GeminiClient::EMBEDDING_MODEL)->whereNotNull('stored.embedding')
-                    ->select('properties.*', 'stored.fingerprint as semantic_fingerprint');
+                    ->whereColumn('stored.consent_decision_id', 'grant.id')
+                    ->select('properties.*', 'stored.fingerprint as semantic_fingerprint', 'grant.id as semantic_consent_id');
                 if ((clone $query)->exists()) {
                     if ($useVector && ! DB::table('pg_extension')->where('extname', 'vector')->exists()) {
                         $this->gemini->unavailable();
@@ -58,7 +62,11 @@ class PropertySemanticSearch
                 } else {
                     $provider = 'empty';
                 }
-            } catch (HttpResponseException) {
+            } catch (HttpResponseException $error) {
+                // Suggestion panels keep their existing lexical results and need the normal consent/Retry-After contract.
+                if ($mode === 'semantic' && in_array($error->getResponse()->getStatusCode(), [428, 429], true)) throw $error;
+                $provider = 'unavailable';
+            } catch (QueryException) {
                 $provider = 'unavailable';
             }
         }
@@ -68,7 +76,8 @@ class PropertySemanticSearch
 
     private function fresh(Property $property): bool
     {
-        return $property->semantic_fingerprint === $this->index->fingerprint($this->index->text($property));
+        return $property->semantic_fingerprint === $this->index->fingerprint($this->index->text($property),
+            (int) $property->semantic_consent_id);
     }
 
     private function rank(Builder $query, array $vector, int $limit, bool $useVector): array

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\CloudTaskEvent;
 use App\Models\Property;
 use Carbon\CarbonInterface;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -12,11 +13,12 @@ class PropertySemanticIndex
 {
     public const REFRESH = 'semantic.property.refresh';
     public const VISIBILITY = 'semantic.visibility.reconcile';
-    private const VERSION = 'public-ar-v1';
+    private const VERSION = 'public-ar-consent-v2';
 
     public function __construct(
         private readonly GeminiClient $gemini,
         private readonly CloudEventOutbox $events,
+        private readonly AiProviderAccess $access,
     ) {}
 
     public function text(Property $property): string
@@ -31,9 +33,18 @@ class PropertySemanticIndex
         return implode("\n", $parts);
     }
 
-    public function fingerprint(string $text): string
+    public function fingerprint(string $text, int $consentId): string
     {
-        return hash('sha256', self::VERSION."\n".GeminiClient::EMBEDDING_MODEL."\n".$text);
+        return hash('sha256', self::VERSION."\n".GeminiClient::EMBEDDING_MODEL."\n".$consentId."\n".$text);
+    }
+
+    private function candidate(int $propertyId): ?Property
+    {
+        return Property::query()->publiclyVisible()
+            ->joinSub($this->access->listingIndexGrants(), 'grant', 'grant.user_id', '=', 'properties.user_id')
+            ->select('properties.id', 'properties.user_id', 'properties.title', 'properties.description',
+                'grant.id as semantic_consent_id')
+            ->whereKey($propertyId)->first();
     }
 
     public function queue(int $propertyId, bool $retry = false): bool
@@ -42,28 +53,36 @@ class PropertySemanticIndex
 
         return DB::transaction(function () use ($propertyId, $retry): bool {
             if (! Property::withoutGlobalScopes()->lockForUpdate()->find($propertyId, ['id'])) return false;
-            $listing = Property::query()->publiclyVisible()->find($propertyId, ['id', 'title', 'description']);
+            $listing = $this->candidate($propertyId);
             $document = $listing ? $this->text($listing) : '';
             $row = DB::table('property_search_embeddings')->where('property_id', $propertyId);
             if ($document === '') {
-                $row->delete();
+                if ($row->delete()) $this->events->cancelFor(self::REFRESH, 'property_id', [$propertyId]);
                 return false;
             }
 
-            $fingerprint = $this->fingerprint($document);
+            $consentId = (int) $listing->semantic_consent_id;
+            $fingerprint = $this->fingerprint($document, $consentId);
             $existing = $row->first();
-            if ($existing && $existing->fingerprint === $fingerprint
-                && (! $retry || $existing->embedding !== null)) return false;
+            if ($existing && (int) $existing->consent_decision_id === $consentId && $existing->fingerprint === $fingerprint
+                && (! $retry || $existing->embedding !== null || $this->pending($existing->revision))) return false;
 
             $revision = (string) Str::uuid();
+            if ($existing) $this->events->cancelFor(self::REFRESH, 'property_id', [$propertyId]);
             DB::table('property_search_embeddings')->updateOrInsert(['property_id' => $propertyId], [
                 'revision' => $revision, 'model' => GeminiClient::EMBEDDING_MODEL, 'fingerprint' => $fingerprint,
-                'embedding' => null, 'updated_at' => now(),
+                'consent_decision_id' => $consentId, 'embedding' => null, 'updated_at' => now(),
             ]);
             $this->events->record(self::REFRESH, $revision, ['property_id' => $propertyId, 'revision' => $revision], immediate: false);
 
             return true;
         });
+    }
+
+    private function pending(string $revision): bool
+    {
+        return CloudTaskEvent::query()->where('event_key', hash('sha256', self::REFRESH.':'.$revision))
+            ->whereIn('state', ['pending', 'running'])->exists();
     }
 
     public function refresh(CloudTaskEvent $event): void
@@ -74,9 +93,9 @@ class PropertySemanticIndex
         $row = DB::table('property_search_embeddings')->where('property_id', $propertyId)->where('revision', $revision);
         $entry = $row->first();
         if (! $entry || $entry->embedding !== null) return;
-        $listing = Property::query()->publiclyVisible()->find($propertyId, ['id', 'user_id', 'title', 'description']);
+        $listing = $this->candidate($propertyId);
         $document = $listing ? $this->text($listing) : '';
-        if ($document === '' || $entry->fingerprint !== $this->fingerprint($document)) {
+        if (! $this->hasCurrentSource($listing, $document, $entry)) {
             $this->queue($propertyId);
             return;
         }
@@ -84,22 +103,36 @@ class PropertySemanticIndex
         try {
             $vector = $this->gemini->forSubjects([(int) $listing->user_id],
                 fn () => $this->gemini->embed($document, false));
-        } catch (\Illuminate\Http\Exceptions\HttpResponseException $error) {
-            if ($error->getResponse()->getStatusCode() !== 428 && $error->getResponse()->getData(true)['code'] !== 'ai_policy_unavailable') {
-                throw $error;
+        } catch (HttpResponseException $error) {
+            $response = $error->getResponse();
+            if ($response->getStatusCode() === 429) {
+                throw new CloudEventRetryAfter(max(2, min(86400, (int) ($response->headers->get('Retry-After') ?: 60))));
             }
+            if ($response->getStatusCode() !== 428 && ($response->getData(true)['code'] ?? null) !== 'ai_policy_unavailable') throw $error;
             $row->delete();
             return;
         }
         DB::transaction(function () use ($row, $propertyId, $entry, $vector): void {
             if (! Property::withoutGlobalScopes()->lockForUpdate()->find($propertyId, ['id'])) return;
-            $latest = Property::query()->publiclyVisible()->find($propertyId, ['id', 'title', 'description']);
-            if (! $latest || $this->fingerprint($this->text($latest)) !== $entry->fingerprint) {
+            $latest = $this->candidate($propertyId);
+            if (! $this->hasCurrentSource($latest, $latest ? $this->text($latest) : '', $entry)) {
                 $this->queue($propertyId);
                 return;
             }
             $row->whereNull('embedding')->update(['embedding' => json_encode($vector, JSON_THROW_ON_ERROR), 'updated_at' => now()]);
         });
+    }
+
+    private function hasCurrentSource(?Property $property, string $document, object $entry): bool
+    {
+        return $property && $document !== '' && (int) $property->semantic_consent_id === (int) $entry->consent_decision_id
+            && $entry->fingerprint === $this->fingerprint($document, (int) $property->semantic_consent_id);
+    }
+
+    public function cancelProperty(int $propertyId): void
+    {
+        $this->events->cancelFor(self::REFRESH, 'property_id', [$propertyId]);
+        $this->events->cancelFor(self::VISIBILITY, 'property_id', [$propertyId]);
     }
 
     public function queueOwner(int $userId, int $after = 0, ?CarbonInterface $due = null): void

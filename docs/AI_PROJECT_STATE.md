@@ -1,3 +1,7 @@
+# December 16 AQARI AI closure candidate
+
+The source pin is PR #274 at `020925c2897a657e63ef7095605c544d9bf19f88`. The candidate extends project-wide Gemini accounting with daily per-account and per-task limits, shares provider backoff across generation and embeddings, guards semantic retrieval with current listing consent and eligibility, and aligns the Web support handoff and semantic suggestion contracts with Laravel and Flutter. See [the AI acceptance matrix and handoff](AQARI_274_AI_CLOSURE_AR.md) for feature coverage, isolated test evidence, production configuration, and the cost-bounded acceptance window. The database and provider acceptance gates remain separate approvals.
+
 # December 16 AQARI public-launch software candidate
 
 The source pin is PR #273 at `17e8b0800a906d6b4dd825b45899c583e9846604`. The candidate adds browser Maps and Places with the existing fallback, Laravel-backed web listing preparation and dictation, the property question entry on Flutter public details, browser push parity and consented analytics, and public sharing metadata and sitemap routes. See [the handoff](AQARI_273_PUBLIC_LAUNCH_HANDOFF_AR.md) for isolated test evidence and management/Codex configuration. The candidate stays in a separate draft with cloud services and production rollout pending approval.

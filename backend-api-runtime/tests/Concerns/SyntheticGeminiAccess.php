@@ -10,6 +10,6 @@ trait SyntheticGeminiAccess
     protected function setUpSyntheticGeminiAccess(): void
     {
         Http::preventStrayRequests();
-        $this->partialMock(AiProviderAccess::class)->shouldReceive('authorizeTransfer')->byDefault();
+        $this->partialMock(AiProviderAccess::class)->shouldReceive('authorizeTransfer')->andReturn([])->byDefault();
     }
 }

@@ -679,7 +679,8 @@
         } catch (error) {
           if (!form.isConnected || !dialog.open || byId('smart-form') !== form) return;
           if (transfer.signal.aborted) { status.textContent = 'أُلغي الطلب. يمكنك تعديل وصف البحث.'; return; }
-          status.textContent = error.inputMessage || (error.status === 429 ? window.AqerApi.retryMessage(error)
+          status.textContent = error.inputMessage || window.AqerApi.moderationMessage(error)
+            || (error.status === 429 ? window.AqerApi.retryMessage(error) + ' يمكنك متابعة البحث والفلاتر.'
             : error.status === 422 ? window.AqerApi.validationText(error) || 'راجع وصف العقار وحاول مرة أخرى.'
             : 'تعذّر إكمال البحث الذكي الآن. احتفظنا بوصفك؛ أعد المحاولة أو استخدم البحث والفلاتر.');
         } finally {

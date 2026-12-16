@@ -79,6 +79,7 @@ class SupportAiEval extends Command
             DB::connection($database)->getSchemaBuilder()->create('ai_daily_usage', function (Blueprint $table): void {
                 $table->date('day')->primary();
                 $table->unsignedInteger('request_count')->default(0);
+                $table->text('scope_counts')->nullable();
             });
             return $this->compare($support, array_values($cases), (int) $repeats);
         } finally {

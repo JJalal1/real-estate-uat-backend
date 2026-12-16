@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -32,6 +33,34 @@ class _SemanticSuggestionsState extends ConsumerState<SemanticSuggestions> {
   String? _status;
   List<({PropertySummary property, String reason})> _rows = [];
 
+  void _clear() {
+    _transfer?.cancel();
+    _transfer = null;
+    _loading = false;
+    _status = null;
+    _rows = [];
+  }
+
+  @override
+  void didUpdateWidget(covariant SemanticSuggestions oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final filtersChanged =
+        widget.filters.length != oldWidget.filters.length ||
+        widget.filters.entries.any((entry) {
+          final previous = oldWidget.filters[entry.key];
+          final value = entry.value;
+          if (previous is List && value is List) {
+            return !listEquals(previous, value);
+          }
+          return !oldWidget.filters.containsKey(entry.key) || previous != value;
+        });
+    if (widget.query != oldWidget.query ||
+        filtersChanged ||
+        !listEquals(widget.exclude, oldWidget.exclude)) {
+      _clear();
+    }
+  }
+
   @override
   void dispose() {
     _transfer?.cancel('Suggestion panel closed');
@@ -39,6 +68,7 @@ class _SemanticSuggestionsState extends ConsumerState<SemanticSuggestions> {
   }
 
   Future<void> _load() async {
+    if (_loading) return;
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final transfer = _transfer = CancelToken();
     setState(() {
@@ -52,7 +82,8 @@ class _SemanticSuggestionsState extends ConsumerState<SemanticSuggestions> {
         !transfer.isCancelled &&
         epoch == Stage6SecureSessionStore.instance.sessionEpoch;
     try {
-      final authorization = ref.read(authControllerProvider).asData?.value != null
+      final authorization =
+          ref.read(authControllerProvider).asData?.value != null
           ? await ref.read(authRepositoryProvider).optionalAuthOptions()
           : null;
       if (!current()) return;
@@ -64,9 +95,12 @@ class _SemanticSuggestionsState extends ConsumerState<SemanticSuggestions> {
               'query': String.fromCharCodes(widget.query.runes.take(120)),
               'filters': widget.filters,
               'exclude': widget.exclude,
+              'mode': 'semantic',
             },
             cancelToken: transfer,
-            options: (authorization ?? Options()).copyWith(receiveTimeout: const Duration(seconds: 16)),
+            options: (authorization ?? Options()).copyWith(
+              receiveTimeout: const Duration(seconds: 16),
+            ),
           );
       if (!current()) return;
       final body = response.data!;
@@ -91,44 +125,51 @@ class _SemanticSuggestionsState extends ConsumerState<SemanticSuggestions> {
     } catch (error) {
       if (current()) setState(() => _status = friendlyApiError(error));
     } finally {
-      if (current())
+      if (current()) {
         setState(() {
           _loading = false;
           _transfer = null;
         });
+      }
     }
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      TextButton.icon(
-        icon: Icon(_loading ? Icons.close : Icons.search_outlined),
-        label: Text(
-          _loading ? 'إلغاء البحث حسب المعنى' : 'اقترح عقارات حسب المعنى',
-        ),
-        onPressed: _loading
-            ? () {
-                _transfer?.cancel();
-                setState(() {
-                  _loading = false;
-                  _transfer = null;
-                });
-              }
-            : _load,
-      ),
-      if (_status != null) Text(_status!),
-      for (final row in _rows)
-        ListTile(
-          title: Text(row.property.title),
-          subtitle: Text(row.reason),
-          leading: const Icon(Icons.location_city_outlined),
-          onTap: () => context.push(
-            '/properties/${row.property.id}',
-            extra: row.property,
+  Widget build(BuildContext context) {
+    ref.listen(
+      authControllerProvider.select((state) => state.asData?.value?.id),
+      (_, _) => setState(_clear),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextButton.icon(
+          icon: Icon(_loading ? Icons.close : Icons.search_outlined),
+          label: Text(
+            _loading ? 'إلغاء البحث حسب المعنى' : 'اقترح عقارات حسب المعنى',
           ),
+          onPressed: _loading
+              ? () {
+                  _transfer?.cancel();
+                  setState(() {
+                    _loading = false;
+                    _transfer = null;
+                  });
+                }
+              : _load,
         ),
-    ],
-  );
+        if (_status != null) Text(_status!),
+        for (final row in _rows)
+          ListTile(
+            title: Text(row.property.title),
+            subtitle: Text(row.reason),
+            leading: const Icon(Icons.location_city_outlined),
+            onTap: () => context.push(
+              '/properties/${row.property.id}',
+              extra: row.property,
+            ),
+          ),
+      ],
+    );
+  }
 }

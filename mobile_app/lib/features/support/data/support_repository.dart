@@ -90,7 +90,8 @@ class SupportRepository {
 
   Future<SupportCaseDetails> assistantReply(int caseId, int messageId) =>
       _casePost('/support/cases/$caseId/assistant-reply',
-          data: {'message_id': messageId});
+          data: {'message_id': messageId},
+          receiveTimeout: const Duration(seconds: 45));
 
   Future<SupportCaseDetails> answerHandoffOffer(
     int caseId, {
@@ -378,13 +379,15 @@ class SupportRepository {
   }
 
   Future<SupportCaseDetails> _casePost(String path,
-      {Map<String, dynamic>? data, String? attachment}) async {
+      {Map<String, dynamic>? data, String? attachment, Duration? receiveTimeout}) async {
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final payload = attachment == null
         ? data
         : FormData.fromMap({...?data, 'attachment': await MultipartFile.fromFile(attachment)});
+    final options = (await _sessionOptions()).copyWith(receiveTimeout: receiveTimeout);
+    _verifySession(epoch);
     final response = await _dio.post<Map<String, dynamic>>(
-      path, data: payload, options: await _sessionOptions(),
+      path, data: payload, options: options,
     );
     _verifySession(epoch);
     return _details(response.data);

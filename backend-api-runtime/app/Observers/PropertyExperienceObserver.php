@@ -29,6 +29,9 @@ class PropertyExperienceObserver
 
     public function deleted(Property $property): void
     {
+        if (config('ai_semantic.enabled')) {
+            app(PropertySemanticIndex::class)->cancelProperty((int) $property->id);
+        }
         if ($property->availability_event_id && AvailabilityReminderSchedule::enabled()) {
             app(AvailabilityReminderSchedule::class)->cancel($property->availability_event_id);
         }
