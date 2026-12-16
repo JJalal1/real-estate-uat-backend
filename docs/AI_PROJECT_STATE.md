@@ -1,3 +1,7 @@
+# AQARI restricted PostgreSQL quota update fix
+
+This follow-up starts from PR #278 at `634142bacbc08b7263a12531f04eb72393e9a1cb`. The locked read and scoped update use separate query builders in one transaction, preventing Laravel from adding a ctid dependency. The isolated PostgreSQL 17/PostGIS/pgvector workflow passed 108 tests, including all 17 quota and restricted-role cases. See [the CTID closure and CI evidence](AQARI_278_AI_QUOTA_CTID_FIX_AR.md).
+
 # AQARI AI role and PostgreSQL acceptance follow-up
 
 This follow-up starts from accepted PR #277 at `afe1693bf62bf66ed95ef366981caf83eb74b961`. It adds the missing draft-expiry read to the worker and video property projection contracts and prepares restricted-role PostgreSQL tests for those paths and the existing per-feature quotas. Read the [closure and Codex acceptance checklist](AQARI_277_AI_POSTGRES_CLOSURE_AR.md). PostgreSQL execution remains a separate authorized local acceptance step.
