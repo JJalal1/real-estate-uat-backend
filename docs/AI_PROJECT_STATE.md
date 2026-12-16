@@ -1,3 +1,7 @@
+# AQARI AI role and PostgreSQL acceptance follow-up
+
+This follow-up starts from accepted PR #277 at `afe1693bf62bf66ed95ef366981caf83eb74b961`. It adds the missing draft-expiry read to the worker and video property projection contracts and prepares restricted-role PostgreSQL tests for those paths and the existing per-feature quotas. Read the [closure and Codex acceptance checklist](AQARI_277_AI_POSTGRES_CLOSURE_AR.md). PostgreSQL execution remains a separate authorized local acceptance step.
+
 # AQARI daily AI feature quotas
 
 The source pin is PR #276 at `70c879cbbb3467cbdc6d44efc4a664cbfd185f76`. Laravel shares five successful daily uses per account and feature across Android, iOS and Web. Provider attempts and costs are measured independently. Read the [quota matrix and operational contract](AQARI_276_AI_FEATURE_QUOTAS_AR.md) for exceptions, Yemen midnight reset, runtime grants and isolated test evidence.

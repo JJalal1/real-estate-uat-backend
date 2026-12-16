@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Services\DohaPropertyReadContract;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -106,6 +107,9 @@ SQL;
             SELECT count(*) FROM tables WHERE pg_has_role(current_user, relowner, 'MEMBER')");
         if ($privileged || (int) $owned > 0) return false;
 
+        if (! $this->featureQuotaRoleIsRestricted($scope)) return false;
+        if (in_array($scope, ['worker', 'video'], true)
+            && ! app(DohaPropertyReadContract::class)->satisfied($scope)) return false;
         if (!$this->continuationRoleIsRestricted($scope)) return false;
         if ($scope === 'video') return $this->videoRoleIsIsolated($tables);
         if ($scope === 'reminders') return DB::scalar("SELECT has_table_privilege(current_user, 'public.property_platform_receivables', 'SELECT')") === true;
@@ -134,6 +138,21 @@ SQL;
             if (!$this->matchesTableGrants($table, $deliversPush ? ['SELECT' => $columns] : [])) return false;
         }
         return true;
+    }
+
+    private function featureQuotaRoleIsRestricted(string $scope): bool
+    {
+        if ($scope !== 'api') return $this->matchesTableGrants('ai_feature_usage', []);
+        $grants = [
+            'SELECT' => ['scope_key', 'operations', 'expires_at'],
+            'INSERT' => ['scope_key', 'operations', 'expires_at'],
+            'UPDATE' => ['operations', 'expires_at'],
+            'DELETE' => true,
+        ];
+        if ($this->matchesTableGrants('ai_feature_usage', $grants)) return true;
+
+        return (! config('gemini.enabled') || ! config('ai_access.private_enabled'))
+            && $this->matchesTableGrants('ai_feature_usage', []);
     }
 
     private function continuationRoleIsRestricted(string $scope): bool
@@ -181,7 +200,7 @@ SQL;
     {
         $name = 'public.'.$table;
         $columnPrivileges = ['SELECT', 'INSERT', 'UPDATE', 'REFERENCES'];
-        foreach ([...$columnPrivileges, 'DELETE', 'TRUNCATE', 'TRIGGER'] as $privilege) {
+        foreach ([...$columnPrivileges, 'DELETE', 'TRUNCATE', 'TRIGGER', 'MAINTAIN'] as $privilege) {
             $expected = $allowed[$privilege] ?? false;
             $tableGrant = (bool) DB::scalar('SELECT has_table_privilege(current_user, to_regclass(?), ?)', [$name, $privilege]);
             if ($tableGrant !== ($expected === true)) return false;
