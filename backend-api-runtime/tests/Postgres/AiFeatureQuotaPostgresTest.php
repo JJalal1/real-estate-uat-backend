@@ -141,6 +141,7 @@ class AiFeatureQuotaPostgresTest extends IsolatedAiPostgresTestCase
                 "SELECT has_table_privilege(current_user,'public.ai_feature_usage','SELECT')"));
             $this->assertFalse((bool) $connection->scalar(
                 "SELECT has_column_privilege(current_user,'public.ai_feature_usage','scope_key','UPDATE')"));
+            $this->denied(fn () => $connection->table('ai_feature_usage')->value('ctid'));
             $this->denied(fn () => $connection->table('ai_feature_usage')->where('scope_key', $scope)->update(['scope_key' => $scope]));
         });
         foreach (['worker', 'video'] as $role) {
