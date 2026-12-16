@@ -111,7 +111,11 @@ class VoiceCaptureController extends ChangeNotifier with WidgetsBindingObserver 
             transcript = event.text.trim();
             if (transcript.length > 5000) { error = _message('SPEECH_TOO_LONG'); _finish(null); return; }
             _finish(transcript.isEmpty ? null : transcript); return;
-          case 'error': permissionDenied=event.code.startsWith('SPEECH_PERMISSION');error = _message(event.code); _finish(null); return;
+          case 'error':
+            permissionDenied = event.code.startsWith('SPEECH_PERMISSION');
+            error = event.code == 'SPEECH_QUOTA' && event.text.isNotEmpty ? event.text : _message(event.code);
+            _finish(null);
+            return;
           case 'retryable_error':
             error = 'تعذّر تفريغ الصوت. التسجيل محفوظ؛ أعد محاولة التفريغ.';
             _finish(null, retainRecording: true); return;

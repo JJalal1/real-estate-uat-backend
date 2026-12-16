@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'ai_feature_quota.dart';
 import 'content_moderation_response.dart';
 
 /// Only a temporary transport/server failure may retain account content.
@@ -13,6 +14,8 @@ bool isTransientApiFailure(Object error) => error is DioException && (
 String friendlyApiError(Object error, {DateTime? now}) {
   final moderation = contentModerationFailureMessage(error);
   if (moderation != null) return moderation;
+  final quota = aiFeatureQuotaMessage(error);
+  if (quota != null) return quota;
   if (error is StateError && error.toString().contains('AUTH_REQUIRED')) {
     return 'يجب تسجيل الدخول أولاً.';
   }

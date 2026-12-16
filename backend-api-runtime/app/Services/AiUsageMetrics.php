@@ -8,6 +8,14 @@ class AiUsageMetrics
 {
     public function record(string $task, string $model, string $outcome, int $elapsed, array $usage = [], ?int $first = null): void
     {
+        $day = now('UTC')->toDateString();
+        try {
+            DB::table('ai_daily_usage')->upsert([['day' => $day, 'request_count' => 1]], ['day'], [
+                'request_count' => DB::raw('ai_daily_usage.request_count + excluded.request_count'),
+            ]);
+        } catch (\Throwable) {
+            // A telemetry failure does not invalidate a usable result.
+        }
         if (! config('gemini.measure_usage')) return;
         $count = static fn (mixed $v): int => is_int($v) ? max(0, min($v, 10000000)) : 0;
         $audio = 0;
@@ -24,7 +32,7 @@ class AiUsageMetrics
             'audio_input_tokens' => $audio, 'first_chunks' => (int) ($first !== null),
             'first_chunk_ms' => $first ?? 0, 'duration_ms' => $elapsed,
         ];
-        $key = ['day' => now('UTC')->toDateString(), 'task' => $task, 'model' => $model, 'outcome' => $outcome];
+        $key = ['day' => $day, 'task' => $task, 'model' => $model, 'outcome' => $outcome];
         $increments = [];
         foreach (array_keys($metrics) as $metric) {
             $increments[$metric] = DB::raw("ai_task_usage.{$metric} + excluded.{$metric}");

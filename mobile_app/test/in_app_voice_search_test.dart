@@ -327,7 +327,7 @@ void main() {
     final transcriptions = <Completer<String>>[], tokens = <CancelToken>[], paths = <String>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async { commands.add(call); return null; });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
-    final capture = VoiceCaptureController(SystemVoiceInput(transcribe: (path, token) {
+    final capture = VoiceCaptureController(SystemVoiceInput(transcribe: (path, token, _) {
       paths.add(path); tokens.add(token); final next = Completer<String>(); transcriptions.add(next); return next.future;
     }));
     addTearDown(capture.dispose);

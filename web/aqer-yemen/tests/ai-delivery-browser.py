@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import re
 import runpy
 from pathlib import Path
 
@@ -19,6 +20,7 @@ class Fixture(integration['Fixture']):
         self.semantic_denial = None
         self.search_accepted = False
         self.ai_decision = None
+        self.question_exhausted = False
         self.ai_reported = False
         self.support_state = None
         self.support_answers = 0
@@ -63,9 +65,13 @@ class Fixture(integration['Fixture']):
             if self.ai_decision != 'accepted':
                 return 428, {'code': 'ai_consent_required',
                     'consent': {'purpose': 'property_question', 'document': document}}, {}
+            assert re.fullmatch(r'[0-9a-f]{32}', request['headers'].get('x-aqari-ai-operation', ''))
+            if self.question_exhausted:
+                return 429, {'code': 'ai_feature_quota_exceeded', 'feature': 'property_question'}, {'Retry-After': '120'}
             return 200, {'data': {'answer': 'الموقع مذكور في الإعلان.',
                 'ai_receipt': '12345678-1234-1234-1234-123456789abc'}}, {}
         if path == '/api/ai/property-matches':
+            assert re.fullmatch(r'[0-9a-f]{32}', request['headers'].get('x-aqari-ai-operation', ''))
             assert payload['filters']['search'] == 'حدة'
             assert payload['filters']['type'] == 'shop'
             assert payload['filters']['max_price'] == 100000
@@ -75,6 +81,8 @@ class Fixture(integration['Fixture']):
                 return 428, {'code': 'ai_consent_required', 'consent': {'purpose': 'search_text'}}, {}
             if self.semantic_denial == 'quota':
                 return 429, {'code': 'ai_unavailable'}, {'Retry-After': '19'}
+            if self.semantic_denial == 'feature_quota':
+                return 429, {'code': 'ai_feature_quota_exceeded', 'feature': 'semantic_search'}, {'Retry-After': '120'}
             rows = [] if self.semantic_unavailable else [{**self.property, 'id': 43, 'title': 'محل مقترح في حدة',
                 'status': 'published', 'match': 'semantic', 'match_reason': 'وصف قريب', 'type': 'shop'}]
             return 200, {'data': rows, 'meta': {'vector_status': 'unavailable' if self.semantic_unavailable else 'ready'}}, {}
@@ -88,6 +96,7 @@ class Fixture(integration['Fixture']):
                 self.support_state = 'pending'
                 return 201, {'data': self.support_case()}, {}
             if path == '/api/support/cases/63/assistant-reply':
+                assert 'x-aqari-ai-operation' not in request['headers']
                 assert payload == {'message_id': 77}
                 self.support_answers += 1
                 self.support_state = 'offered'
@@ -194,6 +203,10 @@ def exercise(browser, fixture, api, width):
     catalog.get_by_text('اقترح عقارات حسب المعنى').click()
     expect(catalog.locator('[data-semantic-status]')).to_contain_text('يمكنك متابعة البحث الحالي')
     expect(catalog).to_contain_text('دكان مطابق في حدة')
+    fixture.semantic_denial = 'feature_quota'
+    catalog.get_by_text('اقترح عقارات حسب المعنى').click()
+    expect(catalog.locator('[data-semantic-status]')).to_contain_text('محاولاتك الخمس اليوم من البحث حسب المعنى')
+    expect(catalog).to_contain_text('دكان مطابق في حدة')
     page.evaluate("location.hash = 'live-property/42'")
     ask = page.locator('[data-ai-property-question]')
     ask.locator('input').fill('أين يقع الدكان؟')
@@ -215,6 +228,10 @@ def exercise(browser, fixture, api, width):
     expect(report.get_by_role('status')).to_have_text('وصل البلاغ إلى الدعم.')
     assert fixture.ai_reported
     report.get_by_role('button', name='إغلاق').click()
+    fixture.question_exhausted = True
+    ask.get_by_role('button', name='عرض الإجابة').click()
+    expect(ask.locator('[data-ai-status]')).to_contain_text('يمكنك مراجعة تفاصيل العقار أو التواصل مع المعلن')
+    expect(ask.locator('input')).to_have_value('أين يقع الدكان؟')
     page.evaluate("AqerAiPrivacy.openPreferences(AqerAuth.scope(), 'property_question')")
     consent.get_by_role('button', name='اسحب الموافقة').click()
     expect(consent.get_by_role('status')).to_contain_text('حُفظ اختيارك')
@@ -235,7 +252,7 @@ def exercise(browser, fixture, api, width):
     assert fixture.support_answers == 1
 
     context.close()
-    return 6
+    return 8
 
 
 def main():

@@ -147,7 +147,8 @@ class GeminiClient
                 (int) config('gemini.timeout', 25) + 2);
             for ($attempt = 0; $attempt < 2; $attempt++) {
                 if ($attempt !== 0) $subjects = $access->authorizeTransfer($purposes, $this->dataSubjects);
-                $this->reserveAttempt($this->task, $subjects[0] ?? null);
+                app(AiFeatureQuota::class)->reserve($this->task, $subjects[0] ?? null, $recent);
+                $this->checkProviderBackoff();
                 $started = hrtime(true);
                 $this->probeFailure = 'network_or_timeout';
                 $remaining = max(1, (int) ceil($deadline - microtime(true)));
@@ -271,7 +272,8 @@ class GeminiClient
         $usage = [];
         try {
             [$lease, $recent] = $this->lockRequest($task, self::EMBEDDING_MODEL, $subjects, [$prefix.$text], 14);
-            $this->reserveAttempt($task, $subjects[0] ?? null);
+            app(AiFeatureQuota::class)->reserve($task, $subjects[0] ?? null, $recent);
+            $this->checkProviderBackoff();
             $start = hrtime(true);
             $response = Http::acceptJson()->withHeaders(['x-goog-api-key' => (string) config('gemini.key')])
                 ->withOptions(['allow_redirects' => false])->connectTimeout(3)->timeout(12)
@@ -357,19 +359,13 @@ class GeminiClient
         }
     }
 
-    private function reserveAttempt(string $task, ?int $subject): void
+    private function checkProviderBackoff(): void
     {
         $until = (int) Cache::get($this->providerBackoffKey(), 0);
         $seconds = $until - time();
         if ($seconds > 0) {
             $this->probeFailure = 'provider_backoff';
             $this->unavailable(429, $seconds);
-        }
-        // The transaction only updates counters. Never hold a database lock during a provider call.
-        if (! app(AiProviderBudget::class)->reserve($task, $subject)) {
-            $this->probeFailure = 'daily_budget';
-            $now = now('UTC');
-            $this->unavailable(429, max(1, $now->copy()->addDay()->startOfDay()->timestamp - $now->timestamp));
         }
     }
 

@@ -324,13 +324,11 @@ class BrokerListingAssistantTest extends TestCase
         $this->assertDatabaseCount('property_sai_terms', 0);
     }
 
-    public function test_budget_prevents_retry_and_subsequent_outbound_cost_while_preserving_draft_help(): void
+    public function test_provider_backoff_preserves_local_draft_help_without_repeat_calls(): void
     {
         [, $headers] = $this->actor('budget', 'broker');
-        config(['gemini.daily_limit' => 1]);
-        Http::fake(['generativelanguage.googleapis.com/*' => Http::response([], 503)]);
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response([], 402)]);
         $this->prepare($headers, 'شقة للبيع')->assertOk()->assertJsonPath('data.source', 'text');
-        Cache::flush();
         $this->prepare($headers, 'شقة للبيع')->assertOk()->assertJsonPath('data.source', 'text');
         Http::assertSentCount(1);
         $this->assertDatabaseHas('ai_daily_usage', ['day' => now('UTC')->toDateString(), 'request_count' => 1]);

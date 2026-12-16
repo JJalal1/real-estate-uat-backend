@@ -73,7 +73,7 @@ void main() {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,(call) async {commands.add(call);return null;});
     addTearDown(()=>tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,null));
     final retryResult=Completer<String>();
-    final capture=VoiceCaptureController(SystemVoiceInput(liveDictation:true,transcribe:(path,token) async {
+    final capture=VoiceCaptureController(SystemVoiceInput(liveDictation:true,transcribe:(path,token,_) async {
       paths.add(path);
       if(paths.length==1) throw DioException(requestOptions:RequestOptions(path:'/transcribe'),type:DioExceptionType.connectionError);
       return retryResult.future;

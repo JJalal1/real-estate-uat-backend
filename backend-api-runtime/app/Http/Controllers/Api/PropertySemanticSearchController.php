@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Concerns\SerializesPropertyCards;
+use App\Services\AiFeatureQuota;
 use App\Services\PropertyDiscoveryFilterService;
 use App\Services\PropertySemanticSearch;
 use Illuminate\Http\JsonResponse;
@@ -25,13 +26,20 @@ class PropertySemanticSearchController
             throw ValidationException::withMessages(['filters' => ['يوجد فلتر غير مدعوم.']]);
         }
         $filters = Validator::make($input['filters'], $rules)->validate();
-        $result = $search->search($input['query'], $filters, $input['mode'] ?? 'hybrid', $input['exclude'] ?? []);
+        return app(AiFeatureQuota::class)->run('semantic_search',
+            fn () => $search->search($input['query'], $filters, $input['mode'] ?? 'hybrid', $input['exclude'] ?? []),
+            fn (array $matches) => $matches['vector_status'] === 'ready',
+            fn (array $matches) => $this->reply($request, $matches));
+    }
 
+    private function reply(Request $request, array $result): JsonResponse
+    {
         return response()->json(['data' => array_map(fn ($row) => [
             ...$this->summaryData($row[0], $request, knownPublic: true),
             'match' => $row[1],
             'match_reason' => $row[1] === 'lexical' ? 'تطابق نصي' : 'وصف قريب من معنى طلبك ضمن الفلاتر المحددة',
-        ], $result['rows']), 'meta' => ['vector_status' => $result['vector_status'], 'limited' => $result['limited']]])
+        ], $result['rows']), 'meta' => ['vector_status' => $result['vector_status'], 'limited' => $result['limited'],
+            ...(isset($result['ai_notice']) ? ['ai_notice' => $result['ai_notice']] : [])]])
             ->header('Cache-Control', 'private, no-store');
     }
 }

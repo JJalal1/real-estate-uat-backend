@@ -18,6 +18,7 @@ class ListingDraftService
         try {
             $fields = (array) $this->listing->extract($message, $current, $literal, $version)['fields'];
         } catch (HttpResponseException $error) {
+            if ($error instanceof AiFeatureQuotaException) throw $error;
             if (! in_array($error->getResponse()->getStatusCode(), [429, 503], true)) throw $error;
             $fields = $literal;
             $source = 'text';

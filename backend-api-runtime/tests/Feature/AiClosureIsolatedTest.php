@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\Property;
 use App\Services\AiProviderAccess;
-use App\Services\AiProviderBudget;
 use App\Services\AiUsageMetrics;
 use App\Services\GeminiClient;
 use App\Services\PropertySemanticIndex;
@@ -23,31 +22,20 @@ class AiClosureIsolatedTest extends TestCase
             'gemini.key' => 'synthetic-provider-fixture', 'gemini.timeout' => 5,
             'gemini.model' => 'gemini-3.1-flash-lite', 'ai_semantic.enabled' => true]);
         Http::preventStrayRequests();
+        $this->mock(AiUsageMetrics::class)->shouldReceive('record')->andReturnNull()->byDefault();
     }
 
-    public function test_scoped_charges_keep_daily_counts_separate_by_account_and_task(): void
-    {
-        $counts = AiProviderBudget::charge([], 'search', 'actor-a', 2, 1);
-        self::assertSame(['tasks' => ['search' => 1], 'accounts' => ['actor-a' => 1]], $counts);
-        self::assertNull(AiProviderBudget::charge($counts, 'voice', 'actor-a', 4, 1));
-        $counts = AiProviderBudget::charge($counts, 'search', 'actor-b', 2, 1);
-        self::assertNull(AiProviderBudget::charge($counts, 'search', 'actor-c', 2, 1));
-        self::assertSame(['tasks' => ['search' => 2, 'voice' => 1], 'accounts' => ['actor-a' => 1, 'actor-b' => 1, 'actor-c' => 1]],
-            AiProviderBudget::charge($counts, 'voice', 'actor-c', 4, 1));
-        self::assertNull(AiProviderBudget::charge([], 'embedding_listing', 'actor-a', 0, 1));
-    }
-
-    public function test_consent_and_budget_fail_closed_before_provider_traffic(): void
+    public function test_missing_consent_blocks_interactive_and_queued_provider_traffic(): void
     {
         Http::fake();
         $access = $this->mock(AiProviderAccess::class);
         $access->shouldReceive('authorizeTransfer')->once()->with(['search_text'], null)->andThrow(
             new HttpResponseException(response()->json(['code' => 'ai_consent_required'], 428)));
-        $access->shouldReceive('authorizeTransfer')->once()->with(['listing_index'], [55])->andReturn([55]);
-        $this->mock(AiProviderBudget::class)->shouldReceive('reserve')->once()->with('embedding_listing', 55)->andReturn(false);
+        $access->shouldReceive('authorizeTransfer')->once()->with(['listing_index'], [55])->andThrow(
+            new HttpResponseException(response()->json(['code' => 'ai_policy_unavailable'], 503)));
         $client = new GeminiClient;
         self::assertSame(428, $this->refusal(fn () => $this->search($client, 'سؤال اصطناعي'))->getStatusCode());
-        self::assertSame(429, $this->refusal(fn () => $client->forSubjects([55], fn () => $client->embed('وصف منشور اصطناعي', false)))->getStatusCode());
+        self::assertSame(503, $this->refusal(fn () => $client->forSubjects([55], fn () => $client->embed('وصف منشور اصطناعي', false)))->getStatusCode());
         Http::assertNothingSent();
     }
 
@@ -56,9 +44,6 @@ class AiClosureIsolatedTest extends TestCase
         config(['gemini.repeat_cooldown_seconds' => 10]);
         $this->mock(AiProviderAccess::class)->shouldReceive('authorizeTransfer')->andReturnUsing(
             static fn (array $purposes, array $subjects) => $subjects);
-        $budget = $this->mock(AiProviderBudget::class);
-        $budget->shouldReceive('reserve')->twice()->with('search', 11)->andReturn(true);
-        $budget->shouldReceive('reserve')->once()->with('search', 22)->andReturn(true);
         $inside = false;
         Http::fake(['generativelanguage.googleapis.com/*' => function () use (&$inside) {
             if (! $inside) {
@@ -77,7 +62,6 @@ class AiClosureIsolatedTest extends TestCase
     public function test_provider_backoff_stops_both_text_and_embedding_attempts(): void
     {
         $this->mock(AiProviderAccess::class)->shouldReceive('authorizeTransfer')->andReturn([55]);
-        $this->mock(AiProviderBudget::class)->shouldReceive('reserve')->once()->with('search', 55)->andReturn(true);
         Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['message' => 'provider private fixture'], 429,
             ['Retry-After' => '37'])]);
         $first = $this->refusal(fn () => $this->search(new GeminiClient, 'حي معاصر'));
@@ -96,7 +80,6 @@ class AiClosureIsolatedTest extends TestCase
         $access->shouldReceive('authorizeTransfer')->once()->ordered()->andReturn([55]);
         $access->shouldReceive('authorizeTransfer')->once()->ordered()->andThrow(
             new HttpResponseException(response()->json(['code' => 'ai_consent_required'], 428)));
-        $this->mock(AiProviderBudget::class)->shouldReceive('reserve')->once()->with('search', 55)->andReturn(true);
         Http::fake(['generativelanguage.googleapis.com/*' => Http::response([], 503)]);
         self::assertSame(428, $this->refusal(fn () => $this->search(new GeminiClient, 'نص اصطناعي'))->getStatusCode());
         Http::assertSentCount(1);
@@ -106,7 +89,6 @@ class AiClosureIsolatedTest extends TestCase
     {
         config(['gemini.support_model' => 'gemini-3.8-flash', 'gemini.support_thinking_level' => 'LOW']);
         $this->mock(AiProviderAccess::class)->shouldReceive('authorizeTransfer')->andReturn([55]);
-        $this->mock(AiProviderBudget::class)->shouldReceive('reserve')->times(4)->andReturn(true);
         $metrics = $this->mock(AiUsageMetrics::class);
         foreach (['support' => 'gemini-3.8-flash', 'support_image' => 'gemini-3.8-flash',
             'transcribe' => 'gemini-3.1-flash-lite', 'embedding_query' => GeminiClient::EMBEDDING_MODEL] as $task => $model) {

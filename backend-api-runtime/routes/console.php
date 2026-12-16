@@ -262,6 +262,10 @@ Artisan::command('uat:signed-tus-storage-probe', function (CloudAssetStorageServ
     }
 })->purpose('Opt-in signed TUS test; synthetic private bytes only.');
 
+Artisan::command('aqer:ai-prune-feature-usage', function (\App\Services\AiFeatureUsageStore $usage): void {
+    $this->info((string) $usage->prune());
+})->purpose('Remove one batch of expired AI feature usage scopes');
+
 Artisan::command('aqer:semantic:queue {--after=0} {--limit=100} {--retry}', function (\App\Services\PropertySemanticIndex $index): int {
     if (! config('ai_semantic.enabled')) return 1;
     $after = max(0, (int) $this->option('after'));

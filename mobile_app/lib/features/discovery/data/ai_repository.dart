@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/ai_feature_quota.dart';
 import '../../account/data/auth_controller.dart';
 import '../../account/data/auth_repository.dart';
 import '../../properties/domain/arabic_price_words.dart';
@@ -118,7 +119,8 @@ class AiRepository {
   Future<Map<String, dynamic>> _description(Map<String, dynamic> input, Options auth, int epoch) async {
     try { return await _post('/ai/listing-description', input, authOptions: auth); }
     on DioException catch (error) {
-      if (error.response?.statusCode == 429 && epoch == Stage6SecureSessionStore.instance.sessionEpoch) {
+      if (error.response?.statusCode == 429 && aiFeatureQuotaMessage(error) == null
+          && epoch == Stage6SecureSessionStore.instance.sessionEpoch) {
         final raw = error.response?.headers.value('retry-after');
         int? seconds = int.tryParse(raw ?? '');
         if (seconds == null && raw != null) {
