@@ -20,6 +20,8 @@ class Fixture(integration['Fixture']):
         self.semantic_denial = None
         self.search_accepted = False
         self.ai_decision = None
+        self.policy_version = 'review'
+        self.privacy_reads = 0
         self.question_exhausted = False
         self.ai_reported = False
         self.support_state = None
@@ -46,18 +48,28 @@ class Fixture(integration['Fixture']):
         if path in ('/api/ai/privacy', '/api/ai/privacy/property_question', '/api/ai/privacy/search_text', '/api/properties/42/ask',
                     '/api/ai/feedback/12345678-1234-1234-1234-123456789abc'):
             assert request['headers'].get('authorization') == integration['SECRET_HEADER'](2)
-            document = {'url': 'https://fixture.example.test/legal/ai/review', 'version': 'review', 'sha256': 'a' * 64}
+            digest = ('a' if self.policy_version == 'review' else 'b') * 64
+            document = {'url': f'https://fixture.example.test/legal/ai/{self.policy_version}',
+                        'version': self.policy_version, 'sha256': digest}
+            if path == '/api/ai/privacy':
+                self.privacy_reads += 1
             if path == '/api/ai/privacy/property_question':
-                assert payload['version'] == 'review' and payload['sha256'] == 'a' * 64
+                if payload['decision'] == 'revoked':
+                    assert payload == {'decision': 'revoked'}
+                else:
+                    assert payload['version'] == self.policy_version and payload['sha256'] == digest
                 self.ai_decision = payload['decision']
             if path == '/api/ai/privacy/search_text':
-                assert payload == {'decision': 'accepted', 'version': 'review', 'sha256': 'a' * 64}
+                if self.policy_version != payload['version'] or digest != payload['sha256']:
+                    return 409, {'message': 'راجع الإصدار الحالي للموافقة.'}, {}
+                assert payload['decision'] == 'accepted'
                 self.search_accepted = True
             if path.startswith('/api/ai/privacy'):
                 return 200, {'data': {'eligible': True, 'document': document,
                     'purposes': [{'key': 'property_question', 'label': 'سؤال عن الإعلان',
                                   'accepted': self.ai_decision == 'accepted', 'decision': self.ai_decision},
-                                 {'key': 'search_text', 'label': 'نص البحث', 'accepted': self.search_accepted}]}}, {}
+                                 {'key': 'search_text', 'label': 'نص البحث', 'accepted': self.search_accepted,
+                                  'disclosure': 'قد يُرسل وصف البحث لفهم طلبك.'}]}}, {}
             if path.startswith('/api/ai/feedback'):
                 assert payload == {'reason': 'incorrect'}
                 self.ai_reported = True
@@ -86,6 +98,12 @@ class Fixture(integration['Fixture']):
             rows = [] if self.semantic_unavailable else [{**self.property, 'id': 43, 'title': 'محل مقترح في حدة',
                 'status': 'published', 'match': 'semantic', 'match_reason': 'وصف قريب', 'type': 'shop'}]
             return 200, {'data': rows, 'meta': {'vector_status': 'unavailable' if self.semantic_unavailable else 'ready'}}, {}
+        if path == '/api/ai/search':
+            assert request['headers'].get('authorization') == integration['SECRET_HEADER'](2)
+            assert payload['message'] == 'أبحث عن دكان'
+            if not self.search_accepted:
+                return 428, {'code': 'ai_consent_required', 'consent': {'purpose': 'search_text'}}, {}
+            return 200, {'data': {'filters': {'type': 'shop'}, 'revision': payload['revision']}}, {}
         if path.startswith('/api/support/'):
             assert request['headers'].get('authorization') == integration['SECRET_HEADER'](2)
             if path == '/api/support/help':
@@ -190,15 +208,29 @@ def exercise(browser, fixture, api, width):
     expect(catalog).to_contain_text('دكان مطابق في حدة')
     fixture.semantic_unavailable = False
     fixture.semantic_denial = 'consent'
-    catalog.get_by_text('اقترح عقارات حسب المعنى').click()
     consent = page.get_by_role('dialog', name='خصوصية المساعد الذكي')
+    semantic_status = catalog.locator('[data-semantic-status]')
+    for _ in range(2):
+        catalog.get_by_text('اقترح عقارات حسب المعنى').click()
+        expect(semantic_status.get_by_role('button', name='راجع الموافقة')).to_have_count(1)
+        expect(consent).to_have_count(0)
+    assert fixture.privacy_reads == 0
+    expect(catalog).to_contain_text('دكان مطابق في حدة')
+    semantic_status.get_by_role('button', name='راجع الموافقة').click()
     expect(consent.get_by_text('نص البحث', exact=True)).to_be_visible()
+    expect(consent.get_by_text('قد يُرسل وصف البحث لفهم طلبك.')).to_be_visible()
+    fixture.policy_version = 'review-2'
+    consent.get_by_role('button', name='أوافق على الإرسال').click()
+    expect(consent.get_by_role('status')).to_contain_text('تغيّر إصدار السياسة')
+    expect(consent.get_by_role('link')).to_have_attribute('href', 'https://fixture.example.test/legal/ai/review-2')
+    assert not fixture.search_accepted
     consent.get_by_role('button', name='أوافق على الإرسال').click()
     expect(consent.get_by_role('status')).to_contain_text('حُفظ اختيارك')
     consent.get_by_role('button', name='إغلاق').click()
     expect(catalog.locator('[data-semantic-results]')).to_be_empty()
     catalog.get_by_text('اقترح عقارات حسب المعنى').click()
     expect(catalog.locator('[data-semantic-results]')).to_contain_text('محل مقترح في حدة')
+    expect(consent).to_have_count(0)
     fixture.semantic_denial = 'quota'
     catalog.get_by_text('اقترح عقارات حسب المعنى').click()
     expect(catalog.locator('[data-semantic-status]')).to_contain_text('يمكنك متابعة البحث الحالي')
@@ -211,7 +243,8 @@ def exercise(browser, fixture, api, width):
     ask = page.locator('[data-ai-property-question]')
     ask.locator('input').fill('أين يقع الدكان؟')
     ask.get_by_role('button', name='عرض الإجابة').click()
-    consent = page.get_by_role('dialog', name='خصوصية المساعد الذكي')
+    expect(consent).to_have_count(0)
+    ask.get_by_role('button', name='راجع الموافقة').click()
     expect(consent.get_by_text('سؤال عن الإعلان')).to_be_visible()
     consent.get_by_role('button', name='أرفض').click()
     expect(consent.get_by_role('status')).to_contain_text('حُفظ اختيارك')
@@ -237,6 +270,34 @@ def exercise(browser, fixture, api, width):
     expect(consent.get_by_role('status')).to_contain_text('حُفظ اختيارك')
     assert fixture.ai_decision == 'revoked'
     consent.get_by_role('button', name='إغلاق').click()
+    ask.get_by_role('button', name='عرض الإجابة').click()
+    expect(ask.get_by_role('button', name='راجع الموافقة')).to_be_visible()
+    expect(consent).to_have_count(0)
+    ask.get_by_role('button', name='راجع الموافقة').click()
+    expect(consent).to_be_visible()
+    page.evaluate("AqerAuth.action('auth-logout')")
+    page.wait_for_function('AqerAuth.accountId() === 0')
+    expect(consent).to_have_count(0)
+    expect(page.locator('[data-ai-consent-prompt]')).to_have_count(0)
+    integration['sign_in'](page, 2)
+
+    fixture.search_accepted = False
+    page.evaluate("location.hash = 'server-catalog?mode=list&type=shop'")
+    page.get_by_role('button', name='حسّن البحث بالوصف').click()
+    smart = page.locator('#smart-form')
+    smart.locator('#smart-text').fill('أبحث عن دكان')
+    smart.get_by_role('button', name='تنفيذ').click()
+    expect(smart.get_by_role('button', name='راجع الموافقة')).to_be_visible()
+    expect(consent).to_have_count(0)
+    expect(smart.locator('#smart-text')).to_have_value('أبحث عن دكان')
+    smart.get_by_role('button', name='راجع الموافقة').click()
+    consent.get_by_role('button', name='أوافق على الإرسال').click()
+    expect(consent.get_by_role('status')).to_contain_text('حُفظ اختيارك')
+    consent.get_by_role('button', name='إغلاق').click()
+    expect(smart.locator('#smart-text')).to_have_value('أبحث عن دكان')
+    smart.get_by_role('button', name='تنفيذ').click()
+    expect(smart).not_to_be_visible()
+    expect(page.locator('[data-live-content]')).to_contain_text('دكان مطابق في حدة')
 
     page.evaluate("location.hash = 'help-assistant'")
     form = page.locator("[data-web-form='platform:new-help']")
@@ -252,7 +313,7 @@ def exercise(browser, fixture, api, width):
     assert fixture.support_answers == 1
 
     context.close()
-    return 8
+    return 9
 
 
 def main():

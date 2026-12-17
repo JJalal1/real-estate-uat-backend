@@ -6,6 +6,8 @@ use App\Models\Property;
 use App\Models\User;
 use App\Services\AiProviderAccess;
 use App\Services\ApiTokenService;
+use App\Services\GeminiClient;
+use App\Services\SupportHelpService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
@@ -90,13 +92,19 @@ class AiProviderAccessTest extends TestCase
             'adult_verified_at'=>now()->subHour(),'expires_at'=>now()->addHour(),
         ]);
         $this->postJson($answerPath, $input)->assertStatus(428)
-            ->assertJsonPath('consent.purpose', 'property_question');
+            ->assertJsonPath('code', 'ai_consent_required')
+            ->assertJsonPath('consent.purpose', 'property_question')
+            ->assertJsonPath('consent.document.version', $version['version'])
+            ->assertJsonPath('consent.document.sha256', $version['sha256']);
         $decision = ['decision'=>'accepted','version'=>$version['version'],'sha256'=>$version['sha256']];
         $this->putJson('/api/ai/privacy/voice', $decision)->assertOk();
         $this->postJson($answerPath, $input)->assertStatus(428);
         Http::assertNothingSent();
         $path = '/api/ai/privacy/property_question';
         $this->putJson($path, array_replace($decision, ['version'=>'old']))->assertConflict();
+        $this->putJson($path, array_replace($decision, ['sha256'=>str_repeat('0', 64)]))->assertConflict();
+        $this->assertDatabaseCount('ai_feature_usage', 0);
+        Http::assertNothingSent();
         $this->putJson($path, $decision)->assertOk();
         $payload = $this->postJson($answerPath, $input)->assertOk()->assertJsonPath('data.not_mentioned', true)
             ->assertDontSee('9999999')->json('data');
@@ -110,5 +118,66 @@ class AiProviderAccessTest extends TestCase
         $this->putJson($path, ['decision'=>'revoked'])->assertOk();
         $this->postJson($answerPath, $input)->assertStatus(428);
         Http::assertSentCount(1);
+    }
+
+    public function test_support_and_background_images_obey_their_own_grants_and_revocations(): void
+    {
+        $actor = User::factory()->create(['account_status' => User::STATUS_ACTIVE, 'phone_verified_at' => now()]);
+        $other = User::factory()->create(['account_status' => User::STATUS_ACTIVE]);
+        $document = [
+            'key' => 'ai', 'version' => 'synthetic-media', 'locale' => 'ar',
+            'effective_at' => '2026-01-01T00:00:00+03:00', 'approval_reference' => 'synthetic-test',
+            'text' => 'إفصاح اختبار', 'sha256' => hash('sha256', 'إفصاح اختبار'),
+        ];
+        config([
+            'gemini.enabled' => true, 'gemini.key' => 'synthetic-provider',
+            'ai_access.private_enabled' => true, 'ai_access.eligibility_approval' => 'synthetic-cohort',
+            'ai_access.regions' => 'YE', 'legal_documents.origin' => 'https://example.test',
+            'legal_documents.catalog' => [$document],
+        ]);
+        foreach ([$actor, $other] as $user) {
+            DB::table('ai_review_eligibilities')->insert([
+                'user_id' => $user->id, 'region_code' => 'YE', 'approval_reference' => 'synthetic-cohort',
+                'adult_verified_at' => now()->subHour(), 'expires_at' => now()->addHour(),
+            ]);
+        }
+        Http::preventStrayRequests();
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['candidates' => [[
+            'finishReason' => 'STOP',
+            'content' => ['parts' => [['text' => '{"state":"clarify","topic":"none","body":"جواب اصطناعي"}']]],
+        ]]])]);
+
+        $token = app(ApiTokenService::class)->issue($actor, request())['plain_text_token'];
+        $this->withToken($token)->getJson('/api/ai/privacy')->assertOk()->assertJsonCount(8, 'data.purposes')
+            ->assertJsonPath('data.document.url', 'https://example.test/legal/ai/synthetic-media')
+            ->assertJsonStructure(['data' => ['purposes' => ['*' => ['key', 'label', 'disclosure', 'accepted', 'decision']]]]);
+        $grant = ['decision' => 'accepted', 'version' => $document['version'], 'sha256' => $document['sha256']];
+        $revoke = ['decision' => 'revoked'];
+        $support = app(SupportHelpService::class);
+        $this->assertNull($support->askModel($actor, 'سؤال دعم اصطناعي', []));
+        $this->putJson('/api/ai/privacy/support_text', $grant)->assertOk();
+        $this->assertNull($support->askModel($actor, 'رمز التحقق 123456', []));
+        $this->assertNull($support->askModel($actor, 'مشكلة في الشاشة', [], 'synthetic-jpeg'));
+        Http::assertNothingSent();
+
+        $this->putJson('/api/ai/privacy/support_image', $grant)->assertOk();
+        $this->assertNotNull($support->askModel($actor, 'مشكلة في الشاشة', [], 'synthetic-jpeg'));
+        $this->putJson('/api/ai/privacy/support_image', $revoke)->assertOk();
+        $this->assertNull($support->askModel($actor, 'لقطة أخرى', [], 'other-synthetic-jpeg'));
+        $this->assertNotNull($support->askModel($actor, 'سؤال نصي آخر', []));
+        $this->putJson('/api/ai/privacy/support_text', $revoke)->assertOk();
+        $this->assertNull($support->askModel($actor, 'سؤال بعد السحب', []));
+
+        $this->putJson('/api/ai/privacy/duplicate_image', $grant)->assertOk();
+        $client = app(GeminiClient::class);
+        try {
+            $client->forSubjects([$actor->id, $other->id],
+                fn () => $client->comparePhotos('Compare fixtures', [], [], 'first-jpeg', 'second-jpeg'));
+            $this->fail('Both advertisers must grant the background image purpose.');
+        } catch (HttpResponseException $error) {
+            $this->assertSame('ai_policy_unavailable', $error->getResponse()->getData(true)['code']);
+        }
+        Http::assertSentCount(2);
+        $this->assertDatabaseCount('ai_feature_usage', 0);
     }
 }

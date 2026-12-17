@@ -11,6 +11,17 @@ use Illuminate\Validation\Rule;
 
 class AiPrivacyController
 {
+    private const DISCLOSURES = [
+        'search_text' => 'قد يُرسل وصف البحث وبعض معاييره لفهم طلبك أو اقتراح إعلانات قريبة من معناه.',
+        'listing_text' => 'قد يُرسل النص والمواصفات التي أدخلتها في المسودة لاستخراج الحقول أو اقتراح وصف.',
+        'property_question' => 'قد يُرسل سؤالك مع مقتطفات من بيانات الإعلان العام للإجابة عنه.',
+        'voice' => 'يُرسل التسجيل الذي تختار إرساله لتحويل كلامك إلى نص يمكنك مراجعته.',
+        'support_text' => 'قد تُرسل رسالتك ومقتطفات من الحوار في طلب الدعم لمساعدتك في المشكلة.',
+        'support_image' => 'قد تُرسل نسخة من الصورة التي أرفقتها لفهم المشكلة. يتطلب ذلك أيضًا موافقتك على إرسال نص الدعم.',
+        'duplicate_image' => 'قد تُرسل صور من إعلاناتك أثناء مراجعة التشابه، بما في ذلك مراجعة تعمل في الخلفية.',
+        'listing_index' => 'قد يُرسل عنوان إعلانك المنشور ووصفه في الخلفية لإتاحته ضمن نتائج البحث حسب المعنى.',
+    ];
+
     public function show(Request $request, AiProviderAccess $access)
     {
         $actor = $access->actor($request);
@@ -18,8 +29,8 @@ class AiPrivacyController
         $purposes = [];
         foreach (AiProviderAccess::PURPOSES as $key => $label) {
             $decision = $actor ? $access->lastDecision($actor->id, $key) : null;
-            $purposes[] = ['key'=>$key, 'label'=>$label, 'accepted'=>$access->accepted($decision, $document),
-                'decision'=>$decision?->decision];
+            $purposes[] = ['key'=>$key, 'label'=>$label, 'disclosure'=>self::DISCLOSURES[$key],
+                'accepted'=>$access->accepted($decision, $document), 'decision'=>$decision?->decision];
         }
 
         return response()->json(['data'=>['eligible'=>$access->eligible($actor), 'document'=>$document,

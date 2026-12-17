@@ -20,7 +20,7 @@ const _titles = {
   'ugc': 'قواعد نشر الإعلانات والمحتوى',
   'reports': 'سياسة البلاغات والحظر والعقوبات',
   'deletion': 'سياسة حذف الحساب والاحتفاظ بالبيانات',
-  'ai': 'سياسة الذكاء الاصطناعي والموافقات',
+  'ai': 'سياسة استخدام الذكاء الاصطناعي',
   'financial': 'سياسة السعي والرسوم والالتزامات المالية',
   'intellectual-property': 'سياسة حقوق الملكية الفكرية',
   'support': 'سياسة الدعم الفني والشكاوى والاعتراضات',
@@ -290,11 +290,16 @@ void main() {
   );
 
   for (final configuration in [
-    (width: 390.0, height: 844.0, dark: false),
-    (width: 430.0, height: 932.0, dark: true),
+    (
+      platform: TargetPlatform.android,
+      width: 390.0,
+      height: 844.0,
+      dark: false,
+    ),
+    (platform: TargetPlatform.iOS, width: 430.0, height: 932.0, dark: true),
   ]) {
     testWidgets(
-      'legal reader remains usable with large RTL text at ${configuration.width.toInt()}',
+      'AI policy uses large RTL text on ${configuration.platform.name}',
       (tester) async {
         tester.view.physicalSize = Size(
           configuration.width,
@@ -311,10 +316,7 @@ void main() {
           _app(
             _repository([]),
             const PublicLegalScreen(
-              location: LegalDocumentLocation(
-                key: 'terms',
-                version: 'fixture-v2',
-              ),
+              location: LegalDocumentLocation(key: 'ai', version: 'fixture-v2'),
             ),
             scale: 1.45,
             boundary: preview,
@@ -322,7 +324,12 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text(_titles['terms']!), findsOneWidget);
+        expect(find.text(_titles['ai']!), findsOneWidget);
+        expect(find.text('الإصدار fixture-v2'), findsOneWidget);
+        expect(
+          Directionality.of(tester.element(find.text(_text))),
+          TextDirection.rtl,
+        );
         expect(tester.takeException(), isNull);
         if (const bool.fromEnvironment('AQARI_POLICY_CAPTURE')) {
           await tester.runAsync(() async {
@@ -334,7 +341,7 @@ void main() {
               format: ui.ImageByteFormat.png,
             );
             final file = File(
-              'build/policy-previews/legal-${configuration.width.toInt()}.png',
+              'build/policy-previews/legal-ai-${configuration.platform.name}.png',
             );
             await file.parent.create(recursive: true);
             await file.writeAsBytes(bytes!.buffer.asUint8List());
@@ -342,6 +349,7 @@ void main() {
           });
         }
       },
+      variant: TargetPlatformVariant.only(configuration.platform),
     );
   }
 }
