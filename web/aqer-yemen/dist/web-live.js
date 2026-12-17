@@ -532,17 +532,17 @@
     const status = panel.querySelector('[data-semantic-status]');
     const slot = panel.querySelector('[data-semantic-results]');
     const query = Array.from(semanticQuery || parameters.search).slice(0, 120).join('');
-    const scope = accountScope();
+    const scope = window.AqerAuth.scope();
     const filters = savedFilters();
     const exclude = [...panel.parentElement.querySelectorAll('.live-card [data-web-detail]')]
       .map(link => Number(link.dataset.webDetail.split('/').pop())).filter(Number.isSafeInteger).slice(0, 100);
-    const current = () => panel.isConnected && scope === accountScope() && semanticTransfer === transfer;
+    const current = () => panel.isConnected && scope === window.AqerAuth.scope() && semanticTransfer === transfer;
     button.textContent = 'إلغاء الاقتراحات';
     status.textContent = 'جارٍ البحث حسب المعنى…';
     slot.innerHTML = '';
     try {
       const result = await window.AqerAuth.request('/ai/property-matches', {
-        method: 'POST', signal: transfer.signal, ...(window.AqerAuth.signedIn?.() ? {authorized:true} : {}),
+        method: 'POST', signal: transfer.signal, scope, ...(window.AqerAuth.signedIn?.() ? {authorized:true} : {}),
         body: { query, filters, exclude, mode:'semantic' },
       });
       if (!current() || transfer.signal.aborted) return;
@@ -551,6 +551,8 @@
       status.textContent = result.meta?.vector_status === 'unavailable' ? 'تعذّرت الاقتراحات. يمكنك متابعة البحث الحالي.'
         : rows.length ? 'عقارات قريبة من معنى طلبك ضمن الفلاتر الحالية.' : 'لم تظهر عقارات إضافية ضمن الفلاتر.';
     } catch (error) {
+      if (current() && !transfer.signal.aborted
+          && window.AqerAiPrivacy?.showRequired(status, error.consentPurpose, scope)) return;
       if (current()) status.textContent = transfer.signal.aborted ? 'أُلغي طلب الاقتراحات.'
         : window.AqerApi.moderationMessage(error) || (error.status === 429
           ? window.AqerApi.retryMessage(error) + ' يمكنك متابعة البحث الحالي.'
@@ -810,20 +812,21 @@
     if (!question || submit.disabled) return;
     const status = form.querySelector('[data-ai-status]');
     const feedback = form.querySelector('[data-ai-feedback]');
-    const scope = accountScope();
-    const current = () => form.isConnected && scope === accountScope();
+    const scope = window.AqerAuth.scope();
+    const current = () => form.isConnected && scope === window.AqerAuth.scope();
     submit.disabled = true;
     status.textContent = 'جارٍ قراءة بيانات الإعلان…';
     feedback.replaceChildren();
     try {
       const result = await window.AqerAuth.request('/properties/'+property+'/ask',{
-        method:'POST',authorized:window.AqerAuth.signedIn(),scope:window.AqerAuth.scope(),body:{question},
+        method:'POST',authorized:window.AqerAuth.signedIn(),scope,body:{question},
       });
       if (!current()) return;
       if (typeof result?.data?.answer !== 'string') throw new Error('Missing answer');
       status.textContent = result.data.answer;
       feedback.innerHTML = window.AqerAiPrivacy?.reportButton(result.data.ai_receipt) ?? '';
     } catch (error) {
+      if (current() && window.AqerAiPrivacy?.showRequired(status, error.consentPurpose, scope)) return;
       if (current()) status.textContent = window.AqerApi.moderationMessage(error) || (error.status === 429
         ? window.AqerApi.retryMessage(error) + ' يمكنك التواصل مع المعلن.'
         : 'تعذّر عرض الإجابة. يمكنك مراجعة الإعلان أو التواصل مع المعلن.');

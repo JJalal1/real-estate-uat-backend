@@ -96,10 +96,7 @@ final dioProvider = Provider<Dio>((ref) {
   }));
   dio.interceptors.add(AiPrivacyInterceptor(
     Uri.parse(dio.options.baseUrl).origin,
-    (epoch) {
-      ref.read(aiConsentNeededProvider.notifier).state = null;
-      ref.read(aiConsentNeededProvider.notifier).state = epoch;
-    },
+    (prompt) => ref.read(aiConsentNeededProvider.notifier).state = prompt,
     (reference, epoch) => ref.read(aiAnswerReceiptProvider.notifier).state =
         (reference: reference, epoch: epoch),
   ));

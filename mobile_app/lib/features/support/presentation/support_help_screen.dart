@@ -72,6 +72,7 @@ class SupportHelpScreen extends ConsumerWidget {
                       const SupportHelpConversationScreen(resumeAssistant: true),
                     ),
                   ),
+                  const AiPrivacyButton(),
                 ],
               ),
             ),

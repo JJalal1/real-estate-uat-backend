@@ -169,6 +169,8 @@
         const data = await ctx.api(path, { method: 'POST', body, signal: controller.signal });
         if (current() && transfer === controller) render(data, mode);
       } catch (error) {
+        if (current() && transfer === controller
+            && window.AqerAiPrivacy?.showRequired(status, error.consentPurpose, ctx.scope)) return;
         if (current() && transfer === controller) status.textContent = window.AqerApi.moderationMessage(error)
           || (error.status === 429 ? window.AqerApi.retryMessage(error) : 'تعذّر إعداد المقترح. يمكنك متابعة التحرير يدويًا.');
       } finally {

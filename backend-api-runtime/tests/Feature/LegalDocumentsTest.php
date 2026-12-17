@@ -52,6 +52,39 @@ class LegalDocumentsTest extends TestCase
         }
     }
 
+    public function test_arabic_legal_center_links_the_three_documents_with_their_approved_versions(): void
+    {
+        $legalRows = [
+            $this->document('terms', 'v2', '[سياسة استخدام الذكاء الاصطناعي](/legal/ai)'),
+            $this->document('privacy', 'v2', '[المعالجة الذكية](/legal/ai#sharing)'),
+            $this->document('ai', 'v2', "## مشاركة البيانات {#sharing}\n\n[سياسة الخصوصية](/legal/privacy)"),
+        ];
+        config([
+            'legal_documents.registration_required' => true,
+            'legal_documents.catalog' => array_map(
+                static fn (array $row): array => $row + ['format' => 'aqari-markdown-v1'],
+                $legalRows,
+            ),
+        ]);
+
+        $this->get('/legal')->assertOk()->assertSee('سياسة استخدام الذكاء الاصطناعي')
+            ->assertSee('href="https://example.test/legal/ai/v2"', false);
+        $this->get('/legal/terms')->assertOk()->assertSee('href="/legal/ai"', false);
+        $this->get('/legal/privacy')->assertOk()->assertSee('href="/legal/ai#sharing"', false);
+        $this->get('/legal/ai')->assertOk()->assertSee('lang="ar" dir="rtl"', false)
+            ->assertSee('<bdi>v2</bdi>', false)->assertSee('href="/legal/privacy"', false);
+        foreach ($legalRows as $row) {
+            $this->getJson("/api/legal-documents/{$row['key']}/v2")->assertOk()
+                ->assertJsonPath('data.version', 'v2')->assertJsonPath('data.sha256', $row['sha256']);
+        }
+        $this->getJson('/api/auth/registration-terms')->assertOk()->assertJsonPath('data.key', 'terms')
+            ->assertJsonPath('data.privacy_url', 'https://example.test/legal/privacy/v2');
+
+        config(['legal_documents.catalog.2.text' => 'نص مختلف عن البصمة المعتمدة']);
+        $this->get('/legal/ai')->assertNotFound();
+        $this->getJson('/api/legal-documents/ai/v2')->assertNotFound();
+    }
+
     public function test_current_and_archived_documents_share_bilingual_anchors_and_safe_links_with_clients(): void
     {
         $ar = $this->document('privacy', 'v2', "## حقوق المستخدم {#rights}\n\nنص اصطناعي.");

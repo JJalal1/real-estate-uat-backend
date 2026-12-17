@@ -31,6 +31,7 @@ class _ContentModerationNoticeHostState
     extends ConsumerState<ContentModerationNoticeHost> {
   int _generation = 0;
   int _epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+  int? _aiConsentNoticeEpoch;
   @override
   Widget build(BuildContext context) {
     final messenger = ref.watch(contentModerationMessengerKeyProvider);
@@ -112,13 +113,33 @@ class _ContentModerationNoticeHostState
         );
       });
     });
-    ref.listen(aiConsentNeededProvider, (_, epoch) {
-      if (epoch == null) return;
+    ref.listen(aiConsentNeededProvider, (_, prompt) {
+      if (prompt == null || _aiConsentNoticeEpoch == prompt.epoch) return;
+      final epoch = prompt.epoch;
+      _aiConsentNoticeEpoch = epoch;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || epoch != Stage6SecureSessionStore.instance.sessionEpoch) return;
-        messenger.currentState?.showSnackBar(const SnackBar(
-          content: AiPrivacyButton(), duration: Duration(seconds: 15),
+        void clear() {
+          if (_aiConsentNoticeEpoch == epoch) _aiConsentNoticeEpoch = null;
+        }
+
+        final state = messenger.currentState;
+        if (!mounted ||
+            state == null ||
+            epoch != Stage6SecureSessionStore.instance.sessionEpoch ||
+            !ref.read(accountRequestScopeProvider).isCurrent) {
+          clear();
+          return;
+        }
+        final notice = state.showSnackBar(SnackBar(
+          content: Consumer(builder: (context, ref, _) {
+            final current = ref.watch(aiConsentNeededProvider);
+            return current?.epoch == epoch
+                ? AiPrivacyButton(prompt: current)
+                : const SizedBox.shrink();
+          }),
+          duration: const Duration(seconds: 15),
         ));
+        notice.closed.whenComplete(clear);
       });
     });
     ref.listen(aiAnswerReceiptProvider, (_, receipt) {

@@ -83,6 +83,7 @@ class LaunchApi(FIXTURE.SyntheticApi):
         super().__init__(origin)
         self.verify_status = 200
         self.voice_accepted = False
+        self.listing_accepted = False
         self.analytics_imported = 0
         self.listing_ai = []
         self.recordings = []
@@ -113,8 +114,23 @@ class LaunchApi(FIXTURE.SyntheticApi):
         def reply(data):
             return route.fulfill(json={"data": data}, headers={"Cache-Control": "no-store"})
 
-        if path == "/api/ai/privacy":
-            return reply({"eligible": True, "purposes": [{"key": "voice", "accepted": self.voice_accepted}]})
+        if path in ["/api/ai/privacy", "/api/ai/privacy/voice", "/api/ai/privacy/listing_text"]:
+            if request.method == "PUT":
+                assert request.post_data_json == {"decision": "accepted", "version": "review", "sha256": "a" * 64}
+                if path.endswith("/voice"):
+                    self.voice_accepted = True
+                else:
+                    assert path.endswith("/listing_text")
+                    self.listing_accepted = True
+            return reply({
+                "eligible": True,
+                "document": {"url": "https://fixture.example.test/legal/ai/review", "version": "review", "sha256": "a" * 64},
+                "purposes": [
+                    {"key": "voice", "label": "تفريغ الصوت", "accepted": self.voice_accepted,
+                     "disclosure": "يُرسل التسجيل الذي تختاره لتفريغه."},
+                    {"key": "listing_text", "label": "مسودة الإعلان", "accepted": self.listing_accepted},
+                ],
+            })
         if path == "/api/ai/transcribe":
             raw = request.post_data_buffer
             assert b"audio/wav" in raw and b"WAVEfmt " in raw and b"voice.wav" in raw
@@ -125,6 +141,10 @@ class LaunchApi(FIXTURE.SyntheticApi):
             payload = request.post_data_json
             assert request.headers["authorization"] == "Bearer synthetic-browser-acceptance-only"
             assert "price" not in payload["facts"] and "address" not in payload["facts"]
+            if not self.listing_accepted:
+                return route.fulfill(status=428, json={
+                    "code": "ai_consent_required", "consent": {"purpose": "listing_text"},
+                })
             self.listing_ai.append(payload)
             return reply({"requires_review": True, "fields": {"bedrooms": 4, "price": 1, "contact_phone": "99999"},
                           "copy": {"title": "عنوان مقترح", "description": "وصف مقترح"}})
@@ -191,10 +211,16 @@ def exercise(page, api, results):
 
     page.locator("[data-listing-assistant] summary").click()
     page.locator("[data-voice-check]").click()
-    expect(page.locator("[data-voice-status]")).to_contain_text("راجع موافقة")
+    review = page.locator("[data-voice-status]").get_by_role("button", name="راجع الموافقة")
+    expect(review).to_be_visible()
+    consent = page.get_by_role("dialog", name="خصوصية المساعد الذكي")
+    expect(consent).to_have_count(0)
     assert page.evaluate("window.launchFixture.microphone") == 0
-    page.get_by_role("dialog", name="خصوصية المساعد الذكي").get_by_role("button", name="إغلاق").click()
-    api.voice_accepted = True
+    review.click()
+    expect(consent.get_by_text("يُرسل التسجيل الذي تختاره لتفريغه.")).to_be_visible()
+    consent.get_by_role("button", name="أوافق على الإرسال").click()
+    expect(consent.get_by_role("status")).to_contain_text("حُفظ اختيارك")
+    consent.get_by_role("button", name="إغلاق").click()
     page.locator("[data-voice-check]").click()
     page.locator("[data-voice-start]").click()
     expect(page.locator("[data-voice-status]")).to_contain_text("الميكروفون يسجّل الآن")
@@ -204,11 +230,26 @@ def exercise(page, api, results):
     assert not api.recordings
     page.locator("[data-voice-send]").click()
     expect(page.locator("[data-voice-text]")).to_have_value("المطبخ مجهز")
+    expect(consent).to_have_count(0)
     expect(page.locator("[data-assistant-notes]")).to_have_value("")
     page.locator("[data-voice-apply]").click()
     expect(page.locator("[data-assistant-notes]")).to_have_value("المطبخ مجهز")
     assert len(api.recordings) == 1
     results.append("consent-before-microphone-and-verified-wav-review")
+
+    page.locator("[data-assistant-request='prepare']").click()
+    listing_review = page.locator("[data-assistant-status]").get_by_role("button", name="راجع الموافقة")
+    expect(listing_review).to_be_visible()
+    expect(consent).to_have_count(0)
+    assert not api.listing_ai
+    listing_review.click()
+    expect(consent.get_by_text("مسودة الإعلان", exact=True)).to_be_visible()
+    consent.get_by_role("button", name="أوافق على الإرسال").click()
+    expect(consent.get_by_role("status")).to_contain_text("حُفظ اختيارك")
+    consent.get_by_role("button", name="إغلاق").click()
+    expect(page.locator("[data-assistant-notes]")).to_have_value("المطبخ مجهز")
+    assert not api.listing_ai
+    results.append("listing-consent-uses-an-explicit-retry")
 
     page.locator("[data-assistant-request='prepare']").click()
     page.locator("[data-assistant-proposals] input[type='checkbox']").check()

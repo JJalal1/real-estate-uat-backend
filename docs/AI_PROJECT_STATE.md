@@ -1,3 +1,7 @@
+# AQARI AI policy and consent experience
+
+This follow-up uses PR #279 at `9f70c3a22d6003369312aee780bc7222f35a7522` and the [December 18 owner decision](https://github.com/JJalal1/real-estate-uat-backend/pull/240#issuecomment-7823801640). Web offers an action beside a blocked feature. Flutter keeps one actionable notice per current session while it is shown. Laravel supplies the purpose disclosure and continues to enforce the current document fingerprint, eligibility and explicit choice. The approved catalog text and public release acceptance are pending. See [the policy reader and consent flow](AQARI_I_MOBILE_POLICY_AR.md).
+
 # AQARI restricted PostgreSQL quota update fix
 
 This follow-up starts from PR #278 at `634142bacbc08b7263a12531f04eb72393e9a1cb`. The locked read and scoped update use separate query builders in one transaction, preventing Laravel from adding a ctid dependency. The isolated PostgreSQL 17/PostGIS/pgvector workflow passed 108 tests, including all 17 quota and restricted-role cases. See [the CTID closure and CI evidence](AQARI_278_AI_QUOTA_CTID_FIX_AR.md).

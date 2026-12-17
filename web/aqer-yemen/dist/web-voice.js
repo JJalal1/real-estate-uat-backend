@@ -69,16 +69,17 @@
       authorized: true, scope: epoch, signal, ...(body && { method: 'POST', body }),
     });
 
-    async function hasConsent(signal, open) {
+    async function hasConsent(signal) {
       const { data } = await request('/ai/privacy', signal);
       if (!current() || signal.aborted) return false;
-      if (data?.eligible !== true) {
+      if (data?.eligible !== true || !data.document) {
         status.textContent = 'الإدخال الصوتي غير متاح لهذا الحساب حاليًا. يمكنك الكتابة يدويًا.';
         return false;
       }
       if (!data.purposes?.some(row => row.key === 'voice' && row.accepted === true)) {
-        status.textContent = 'راجع موافقة إرسال الصوت إلى Gemini ثم أعد المحاولة.';
-        if (open) void window.AqerAiPrivacy?.openPreferences(epoch, 'voice');
+        if (!window.AqerAiPrivacy?.showRequired(status, 'voice', epoch)) {
+          status.textContent = 'راجع موافقة إرسال الصوت إلى Gemini ثم أعد المحاولة.';
+        }
         return false;
       }
       return true;
@@ -149,7 +150,7 @@
       const controller = transfer = new AbortController();
       controls();
       try {
-        const accepted = await hasConsent(controller.signal, true);
+        const accepted = await hasConsent(controller.signal);
         if (current() && transfer === controller && accepted) {
           allowed = true;
           status.textContent = 'التسجيل حتى ٣٠ ثانية. يبقى الصوت في الصفحة حتى تختار إرساله إلى Gemini.';
@@ -225,7 +226,7 @@
       controls();
       status.textContent = 'جارٍ التحقق من الموافقة وتفريغ التسجيل…';
       try {
-        const accepted = await hasConsent(controller.signal, true);
+        const accepted = await hasConsent(controller.signal);
         if (!current() || transfer !== controller) return;
         allowed = accepted;
         if (!allowed || !current() || transfer !== controller) return;
@@ -246,6 +247,8 @@
         if (report && !review.hidden) field('report').insertAdjacentHTML('beforeend', report);
         status.textContent = review.hidden ? 'لم يتضمن التسجيل كلامًا واضحًا.' : 'راجع النص قبل إضافته.';
       } catch (error) {
+        if (current() && transfer === controller
+            && window.AqerAiPrivacy?.showRequired(status, error.consentPurpose, epoch)) return;
         if (current() && transfer === controller) status.textContent = window.AqerApi.moderationMessage(error)
           || (error.status === 429 ? window.AqerApi.retryMessage(error) : 'تعذّر تفريغ الصوت. يمكنك الكتابة يدويًا.');
       } finally {

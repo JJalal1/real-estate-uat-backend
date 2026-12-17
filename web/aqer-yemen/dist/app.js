@@ -669,16 +669,18 @@
         const status = form.querySelector('[data-smart-status]');
         const submit = form.querySelector('[type=submit]');
         const requestRevision = ++revision;
+        const scope = window.AqerAuth.scope();
         const transfer = smartTransfer = new AbortController();
         pending = true; submit.disabled = true; input.readOnly = true; cancel.hidden = false;
         status.textContent = 'جارٍ فهم شروط البحث…';
         try {
           const filters = await live.refineSearch(text,requestRevision,currentFilters,transfer.signal);
-          if (transfer.signal.aborted || !form.isConnected || !dialog.open || byId('smart-form') !== form) return;
+          if (transfer.signal.aborted || scope !== window.AqerAuth.scope() || !form.isConnected || !dialog.open || byId('smart-form') !== form) return;
           live.applyFilters(filters); live.useSemanticQuery(text); live.applyMode('grid'); go('server-catalog');
         } catch (error) {
-          if (!form.isConnected || !dialog.open || byId('smart-form') !== form) return;
+          if (scope !== window.AqerAuth.scope() || !form.isConnected || !dialog.open || byId('smart-form') !== form) return;
           if (transfer.signal.aborted) { status.textContent = 'أُلغي الطلب. يمكنك تعديل وصف البحث.'; return; }
+          if (window.AqerAiPrivacy?.showRequired(status, error.consentPurpose, scope)) return;
           status.textContent = error.inputMessage || window.AqerApi.moderationMessage(error)
             || (error.status === 429 ? window.AqerApi.retryMessage(error) + ' يمكنك متابعة البحث والفلاتر.'
             : error.status === 422 ? window.AqerApi.validationText(error) || 'راجع وصف العقار وحاول مرة أخرى.'

@@ -7,11 +7,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_estate_mobile/core/local/stage6_secure_session_store.dart';
+import 'package:real_estate_mobile/core/network/ai_privacy.dart';
 import 'package:real_estate_mobile/core/network/api_client.dart';
+import 'package:real_estate_mobile/core/widgets/ai_privacy_actions.dart';
+import 'package:real_estate_mobile/core/widgets/content_moderation_notice.dart';
 import 'package:real_estate_mobile/features/account/data/account_request_scope.dart';
 import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
+import 'package:real_estate_mobile/features/account/presentation/actor_scoped_page.dart';
 import 'package:real_estate_mobile/features/admin/data/general_manager_repository.dart';
 import 'package:real_estate_mobile/features/admin/presentation/general_manager_operations_screen.dart';
 import 'package:real_estate_mobile/features/discovery/presentation/semantic_suggestions.dart';
@@ -49,6 +53,199 @@ Uint8List _frame(String event, [Map<String, Object?> data = const {}]) =>
     );
 
 void main() {
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets(
+      'one actionable request for current AI consent on ${platform.name}',
+      (tester) async {
+        final dio = Dio(BaseOptions(baseUrl: 'https://synthetic.example/api'));
+        addTearDown(dio.close);
+        final actor = _Actors();
+        final container = ProviderContainer(
+          overrides: [
+            authControllerProvider.overrideWith(() => actor),
+            authRepositoryProvider.overrideWithValue(_Auth(dio)),
+            dioProvider.overrideWithValue(dio),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(authControllerProvider.future);
+
+        var accepted = false;
+        var requests = 0;
+        var offers = 0;
+        final decisions = <Map<String, dynamic>>[];
+        final allowLate = Completer<void>();
+        final digest = 'b' * 64;
+        final document = {
+          'url': 'https://fixture.example/legal/ai/fixture-ai-v2',
+          'version': 'fixture-ai-v2',
+          'sha256': digest,
+        };
+        dio.interceptors.addAll([
+          AiPrivacyInterceptor(
+            Uri.parse(dio.options.baseUrl).origin,
+            (prompt) =>
+                container.read(aiConsentNeededProvider.notifier).state = prompt,
+            (_, _) {},
+          ),
+          InterceptorsWrapper(
+            onRequest: (request, handler) async {
+              if (request.path.startsWith('/ai/privacy')) {
+                expectSync(
+                  request.headers['Authorization'],
+                  'Bearer synthetic-executive',
+                );
+                if (request.method == 'PUT') {
+                  expectSync(request.path, '/ai/privacy/search_text');
+                  decisions.add(Map<String, dynamic>.from(request.data as Map));
+                  accepted = decisions.last['decision'] == 'accepted';
+                } else {
+                  offers++;
+                }
+                handler.resolve(
+                  Response(
+                    requestOptions: request,
+                    data: {
+                      'data': {
+                        'eligible': true,
+                        'document': document,
+                        'purposes': [
+                          {
+                            'key': 'search_text',
+                            'label': 'نص البحث عن العقارات',
+                            'disclosure': 'قد يُرسل وصف البحث لفهم طلبك.',
+                            'accepted': accepted,
+                            'decision': accepted ? 'accepted' : null,
+                          },
+                          {
+                            'key': 'voice',
+                            'label': 'التسجيل الصوتي',
+                            'accepted': false,
+                          },
+                        ],
+                      },
+                    },
+                  ),
+                );
+                return;
+              }
+              expectSync(request.path, '/ai/property-matches');
+              requests++;
+              if (request.data == 'late') await allowLate.future;
+              if (accepted) {
+                handler.resolve(
+                  Response(requestOptions: request, statusCode: 200),
+                );
+                return;
+              }
+              handler.reject(
+                DioException.badResponse(
+                  statusCode: 428,
+                  requestOptions: request,
+                  response: Response(
+                    requestOptions: request,
+                    statusCode: 428,
+                    data: {
+                      'code': 'ai_consent_required',
+                      'consent': {
+                        'purpose': 'search_text',
+                        'document': document,
+                      },
+                    },
+                  ),
+                ),
+                true,
+              );
+            },
+          ),
+        ]);
+        Future<int?> request([String? data]) async {
+          try {
+            final response = await dio.post(
+              '/ai/property-matches',
+              data: data,
+              options: await _Auth(dio).requiredAuthOptions(),
+            );
+            return response.statusCode;
+          } on DioException catch (error) {
+            if (error.response == null) rethrow;
+            return error.response!.statusCode;
+          }
+        }
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              scaffoldMessengerKey: container.read(
+                contentModerationMessengerKeyProvider,
+              ),
+              navigatorObservers: [
+                container.read(accountPopupObserverProvider),
+              ],
+              home: const ContentModerationNoticeHost(
+                child: Scaffold(
+                  body: Column(
+                    children: [Text('البحث العادي'), AiPrivacyButton()],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final denied = Future.wait([request(), request()]);
+        await tester.pumpAndSettle();
+        expect(await denied, [428, 428]);
+        final review = find.text('راجع موافقة Gemini');
+        expect(review, findsOneWidget);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(offers, 0);
+        expect(decisions, isEmpty);
+
+        await tester.tap(review);
+        await tester.pumpAndSettle();
+        expect(find.text('قد يُرسل وصف البحث لفهم طلبك.'), findsOneWidget);
+        expect(find.text('التسجيل الصوتي'), findsNothing);
+        expect(offers, 1);
+        await tester.tap(find.text('أوافق على الإرسال'));
+        await tester.pumpAndSettle();
+        expect(decisions.single, {
+          'decision': 'accepted',
+          'version': 'fixture-ai-v2',
+          'sha256': digest,
+        });
+        expect(requests, 2);
+        await tester.tap(find.text('إغلاق'));
+        await tester.pumpAndSettle();
+        final allowed = request();
+        await tester.pumpAndSettle();
+        expect(await allowed, 200);
+        expect(review, findsNothing);
+
+        await tester.tap(find.text('خصوصية المساعد الذكي'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('اسحب الموافقة'));
+        await tester.pumpAndSettle();
+        expect(decisions.last, {'decision': 'revoked'});
+        await tester.tap(find.text('إغلاق'));
+        await tester.pumpAndSettle();
+
+        final delayed = request('late');
+        await tester.pumpAndSettle();
+        expect(requests, 4);
+        actor.changeActor();
+        allowLate.complete();
+        await tester.pumpAndSettle();
+        expect(await delayed, 428);
+        expect(review, findsNothing);
+        expect(decisions, hasLength(2));
+        expect(find.text('البحث العادي'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+  }
+
   testWidgets(
     'the operations home shows streamed facts before notes and cancels when hidden',
     (tester) async {
