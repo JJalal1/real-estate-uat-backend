@@ -271,6 +271,25 @@ def exercise(browser, origin, ids, otp, root, checked):
 
     for purpose in ("support_text", "support_image"):
         approve(page, purpose=purpose)
+    (root / "provider-mode").write_text("support-clarify")
+    go(page, "help-assistant")
+    support = page.locator("[data-web-form='platform:new-help']")
+    support.locator("textarea").fill("بعد ترتيب الشاشة ظهر لون بنفسجي ولا أعرف سبب المشكلة في هذه الواجهة.")
+    opened = post(page, "/api/support/interactions", support.locator("[type=submit]").click)
+    assert opened.status == 201
+    clarification = "في أي شاشة ظهر اللون، وماذا فعلت قبله؟"
+    expect(page.get_by_text(clarification, exact=True)).to_be_visible()
+    case_id = opened.json()["data"]["id"]
+    saved = page.request.get(f"{origin}/api/support/cases/{case_id}", headers={"Origin": origin, "Accept": "application/json"})
+    assert saved.ok
+    messages = saved.json()["data"]["messages"]
+    assert len(messages) == 2 and messages[-1]["actor_role"] == "assistant"
+    assert messages[-1]["body"] == clarification and messages[-1].get("ai_receipt")
+    assert not messages[0]["attachments"], "Text-only support must not transfer an image"
+    checked("support-text-specific-clarification-and-receipt")
+
+    (root / "provider-mode").write_text("ok")
+    go(page, "server-catalog?mode=list&type=apartment&purpose=sale")
     go(page, "help-assistant")
     support = page.locator("[data-web-form='platform:new-help']")
     support.locator("textarea").fill("بعد ترتيب الشاشة ظهر لون بنفسجي ولا أعرف سبب المشكلة في هذه الواجهة.")
@@ -326,7 +345,7 @@ def main():
         browser.close()
         transfers = (root / "transfers").read_text().splitlines()
         for task in ("embedding_listing", "search", "embedding_query", "transcribe", "listing_extract",
-                     "listing_description", "property_question", "support_image"):
+                     "listing_description", "property_question", "support", "support_image"):
             assert task in transfers, f"Missing simulated provider transfer for {task}"
         result = {"passed": len(results), "failed": 0, "cases": results, "tasks": sorted(set(transfers))}
         (options.out / "results.json").write_text(json.dumps(result, indent=2) + "\n")

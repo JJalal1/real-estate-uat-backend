@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - 'backend-api-runtime/**'
+      - 'web/aqer-yemen/**'
       - '.github/workflows/phase1-unified-smoke.yml'
 permissions:
   contents: read
@@ -48,3 +49,18 @@ jobs:
           tests/Feature/BrokerSupportHttpJourneyTest.php
           tests/Feature/Wave01SharedFiltersTest.php
           --display-warnings --fail-on-warning --fail-on-risky
+      - name: Install isolated Playwright browser
+        run: |
+          python3 -m venv "$RUNNER_TEMP/aqari-playwright"
+          "$RUNNER_TEMP/aqari-playwright/bin/pip" install playwright==1.62.0
+          "$RUNNER_TEMP/aqari-playwright/bin/python" -m playwright install --with-deps chromium
+      - name: Run isolated website and support receipt acceptance
+        env:
+          GEMINI_ENABLED: 'false'
+          GEMINI_API_KEY: ''
+        run: |
+          set -euo pipefail
+          python="$RUNNER_TEMP/aqari-playwright/bin/python"
+          chromium="$("$python" -c 'from playwright.sync_api import sync_playwright; p = sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
+          "$python" ../web/aqer-yemen/tests/gemini-website-journey.py \
+            --chromium "$chromium" --out "$RUNNER_TEMP/aqari-gemini-website"

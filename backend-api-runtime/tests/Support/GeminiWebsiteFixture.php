@@ -151,7 +151,10 @@ final class GeminiWebsiteFixture
                     : ['fact_order' => array_keys($input['verified_facts']), 'tone' => 'direct'],
                 'property_question' => ['keys' => [], 'quote' => 'تشمل شرفة واسعة'],
                 'transcribe' => ['transcript' => 'شقة قريبة من الحديقة'],
-                'support', 'support_image' => ['state' => 'answer', 'body' => 'راجع إعدادات التطبيق من صفحة حسابي.', 'topic' => 'none'],
+                'support' => $outcome === 'support-clarify'
+                    ? ['state' => 'clarify', 'body' => 'في أي شاشة ظهر اللون، وماذا فعلت قبله؟', 'topic' => 'none']
+                    : ['state' => 'answer', 'body' => 'راجع إعدادات التطبيق من صفحة حسابي.', 'topic' => 'none'],
+                'support_image' => ['state' => 'answer', 'body' => 'راجع إعدادات التطبيق من صفحة حسابي.', 'topic' => 'none'],
                 'duplicate_photo' => ['signal' => 'inconclusive'],
             };
             $result = ['candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => [[
