@@ -152,11 +152,9 @@ class Wave3AiAssistantTest extends TestCase
             ])->assertOk()->assertJsonPath('data.filters.has_section_elevator', $available)
                 ->assertJsonMissingPath('data.filters.has_elevator')->json('data.filters');
             Http::assertSent(function ($request): bool {
-                $schema = $request['generationConfig']['responseFormat']['text']['schema'];
-                $fields = $schema['properties']['set']['properties'];
+                $fields = $this->modelFilterReference($request['systemInstruction']['parts'][0]['text']);
                 return $fields['has_section_elevator'] === ['type' => 'boolean']
-                    && ! array_key_exists('has_elevator', $fields)
-                    && ! in_array('has_elevator', $schema['properties']['remove']['items']['enum'], true);
+                    && ! array_key_exists('has_elevator', $fields);
             });
             $expected = $available ? [$present->id, $legacyPresent->id] : [$absent->id];
             $ids = array_column($this->getJson('/api/properties?'.http_build_query($filters))->assertOk()->json('data'), 'id');
@@ -211,11 +209,17 @@ class Wave3AiAssistantTest extends TestCase
             $this->assertSameFilters(array_replace($current, ['max_price' => 80000000]), $next);
         }
         Http::assertSent(function ($request): bool {
-            $fields = $request['generationConfig']['responseFormat']['text']['schema']['properties']['set']['properties'];
+            $fields = $this->modelFilterReference($request['systemInstruction']['parts'][0]['text']);
             return $fields['land_use']['enum'] === ['residential', 'commercial', 'agricultural', 'mixed']
                 && $fields['farm_water_source']['enum'] === ['well', 'network', 'rain', 'other']
                 && $fields['farm_crop_type']['enum'] === ['fruit', 'vegetables', 'grains', 'mixed', 'other'];
         });
+    }
+
+    private function modelFilterReference(string $instruction): array
+    {
+        $this->assertSame(1, preg_match('/Filter reference: (\{.*\})\./', $instruction, $reference));
+        return json_decode($reference[1], true, flags: JSON_THROW_ON_ERROR);
     }
 
     public function test_ai_category_changes_clear_only_inapplicable_facts_and_preserve_budget(): void

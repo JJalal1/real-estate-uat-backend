@@ -125,8 +125,10 @@ class SpokenSearchCityTest extends TestCase
         Http::assertSent(function (\Illuminate\Http\Client\Request $request) use ($message): bool {
             $data = $request->data();
             $input = json_decode($data['contents'][0]['parts'][0]['text'], true, flags: JSON_THROW_ON_ERROR);
-            $properties = $data['generationConfig']['responseFormat']['text']['schema']['properties']['set']['properties'];
-            return $input['follow_up'] === $message && isset($properties['types']) && ! isset($properties['type']);
+            $instruction = $data['systemInstruction']['parts'][0]['text'];
+            $this->assertSame(1, preg_match('/Filter reference: (\{.*\})\./', $instruction, $reference));
+            $fields = json_decode($reference[1], true, flags: JSON_THROW_ON_ERROR);
+            return $input['follow_up'] === $message && isset($fields['types']) && ! isset($fields['type']);
         });
     }
 
