@@ -173,7 +173,8 @@ class SmartSearchService
             ));
         } catch (HttpResponseException $error) {
             if ($error->getResponse()->getStatusCode() === 503) {
-                Log::notice('Smart search model unavailable', ['reason' => $this->gemini->probeFailure()]);
+                Log::notice('Smart search model unavailable', ['reason' => $this->gemini->probeFailure()]
+                    + $this->gemini->probeFailureContext());
             }
             throw $error;
         }
@@ -248,11 +249,12 @@ class SmartSearchService
 
     private function modelProperties(): array
     {
+        // Laravel validates string lengths because Gemini's JSON schema ignores maxLength.
         $result = ['types' => ['type' => 'array', 'maxItems' => count(self::TYPES), 'items' => ['type' => 'string', 'enum' => self::TYPES]],
             'purpose' => ['type' => 'string', 'enum' => ['sale', 'rent']],
-            'search' => ['type' => 'string', 'maxLength' => 120],
+            'search' => ['type' => 'string'],
             'currency' => ['type' => 'string', 'enum' => PropertySaiService::SALE_CURRENCIES],
-            'floor_number' => ['type' => 'string', 'maxLength' => 32],
+            'floor_number' => ['type' => 'string'],
             'building_facade' => ['type' => 'string', 'enum' => ['north', 'south', 'east', 'west', 'northeast', 'northwest', 'southeast', 'southwest', 'multiple']]];
         foreach (['min_price', 'max_price', 'min_area_m2', 'max_area_m2'] as $key) $result[$key] = ['type' => 'number', 'minimum' => 0, 'maximum' => 1000000000000];
         foreach (['min_bedrooms', 'min_bathrooms'] as $key) $result[$key] = ['type' => 'integer', 'minimum' => 0, 'maximum' => 50];
