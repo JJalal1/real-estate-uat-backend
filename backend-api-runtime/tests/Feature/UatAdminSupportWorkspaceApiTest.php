@@ -5,15 +5,17 @@ namespace Tests\Feature;
 use App\Models\Property;
 use App\Models\Role;
 use App\Models\SupportCase;
+use App\Models\SupportTask;
 use App\Models\User;
 use App\Services\AccessControlService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Tests\Concerns\OpensConsentedSupportConversation;
 use Tests\TestCase;
 
 class UatAdminSupportWorkspaceApiTest extends TestCase
 {
-    use RefreshDatabase;
+    use OpensConsentedSupportConversation, RefreshDatabase;
 
     public function test_owner_dashboard_safe_settings_and_audit_are_available_without_exposing_secrets(): void
     {
@@ -89,9 +91,7 @@ class UatAdminSupportWorkspaceApiTest extends TestCase
         [$agent,$agentHeaders]=$this->user('workspace-agent@example.test','+967733330002',['support_agent']);
         [$target]=$this->user('workspace-target@example.test','+967733330003');
         [, $requesterHeaders]=$this->user('workspace-requester@example.test','+967733330004');
-        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/cases',[
-            'subject'=>'مشكلة في الحساب','description'=>'أحتاج مساعدة من فريق الدعم في هذه الحالة.','category'=>'account',
-        ])->assertCreated()->json('data.id');
+        $caseId=(int)$this->openConsentedSupportConversation($requesterHeaders, 'أحتاج مساعدة من فريق الدعم في هذه الحالة.')->json('data.id');
 
         $this->withHeaders($agentHeaders)->getJson('/api/admin/support/summary')->assertOk();
         $this->withHeaders($agentHeaders)->getJson('/api/admin/support/worklog')->assertOk();
@@ -104,18 +104,21 @@ class UatAdminSupportWorkspaceApiTest extends TestCase
         $this->withHeaders($agentHeaders)->getJson('/api/admin/settings')->assertForbidden();
     }
 
-    public function test_support_manager_can_assign_reopen_and_view_team_metrics(): void
+    public function test_platform_admin_can_assign_reopen_and_view_support_work_metrics(): void
     {
-        [$manager,$managerHeaders]=$this->user('workspace-manager@example.test','+967733330005',['support_manager']);
-        [$agent]=$this->user('workspace-agent2@example.test','+967733330006',['support_agent']);
+        [$manager,$managerHeaders]=$this->user('workspace-manager@example.test','+967733330005',['platform_admin']);
+        [$agent,$agentHeaders]=$this->user('workspace-agent2@example.test','+967733330006',['support_agent']);
         [, $requesterHeaders]=$this->user('workspace-requester2@example.test','+967733330007');
-        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/cases',[
-            'subject'=>'تذكرة للإسناد','description'=>'اختبار إسناد التذكرة وإعادة فتحها من مدير الدعم.','category'=>'technical',
-        ])->assertCreated()->json('data.id');
+        $caseId=(int)$this->openConsentedSupportConversation($requesterHeaders, 'اختبار إسناد التذكرة وإعادة فتحها من مشرف المنصة.')->json('data.id');
 
         $this->withHeaders($managerHeaders)->putJson('/api/admin/support/cases/'.$caseId.'/assign',['user_id'=>$agent->id])
             ->assertOk()->assertJsonPath('data.assigned_to_user_id',$agent->id);
-        $this->withHeaders($managerHeaders)->patchJson('/api/admin/support/cases/'.$caseId.'/status',['status'=>'resolved'])->assertOk();
+        // The manager owns distribution, not the normal end-user decision path.
+        $this->withHeaders($managerHeaders)->patchJson('/api/admin/support/cases/'.$caseId.'/status',['status'=>'resolved'])->assertStatus(409);
+        $taskId = SupportTask::query()->where('source_type', 'support_ticket')->where('source_id', $caseId)->value('id');
+        $this->withHeaders($agentHeaders)->patchJson('/api/admin/support/cases/'.$caseId.'/status',['status'=>'resolved'])->assertConflict();
+        $this->withHeaders($agentHeaders)->postJson("/api/admin/workspace/tasks/$taskId/claim")->assertOk();
+        $this->withHeaders($agentHeaders)->patchJson('/api/admin/support/cases/'.$caseId.'/status',['status'=>'resolved'])->assertOk();
         $this->withHeaders($managerHeaders)->postJson('/api/admin/support/cases/'.$caseId.'/reopen',['reason'=>'الحالة تحتاج متابعة إضافية.'])
             ->assertOk()->assertJsonPath('data.status','in_progress');
         $summary=$this->withHeaders($managerHeaders)->getJson('/api/admin/support/summary')->assertOk();
@@ -137,12 +140,12 @@ class UatAdminSupportWorkspaceApiTest extends TestCase
 
     public function test_listing_review_and_region_contracts_do_not_restore_main_broker_workflow(): void
     {
-        [, $managerHeaders]=$this->user('workspace-content@example.test','+967733330010',['support_manager']);
+        [, $managerHeaders]=$this->user('workspace-content@example.test','+967733330010',['platform_admin']);
         [$owner]=$this->user('workspace-listing-owner@example.test','+967733330011');
         $listing=Property::query()->create([
             'user_id'=>$owner->id,'title'=>'إعلان للمراجعة','description'=>'إعلان لا يعتمد على دلال رئيسي أو منطقة حصرية.',
             'purpose'=>'sale','type'=>'house','price'=>50000000,'currency'=>'YER','area_m2'=>200,'address'=>'صنعاء',
-            'latitude'=>15.3694,'longitude'=>44.1910,'status'=>'pending_review','review_status'=>'submitted','submitted_at'=>now(),
+            'latitude'=>15.3694,'longitude'=>44.1910,'status'=>'pending','review_status'=>'submitted','submitted_at'=>now(),
         ]);
         $detail=$this->withHeaders($managerHeaders)->getJson('/api/admin/listing-review/listings/'.$listing->id)->assertOk();
         $detail->assertJsonPath('data.broker_verification.required', false)

@@ -1,27 +1,66 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/ebroker_widgets.dart';
+import '../../../core/widgets/ebroker_card_actions.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/widgets/app_components.dart';
 import '../../account/data/auth_controller.dart';
 import '../data/booking_repository.dart';
 import '../domain/booking_models.dart';
 import 'booking_request_sheet.dart';
 
-final _bookingRowsProvider = FutureProvider.autoDispose
-    .family<List<ViewingBooking>, bool>((ref, managed) {
+typedef _BookingListKey = (String, bool, DateTime?, DateTime?);
+final _bookingRowsProvider = FutureProvider.autoDispose.family<List<ViewingBooking>, _BookingListKey>((ref, key) {
   final repo = ref.watch(bookingRepositoryProvider);
-  return managed ? repo.managed() : repo.mine();
+  return key.$2 ? repo.managed(from: key.$3, before: key.$4) : repo.mine(from: key.$3, before: key.$4);
 });
 
 class BookingsScreen extends ConsumerStatefulWidget {
-  const BookingsScreen({super.key});
+  const BookingsScreen({this.initialBookingId, this.embedded = false, this.initiallyToday = false, super.key});
+
+  final int? initialBookingId;
+  final bool embedded;
+  final bool initiallyToday;
+
   @override
   ConsumerState<BookingsScreen> createState() => _BookingsScreenState();
 }
 
 class _BookingsScreenState extends ConsumerState<BookingsScreen> {
   bool _managed = false;
+  late bool _today = widget.initiallyToday;
+  _BookingListKey _key(bool managed) {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day);
+    final actor = ref.read(authControllerProvider).asData?.value;
+    final scope = '${actor?.id}:${actor?.isActive}:${actor?.roles}:${actor?.permissions}';
+    return (scope, managed, _today ? start : null, _today ? DateTime(now.year, now.month, now.day + 1) : null);
+  }
+  @override
+  void didUpdateWidget(covariant BookingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initiallyToday != widget.initiallyToday) _today = widget.initiallyToday;
+  }
+
+  List<ViewingBooking> _prioritized(List<ViewingBooking> items) {
+    if (_today) {
+      final now = DateTime.now();
+      items = items.where((b) { final d = b.startsAt.toLocal(); return d.year == now.year && d.month == now.month && d.day == now.day; }).toList()
+        ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+    }
+    final id = widget.initialBookingId;
+    if (id == null) return items;
+    final index = items.indexWhere((item) => item.id == id);
+    if (index <= 0) return items;
+    return <ViewingBooking>[
+      items[index],
+      ...items.take(index),
+      ...items.skip(index + 1),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,25 +68,27 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('المعاينات والحجوزات')),
+        appBar: widget.embedded ? null : AppBar(title: const Text('المعاينات والحجوزات')),
         body: auth.when(
+          skipLoadingOnRefresh: false,
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, __) => const Center(child: Text('تعذر تحميل الحساب.')),
+          error: (error, _) => AppErrorState(message: friendlyApiError(error),
+            onRetry: () => ref.invalidate(authControllerProvider)),
           data: (user) {
             if (user == null) {
               return Center(
                   child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        const Icon(Icons.calendar_month_outlined, size: 58),
+                        const EbrokerIcon(Icons.calendar_month_outlined, size: 58),
                         const SizedBox(height: 12),
                         const Text(
                             'سجّل الدخول لطلب مواعيد المعاينة ومتابعة الحجوزات.',
                             textAlign: TextAlign.center),
                         const SizedBox(height: 14),
-                        FilledButton.icon(
+                        EbrokerFilledButton.icon(
                             onPressed: () => context.push('/auth'),
-                            icon: const Icon(Icons.login),
+                            icon: const EbrokerIcon(Icons.login),
                             label: const Text('تسجيل الدخول')),
                       ])));
             }
@@ -55,59 +96,69 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
                 user.hasPermission('bookings.manage') ||
                 user.hasPermission('developments.manage');
             if (!canManaged && _managed) _managed = false;
-            final rows = ref.watch(_bookingRowsProvider(_managed));
+            final rows = ref.watch(_bookingRowsProvider(_key(_managed)));
+            final retain = rows.hasValue && rows.hasError && isTransientApiFailure(rows.error!);
             return Column(children: [
+              Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), child: Wrap(spacing: 8, runSpacing: 8, children: [
+                EbrokerChoiceChip(label: const Text('كل المعاينات'), selected: !_today, onSelected: (_) => setState(() => _today = false)),
+                EbrokerChoiceChip(label: const Text('معاينات اليوم'), selected: _today, onSelected: (_) => setState(() => _today = true)),
+              ])),
               if (canManaged)
                 Padding(
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                    child: SegmentedButton<bool>(
+                    child: EbrokerSegmentedButton<bool>(
                         showSelectedIcon: false,
                         segments: const [
                           ButtonSegment(value: false, label: Text('مواعيدي')),
-                          ButtonSegment(
-                              value: true, label: Text('طلبات الإدارة'))
+                          ButtonSegment(value: true, label: Text('طلبات الإدارة'))
                         ],
                         selected: {_managed},
                         onSelectionChanged: (value) =>
                             setState(() => _managed = value.first))),
               Expanded(
                   child: rows.when(
+                skipError: retain,
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, _) => Center(
                     child: Padding(
                         padding: const EdgeInsets.all(20),
-                        child:
-                            Column(mainAxisSize: MainAxisSize.min, children: [
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
                           Text(friendlyApiError(error),
                               textAlign: TextAlign.center),
                           const SizedBox(height: 10),
-                          OutlinedButton.icon(
+                          EbrokerOutlinedButton.icon(
                               onPressed: _refresh,
-                              icon: const Icon(Icons.refresh),
+                              icon: const EbrokerIcon(Icons.refresh),
                               label: const Text('إعادة المحاولة'))
                         ]))),
-                data: (items) => RefreshIndicator(
-                    onRefresh: _refresh,
-                    child: items.isEmpty
-                        ? ListView(
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            children: const [
-                                SizedBox(height: 140),
-                                Icon(Icons.event_busy_outlined, size: 54),
-                                SizedBox(height: 12),
-                                Center(
-                                    child: Text('لا توجد طلبات معاينة حالياً.'))
-                              ])
+                data: (items) {
+                  final displayed = _prioritized(items);
+                  return Column(children: [
+                    AppRefreshStatus(loading: rows.isLoading,
+                      error: retain ? friendlyApiError(rows.error!) : null, onRetry: _refresh),
+                    Expanded(child: RefreshIndicator(
+                      onRefresh: _refresh,
+                      child: displayed.isEmpty
+                        ? ListView(physics: const AlwaysScrollableScrollPhysics(), children: [
+                            const SizedBox(height: 140),
+                            const EbrokerIcon(Icons.event_busy_outlined, size: 54),
+                            const SizedBox(height: 12),
+                            Center(child: Text(_today ? 'لا توجد معاينات اليوم.' : 'لا توجد طلبات معاينة حالياً.')),
+                          ])
                         : ListView.separated(
                             padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
                             physics: const AlwaysScrollableScrollPhysics(),
-                            itemCount: items.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 10),
-                            itemBuilder: (context, index) => _BookingCard(
-                                booking: items[index],
-                                onAction: (action) =>
-                                    _action(items[index], action)))),
+                            itemCount: displayed.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 10),
+                            itemBuilder: (context, index) {
+                              final booking = displayed[index];
+                              return _BookingCard(booking: booking,
+                                highlighted: booking.id == widget.initialBookingId,
+                                onAction: (action) => _action(booking, action));
+                            }),
+                    )),
+                  ]);
+                },
               )),
             ]);
           },
@@ -117,19 +168,26 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
   }
 
   Future<void> _refresh() async {
-    ref.invalidate(_bookingRowsProvider(false));
-    ref.invalidate(_bookingRowsProvider(true));
+    if (ref.read(authControllerProvider).asData?.value == null) return;
+    ref.invalidate(_bookingRowsProvider(_key(false)));
+    ref.invalidate(_bookingRowsProvider(_key(true)));
     try {
-      await ref.read(_bookingRowsProvider(_managed).future);
+      await ref.read(_bookingRowsProvider(_key(_managed)).future);
     } catch (_) {}
   }
 
   Future<void> _action(ViewingBooking booking, String action) async {
     if (action == 'conversation') {
       final threadId = booking.messageThreadId;
-      if (threadId != null && mounted) {
-        await context.push('/messages/$threadId');
-      }
+      if (threadId != null && mounted) await context.push('/messages/$threadId');
+      return;
+    }
+    if (action == 'map' && booking.targetLatitude != null && booking.targetLongitude != null) {
+      final coordinates = '${booking.targetLatitude},${booking.targetLongitude}';
+      try {
+        final opened = await launchUrl(Uri(scheme: 'geo', path: coordinates, queryParameters: {'q': coordinates}), mode: LaunchMode.externalApplication);
+        if (!opened && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر فتح الخريطة على هذا الجهاز.')));
+      } catch (_) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر فتح الخريطة على هذا الجهاز.'))); }
       return;
     }
     try {
@@ -180,7 +238,7 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
                   TextButton(
                       onPressed: () => Navigator.pop(context),
                       child: const Text('إلغاء')),
-                  FilledButton(
+                  EbrokerFilledButton(
                       onPressed: () =>
                           Navigator.pop(context, controller.text.trim()),
                       child: const Text('حفظ'))
@@ -192,23 +250,38 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
 }
 
 class _BookingCard extends StatelessWidget {
-  const _BookingCard({required this.booking, required this.onAction});
+  const _BookingCard({
+    required this.booking,
+    required this.onAction,
+    this.highlighted = false,
+  });
+
   final ViewingBooking booking;
   final ValueChanged<String> onAction;
+  final bool highlighted;
+
   @override
   Widget build(BuildContext context) {
     final start = booking.startsAt.toLocal();
     final date =
         "${start.year}/${start.month.toString().padLeft(2, '0')}/${start.day.toString().padLeft(2, '0')} - ${start.hour.toString().padLeft(2, '0')}:${start.minute.toString().padLeft(2, '0')}";
     return Card(
+        elevation: highlighted ? 3 : null,
         child: Padding(
             padding: const EdgeInsets.all(14),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (highlighted) ...[
+                const Chip(
+                  avatar: EbrokerIcon(Icons.notifications_active_outlined, size: 16),
+                  label: Text('من الإشعار'),
+                ),
+                const SizedBox(height: 6),
+              ],
               Row(children: [
                 Expanded(
                     child: Text(booking.targetTitle,
-                        style: const TextStyle(fontWeight: FontWeight.w900))),
+                        style: const TextStyle(fontWeight: FontWeight.w600))),
                 Chip(label: Text(booking.statusLabel))
               ]),
               const SizedBox(height: 5),
@@ -222,62 +295,34 @@ class _BookingCard extends StatelessWidget {
               Text(booking.isRequester
                   ? 'المستضيف: ${booking.hostName ?? 'سيتم تعيينه عند التأكيد'}'
                   : 'طالب المعاينة: ${booking.requesterName}'),
-              if (booking.requesterNote != null &&
-                  booking.requesterNote!.isNotEmpty) ...[
+              if (booking.awaitingRequesterConfirmation && booking.isRequester) ...[
                 const SizedBox(height: 7),
-                Text('ملاحظة: ${booking.requesterNote}')
+                const Text(
+                    'المعلن اقترح موعداً جديداً. راجعه ثم وافق أو غيّر الموعد.',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
               ],
-              if (booking.hostNote != null && booking.hostNote!.isNotEmpty) ...[
+              if (booking.requesterNote?.isNotEmpty == true) ...[
+                const SizedBox(height: 7),
+                Text('ملاحظة الطلب: ${booking.requesterNote}')
+              ],
+              if (booking.hostNote?.isNotEmpty == true) ...[
                 const SizedBox(height: 7),
                 Text('رد المستضيف: ${booking.hostNote}')
               ],
-              if (booking.cancellationReason != null &&
-                  booking.cancellationReason!.isNotEmpty) ...[
+              if (booking.cancellationReason?.isNotEmpty == true) ...[
                 const SizedBox(height: 7),
                 Text('سبب الإلغاء: ${booking.cancellationReason}')
               ],
-              if (booking.messageThreadId != null) ...[
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: () => onAction('conversation'),
-                  icon: const Icon(Icons.chat_bubble_outline),
-                  label: const Text('فتح محادثة المعاينة'),
-                ),
-              ],
-              if (booking.isActive) ...[
-                const SizedBox(height: 10),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  if (booking.canManage && booking.status == 'requested')
-                    FilledButton.tonalIcon(
-                        onPressed: () => onAction('confirm'),
-                        icon: const Icon(Icons.check_circle_outline),
-                        label: const Text('تأكيد')),
-                  if (booking.canManage && booking.status == 'requested')
-                    OutlinedButton.icon(
-                        onPressed: () => onAction('decline'),
-                        icon: const Icon(Icons.cancel_outlined),
-                        label: const Text('رفض')),
-                  if (booking.canReschedule)
-                    OutlinedButton.icon(
-                        onPressed: () => onAction('reschedule'),
-                        icon: const Icon(Icons.schedule_outlined),
-                        label: const Text('تغيير الموعد')),
-                  if (booking.canCancel)
-                    OutlinedButton.icon(
-                        onPressed: () => onAction('cancel'),
-                        icon: const Icon(Icons.event_busy_outlined),
-                        label: const Text('إلغاء')),
-                ])
-              ],
-              if (booking.canManage &&
-                  booking.status == 'confirmed' &&
-                  booking.endsAt.isBefore(DateTime.now())) ...[
-                const SizedBox(height: 10),
-                FilledButton.tonalIcon(
-                    onPressed: () => onAction('complete'),
-                    icon: const Icon(Icons.task_alt),
-                    label: const Text('تسجيل كمكتمل'))
-              ],
+              const SizedBox(height: 10),
+              EbrokerCardActions(actions: [
+                if (booking.canConfirm) EbrokerCardAction(booking.canAcceptReschedule ? 'قبول الموعد الجديد' : 'تأكيد', () => onAction('confirm'), icon: Icons.check_circle_outline),
+                if (booking.canComplete) EbrokerCardAction('تسجيل كمكتمل', () => onAction('complete'), icon: Icons.task_alt),
+                if (booking.messageThreadId != null) EbrokerCardAction('فتح محادثة المعاينة', () => onAction('conversation'), icon: Icons.chat_bubble_outline),
+                if (booking.targetLatitude != null && booking.targetLongitude != null) EbrokerCardAction('موقع العقار', () => onAction('map'), icon: Icons.location_on_outlined),
+                if (booking.isActive && booking.canDecline) EbrokerCardAction('رفض', () => onAction('decline'), icon: Icons.cancel_outlined),
+                if (booking.isActive && booking.canReschedule) EbrokerCardAction('تغيير الموعد', () => onAction('reschedule'), icon: Icons.schedule_outlined),
+                if (booking.isActive && booking.canCancel) EbrokerCardAction('إلغاء', () => onAction('cancel'), icon: Icons.event_busy_outlined),
+              ]),
               const SizedBox(height: 6),
               Text('المرجع: ${booking.reference}',
                   style: Theme.of(context).textTheme.bodySmall),

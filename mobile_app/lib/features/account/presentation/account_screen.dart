@@ -1,10 +1,24 @@
+import '../../../core/widgets/acceptance_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
-import '../../services/data/service_repository.dart';
+import '../../../core/theme/theme_controller.dart';
+import '../../../core/firebase/firebase_acceptance_controls.dart';
+import '../../../core/firebase/firebase_signals.dart';
+import '../../../core/network/private_acceptance.dart';
+import '../../../core/widgets/app_components.dart';
+import '../../../core/widgets/public_policy_links.dart';
+import '../../financial/presentation/financial_account_screen.dart';
+import '../../messages/data/unread_inbox_repository.dart';
+import '../../messages/presentation/notification_preferences_screen.dart';
+import '../../properties/presentation/favorites_screen.dart';
 import '../data/auth_controller.dart';
+import '../domain/auth_user.dart';
+import '../../../core/branding/aqer_brand.dart';
+import '../../broker/data/broker_repository.dart';
 
 class AccountScreen extends ConsumerWidget {
   const AccountScreen({super.key});
@@ -16,61 +30,108 @@ class AccountScreen extends ConsumerWidget {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('حسابي')),
         body: auth.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, __) => Center(
-            child: FilledButton.icon(
-              onPressed: () => ref.read(authControllerProvider.notifier).refresh(),
-              icon: const Icon(Icons.refresh),
-              label: const Text('إعادة المحاولة'),
-            ),
+          loading: () => const AqerAccountLoading(),
+          error: (_, __) => AppErrorState(
+            message: 'تعذر تحميل بيانات الحساب.',
+            onRetry: () => ref.read(authControllerProvider.notifier).refresh(),
           ),
           data: (user) {
+            final googleAccess = privateGoogleEnabled && user == null
+                ? ref.watch(privateAcceptanceProvider)
+                : null;
             final administrativeRole = user != null &&
                 (user.isPlatformOwner ||
                     user.roles.contains('super_admin') ||
-                    user.roles.contains('support_manager') ||
                     user.roles.contains('support_agent'));
-            final servicesHub = user != null && !administrativeRole
-                ? ref.watch(freeServicesHubProvider).asData?.value
-                : null;
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-              children: [
-                _profileHeader(user),
-                const SizedBox(height: 14),
+            final hasBrokerTab = user != null &&
+                user.isBroker && user.hasMarketplaceProfessionalProfile;
+            final supportWorkspace = administrativeRole;
+            final supportUnread = user != null && !supportWorkspace
+                ? ref.watch(supportUnreadCountProvider)
+                : 0;
+            final appearance = _AccountRow(
+              'المظهر',
+              Icons.contrast_outlined,
+              () => showModalBottomSheet<void>(
+                context: context,
+                builder: (_) => const _ThemeModeSheet(),
+              ),
+              subtitle: _themeModeLabel(ref.watch(appThemeModeProvider)),
+            );
+            return SafeArea(bottom: false, child: CustomScrollView(slivers: [
+              SliverPersistentHeader(pinned: true, delegate: _AccountHeaderDelegate(user: user, scale: MediaQuery.textScalerOf(context).scale(14) / 14)),
+              SliverPadding(padding: const EdgeInsetsDirectional.fromSTEB(AppLayout.compactPageGutter, 12, AppLayout.compactPageGutter, AppSpacing.s32),
+                sliver: SliverList.list(children: [
+                if (!supportWorkspace) ...[
+                const AppSectionHeader(title: 'تصفّح العقارات'),
+                const SizedBox(height: AppSpacing.s8),
+                _AccountGroup(key: const ValueKey('account-preferences-group'), rows: [
+                  _AccountRow('البحث الذكي', Icons.auto_awesome_outlined,
+                    () => context.push('/smart-search'),
+                    key: const ValueKey('account-smart-search'),
+                    subtitle: 'ابحث بالنص أو الصوت وعدّل شروطك بسهولة'),
+                  if (!administrativeRole)
+                    _AccountRow('المفضلة', Icons.favorite_border, () {
+                      if (user == null) {
+                        context.push('/favorites');
+                      } else {
+                        Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                          builder: (_) => const FavoritesScreen(),
+                        ));
+                      }
+                    }),
+                  _AccountRow('شوهد مؤخرًا', Icons.history_outlined,
+                    () => context.push('/recent'), subtitle: 'سجل محلي على هذا الجهاز فقط'),
+                  if (user == null) appearance,
+                ]),
+                const SizedBox(height: AppSpacing.s12),
+                ],
                 if (user == null) ...[
-                  FilledButton.icon(
+                  AppButton(
+                    label: 'تسجيل الدخول أو إنشاء حساب',
+                    icon: Icons.login,
                     onPressed: () => context.push('/auth'),
-                    icon: const Icon(Icons.login),
-                    label: const Text('تسجيل الدخول أو إنشاء حساب'),
+                    expand: true,
                   ),
                 ] else ...[
-                  if (!user.isActive)
-                    Card(
-                      child: ListTile(
-                        leading: const Icon(Icons.warning_amber_rounded),
-                        title: const Text('الحساب يحتاج تحقق الهاتف'),
-                        subtitle: Text(user.phone ?? ''),
-                        trailing: const Icon(Icons.chevron_left),
-                        onTap: () => context.push('/verify-phone'),
-                      ),
+                  if (user.temporaryAccountSuspensionId != null) ...[
+                    const AppInlineMessage(
+                      title: 'حسابك موقوف مؤقتًا',
+                      message: 'اطّلع على سبب الإيقاف ومدته من الإشعارات.',
+                      tone: AppStatusTone.warning,
+                      icon: Icons.shield_outlined,
                     ),
-                  if (user.needsProfileCompletion) ...[
-                    const SizedBox(height: 8),
-                    Card(
-                      child: ListTile(
-                        leading: const Icon(Icons.edit_outlined),
-                        title: const Text('أكمل الاسم الرباعي'),
-                        subtitle: const Text('أكمل بيانات الحساب الأساسية.'),
-                        trailing: const Icon(Icons.chevron_left),
-                        onTap: () => context.push('/complete-profile'),
-                      ),
+                    TextButton(
+                      onPressed: () => context.push(user.hasAutomaticSuspension
+                          ? '/support/moderation/${user.temporaryAccountSuspensionId}'
+                          : '/notifications'),
+                      child: const Text('عرض إشعار الإيقاف'),
                     ),
+                    const SizedBox(height: AppSpacing.s12),
+                  ] else if (!user.isActive) ...[
+                    AppInlineMessage(
+                      title: 'الحساب يحتاج تحقق الهاتف',
+                      message: user.phone ?? 'أكمل تحقق الهاتف للمتابعة.',
+                      tone: AppStatusTone.warning,
+                    ),
+                    const SizedBox(height: AppSpacing.s12),
                   ],
-                  const SizedBox(height: 8),
-                  _AccountMenu(
+                  if (user.needsProfileCompletion) ...[
+                    AppSurface(
+                      onTap: () => context.push('/complete-profile'),
+                      child: const AppListRow(
+                        title: 'أكمل الاسم الرباعي',
+                        subtitle: 'أكمل بيانات الحساب الأساسية.',
+                        leading: EbrokerIcon(Icons.edit_outlined),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.s12),
+                  ],
+                  const AppSectionHeader(title: 'الحساب والتفضيلات'),
+                  const SizedBox(height: AppSpacing.s8),
+                  _AccountGroup(
+                    key: const ValueKey('account-profile-group'),
                     rows: [
                       _AccountRow(
                         'الملف الشخصي',
@@ -78,200 +139,212 @@ class AccountScreen extends ConsumerWidget {
                         () => context.push('/profile'),
                       ),
                       _AccountRow(
-                        'الرسائل',
-                        Icons.forum_outlined,
-                        () => context.push('/messages'),
+                        'الأمان والخصوصية',
+                        Icons.security_outlined,
+                        () => context.push('/account-safety'),
                       ),
-                      _AccountRow(
-                        'الإشعارات',
-                        Icons.notifications_outlined,
-                        () => context.push('/notifications'),
+                      if (!supportWorkspace) _AccountRow(
+                        'تفضيلات الإشعارات',
+                        Icons.tune_rounded,
+                        () => Navigator.of(context).push<void>(
+                          MaterialPageRoute<void>(builder: (_) => const NotificationPreferencesScreen()),
+                        ),
                       ),
+                      appearance,
+                      if (supportWorkspace)
+                        _AccountRow('إشعارات العمل', Icons.notifications_outlined,
+                          () => context.push('/notifications?work=1'))
+                      else if (administrativeRole)
+                        _AccountRow('الإشعارات', Icons.notifications_outlined,
+                          () => context.push('/notifications')),
                     ],
                   ),
-                  if (administrativeRole) ...[
-                    const SizedBox(height: 12),
-                    Card(
-                      color: AppTheme.brandSoft,
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.space_dashboard_outlined, color: AppTheme.brandStrong),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                user.isPlatformOwner || user.roles.contains('super_admin')
-                                    ? 'وظائف الإدارة موجودة الآن في «لوحة الإدارة» وليست داخل حسابي.'
-                                    : user.roles.contains('support_manager')
-                                        ? 'وظائف الإشراف موجودة الآن في «لوحة الدعم» و«الأعمال» و«الفريق».'
-                                        : 'وظائف العمل موجودة الآن في «الرئيسية» و«مهامي» و«مركز الدعم».',
-                                style: const TextStyle(fontWeight: FontWeight.w700, height: 1.4),
-                              ),
+                  if (!supportWorkspace) ...[
+                  const SizedBox(height: AppSpacing.s12),
+                  const AppSectionHeader(title: 'الخدمات والدعم'),
+                  const SizedBox(height: AppSpacing.s8),
+                  _AccountGroup(
+                    key: const ValueKey('account-payments-support-group'),
+                    rows: [
+                      _AccountRow(
+                        'مدفوعاتي',
+                        Icons.payments_outlined,
+                        () => user.hasAutomaticSuspension
+                            ? context.push('/finance/platform-dues')
+                            : Navigator.of(context).push<void>(
+                          MaterialPageRoute<void>(
+                            builder: (_) => FinancialAccountScreen(
+                              showAccountSummary: false,
+                              showDuesEntry: !administrativeRole && user.isActive,
                             ),
-                          ],
+                          ),
                         ),
                       ),
+                      if (!administrativeRole)
+                        _AccountRow(
+                          'المساعدة والدعم',
+                          Icons.help_outline,
+                          () => context.push('/support'),
+                          subtitle: supportUnread > 0
+                              ? 'رسائل دعم غير مقروءة ($supportUnread)'
+                              : null,
+                        ),
+                    ],
+                  ),
+                  ],
+                  if (administrativeRole && !supportWorkspace) ...[
+                    const SizedBox(height: AppSpacing.s20),
+                    AppInlineMessage(
+                      title: 'مساحة العمل منفصلة عن الحساب',
+                      message: user.isPlatformOwner || user.roles.contains('super_admin')
+                          ? 'وظائف الإدارة موجودة في «لوحة الإدارة».'
+                          : 'تابع الطلبات من «لوحة الدعم» و«الوارد».',
+                      tone: AppStatusTone.info,
                     ),
-                  ] else ...[
-                    const SizedBox(height: 12),
-                    Card(
-                      child: ListTile(
-                        leading: Icon(
-                          user.isOwner
-                              ? Icons.home_work_outlined
-                              : user.isBroker
-                                  ? Icons.real_estate_agent_outlined
-                                  : user.isOffice
-                                      ? Icons.apartment_outlined
-                                      : Icons.manage_accounts_outlined,
-                        ),
-                        title: Text(
-                          'نوع الحساب: ${user.accountTypeLabel}',
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                        subtitle: Text(
-                          user.verificationProfile.status == 'approved'
-                              ? 'تم التحقق ويمكنك النشر بهذه الصفة.'
-                              : user.verificationProfile.status == 'pending'
-                                  ? 'طلب التحقق قيد المراجعة من فريق الدعم.'
-                                  : 'اختر مالك أو دلال أو مكتب عقارات وارفع مستندات التحقق المطلوبة.',
-                        ),
-                        trailing: const Icon(Icons.chevron_left),
-                        onTap: () => context.push('/account-verification'),
+                  ] else if (!administrativeRole && !hasBrokerTab) ...[
+                    if (!user.hasMarketplaceProfessionalProfile) ...[
+                      const SizedBox(height: AppSpacing.s20),
+                      const AppSectionHeader(title: 'عقاراتي'),
+                      const SizedBox(height: AppSpacing.s8),
+                      _AccountGroup(rows: [
+                        _AccountRow('إعلاناتي', Icons.home_outlined, () => context.push('/my-listings')),
+                        _AccountRow('مستحقات المنصة', Icons.account_balance_wallet_outlined, () => context.push('/broker/finance')),
+                      ]),
+                    ] else ...[
+                      const SizedBox(height: AppSpacing.s24),
+                      const AppSectionHeader(title: 'إدارة عقاراتي'),
+                      const SizedBox(height: AppSpacing.s8),
+                      _AccountGroup(
+                        rows: [
+                          _AccountRow('لوحة العمل', Icons.work_outline, () => context.push('/broker/workspace')),
+                          _AccountRow('إدارة العملاء', Icons.people_outline, () => context.push('/broker/customers')),
+                          _AccountRow('ملفي العام', Icons.person_outline, () => context.push('/advertisers/${user.id}')),
+                          _AccountRow(
+                            'عقاراتي',
+                            Icons.inventory_2_outlined,
+                            () => context.push('/my-listings'),
+                          ),
+                          _AccountRow(
+                            'مستحقات المنصة',
+                            Icons.account_balance_wallet_outlined,
+                            () => context.push('/broker/finance'),
+                          ),
+                        ],
                       ),
+                    ],
+                    const SizedBox(height: AppSpacing.s24),
+                    const AppSectionHeader(title: 'نشاطي'),
+                    const SizedBox(height: AppSpacing.s8),
+                    _AccountGroup(
+                      rows: [
+                        _AccountRow(
+                          'نتائج الصفقات',
+                          Icons.check_circle_outline,
+                          () => context.push('/broker/activity'),
+                        ),
+                      ],
                     ),
                   ],
-                  const SizedBox(height: 10),
-                  TextButton.icon(
+                  const SizedBox(height: AppSpacing.s20),
+                  AppButton(
+                    label: 'تسجيل الخروج',
+                    icon: Icons.logout,
+                    style: AppButtonStyle.text,
                     onPressed: () async {
                       await ref.read(authControllerProvider.notifier).logout();
                     },
-                    icon: const Icon(Icons.logout),
-                    label: const Text('تسجيل الخروج'),
                   ),
                 ],
-                if (!administrativeRole && user != null) ...[
-                  const SizedBox(height: 22),
-                  _sectionHeading(context, 'إدارة عقاراتي'),
-                  const SizedBox(height: 10),
-                  _AccountMenu(
-                    rows: [
-                      _AccountRow(
-                        'إضافة إعلان جديد',
-                        Icons.add_home_work_outlined,
-                        () => context.push('/add-property'),
-                      ),
-                      _AccountRow(
-                        'إعلاناتي',
-                        Icons.inventory_2_outlined,
-                        () => context.push('/my-listings'),
-                      ),
-                      _AccountRow(
-                        'طلبات المعاينة على عقاراتي',
-                        Icons.event_note_outlined,
-                        () => context.push('/bookings'),
-                      ),
-                      _AccountRow(
-                        'عقود الإيجار',
-                        Icons.description_outlined,
-                        () => _message(
-                          context,
-                          'عقود الإيجار ضمن التطوير الحالي وستُفعّل بعد اكتمال منطق العقود في الـBackend.',
-                        ),
-                      ),
-                    ],
+                if (FirebaseSignals.debugAppCheck || FirebaseSignals.acceptanceSmoke)
+                  FirebaseAcceptanceControls(signedIn: user != null),
+                if (googleAccess?.usesGoogle == true)
+                  TextButton(
+                    onPressed: googleAccess!.accountEnded,
+                    child: const Text('تبديل حساب Google للقبول'),
                   ),
-                  const SizedBox(height: 22),
-                  _sectionHeading(context, 'نشاطي'),
-                  const SizedBox(height: 10),
-                  _AccountMenu(
-                    rows: [
-                      _AccountRow(
-                        'المفضلة',
-                        Icons.favorite_border,
-                        () => _message(
-                          context,
-                          'المفضلة ستُربط بالحساب على الخادم ضمن مرحلة المفضلة الحالية.',
-                        ),
-                      ),
-                      _AccountRow(
-                        'طلبات العقار',
-                        Icons.manage_search_outlined,
-                        () => _message(
-                          context,
-                          'طلبات العقار ستُفعّل كطلبات حقيقية مرتبطة بالحساب في المرحلة التالية.',
-                        ),
-                      ),
-                      _AccountRow(
-                        'حجوزاتي',
-                        Icons.event_available_outlined,
-                        () => context.push('/bookings'),
-                      ),
-                      if (servicesHub?.can('view_researcher_requests') == true)
-                        _AccountRow(
-                          'طلبات الباحثين',
-                          Icons.person_search_outlined,
-                          () => _message(
-                            context,
-                            'طلبات الباحثين ستُفعّل للدلال والمكتب الموثقين في مرحلة المطابقة.',
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ],
-            );
+                const SizedBox(height: AppSpacing.s12),
+                _AccountGroup(rows: [
+                  _AccountRow('السياسات والمعلومات القانونية', Icons.policy_outlined,
+                    () => PublicPolicyLinks.open(context, '/legal')),
+                ]),
+                ])),
+            ]));
           },
         ),
       ),
     );
   }
+}
 
-  Widget _sectionHeading(BuildContext context, String title) {
-    return Text(
-      title,
-      style: Theme.of(context)
-          .textTheme
-          .titleLarge
-          ?.copyWith(fontWeight: FontWeight.w900),
-    );
-  }
+class _ProfileHeader extends ConsumerWidget {
+  const _ProfileHeader({required this.user});
 
-  Widget _profileHeader(dynamic user) {
+  final AuthUser? user;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final account = user;
+    final name = account?.name.trim() ?? '';
+    final email = account?.email.trim() ?? '';
+    final contact = email.isNotEmpty && !email.toLowerCase().endsWith('@phone.local.invalid')
+        ? email
+        : account?.phone?.trim() ?? '';
+    final photo = account != null && account.canEditPublicProfile
+        ? ref.watch(brokerProfileProvider(account.id)).asData?.value.photoUrl
+        : null;
+    final accountType = account?.marketplaceRoleLabel;
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsetsDirectional.all(12),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: AlignmentDirectional.topStart,
-          end: AlignmentDirectional.bottomEnd,
-          colors: [AppTheme.brand, AppTheme.brandStrong],
-        ),
-        borderRadius: BorderRadius.circular(24),
+        color: scheme.surface,
+        border: Border.all(color: scheme.outlineVariant, width: 1.5),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
-          const CircleAvatar(
-            radius: 32,
-            backgroundColor: Colors.white,
-            child: Icon(Icons.person_outline, size: 34, color: AppTheme.brandStrong),
-          ),
-          const SizedBox(width: 14),
+          Container(width: 56, height: 56, alignment: Alignment.center,
+            decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: BorderRadius.circular(8)),
+            child: photo == null ? EbrokerImage('defaultProfileIcon', size: 40, color: scheme.primary) : ClipRRect(borderRadius: BorderRadius.circular(8), child: acceptanceNetworkImage(photo, width: 56, height: 56, fit: BoxFit.cover, errorBuilder: (_, __, ___) => EbrokerImage('defaultProfileIcon', size: 40, color: scheme.primary)))),
+          const SizedBox(width: AppSpacing.s12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  user == null ? 'مرحباً بك' : user.name,
-                  style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900),
+                  name.isEmpty || name == 'مستخدم جديد' ? 'مرحباً بك' : name,
+                  maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: AppSpacing.s4),
                 Text(
-                  user == null
-                      ? 'سجّل الدخول لإدارة حسابك.'
-                      : (user.phone ?? user.email),
-                  style: const TextStyle(color: Colors.white70),
+                  account == null
+                      ? 'تصفح العقارات بحرية وسجّل الدخول عند الحاجة.'
+                      : contact,
+                  maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontSize: 12, color: scheme.onSurfaceVariant,
+                      ),
                 ),
+                if (accountType != null) ...[
+                  const SizedBox(height: AppSpacing.s4),
+                  DecoratedBox(
+                    key: const ValueKey('account-type-badge'),
+                    decoration: BoxDecoration(
+                      color: scheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 4),
+                      child: Text(
+                        accountType,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onPrimaryContainer),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -279,50 +352,122 @@ class AccountScreen extends ConsumerWidget {
       ),
     );
   }
-
-  static void _message(BuildContext context, String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-  }
 }
 
-class _AccountMenu extends StatelessWidget {
-  const _AccountMenu({required this.rows});
+class _AccountHeaderDelegate extends SliverPersistentHeaderDelegate {
+  _AccountHeaderDelegate({required this.user, required this.scale});
+  final AuthUser? user;
+  final double scale;
+  double get cardHeight {
+    final extraScale = (scale - 1).clamp(0, 2).toDouble();
+    return user?.marketplaceRoleLabel == null
+        ? 140 + extraScale * 72
+        : 164 + extraScale * 92;
+  }
+  @override
+  double get minExtent => cardHeight;
+  @override
+  double get maxExtent => 176 + cardHeight - 64;
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    final top = (176 - 64 - shrinkOffset).clamp(0.0, 176.0).toDouble();
+    final banner = (176 - shrinkOffset).clamp(0.0, 176.0).toDouble();
+    return ColoredBox(color: Theme.of(context).scaffoldBackgroundColor, child: Stack(children: [
+      if (banner > 0) Positioned(top: 0, left: 0, right: 0, height: banner, child: ColoredBox(color: Theme.of(context).colorScheme.primary,
+        child: const Padding(padding: EdgeInsets.all(20), child: Align(alignment: Alignment.topRight, child: Text('حسابي', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)))))),
+      Positioned(top: top, left: 16, right: 16, height: cardHeight - 16, child: _ProfileHeader(user: user)),
+    ]));
+  }
+  @override
+  bool shouldRebuild(covariant _AccountHeaderDelegate old) => old.user != user || old.scale != scale;
+}
+
+class _AccountGroup extends StatelessWidget {
+  const _AccountGroup({required this.rows, super.key});
+
   final List<_AccountRow> rows;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: List.generate(rows.length, (index) {
-          final row = rows[index];
-          return Column(
-            children: [
-              ListTile(
-                leading: Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(color: AppTheme.brandSoft, borderRadius: BorderRadius.circular(12)),
-                  child: Icon(row.icon, color: AppTheme.brandStrong),
-                ),
-                title: Text(row.title, style: const TextStyle(fontWeight: FontWeight.w800)),
-                trailing: const Icon(Icons.chevron_left),
-                onTap: row.onTap,
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final titleColor = theme.brightness == Brightness.light ? Colors.black : scheme.onSurface;
+    return DefaultTextStyle.merge(
+      style: TextStyle(color: titleColor),
+      child: AppSurface(
+        padding: EdgeInsets.zero,
+        child: Column(
+          children: [
+            for (var index = 0; index < rows.length; index++) ...[
+              AppListRow(
+                key: rows[index].key,
+                title: rows[index].title,
+                subtitle: rows[index].subtitle,
+                leading: EbrokerIcon(rows[index].icon, color: scheme.primary),
+                onTap: rows[index].onTap,
               ),
-              if (index != rows.length - 1) const Divider(),
+              if (index != rows.length - 1) const SizedBox(height: 4),
             ],
-          );
-        }),
+          ],
+        ),
       ),
     );
   }
 }
 
+String _themeModeLabel(ThemeMode mode) => switch (mode) {
+      ThemeMode.light => 'فاتح',
+      ThemeMode.dark => 'داكن',
+      _ => 'حسب إعداد الجهاز',
+    };
+
+class _ThemeModeSheet extends ConsumerWidget {
+  const _ThemeModeSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selected = ref.watch(appThemeModeProvider);
+    return SafeArea(
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('مظهر التطبيق', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              for (final entry in const [
+                (ThemeMode.system, 'حسب إعداد الجهاز', Icons.brightness_auto_outlined),
+                (ThemeMode.light, 'فاتح', Icons.light_mode_outlined),
+                (ThemeMode.dark, 'داكن', Icons.dark_mode_outlined),
+              ])
+                RadioListTile<ThemeMode>(
+                  value: entry.$1,
+                  groupValue: selected,
+                  title: Text(entry.$2),
+                  secondary: Icon(entry.$3),
+                  onChanged: (value) async {
+                    if (value == null) return;
+                    await ref.read(appThemeModeProvider.notifier).setMode(value);
+                    if (context.mounted) Navigator.pop(context);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
 class _AccountRow {
-  const _AccountRow(this.title, this.icon, this.onTap);
+  const _AccountRow(this.title, this.icon, this.onTap, {this.subtitle, this.key});
+
   final String title;
   final IconData icon;
   final VoidCallback onTap;
+  final String? subtitle;
+  final Key? key;
 }

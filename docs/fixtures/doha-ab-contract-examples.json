@@ -1,0 +1,481 @@
+{
+  "kind": "synthetic_partial_contract_examples",
+  "date": "2026-12-10",
+  "production_data": false,
+  "note_ar": "عينات اصطناعية مختصرة؛ العقود التفصيلية في DOHA_AB_API_CONTRACT_20261210_AR.md. لا تحتوي بيانات أو اعتمادات إنتاج.",
+  "listing_and_drafts": {
+    "kind": "synthetic_partial_contract_examples",
+    "note_ar": "عينات اصطناعية مختصرة للحقول ذات الصلة فقط؛ لا تمثل بيانات إنتاج أو الاستجابة الكاملة.",
+    "non_financial_rent_preservation": {
+      "note_ar": "اختبرت الحالات التالية لكل نسخة إدخال 4 و7 و9. الغرض والعملة يُعادان كما هما؛ لا توجد حقول مالية مطلوب تعديلها. تبقى جميع القيم المالية وصف السعي المحفوظ كما هي.",
+      "request": {
+        "title": "عنوان وصفي منقح",
+        "description": "تعديل وصف فقط",
+        "has_parking": true,
+        "purpose": "rent",
+        "currency": "YER"
+      },
+      "stored_before_and_after": [
+        {
+          "price": 360000,
+          "monthly_rent": null,
+          "rental_term_months": 12,
+          "advance_months": 3
+        },
+        {
+          "price": 360000,
+          "monthly_rent": 0,
+          "rental_term_months": 12,
+          "advance_months": 3
+        },
+        {
+          "price": 360000,
+          "monthly_rent": 120000,
+          "rental_term_months": null,
+          "advance_months": null
+        },
+        {
+          "price": 999999,
+          "monthly_rent": 120000,
+          "rental_term_months": 12,
+          "advance_months": 3
+        }
+      ],
+      "status": 200,
+      "explicit_financial_edit_note_ar": "إرسال monthly_rent:null أو0 في طلب مالي حديث يظل422. أي حقول مالية صريحة تدخل قواعد حساب نسختها القائمة؛ لا تخمين للمبلغ."
+    },
+    "owner_legacy_rent_detail": {
+      "method": "GET",
+      "path": "/api/properties/7701",
+      "status": 200,
+      "response_subset": {
+        "data": {
+          "id": 7701,
+          "is_owner": true,
+          "purpose": "rent",
+          "price": 360000,
+          "monthly_rent": null,
+          "listing_input_version": 4
+        }
+      }
+    },
+    "legacy_apartment_checkpoint": {
+      "precondition_ar": "العقار 7702 شقة قائمة يملكها الحساب، رقم دورها المخزن 8 ونسخة إدخالها 7.",
+      "method": "PUT",
+      "path": "/api/listing-editor-drafts/a1111111-1111-4111-8111-111111111111",
+      "request": {
+        "property_id": 7702,
+        "expected_revision": 0,
+        "payload": {
+          "editor_version": 11,
+          "media_version": 1,
+          "draft_kind": "saved",
+          "checkpoint_key": "b2222222-2222-4222-8222-222222222222",
+          "type": "apartment",
+          "purpose": "sale",
+          "currency": "YER",
+          "image_order": [],
+          "fields": {
+            "title": "عنوان منقح للإعلان القديم",
+            "floor_number": "الثامن"
+          }
+        }
+      },
+      "status": 200,
+      "response_subset": {
+        "data": {
+          "key": "a1111111-1111-4111-8111-111111111111",
+          "property_id": 7702,
+          "revision": 1,
+          "payload": {
+            "type": "apartment",
+            "fields": {
+              "title": "عنوان منقح للإعلان القديم",
+              "floor_number": "8"
+            }
+          }
+        }
+      }
+    },
+    "legacy_floor_checkpoint": {
+      "precondition_ar": "العقار 7703 من نوع floor قائم يملكه الحساب، وصورته 7704 تخص الإعلان نفسه، وسياسة السعي القديمة محفوظة.",
+      "method": "PUT",
+      "path": "/api/listing-editor-drafts/c3333333-3333-4333-8333-333333333333",
+      "request": {
+        "property_id": 7703,
+        "expected_revision": 0,
+        "payload": {
+          "editor_version": 11,
+          "media_version": 1,
+          "draft_kind": "saved",
+          "checkpoint_key": "d4444444-4444-4444-8444-444444444444",
+          "type": "floor",
+          "purpose": "sale",
+          "currency": "YER",
+          "image_order": [
+            "property-7704"
+          ],
+          "fields": {
+            "title": "عنوان الدور القديم",
+            "floor_number": "الثالث"
+          }
+        }
+      },
+      "status": 200,
+      "response_subset": {
+        "data": {
+          "property_id": 7703,
+          "revision": 1,
+          "payload": {
+            "type": "floor",
+            "image_order": [
+              "property-7704"
+            ],
+            "fields": {
+              "title": "عنوان الدور القديم",
+              "floor_number": "الثالث"
+            }
+          }
+        }
+      }
+    },
+    "apply_legacy_checkpoint": {
+      "method": "POST",
+      "path": "/api/properties/7703",
+      "request": {
+        "title": "عنوان الدور القديم",
+        "editor_draft_key": "c3333333-3333-4333-8333-333333333333",
+        "editor_draft_revision": 1
+      },
+      "status": 200,
+      "response_subset": {
+        "data": {
+          "type": "floor",
+          "floor_number": "الثالث",
+          "listing_input_version": 4
+        }
+      }
+    },
+    "full_flutter_v9_promotion": {
+      "note_ar": "عينة الحقول الكاملة المرسلة عبر نموذج Flutter multipart. العقار7705 شقة مملوكة موجودة بدورها المخزن8 ونسخة7، وcheckpoint مرتبط به. السعي2 المؤكد10000 على أساسبيع1000000 والصورة7706 موجودان قبل الطلب. ينطبق مسار مماثل على floor قديم بنسخة4 مع wire type=floor ودون رقم وحدة مصطنع.",
+      "method": "POST",
+      "path": "/api/properties/7705",
+      "content_type": "multipart/form-data",
+      "form_fields": {
+        "listing_input_version": 9,
+        "sai_policy_version": 2,
+        "title": "عنوان كامل من Flutter",
+        "description": "وصف محفوظ",
+        "purpose": "sale",
+        "type": "apartment",
+        "price": 1000000,
+        "currency": "YER",
+        "price_display_mode": "excludes_sai",
+        "rental_conditions": "[]",
+        "tenure_type": "freehold",
+        "area_value": 140,
+        "area_unit": "sqm",
+        "bedrooms": 3,
+        "bathrooms": 2,
+        "has_parking": 0,
+        "building_facade": "north",
+        "unit_occupies_entire_floor": 0,
+        "unit_number": "2",
+        "floor_number": "8",
+        "address": "صنعاء، حدة",
+        "latitude": 15.3694,
+        "longitude": 44.191,
+        "contact_phone": "+967771234567",
+        "contact_whatsapp": "",
+        "editor_draft_key": "e5555555-5555-4555-8555-555555555555",
+        "editor_draft_revision": 1
+      },
+      "status": 200,
+      "response_subset": {
+        "data": {
+          "id": 7705,
+          "type": "apartment",
+          "floor_number": "8",
+          "listing_input_version": 9,
+          "property_asset_id": 7710,
+          "price": 1000000,
+          "images": [
+            {
+              "id": 7706
+            }
+          ]
+        }
+      },
+      "assertions_ar": [
+        "معرف أصل العقار7710 وصف الأصل لم يتغيرا.",
+        "تبقى الصورة7706 نفسها وصف السعيالمؤكد نفسه؛ لا إعادة إنشاء لسعي أو صور.",
+        "تزداد مراجعةcheckpoint من1إلى2 ويبقى مرتبطًا بالعقار7705.",
+        "عقار جديد بدور8 أو تغيير8إلى9 أو استعارةالدور من عقارآخر يظل مرفوضًا.",
+        "الإعلان floor القديم يبقىfloor وهوية@whole_floor محفوظة؛ floor جديد بإدخال9 يظل مرفوضًا."
+      ]
+    },
+    "revision_conflict": {
+      "status": 409,
+      "response": {
+        "code": "draft_revision_conflict",
+        "message": "تعارضت المسودة مع النسخة المحفوظة على الحساب. افتح أحدث نسخة قبل المتابعة."
+      }
+    },
+    "new_unlinked_floor_rejected": {
+      "status": 422,
+      "response_subset": {
+        "errors": {
+          "payload.type": [
+            "نوع الدور محفوظ للإعلان القديم المرتبط فقط."
+          ]
+        }
+      }
+    },
+    "changed_out_of_range_apartment_floor_rejected": {
+      "status": 422,
+      "response_subset": {
+        "errors": {
+          "fields.floor_number": [
+            "اختر دورًا من الأرضي إلى السابع."
+          ]
+        }
+      }
+    },
+    "other_account": {
+      "status": 404
+    },
+    "expired_after_seven_days_from_first_save": {
+      "status": 410
+    }
+  },
+  "search": {
+    "purpose": "Synthetic contract examples for Work; never production data.",
+    "saved_search_create": {
+      "method": "POST",
+      "path": "/api/saved-searches",
+      "body": {
+        "name": "مكاتب بدون مصعد",
+        "filters": {
+          "types": [
+            "office",
+            "apartment"
+          ],
+          "has_section_elevator": false,
+          "min_parking_spaces": 2
+        },
+        "alert_frequency": "off"
+      },
+      "expected_status": 201,
+      "expected_data_subset": {
+        "filters": {
+          "types": [
+            "apartment",
+            "office"
+          ],
+          "has_section_elevator": false,
+          "min_parking_spaces": 2
+        },
+        "alert_frequency": "off",
+        "is_active": true
+      }
+    },
+    "saved_search_name_patch": {
+      "method": "PATCH",
+      "path": "/api/saved-searches/{owned_id}",
+      "body": {
+        "name": "الاسم الجديد"
+      },
+      "expected_status": 200,
+      "invariant": "All old filters, false and arrays are unchanged."
+    },
+    "saved_search_enum_create": {
+      "method": "POST",
+      "path": "/api/saved-searches",
+      "body": {
+        "name": "مزرعة بئر وفاكهة",
+        "filters": {
+          "type": "farm",
+          "farm_water_source": "well",
+          "farm_crop_type": "fruit"
+        },
+        "alert_frequency": "off"
+      },
+      "expected_status": 201,
+      "expected_data_subset": {
+        "filters": {
+          "farm_crop_type": "fruit",
+          "farm_water_source": "well",
+          "type": "farm"
+        }
+      }
+    },
+    "saved_search_invalid_enum": {
+      "method": "POST",
+      "path": "/api/saved-searches",
+      "body": {
+        "name": "طلب غير صالح",
+        "filters": {
+          "type": "land",
+          "land_use": "unknown"
+        }
+      },
+      "expected_status": 422,
+      "expected_error_key": "filters.land_use"
+    },
+    "ai_search": {
+      "method": "POST",
+      "path": "/api/ai/search",
+      "body": {
+        "message": "مكاتب وشقق بدون مصعد",
+        "filters": {
+          "types": [
+            "apartment",
+            "office"
+          ],
+          "purpose": "sale",
+          "max_price": 50000000
+        },
+        "revision": 7
+      },
+      "provider_patch_fixture": {
+        "set": {
+          "has_section_elevator": false
+        },
+        "remove": []
+      },
+      "expected_status": 200,
+      "expected_data_subset": {
+        "filters": {
+          "types": [
+            "apartment",
+            "office"
+          ],
+          "purpose": "sale",
+          "max_price": 50000000,
+          "has_section_elevator": false
+        },
+        "revision": 7,
+        "changed": true
+      }
+    },
+    "public_query": {
+      "method": "GET",
+      "path": "/api/properties?types[]=apartment&types[]=office&has_section_elevator=0",
+      "invariant": "Explicit false and known legacy false match; unknown null and true do not. Private/draft listings remain excluded."
+    },
+    "legacy_input": {
+      "method": "POST",
+      "path": "/api/ai/search",
+      "body": {
+        "message": "تابع",
+        "filters": {
+          "type": "apartment",
+          "has_elevator": true
+        },
+        "revision": 8
+      },
+      "provider_patch_fixture": {
+        "set": {},
+        "remove": []
+      },
+      "expected_status": 200,
+      "expected_absent_filters": [
+        "has_elevator",
+        "has_section_elevator"
+      ]
+    },
+    "invalid_model": {
+      "provider_patch_fixture": {
+        "set": {
+          "has_elevator": true
+        },
+        "remove": []
+      },
+      "expected_status": 503,
+      "expected_code": "ai_unavailable",
+      "invariant": "Do not replace accepted client filters with an empty or broadened result."
+    }
+  },
+  "web_session_candidate": {
+    "enabled_by_default": false,
+    "topology_approval": "pending Work/Codex exact origin and first-party/same-site decision",
+    "bridge": {
+      "method": "POST",
+      "path": "/api/auth/web-session",
+      "requirements": [
+        "HTTPS",
+        "explicit exact trusted Origin",
+        "valid existing Bearer; no stored browser credential"
+      ],
+      "success_status": 200,
+      "response_subset": {
+        "data": {
+          "web_session": {
+            "transport": "http_only_cookie",
+            "expires_at": "2026-12-10T05:00:00+00:00",
+            "csrf_token": "<memory-only 64-hex proof returned by server>"
+          }
+        }
+      }
+    },
+    "restore": {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "credentials": "include",
+      "response_subset": {
+        "data": {
+          "user": {
+            "id": 9001
+          },
+          "web_session": {
+            "transport": "http_only_cookie",
+            "expires_at": "2026-12-10T05:00:00+00:00",
+            "csrf_token": "<memory-only 64-hex proof returned by server>"
+          }
+        }
+      },
+      "set_cookie": false
+    },
+    "logout": {
+      "method": "POST",
+      "path": "/api/auth/logout",
+      "credentials": "include",
+      "headers": {
+        "X-Aqer-CSRF-Token": "<current session proof>"
+      },
+      "success_status": 200,
+      "set_cookie": false,
+      "invariant": "Revoke current web token only; do not revoke other browser/native tokens."
+    },
+    "failures": [
+      {
+        "status": 404,
+        "code": "WEB_SESSION_DISABLED"
+      },
+      {
+        "status": 403,
+        "code": "WEB_SESSION_HTTPS_REQUIRED"
+      },
+      {
+        "status": 403,
+        "code": "WEB_SESSION_ORIGIN_REJECTED"
+      },
+      {
+        "status": 419,
+        "code": "WEB_SESSION_CSRF_INVALID"
+      },
+      {
+        "status": 401,
+        "case": "missing/invalid/expired/revoked credential"
+      },
+      {
+        "status": 403,
+        "case": "existing account restrictions and resource permissions"
+      },
+      {
+        "status": 429,
+        "case": "bridge rate limit"
+      }
+    ]
+  }
+}

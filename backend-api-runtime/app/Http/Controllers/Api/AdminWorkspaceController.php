@@ -52,7 +52,10 @@ class AdminWorkspaceController extends Controller
             if($actor->hasPermission('payments.manage') && $pendingPayments>0) $alerts[]=['key'=>'payments','label'=>'طلبات دفع معلقة','count'=>$pendingPayments,'route'=>'/services'];
         }
         return response()->json(['data'=>[
-            'users'=>['total'=>$canUsers?User::query()->where('email','<>','stage5-owner@local.invalid')->count():0,'active'=>$canUsers?User::query()->where('account_status','active')->whereNotNull('phone_verified_at')->count():0],
+            'users'=>[
+                'total'=>$canUsers ? User::query()->where('account_status','<>',User::STATUS_DELETED)->where('email','<>','stage5-owner@local.invalid')->count() : 0,
+                'active'=>$canUsers ? User::query()->where('account_status',User::STATUS_ACTIVE)->whereNotNull('phone_verified_at')->count() : 0,
+            ],
             'listings'=>['pending_review'=>$pendingListings,'published'=>$publishedListings],
             'support'=>['open'=>$openSupport,'tickets_open'=>$openTickets,'reports_open'=>$openReports,'overdue'=>$overdue],
             'bookings'=>['requested'=>$requestedBookings,'active'=>$activeBookings],

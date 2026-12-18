@@ -2,25 +2,32 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\AccountVerificationProfile;
+use App\Http\Controllers\Concerns\SerializesSessionUser;
 use App\Models\User;
+use App\Models\SupportModerationAction;
 use App\Models\VerificationChallenge;
 use App\Services\AccessControlService;
 use App\Services\ApiTokenService;
 use App\Services\AuditLogService;
 use App\Services\LegacyOwnershipService;
+use App\Services\RegistrationTerms;
+use App\Services\TemporaryAccountSuspension;
 use App\Services\VerificationCodeService;
 use App\Services\WhatsAppVerificationSender;
+use App\Services\EmailVerificationSender;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    use SerializesSessionUser;
+
     public function __construct(
         private readonly ApiTokenService $tokens,
         private readonly VerificationCodeService $verification,
@@ -28,7 +35,16 @@ class AuthController extends Controller
         private readonly AccessControlService $access,
         private readonly AuditLogService $audit,
         private readonly WhatsAppVerificationSender $whatsapp,
+        private readonly EmailVerificationSender $emailSender,
+        private readonly RegistrationTerms $registrationTerms,
     ) {}
+
+    public function registrationTerms(Request $request): JsonResponse
+    {
+        $language = $request->query('locale') === 'en' ? 'en' : 'ar';
+
+        return response()->json(['data' => $this->registrationTerms->current($language)])->header('Cache-Control', 'no-store');
+    }
 
     public function register(Request $request): JsonResponse
     {
@@ -36,6 +52,7 @@ class AuthController extends Controller
         // regression harness. Current account creation uses the unified WhatsApp flow;
         // publishing identity is selected later through account verification.
         abort_unless(app()->environment('local', 'testing'), 410, 'Legacy registration is retired. Use WhatsApp registration.');
+        $registration = $this->registrationTerms->requireDecision($request);
         $this->normalizeIdentityInput($request);
         $v = $request->validate([
             'name'=>['required','string','min:2','max:120'],
@@ -44,10 +61,11 @@ class AuthController extends Controller
             'password'=>['required','string','min:8','max:128','confirmed'],
             'legacy_owner_key'=>['nullable','string','min:32','max:96'],
         ]);
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_name',$v,newType:'user');
         $email = Str::lower(trim((string)$v['email']));
         $phone = $this->normalizePhone((string)$v['phone']);
 
-        $result = DB::transaction(function () use ($request,$v,$email,$phone) {
+        $result = DB::transaction(function () use ($request,$v,$email,$phone,$registration) {
             $user = User::query()->create([
                 'name'=>trim((string)$v['name']),
                 'email'=>$email,
@@ -59,7 +77,8 @@ class AuthController extends Controller
                 'account_status'=>User::STATUS_PENDING_VERIFICATION,
             ]);
             $this->access->ensureRegisteredUser($user);
-            $claimed = $this->legacyOwnership->claim($user,$v['legacy_owner_key'] ?? null);
+            $this->registrationTerms->record($user, $registration);
+            $claimed = $user->paymentOnlyRestriction() ? 0 : $this->legacyOwnership->claim($user,$v['legacy_owner_key'] ?? null);
             $token = $this->tokens->issue($user,$request);
             $this->audit->record($user,'auth.registered',$user,['legacy_listings_claimed'=>$claimed],$request,$user->id);
             return compact('user','claimed','token');
@@ -85,7 +104,9 @@ class AuthController extends Controller
             'name'=>['nullable','string','max:120'],
             'phone'=>['required','string','max:32','regex:/^\+?[0-9]{7,20}$/'],
         ]);
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_name',$v,newType:'user');
         $intent=(string)$v['intent'];
+        if ($intent === 'continue' && !empty($v['name'])) $this->validateUnifiedFullName(trim($v['name']));
         $phone=$this->normalizePhone((string)$v['phone']);
         $accountType=(string)($v['account_type'] ?? User::ACCOUNT_TYPE_REGULAR);
         $createdNow=false;
@@ -93,6 +114,7 @@ class AuthController extends Controller
         if($intent==='continue'){
             $user=User::query()->where('phone',$phone)->first();
             if(!$user){
+                $this->registrationTerms->requireDecision($request);
                 $createdNow=true;
                 $user=DB::transaction(function()use($phone){
                     $user=User::query()->create([
@@ -121,8 +143,10 @@ class AuthController extends Controller
                 if($user->phone_verified_at!==null){
                     throw ValidationException::withMessages(['phone'=>['هذا الرقم مسجل مسبقاً. اختر تسجيل الدخول.']]);
                 }
+                if ($this->awaitsFirstIdentityProof($user)) $this->registrationTerms->requireDecision($request);
                 $user->forceFill(['name'=>$name,'identity_policy_version'=>1,'profile_completed_at'=>now()])->save();
             }else{
+                $this->registrationTerms->requireDecision($request);
                 $user=DB::transaction(function()use($name,$phone,$accountType,&$createdNow){
                     $createdNow=true;
                     $user=User::query()->create([
@@ -159,6 +183,8 @@ class AuthController extends Controller
             return response()->json(['message'=>'This account is banned.','code'=>'ACCOUNT_BANNED'],403);
         }
 
+        if ($this->awaitsFirstIdentityProof($user)) $this->registrationTerms->requireDecision($request);
+
         try{
             $created=$this->verification->create($user,VerificationChallenge::PURPOSE_PHONE,$phone);
             $this->whatsapp->sendCode($phone,(string)$created['code']);
@@ -193,6 +219,7 @@ class AuthController extends Controller
             'phone'=>['required','string','max:32','regex:/^\+?[0-9]{7,20}$/'],
             'account_type'=>['nullable',Rule::in([User::ACCOUNT_TYPE_REGULAR,User::ACCOUNT_TYPE_BROKER])],
             'code'=>['required','digits:6'],
+            'name'=>['nullable','string','max:120'],
             'legacy_owner_key'=>['nullable','string','min:32','max:96'],
         ]);
         $phone=$this->normalizePhone((string)$v['phone']);
@@ -207,26 +234,34 @@ class AuthController extends Controller
             return response()->json(['message'=>'This account is banned.','code'=>'ACCOUNT_BANNED'],403);
         }
 
+        if (!empty($v['name'])) $this->validateUnifiedFullName(trim($v['name']));
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_name',$v,newType:'user');
+        $registration = $this->awaitsFirstIdentityProof($user) ? $this->registrationTerms->requireDecision($request) : null;
         $this->verification->verify($user,VerificationChallenge::PURPOSE_PHONE,$phone,(string)$v['code']);
-        $user->forceFill([
-            'phone_verified_at'=>now(),
-            'account_status'=>User::STATUS_ACTIVE,
-            'last_login_at'=>now(),
-        ])->save();
-        $this->access->ensureRegisteredUser($user);
-        $claimed=$this->legacyOwnership->claim($user,$v['legacy_owner_key']??null);
-        $token=$this->tokens->issue($user,$request);
-        $this->audit->record($user,'auth.whatsapp_verified',$user,[
-            'unified_login'=>!array_key_exists('account_type',$v),
-            'legacy_listings_claimed'=>$claimed,
-        ],$request,$user->id);
+        return DB::transaction(function () use ($user,$phone,$v,$request,$registration): JsonResponse {
+            $user=$this->lockAvailableUser($user,phone:$phone);
+            if ($this->awaitsFirstIdentityProof($user)) $this->registrationTerms->record($user, $registration);
+            $this->completeLoginName($user, $v['name'] ?? null);
+            $user->forceFill([
+                'phone_verified_at'=>now(),
+                'account_status'=>User::STATUS_ACTIVE,
+                'last_login_at'=>now(),
+            ])->save();
+            $this->access->ensureRegisteredUser($user);
+            $claimed = $user->paymentOnlyRestriction() ? 0 : $this->legacyOwnership->claim($user, $v['legacy_owner_key'] ?? null);
+            $token=$this->tokens->issue($user,$request);
+            $this->audit->record($user,'auth.whatsapp_verified',$user,[
+                'unified_login'=>!array_key_exists('account_type',$v),
+                'legacy_listings_claimed'=>$claimed,
+            ],$request,$user->id);
 
-        return response()->json(['message'=>'WhatsApp verification completed.','data'=>[
-            'user'=>$this->userData($user->fresh(['roles','permissionOverrides.permission','accountVerificationProfile.documents'])),
-            'token'=>$token['plain_text_token'],
-            'token_expires_at'=>$token['expires_at'],
-            'legacy_listings_claimed'=>$claimed,
-        ]]);
+            return response()->json(['message'=>'WhatsApp verification completed.','data'=>[
+                'user'=>$this->userData($user->fresh(['roles','permissionOverrides.permission','accountVerificationProfile.documents'])),
+                'token'=>$token['plain_text_token'],
+                'token_expires_at'=>$token['expires_at'],
+                'legacy_listings_claimed'=>$claimed,
+            ]]);
+        });
     }
 
     public function login(Request $request): JsonResponse
@@ -251,18 +286,22 @@ class AuthController extends Controller
             return response()->json(['message'=>'This account is banned.','code'=>'ACCOUNT_BANNED'],403);
         }
 
-        $claimed = $this->legacyOwnership->claim($user,$v['legacy_owner_key'] ?? null);
-        $user->forceFill(['last_login_at'=>now()])->save();
-        $this->access->ensureRegisteredUser($user);
-        $token = $this->tokens->issue($user,$request);
-        $this->audit->record($user,'auth.login_succeeded',$user,['legacy_listings_claimed'=>$claimed],$request,$user->id);
+        return DB::transaction(function () use ($user,$v,$request): JsonResponse {
+            $user=$this->lockAvailableUser($user);
+            if (!Hash::check((string)$v['password'],$user->password)) throw ValidationException::withMessages(['login'=>['The login details are incorrect.']]);
+            $claimed = $user->paymentOnlyRestriction() ? 0 : $this->legacyOwnership->claim($user, $v['legacy_owner_key'] ?? null);
+            $user->forceFill(['last_login_at'=>now()])->save();
+            $this->access->ensureRegisteredUser($user);
+            $token = $this->tokens->issue($user,$request);
+            $this->audit->record($user,'auth.login_succeeded',$user,['legacy_listings_claimed'=>$claimed],$request,$user->id);
 
-        return response()->json(['message'=>'Logged in.','data'=>[
-            'user'=>$this->userData($user->fresh(['roles','permissionOverrides.permission'])),
-            'token'=>$token['plain_text_token'],
-            'token_expires_at'=>$token['expires_at'],
-            'legacy_listings_claimed'=>$claimed,
-        ]]);
+            return response()->json(['message'=>'Logged in.','data'=>[
+                'user'=>$this->userData($user->fresh(['roles','permissionOverrides.permission'])),
+                'token'=>$token['plain_text_token'],
+                'token_expires_at'=>$token['expires_at'],
+                'legacy_listings_claimed'=>$claimed,
+            ]]);
+        });
     }
 
     public function logout(Request $request): JsonResponse
@@ -276,7 +315,12 @@ class AuthController extends Controller
 
     public function me(Request $request): JsonResponse
     {
-        return response()->json(['data'=>['user'=>$this->userData($request->user())]]);
+        $user = $this->userData($request->user());
+        if ($suspension = TemporaryAccountSuspension::forRequest($request)) {
+            $user['temporary_account_suspension_id'] = $suspension->id;
+            $user['automatic_account_suspension'] = $suspension->restriction_kind === SupportModerationAction::AUTOMATIC_KIND;
+        }
+        return response()->json(['data' => ['user' => $user]]);
     }
 
     public function updateProfile(Request $request): JsonResponse
@@ -289,43 +333,46 @@ class AuthController extends Controller
             'email'=>['sometimes','email','max:190',Rule::unique('users','email')->ignore($user->id)],
             'phone'=>['sometimes','string','max:32','regex:/^\+?[0-9]{7,20}$/',Rule::unique('users','phone')->ignore($user->id)],
         ]);
-        $changed=[];
-        if (array_key_exists('name',$v)) {
-            $name=trim((string)$v['name']);
-            $profile=$user->verificationProfile();
-            $nameChanged=preg_replace('/\s+/u',' ',$name)!==preg_replace('/\s+/u',' ',trim((string)$user->name));
-            if ($nameChanged && $profile && in_array($profile->status,[
-                AccountVerificationProfile::STATUS_PENDING,
-                AccountVerificationProfile::STATUS_APPROVED,
-            ],true)) {
-                throw ValidationException::withMessages([
-                    'name'=>['لا يمكن تغيير الاسم أثناء مراجعة الهوية أو بعد اعتمادها. اطلب من فريق الدعم إعادة فتح التحقق إذا احتجت تصحيح الاسم.'],
-                ]);
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_name',$v,$user);
+        return DB::transaction(function () use ($user,$v,$request): JsonResponse {
+            $user=$this->lockAvailableUser($user);
+            $changed=[];
+            if (array_key_exists('name',$v)) {
+                $name=trim((string)$v['name']);
+                if ((int) $user->identity_policy_version >= 2 || $user->profile_completed_at === null) {
+                    $this->validateUnifiedFullName($name);
+                    $user->profile_completed_at = now();
+                } else {
+                    $this->validateFullName($name,$user->account_type ?? User::ACCOUNT_TYPE_REGULAR);
+                }
+                $user->name=$name;
+                $changed[]='name';
             }
-            if ((int) $user->identity_policy_version >= 2 || $user->profile_completed_at === null) {
-                $this->validateUnifiedFullName($name);
-                $user->profile_completed_at = now();
-            } else {
-                $this->validateFullName($name,$user->account_type ?? User::ACCOUNT_TYPE_REGULAR);
-            }
-            $user->name=$name;
-            $changed[]='name';
-        }
-        if (array_key_exists('email',$v)) { $user->email = Str::lower(trim((string)$v['email'])); $changed[]='email'; }
-        if (array_key_exists('phone',$v)) {
-            $phone = $this->normalizePhone((string)$v['phone']);
-            if ($phone !== $user->phone) {
-                $user->phone = $phone;
-                $user->phone_verified_at = null;
-                $changed[]='phone';
-                if (! in_array($user->account_status,[User::STATUS_BANNED,User::STATUS_SUSPENDED],true)) {
-                    $user->account_status = User::STATUS_PENDING_VERIFICATION;
+            if (array_key_exists('email',$v)) {
+                $email = Str::lower(trim((string)$v['email']));
+                if ($email !== $user->email) {
+                    $user->email = $email;
+                    $user->email_verified_at = null;
+                    $user->verificationChallenges()->whereIn('purpose', [VerificationChallenge::PURPOSE_EMAIL, VerificationChallenge::PURPOSE_EMAIL_LOGIN])
+                        ->whereNull('consumed_at')->update(['consumed_at'=>now()]);
+                    $changed[]='email';
                 }
             }
-        }
-        $user->save();
-        $this->audit->record($user,'account.profile_updated',$user,['changed_fields'=>$changed],$request,$user->id);
-        return response()->json(['message'=>'Profile updated.','data'=>['user'=>$this->userData($user->fresh(['roles','permissionOverrides.permission']))]]);
+            if (array_key_exists('phone',$v)) {
+                $phone = $this->normalizePhone((string)$v['phone']);
+                if ($phone !== $user->phone) {
+                    $user->phone = $phone;
+                    $user->phone_verified_at = null;
+                    $changed[]='phone';
+                    if (! in_array($user->account_status,[User::STATUS_BANNED,User::STATUS_SUSPENDED],true)) {
+                        $user->account_status = User::STATUS_PENDING_VERIFICATION;
+                    }
+                }
+            }
+            $user->save();
+            $this->audit->record($user,'account.profile_updated',$user,['changed_fields'=>$changed],$request,$user->id);
+            return response()->json(['message'=>'Profile updated.','data'=>['user'=>$this->userData($user->fresh(['roles','permissionOverrides.permission']))]]);
+        });
     }
 
     public function requestPhoneVerification(Request $request): JsonResponse
@@ -350,9 +397,12 @@ class AuthController extends Controller
         $v = $request->validate(['code'=>['required','digits:6']]);
         if ($user->phone === null) throw ValidationException::withMessages(['phone'=>['No phone number is configured.']]);
         $this->verification->verify($user,VerificationChallenge::PURPOSE_PHONE,$user->phone,(string)$v['code']);
-        $user->forceFill(['phone_verified_at'=>now(),'account_status'=>User::STATUS_ACTIVE])->save();
-        $this->audit->record($user,'auth.phone_verified',$user,[],$request,$user->id);
-        return response()->json(['message'=>'Phone verified.','data'=>['user'=>$this->userData($user->fresh(['roles','permissionOverrides.permission']))]]);
+        return DB::transaction(function () use ($user,$request): JsonResponse {
+            $user=$this->lockAvailableUser($user,phone:$user->phone);
+            $user->forceFill(['phone_verified_at'=>now(),'account_status'=>User::STATUS_ACTIVE])->save();
+            $this->audit->record($user,'auth.phone_verified',$user,[],$request,$user->id);
+            return response()->json(['message'=>'Phone verified.','data'=>['user'=>$this->userData($user->fresh(['roles','permissionOverrides.permission']))]]);
+        });
     }
 
     public function forgotPassword(Request $request): JsonResponse
@@ -380,10 +430,13 @@ class AuthController extends Controller
         $user = $this->findByLogin((string)$v['login']);
         if (! $user || $user->phone === null) throw ValidationException::withMessages(['code'=>['The recovery code is invalid or expired.']]);
         $this->verification->verify($user,VerificationChallenge::PURPOSE_PASSWORD_RESET,$user->phone,(string)$v['code']);
-        $user->forceFill(['password'=>Hash::make((string)$v['password'])])->save();
-        $this->tokens->revokeAll($user);
-        $this->audit->record($user,'auth.password_reset_completed',$user,[],$request,$user->id);
-        return response()->json(['message'=>'Password reset completed. Sign in again.']);
+        return DB::transaction(function () use ($user,$v,$request): JsonResponse {
+            $user=$this->lockAvailableUser($user,phone:$user->phone);
+            $user->forceFill(['password'=>Hash::make((string)$v['password'])])->save();
+            $this->tokens->revokeAll($user);
+            $this->audit->record($user,'auth.password_reset_completed',$user,[],$request,$user->id);
+            return response()->json(['message'=>'Password reset completed. Sign in again.']);
+        });
     }
 
     public function claimLegacyOwnership(Request $request): JsonResponse
@@ -392,6 +445,148 @@ class AuthController extends Controller
         $claimed = $this->legacyOwnership->claim($request->user(),(string)$v['legacy_owner_key']);
         $this->audit->record($request->user(),'listing.legacy_claimed',$request->user(),['listings_claimed'=>$claimed],$request,$request->user()->id);
         return response()->json(['message'=>'Legacy ownership claim completed.','data'=>['legacy_listings_claimed'=>$claimed]]);
+    }
+
+    public function startEmail(Request $request): JsonResponse
+    {
+        $this->normalizeIdentityInput($request);
+        $v = $request->validate(['email'=>['required','email','max:190','not_regex:/@(phone\.local\.invalid|example\.invalid)$/i'],
+            'intent'=>['sometimes',Rule::in(['continue','login'])],
+            'name'=>['nullable','string','max:120']]);
+        if (!empty($v['name'])) $this->validateUnifiedFullName(trim($v['name']));
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_name',$v,newType:'user');
+        $this->emailSender->ensureConfigured();
+        $email = (string) $v['email'];
+        $this->limitEmailRequests($email);
+        $user = User::query()->where('email', $email)->first();
+        if (!$user && ($v['intent'] ?? 'continue') === 'login') {
+            throw ValidationException::withMessages(['email'=>['لا يوجد حساب بهذا البريد. اختر إنشاء حساب جديد.']]);
+        }
+        if (!$user || $this->awaitsFirstIdentityProof($user)) $this->registrationTerms->requireDecision($request);
+        $user ??= User::query()->firstOrCreate(['email'=>$email], [
+            'name'=>'مستخدم جديد', 'phone'=>null, 'password'=>Hash::make(Str::random(64)),
+            'account_type'=>User::ACCOUNT_TYPE_REGULAR, 'identity_policy_version'=>2,
+            'account_status'=>User::STATUS_PENDING_VERIFICATION,
+            'broker_verification_status'=>User::BROKER_VERIFICATION_NOT_REQUIRED,
+        ]);
+        $this->rejectBlockedAccount($user);
+        // An unverified email added to an existing phone account cannot become a
+        // recovery credential. That account must confirm it while signed in first.
+        $eligible = $user->email_verified_at !== null || ($user->phone === null && (int)$user->identity_policy_version >= 2);
+        $created = null;
+        if ($eligible) {
+            $this->access->ensureRegisteredUser($user);
+            $created = $this->sendEmailChallenge($user, VerificationChallenge::PURPOSE_EMAIL_LOGIN);
+        }
+        return response()->json(['message'=>'إذا كان البريد مؤهلًا للدخول، سيصلك رمز التحقق. البريد المضاف لحساب واتساب يُوثّق أولًا من الملف الشخصي.',
+            'data'=>['email'=>$email, 'expires_in_minutes'=>VerificationCodeService::EXPIRES_MINUTES,
+                'debug_code'=>$created['debug_code'] ?? null]]);
+    }
+
+    public function verifyEmailLogin(Request $request): JsonResponse
+    {
+        $this->normalizeIdentityInput($request);
+        $v = $request->validate(['email'=>['required','email','max:190'], 'code'=>['required','digits:6'],
+            'name'=>['nullable','string','max:120']]);
+        if (!empty($v['name'])) $this->validateUnifiedFullName(trim($v['name']));
+        $user = User::query()->where('email', $v['email'])->first();
+        if (!$user || ($user->email_verified_at === null && ($user->phone !== null || (int)$user->identity_policy_version < 2))) {
+            throw ValidationException::withMessages(['code'=>['رمز التحقق غير صالح أو انتهت صلاحيته.']]);
+        }
+        $this->rejectBlockedAccount($user);
+        $v=app(\App\Services\ContentModeration\ContentModerationWriteService::class)->guard($request,'public_name',$v,newType:'user');
+        $registration = $this->awaitsFirstIdentityProof($user) ? $this->registrationTerms->requireDecision($request) : null;
+        $this->verification->verify($user, VerificationChallenge::PURPOSE_EMAIL_LOGIN, $user->email, (string)$v['code']);
+        return DB::transaction(function () use ($user,$v,$request,$registration): JsonResponse {
+            $user=$this->lockAvailableUser($user,email:$user->email);
+            if ($this->awaitsFirstIdentityProof($user)) $this->registrationTerms->record($user, $registration);
+            $this->completeLoginName($user, $v['name'] ?? null);
+            // Email proof does not verify a phone, activate publishing or grant a role.
+            $user->forceFill(['email_verified_at'=>now(), 'last_login_at'=>now()])->save();
+            $token = $this->tokens->issue($user, $request);
+            $this->audit->record($user, 'auth.email_verified_login', $user, [], $request, $user->id);
+            return response()->json(['message'=>'تم التحقق من البريد.', 'data'=>[
+                'user'=>$this->userData($user->fresh()), 'token'=>$token['plain_text_token'],
+                'token_expires_at'=>$token['expires_at'], 'legacy_listings_claimed'=>0]]);
+        });
+    }
+
+    public function requestEmailVerification(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $this->rejectBlockedAccount($user);
+        if (str_ends_with($user->email, '.invalid')) {
+            throw ValidationException::withMessages(['email'=>['احفظ بريدًا صحيحًا في الملف الشخصي أولًا.']]);
+        }
+        $this->emailSender->ensureConfigured();
+        $this->limitEmailRequests($user->email);
+        $created = $this->sendEmailChallenge($user, VerificationChallenge::PURPOSE_EMAIL);
+        return response()->json(['message'=>'تم إرسال رمز تأكيد البريد.', 'data'=>[
+            'email'=>$user->email, 'debug_code'=>$created['debug_code'],
+            'expires_in_minutes'=>VerificationCodeService::EXPIRES_MINUTES]]);
+    }
+
+    public function verifyEmail(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $this->rejectBlockedAccount($user);
+        $v = $request->validate(['code'=>['required','digits:6']]);
+        $this->verification->verify($user, VerificationChallenge::PURPOSE_EMAIL, $user->email, (string)$v['code']);
+        return DB::transaction(function () use ($user,$request): JsonResponse {
+            $user=$this->lockAvailableUser($user,email:$user->email);
+            $user->forceFill(['email_verified_at'=>now()])->save();
+            $this->audit->record($user, 'account.email_verified', $user, [], $request, $user->id);
+            return response()->json(['message'=>'تم تأكيد البريد.', 'data'=>['user'=>$this->userData($user->fresh())]]);
+        });
+    }
+
+    private function sendEmailChallenge(User $user, string $purpose): array
+    {
+        $created = $this->verification->create($user, $purpose, $user->email, allowUatCode: false);
+        try { $this->emailSender->sendCode($user->email, $created['code']); }
+        catch (\Throwable $error) {
+            $created['challenge']->forceFill(['consumed_at'=>now()])->save();
+            throw $error;
+        }
+        return $created;
+    }
+
+    private function limitEmailRequests(string $email): void
+    {
+        $key = 'email-otp:'.hash('sha256', $email);
+        abort_if(RateLimiter::tooManyAttempts($key, 5), 429, 'طلبات كثيرة لهذا البريد. حاول لاحقًا.');
+        RateLimiter::hit($key, 3600);
+    }
+
+    /** Call inside the completion transaction, after committed OTP attempts. */
+    private function lockAvailableUser(User $observed, ?string $phone = null, ?string $email = null): User
+    {
+        $current=User::query()->whereKey($observed->id)->lockForUpdate()->first();
+        abort_unless($current,403,'هذا الحساب غير متاح.');
+        $this->rejectBlockedAccount($current);
+        abort_if(($phone!==null && $current->phone!==$phone) || ($email!==null && $current->email!==$email),403,'تغيرت وسيلة التحقق. أعد بدء العملية.');
+        return $current;
+    }
+
+    private function rejectBlockedAccount(User $user): void
+    {
+        abort_if(in_array($user->account_status, [User::STATUS_SUSPENDED, User::STATUS_BANNED, User::STATUS_DELETED], true), 403, 'هذا الحساب غير متاح.');
+    }
+
+    private function awaitsFirstIdentityProof(User $user): bool
+    {
+        return $user->account_status === User::STATUS_PENDING_VERIFICATION
+            && $user->phone_verified_at === null && $user->email_verified_at === null;
+    }
+
+    private function completeLoginName(User $user, ?string $name): void
+    {
+        if ($name === null || trim($name) === '') return;
+        $name = preg_replace('/\s+/u', ' ', trim($name));
+        $this->validateUnifiedFullName($name);
+        if ($user->profile_completed_at === null && (int)$user->identity_policy_version >= 2 && !$user->verificationProfile()) {
+            $user->forceFill(['name'=>$name, 'profile_completed_at'=>now()]);
+        }
     }
 
     private function normalizeIdentityInput(Request $request): void
@@ -453,70 +648,10 @@ class AuthController extends Controller
         }
     }
 
-    private function verificationProfileData(User $user): array
-    {
-        $profile=$user->accountVerificationProfile;
-        if(!$profile){
-            return [
-                'type'=>null,
-                'status'=>'not_submitted',
-                'submitted_at'=>null,
-                'reviewed_at'=>null,
-                'note'=>null,
-                'flags'=>[
-                    'identity_reviewed'=>false,
-                    'professional_document_reviewed'=>false,
-                    'commercial_register_reviewed'=>false,
-                    'office_documents_reviewed'=>false,
-                    'office_location_registered'=>false,
-                ],
-            ];
-        }
-        $kinds=$profile->documents->pluck('kind');
-        $approved=$profile->isApproved();
-        return [
-            'type'=>$profile->type,
-            'status'=>$profile->status,
-            'submitted_at'=>$profile->submitted_at?->toIso8601String(),
-            'reviewed_at'=>$profile->reviewed_at?->toIso8601String(),
-            'note'=>$profile->review_note,
-            'flags'=>[
-                'identity_reviewed'=>$approved,
-                'professional_document_reviewed'=>$approved && $profile->type==='broker' && $kinds->contains('professional_license'),
-                'commercial_register_reviewed'=>$approved && $profile->type==='office' && $kinds->contains('commercial_register'),
-                'office_documents_reviewed'=>$approved && $profile->type==='office' && $kinds->contains('office_license'),
-                'office_location_registered'=>$approved && $profile->type==='office' && isset(($profile->details ?? [])['latitude'],($profile->details ?? [])['longitude']),
-            ],
-        ];
-    }
-
     private function phoneOnlyPlaceholderEmail(string $phone): string
     {
         return 'wa_'.substr(hash('sha256',$phone.'|'.Str::uuid()->toString()),0,32).'@phone.local.invalid';
     }
 
-    private function userData(User $user): array
-    {
-        $user->loadMissing(['roles','permissionOverrides.permission','accountVerificationProfile.documents']);
-        return [
-            'id'=>(int)$user->id,
-            'name'=>$user->name,
-            'email'=>$user->email,
-            'phone'=>$user->phone,
-            'account_type'=>$user->account_type ?? User::ACCOUNT_TYPE_REGULAR,
-            'phone_verified_at'=>$user->phone_verified_at?->toIso8601String(),
-            'profile_completed_at'=>$user->profile_completed_at?->toIso8601String(),
-            'account_status'=>$user->account_status,
-            'broker_verification_status'=>$user->broker_verification_status ?? User::BROKER_VERIFICATION_NOT_REQUIRED,
-            'broker_verification_submitted_at'=>$user->broker_verification_submitted_at?->toIso8601String(),
-            'broker_verified_at'=>$user->broker_verified_at?->toIso8601String(),
-            'broker_verification_note'=>$user->broker_verification_note,
-            'last_login_at'=>$user->last_login_at?->toIso8601String(),
-            'created_at'=>$user->created_at?->toIso8601String(),
-            'is_platform_owner'=>(bool)$user->is_platform_owner,
-            'verification_profile'=>$this->verificationProfileData($user),
-            'roles'=>$user->roleKeys(),
-            'permissions'=>$user->effectivePermissionKeys(),
-        ];
-    }
 }
+

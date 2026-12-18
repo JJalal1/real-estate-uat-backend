@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -8,49 +9,55 @@ import '../../account/data/auth_controller.dart';
 import '../../regions/presentation/platform_regions_screen.dart';
 import '../data/support_workspace_repository.dart';
 import '../domain/support_workspace_models.dart';
+import 'support_receivables_screen.dart';
 import 'support_tasks_screen.dart';
 
 class SupportAgentHomeScreen extends ConsumerWidget {
-  const SupportAgentHomeScreen({super.key});
+  const SupportAgentHomeScreen({this.actingAsAgent = false, this.returnToManager, super.key});
+  final bool actingAsAgent;
+  final VoidCallback? returnToManager;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final canReviewPayments = ref.watch(authControllerProvider).asData?.value
+        ?.hasPermission('payments.review') == true;
+    final canModerate = ref.watch(authControllerProvider).asData?.value
+        ?.hasPermission('content.moderate') == true;
     return _DashboardFrame(
       title: 'مركز الدعم',
-      load: () => ref.read(supportWorkspaceRepositoryProvider).dashboard(),
+      load: () {
+        final repository = ref.read(supportWorkspaceRepositoryProvider);
+        return actingAsAgent ? repository.agentDashboard() : repository.dashboard();
+      },
+      actingAsAgent: actingAsAgent,
+      showHero: false,
+      topAction: returnToManager == null && !canReviewPayments && !canModerate ? null : Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (returnToManager != null)
+            EbrokerOutlinedButton.icon(
+              onPressed: returnToManager,
+              icon: const EbrokerIcon(Icons.groups_outlined),
+              label: const Text('العودة إلى لوحة الدعم'),
+            ),
+          if (canReviewPayments)
+            EbrokerOutlinedButton.icon(
+              onPressed: () => openSupportReceivables(context, ref),
+              icon: const EbrokerIcon(Icons.receipt_long_outlined),
+              label: const Text('مستحقات المستخدمين'),
+            ),
+          if (canModerate)
+            EbrokerOutlinedButton.icon(onPressed: () => context.push('/admin/content-moderation'),
+              icon: const EbrokerIcon(Icons.policy_outlined), label: const Text('الرقابة على المحتوى')),
+        ],
+      ),
       cards: const [
-        _DashboardCardSpec('my_tasks', 'مهامي', Icons.assignment_ind_outlined, _DashboardAction.mine),
-        _DashboardCardSpec('inbox_new', 'الوارد الجديد', Icons.inbox_outlined, _DashboardAction.inbox),
-        _DashboardCardSpec('account_verifications', 'طلبات التحقق', Icons.verified_user_outlined, _DashboardAction.verifications),
-        _DashboardCardSpec('listing_reviews', 'تحقيق الإعلانات', Icons.fact_check_outlined, _DashboardAction.listings),
-        _DashboardCardSpec('tickets', 'التذاكر', Icons.support_agent_outlined, _DashboardAction.tickets),
-        _DashboardCardSpec('reports', 'البلاغات', Icons.report_outlined, _DashboardAction.reports),
-        _DashboardCardSpec('waiting_user', 'انتظار المستخدم', Icons.hourglass_bottom, _DashboardAction.waitingUser),
-        _DashboardCardSpec('overdue', 'المتأخر', Icons.timer_off_outlined, _DashboardAction.overdue),
-      ],
-      attentionTitle: 'يحتاج انتباهك',
-    );
-  }
-}
-
-class SupportManagerHomeScreen extends ConsumerWidget {
-  const SupportManagerHomeScreen({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return _DashboardFrame(
-      title: 'إدارة الدعم',
-      load: () => ref.read(supportWorkspaceRepositoryProvider).dashboard(),
-      cards: const [
-        _DashboardCardSpec('unassigned', 'غير المسندة', Icons.inbox_outlined, _DashboardAction.inbox),
-        _DashboardCardSpec('in_progress', 'جاري العمل', Icons.pending_actions_outlined, _DashboardAction.all),
-        _DashboardCardSpec('overdue', 'المتأخرة', Icons.timer_off_outlined, _DashboardAction.overdueAll),
-        _DashboardCardSpec('waiting_user', 'انتظار المستخدم', Icons.hourglass_bottom, _DashboardAction.waitingUserAll),
-        _DashboardCardSpec('escalated', 'المصعدة', Icons.trending_up, _DashboardAction.escalated),
-        _DashboardCardSpec('critical_reports', 'بلاغات حرجة', Icons.crisis_alert_outlined, _DashboardAction.criticalReports),
-        _DashboardCardSpec('active_agents', 'موظفو الدعم', Icons.groups_2_outlined, _DashboardAction.team),
-        _DashboardCardSpec('average_claim_minutes', 'متوسط الاستلام/د', Icons.schedule_outlined, _DashboardAction.all),
-        _DashboardCardSpec('average_response_minutes', 'متوسط الرد/د', Icons.quickreply_outlined, _DashboardAction.all),
+        _DashboardCardSpec('assigned', 'المهام المسندة إليك', Icons.assignment_ind_outlined, _DashboardAction.assigned),
+        _DashboardCardSpec('received', 'المهام المستلمة', Icons.inbox_outlined, _DashboardAction.received),
+        _DashboardCardSpec('open_tickets', 'محادثات الدعم المفتوحة', Icons.chat_bubble_outline, _DashboardAction.openTickets),
+        _DashboardCardSpec('waiting_user', 'بانتظار المستخدم', Icons.hourglass_bottom, _DashboardAction.waitingUser),
+        _DashboardCardSpec('completed', 'المنجزة', Icons.task_alt_outlined, _DashboardAction.completed),
+        _DashboardCardSpec('unreceived_overdue', 'المتأخر', Icons.timer_off_outlined, _DashboardAction.unreceivedOverdue),
       ],
     );
   }
@@ -64,146 +71,22 @@ class PlatformAdminHomeScreen extends ConsumerWidget {
     return _DashboardFrame(
       title: 'لوحة الإدارة',
       load: () => ref.read(supportWorkspaceRepositoryProvider).dashboard(),
+      topAction: ref.watch(authControllerProvider).asData?.value?.hasPermission('content.moderate') != true ? null
+        : EbrokerOutlinedButton.icon(onPressed: () => context.push('/admin/content-moderation'),
+          icon: const EbrokerIcon(Icons.policy_outlined), label: const Text('الرقابة على المحتوى')),
       cards: const [
         _DashboardCardSpec('users', 'المستخدمون', Icons.people_alt_outlined, _DashboardAction.users),
         _DashboardCardSpec('pending_listing_reviews', 'إعلانات قيد المراجعة', Icons.fact_check_outlined, _DashboardAction.listingsAll),
         _DashboardCardSpec('pending_verifications', 'طلبات التحقق', Icons.verified_user_outlined, _DashboardAction.verificationsAll),
         _DashboardCardSpec('open_support_tasks', 'أعمال الدعم', Icons.support_agent_outlined, _DashboardAction.all),
-        _DashboardCardSpec('support_agents', 'موظفو الدعم', Icons.groups_2_outlined, _DashboardAction.team),
-        _DashboardCardSpec('support_managers', 'مديرو الدعم', Icons.supervisor_account_outlined, _DashboardAction.team),
         _DashboardCardSpec('average_claim_minutes', 'متوسط الاستلام/د', Icons.schedule_outlined, _DashboardAction.all),
         _DashboardCardSpec('average_response_minutes', 'متوسط الرد/د', Icons.quickreply_outlined, _DashboardAction.all),
         _DashboardCardSpec('critical_reports', 'بلاغات حرجة', Icons.crisis_alert_outlined, _DashboardAction.criticalReports),
         _DashboardCardSpec('overdue', 'حالات متأخرة', Icons.timer_off_outlined, _DashboardAction.overdueAll),
         _DashboardCardSpec('escalated', 'حالات مصعدة', Icons.trending_up, _DashboardAction.escalated),
-        _DashboardCardSpec('bookings', 'الحجوزات', Icons.calendar_month_outlined, _DashboardAction.bookings),
         _DashboardCardSpec('regions', 'المناطق', Icons.map_outlined, _DashboardAction.regions),
         _DashboardCardSpec('service_orders', 'الخدمات', Icons.home_repair_service_outlined, _DashboardAction.services),
       ],
-    );
-  }
-}
-
-class SupportTeamScreen extends ConsumerStatefulWidget {
-  const SupportTeamScreen({super.key});
-
-  @override
-  ConsumerState<SupportTeamScreen> createState() => _SupportTeamScreenState();
-}
-
-class _SupportTeamScreenState extends ConsumerState<SupportTeamScreen> {
-  late Future<List<SupportTeamMember>> _future;
-
-  @override
-  void initState() {
-    super.initState();
-    _future = ref.read(supportWorkspaceRepositoryProvider).team();
-  }
-
-  Future<void> _refresh() async {
-    setState(() => _future = ref.read(supportWorkspaceRepositoryProvider).team());
-    await _future;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('حالة الفريق'),
-          actions: [IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh))],
-        ),
-        body: FutureBuilder<List<SupportTeamMember>>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return _ErrorState(error: snapshot.error!, onRetry: _refresh);
-            }
-            final rows = snapshot.data ?? const <SupportTeamMember>[];
-            if (rows.isEmpty) return const Center(child: Text('لا يوجد موظفو دعم مسجلون.'));
-            return RefreshIndicator(
-              onRefresh: _refresh,
-              child: ListView.separated(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
-                itemCount: rows.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 8),
-                itemBuilder: (_, index) {
-                  final item = rows[index];
-                  return Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const CircleAvatar(child: Icon(Icons.support_agent)),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(item.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-                                    Text(
-                                      item.role == 'support_manager' ? 'مدير دعم' : 'موظف دعم',
-                                      style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (item.overdueTasks > 0)
-                                Badge(label: Text('${item.overdueTasks} متأخرة')),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              _MetricChip('مفتوحة', item.openTasks),
-                              _MetricChip('مغلقة', item.closedTasks),
-                              _MetricChip('عاجلة', item.urgentTasks),
-                              _MetricChip('تذاكر', item.tickets),
-                              _MetricChip('تحقق', item.verifications),
-                              _MetricChip('إعلانات', item.listingReviews),
-                              _MetricChip('بلاغات', item.reports),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            item.averageClaimMinutes == null
-                                ? 'متوسط زمن الاستلام: غير متاح بعد'
-                                : 'متوسط زمن الاستلام: ${item.averageClaimMinutes} دقيقة',
-                            style: const TextStyle(color: AppTheme.textMuted, fontSize: 12.5),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            item.averageResponseMinutes == null
-                                ? 'متوسط زمن الرد: غير متاح بعد'
-                                : 'متوسط زمن الرد: ${item.averageResponseMinutes} دقيقة',
-                            style: const TextStyle(color: AppTheme.textMuted, fontSize: 12.5),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            item.lastActivityAt == null
-                                ? 'آخر نشاط: لا توجد مهمة مسجلة بعد'
-                                : 'آخر نشاط: ${_workspaceTime(item.lastActivityAt!)}',
-                            style: const TextStyle(color: AppTheme.textMuted, fontSize: 12.5),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            );
-          },
-        ),
-      ),
     );
   }
 }
@@ -268,12 +151,6 @@ class PlatformOperationsScreen extends ConsumerWidget {
               ),
             ),
             _OperationTile(
-              icon: Icons.calendar_month_outlined,
-              title: 'الحجوزات والمعاينات',
-              subtitle: 'الطلبات والمواعيد والحالات وإعادة الجدولة',
-              onTap: () => context.push('/bookings'),
-            ),
-            _OperationTile(
               icon: Icons.home_repair_service_outlined,
               title: 'الخدمات والمدفوعات',
               subtitle: 'طلبات الخدمات وحالة الدفع دون بيانات بطاقات حساسة',
@@ -305,13 +182,17 @@ class _DashboardFrame extends ConsumerStatefulWidget {
     required this.title,
     required this.load,
     required this.cards,
-    this.attentionTitle,
+    this.topAction,
+    this.actingAsAgent = false,
+    this.showHero = true,
   });
 
   final String title;
   final Future<SupportWorkspaceDashboard> Function() load;
   final List<_DashboardCardSpec> cards;
-  final String? attentionTitle;
+  final Widget? topAction;
+  final bool actingAsAgent;
+  final bool showHero;
 
   @override
   ConsumerState<_DashboardFrame> createState() => _DashboardFrameState();
@@ -323,12 +204,15 @@ class _DashboardFrameState extends ConsumerState<_DashboardFrame> {
   @override
   void initState() {
     super.initState();
-    _future = widget.load();
+    _future = widget.load(); _future.ignore();
+    ref.listenManual(supportWorkspaceRevisionProvider, (_, __) {
+      if (mounted) _refresh();
+    });
   }
 
   Future<void> _refresh() async {
-    setState(() => _future = widget.load());
-    await _future;
+    setState(() { _future = widget.load(); _future.ignore(); });
+    try { await _future; } catch (_) { /* The view renders failure and retry. */ }
   }
 
   @override
@@ -338,7 +222,7 @@ class _DashboardFrameState extends ConsumerState<_DashboardFrame> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(widget.title),
-          actions: [IconButton(tooltip: 'تحديث', onPressed: _refresh, icon: const Icon(Icons.refresh))],
+          actions: [IconButton(tooltip: 'تحديث', onPressed: _refresh, icon: const EbrokerIcon(Icons.refresh))],
         ),
         body: FutureBuilder<SupportWorkspaceDashboard>(
           future: _future,
@@ -354,7 +238,11 @@ class _DashboardFrameState extends ConsumerState<_DashboardFrame> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
                 children: [
-                  _HeroHeader(mode: dashboard.mode),
+                  if (widget.showHero) _HeroHeader(mode: dashboard.mode),
+                  if (widget.topAction != null) ...[
+                    const SizedBox(height: 10),
+                    SizedBox(width: double.infinity, child: widget.topAction!),
+                  ],
                   if (dashboard.mode == 'platform') ...[
                     const SizedBox(height: 14),
                     _PlatformDailySummary(dashboard: dashboard),
@@ -363,9 +251,9 @@ class _DashboardFrameState extends ConsumerState<_DashboardFrame> {
                   GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 2,
-                      childAspectRatio: 1.55,
+                      mainAxisExtent: 67 + 2.7 * MediaQuery.textScalerOf(context).scale(14),
                       crossAxisSpacing: 9,
                       mainAxisSpacing: 9,
                     ),
@@ -375,44 +263,13 @@ class _DashboardFrameState extends ConsumerState<_DashboardFrame> {
                       return _DashboardCard(
                         spec: spec,
                         count: dashboard.count(spec.key),
-                        onTap: () => _openAction(context, spec.action),
+                        onTap: () async {
+                          await _openAction(context, spec.action, actingAsAgent: widget.actingAsAgent);
+                          if (mounted) await _refresh();
+                        },
                       );
                     },
                   ),
-                  if (widget.attentionTitle != null) ...[
-                    const SizedBox(height: 22),
-                    _SectionHeader(widget.attentionTitle!),
-                    const SizedBox(height: 8),
-                    if (dashboard.attention.isEmpty)
-                      const Card(
-                        child: Padding(
-                          padding: EdgeInsets.all(18),
-                          child: Text('لا توجد عناصر عاجلة تحتاج انتباهك الآن.'),
-                        ),
-                      )
-                    else
-                      ...dashboard.attention.map(
-                        (task) => Card(
-                          child: ListTile(
-                            leading: CircleAvatar(child: Icon(_attentionIcon(task.sourceType))),
-                            title: Text(task.subject, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            subtitle: Text('${_attentionType(task.sourceType)} • ${_attentionStatus(task.status)}'),
-                            trailing: task.isOverdue
-                                ? const Badge(label: Text('متأخر'))
-                                : const Icon(Icons.chevron_left),
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => SupportTasksScreen(
-                                  initialScope: task.isMine ? 'mine' : 'inbox',
-                                  initialType: task.sourceType,
-                                  title: 'تفاصيل المهام',
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
                 ],
               ),
             );
@@ -423,35 +280,38 @@ class _DashboardFrameState extends ConsumerState<_DashboardFrame> {
   }
 }
 
-void _openAction(BuildContext context, _DashboardAction action) {
+Future<void> _openAction(BuildContext context, _DashboardAction action, {bool actingAsAgent = false}) async {
   Widget? page;
   switch (action) {
     case _DashboardAction.inbox:
       page = const SupportTasksScreen(initialScope: 'inbox', title: 'الوارد الجديد');
       break;
-    case _DashboardAction.mine:
-      page = const SupportTasksScreen(initialScope: 'mine', title: 'مهامي');
+    case _DashboardAction.assigned:
+      page = SupportTasksScreen(initialScope: 'assigned', title: 'المهام المسندة إليك', actingAsAgent: actingAsAgent);
+      break;
+    case _DashboardAction.received:
+      page = SupportTasksScreen(initialScope: 'received', title: 'المهام المستلمة', actingAsAgent: actingAsAgent);
+      break;
+    case _DashboardAction.openTickets:
+      page = SupportTasksScreen(initialScope: 'open_tickets', title: 'محادثات الدعم المفتوحة', actingAsAgent: actingAsAgent);
+      break;
+    case _DashboardAction.completed:
+      page = SupportTasksScreen(initialScope: 'completed', title: 'المهام المنجزة', actingAsAgent: actingAsAgent);
       break;
     case _DashboardAction.all:
       page = const SupportTasksScreen(initialScope: 'all', title: 'كل الأعمال');
       break;
-    case _DashboardAction.verifications:
-      page = const SupportTasksScreen(initialScope: 'inbox', initialType: 'account_verification', title: 'طلبات التحقق');
+    case _DashboardAction.processing:
+      page = const SupportTasksScreen(initialScope: 'processing', title: 'قيد العمل');
       break;
-    case _DashboardAction.listings:
-      page = const SupportTasksScreen(initialScope: 'inbox', initialType: 'listing_review', title: 'تحقيق الإعلانات');
-      break;
-    case _DashboardAction.tickets:
-      page = const SupportTasksScreen(initialScope: 'inbox', initialType: 'support_ticket', title: 'التذاكر');
-      break;
-    case _DashboardAction.reports:
-      page = const SupportTasksScreen(initialScope: 'inbox', initialType: 'report', title: 'البلاغات');
+    case _DashboardAction.intervention:
+      page = const SupportTasksScreen(initialScope: 'intervention', title: 'تحتاج تدخلك');
       break;
     case _DashboardAction.waitingUser:
-      page = const SupportTasksScreen(initialScope: 'mine', initialStatus: 'waiting_user', title: 'انتظار المستخدم');
+      page = SupportTasksScreen(initialScope: 'waiting_user', title: 'بانتظار المستخدم', actingAsAgent: actingAsAgent);
       break;
-    case _DashboardAction.overdue:
-      page = const SupportTasksScreen(initialScope: 'mine', overdueOnly: true, title: 'المتأخر');
+    case _DashboardAction.unreceivedOverdue:
+      page = SupportTasksScreen(initialScope: 'unreceived_overdue', title: 'المتأخر', actingAsAgent: actingAsAgent);
       break;
     case _DashboardAction.overdueAll:
       page = const SupportTasksScreen(initialScope: 'all', overdueOnly: true, title: 'الحالات المتأخرة');
@@ -470,9 +330,6 @@ void _openAction(BuildContext context, _DashboardAction action) {
         title: 'البلاغات الحرجة',
       );
       break;
-    case _DashboardAction.team:
-      page = const SupportTeamScreen();
-      break;
     case _DashboardAction.listingsAll:
       page = const SupportTasksScreen(initialScope: 'all', initialType: 'listing_review', title: 'مراجعات الإعلانات');
       break;
@@ -480,19 +337,17 @@ void _openAction(BuildContext context, _DashboardAction action) {
       page = const SupportTasksScreen(initialScope: 'all', initialType: 'account_verification', title: 'طلبات التحقق');
       break;
     case _DashboardAction.users:
-      context.push('/admin/access');
-      return;
-    case _DashboardAction.bookings:
-      context.push('/bookings');
+      await context.push<void>('/admin/access');
       return;
     case _DashboardAction.regions:
       page = const PlatformRegionsScreen();
       break;
     case _DashboardAction.services:
-      context.push('/services');
+      await context.push<void>('/services');
       return;
   }
-  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page!));
+  if (!context.mounted) return;
+  await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page!));
 }
 
 class _PlatformDailySummary extends StatelessWidget {
@@ -515,7 +370,7 @@ class _PlatformDailySummary extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('ملخص اليوم', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+            const Text('ملخص اليوم', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
@@ -543,12 +398,12 @@ class _DashboardCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final urgent = spec.key == 'critical_reports' || spec.key == 'overdue';
+    final urgent = const {'critical_reports', 'overdue', 'unreceived_overdue'}.contains(spec.key);
     return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(18),
+      color: Theme.of(context).colorScheme.surface,
+      borderRadius: BorderRadius.circular(8),
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(8),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(13),
@@ -558,12 +413,12 @@ class _DashboardCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(spec.icon, color: urgent && count > 0 ? Colors.red.shade700 : AppTheme.brandStrong),
+                  EbrokerIcon(spec.icon, color: urgent && count > 0 ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary),
                   const Spacer(),
-                  Text('$count', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: urgent && count > 0 ? Colors.red.shade800 : AppTheme.textStrong)),
+                  Flexible(child: Text('$count', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, color: urgent && count > 0 ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.onSurface))),
                 ],
               ),
-              Text(spec.label, maxLines: 2, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+              Flexible(child: Text(spec.label, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
             ],
           ),
         ),
@@ -579,7 +434,7 @@ class _HeroHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final data = switch (mode) {
-      'manager' => ('لوحة تشغيل الفريق', 'راقب العمل المتأخر والمصعّد وحالة الموظفين دون تعطيل نظام الاستلام المشترك.'),
+      'manager' => ('مركز الدعم', 'راقب العمل المتأخر والمصعّد وحالة الموظفين دون تعطيل نظام الاستلام المشترك.'),
       'platform' => ('صورة تشغيلية للمنصة', 'نظرة عليا على المستخدمين والمراجعات والدعم والعمليات، مع التدخل عند الحاجة فقط.'),
       _ => ('ابدأ بالأهم', 'الوارد غير المسند مشترك بين الموظفين. بعد الاستلام تنتقل المهمة إلى مهامك وتصبح مسؤولاً عنها.'),
     };
@@ -587,12 +442,12 @@ class _HeroHeader extends StatelessWidget {
       padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
         gradient: const LinearGradient(colors: [AppTheme.brand, AppTheme.brandStrong]),
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(data.$1, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+          Text(data.$1, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
           const SizedBox(height: 5),
           Text(data.$2, style: const TextStyle(color: Colors.white70, height: 1.45)),
         ],
@@ -613,11 +468,11 @@ class _ErrorState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline, size: 48),
+              const EbrokerIcon(Icons.error_outline, size: 48),
               const SizedBox(height: 10),
               Text(friendlyApiError(error), textAlign: TextAlign.center),
               const SizedBox(height: 12),
-              FilledButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh), label: const Text('إعادة المحاولة')),
+              EbrokerFilledButton.icon(onPressed: onRetry, icon: const EbrokerIcon(Icons.refresh), label: const Text('إعادة المحاولة')),
             ],
           ),
         ),
@@ -636,7 +491,7 @@ class _SectionHeader extends StatelessWidget {
   const _SectionHeader(this.text);
   final String text;
   @override
-  Widget build(BuildContext context) => Text(text, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900));
+  Widget build(BuildContext context) => Text(text, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600));
 }
 
 class _OperationTile extends StatelessWidget {
@@ -657,10 +512,10 @@ class _OperationTile extends StatelessWidget {
   Widget build(BuildContext context) => Card(
         child: ListTile(
           enabled: enabled,
-          leading: CircleAvatar(backgroundColor: AppTheme.brandSoft, child: Icon(icon, color: AppTheme.brandStrong)),
-          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+          leading: CircleAvatar(backgroundColor: AppTheme.brandSoft, child: EbrokerIcon(icon, color: AppTheme.brandStrong)),
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: subtitle == null ? null : Text(subtitle!),
-          trailing: const Icon(Icons.chevron_left),
+          trailing: const EbrokerIcon(Icons.chevron_left),
           onTap: enabled ? onTap : null,
         ),
       );
@@ -676,54 +531,22 @@ class _DashboardCardSpec {
 
 enum _DashboardAction {
   inbox,
-  mine,
+  assigned,
+  received,
+  openTickets,
+  completed,
   all,
-  verifications,
-  listings,
-  tickets,
-  reports,
+  processing,
+  intervention,
   waitingUser,
-  overdue,
+  unreceivedOverdue,
   overdueAll,
   waitingUserAll,
   escalated,
   criticalReports,
-  team,
   listingsAll,
   verificationsAll,
   users,
-  bookings,
   regions,
   services,
 }
-
-String _workspaceTime(DateTime value) {
-  final local = value.toLocal();
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${local.year}/${two(local.month)}/${two(local.day)} ${two(local.hour)}:${two(local.minute)}';
-}
-
-String _attentionType(String type) => switch (type) {
-      'account_verification' => 'تحقق حساب',
-      'listing_review' => 'تحقيق إعلان',
-      'support_ticket' => 'تذكرة',
-      'report' => 'بلاغ',
-      _ => type,
-    };
-
-String _attentionStatus(String status) => switch (status) {
-      'new' => 'جديد',
-      'in_progress' => 'قيد العمل',
-      'waiting_user' => 'انتظار المستخدم',
-      'needs_followup' => 'يحتاج متابعة',
-      'escalated' => 'مصعّد',
-      _ => status,
-    };
-
-IconData _attentionIcon(String type) => switch (type) {
-      'account_verification' => Icons.verified_user_outlined,
-      'listing_review' => Icons.fact_check_outlined,
-      'support_ticket' => Icons.support_agent_outlined,
-      'report' => Icons.report_outlined,
-      _ => Icons.task_alt,
-    };

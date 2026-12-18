@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'account_request_scope.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/local/stage6_secure_session_store.dart';
 import '../domain/account_verification.dart';
 import 'auth_repository.dart';
 
@@ -12,20 +14,34 @@ final accountVerificationRepositoryProvider =
     Provider<AccountVerificationRepository>((ref) {
   return AccountVerificationRepository(
     ref.watch(dioProvider),
-    ref.watch(authRepositoryProvider),
+    ref.watch(authRepositoryProvider), requestScope: ref.watch(accountRequestScopeProvider),
   );
 });
 
 class AccountVerificationRepository {
-  AccountVerificationRepository(this._dio, this._auth);
+  AccountVerificationRepository(this._dio, this._auth, {AccountRequestScope? requestScope}) : _requestScope = requestScope;
 
   final Dio _dio;
   final AuthRepository _auth;
+  final AccountRequestScope? _requestScope;
+  Future<Options> _sessionOptions() async {
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    final options = await (_requestScope?.options() ?? _auth.requiredAuthOptions());
+    _verifySession(epoch);
+    return options;
+  }
+
+  void _verifySession(int epoch) {
+    _requestScope?.verify();
+    if (epoch != Stage6SecureSessionStore.instance.sessionEpoch) {
+      throw StateError('ACCOUNT_CHANGED');
+    }
+  }
 
   Future<AccountVerificationApplication> status() async {
     final response = await _dio.get<Map<String, dynamic>>(
       '/account-verification',
-      options: await _auth.requiredAuthOptions(),
+      options: await _sessionOptions(),
     );
     return _application(response.data?['data']);
   }
@@ -69,7 +85,7 @@ class AccountVerificationRepository {
         await MultipartFile.fromFile(entry.value),
       ));
     }
-    final options = (await _auth.requiredAuthOptions()).copyWith(
+    final options = (await _sessionOptions()).copyWith(
       sendTimeout: const Duration(minutes: 3),
       receiveTimeout: const Duration(minutes: 3),
     );
@@ -81,28 +97,35 @@ class AccountVerificationRepository {
     return _application(response.data?['data']);
   }
 
-  Future<List<AccountVerificationApplication>> adminQueue({
+  Future<AccountVerificationPage<AccountVerificationApplication>> adminQueue({
     String status = 'pending',
     String? type,
+    int? userId,
+    int page = 1,
+    int perPage = 40,
   }) async {
+    if (page < 1 || perPage < 1 || perPage > 100 || (userId != null && userId < 1)) {
+      throw ArgumentError('Invalid account verification page.');
+    }
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     final response = await _dio.get<Map<String, dynamic>>(
       '/admin/account-verifications',
       queryParameters: <String, dynamic>{
         'status': status,
         if (type != null) 'type': type,
+        if (userId != null) 'user_id': userId,
+        'page': page, 'per_page': perPage,
       },
-      options: await _auth.requiredAuthOptions(),
+      options: await _sessionOptions(),
     );
-    final rows = response.data?['data'];
-    if (rows is! List) return const <AccountVerificationApplication>[];
-    return rows
-        .whereType<Map<String, dynamic>>()
-        .map(AccountVerificationApplication.fromJson)
-        .toList(growable: false);
+    _verifySession(epoch);
+    return AccountVerificationPage.fromJson(response.data, page: page,
+      parse: AccountVerificationApplication.fromJson);
   }
 
   Future<Uint8List> documentBytes(int userId, String kind) async {
-    final options = (await _auth.requiredAuthOptions()).copyWith(
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    final options = (await _sessionOptions()).copyWith(
       responseType: ResponseType.bytes,
       receiveTimeout: const Duration(minutes: 2),
     );
@@ -110,36 +133,44 @@ class AccountVerificationRepository {
       '/account-verification/users/$userId/documents/$kind',
       options: options,
     );
+    _verifySession(epoch);
     return Uint8List.fromList(response.data ?? const <int>[]);
   }
 
   Future<void> approve(int userId, {String? note}) async {
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     await _dio.post<void>(
       '/admin/account-verifications/$userId/approve',
       data: <String, dynamic>{
         if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
       },
-      options: await _auth.requiredAuthOptions(),
+      options: await _sessionOptions(),
     );
+    _verifySession(epoch);
   }
 
   Future<void> requestMoreInfo(int userId, String reason) async {
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     await _dio.post<void>(
       '/admin/account-verifications/$userId/more-info',
       data: <String, dynamic>{'reason': reason.trim()},
-      options: await _auth.requiredAuthOptions(),
+      options: await _sessionOptions(),
     );
+    _verifySession(epoch);
   }
 
   Future<void> reject(int userId, String reason) async {
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     await _dio.post<void>(
       '/admin/account-verifications/$userId/reject',
       data: <String, dynamic>{'reason': reason.trim()},
-      options: await _auth.requiredAuthOptions(),
+      options: await _sessionOptions(),
     );
+    _verifySession(epoch);
   }
 
   AccountVerificationApplication _application(dynamic value) {
+    _requestScope?.verify();
     if (value is Map<String, dynamic>) {
       return AccountVerificationApplication.fromJson(value);
     }

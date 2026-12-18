@@ -1,0 +1,94 @@
+previews:
+  generation: "off"
+
+services:
+  - type: web
+    name: aqer-ios-uat-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: apple
+    rootDir: backend-api-runtime
+    dockerfilePath: ./Dockerfile.uat
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: APP_NAME
+        value: Aqer iOS UAT
+      - key: APP_ENV
+        value: staging
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_KEY
+        sync: false
+      - key: APP_URL
+        fromService:
+          name: aqer-ios-uat-api
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: LOG_LEVEL
+        value: info
+
+      # Use the dedicated iOS project's PostgreSQL session pooler.
+      - key: DB_CONNECTION
+        value: pgsql
+      - key: DB_URL
+        sync: false
+      - key: DB_SSLMODE
+        value: require
+      - key: DB_PERSISTENT
+        value: "false"
+      - key: DB_SEARCH_PATH
+        value: public,gis,extensions
+      - key: CACHE_STORE
+        value: database
+      - key: SESSION_DRIVER
+        value: database
+      - key: SESSION_SECURE_COOKIE
+        value: "true"
+      - key: QUEUE_CONNECTION
+        value: sync
+      - key: FILESYSTEM_DISK
+        value: local
+
+      - key: UAT_CLOUD_STORAGE_ENABLED
+        value: "true"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_STORAGE_SERVER_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: aqer-ios-uat
+      - key: UAT_PUBLIC_STORAGE_PREFIX
+        value: public
+      - key: UAT_PRIVATE_STORAGE_PREFIX
+        value: private
+      - key: UAT_STORAGE_CONNECT_TIMEOUT
+        value: "15"
+      - key: UAT_STORAGE_TIMEOUT
+        value: "90"
+
+      # Apple signing, Firebase delivery and allowlisted OTP are enabled separately.
+      - key: IOS_APP_LINK_BUNDLE_ID
+        value: com.aqer.yemen.ios.uat
+      - key: FCM_IOS_BUNDLE_ID
+        value: com.aqer.yemen.ios.uat
+      - key: PUSH_NOTIFICATIONS_ENABLED
+        value: "false"
+      - key: BG_PUSH_REGISTRATION
+        value: "false"
+      - key: UAT_TEST_OTP_ENABLED
+        value: "false"
+
+      # Bootstrap the verified blank iOS database explicitly before routine deploys.
+      - key: UAT_RUN_MIGRATIONS
+        value: "false"
+      - key: UAT_DEMO_SEED_ENABLED
+        value: "false"
+      - key: UAT_CITY_DEMO_SEED_ENABLED
+        value: "false"
+      - key: UAT_WAVE3_FIXTURES_ENABLED
+        value: "false"

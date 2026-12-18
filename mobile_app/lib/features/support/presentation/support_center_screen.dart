@@ -1,132 +1,226 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../messages/data/unread_inbox_repository.dart';
+import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/local/stage6_secure_session_store.dart';
+import '../../../core/widgets/app_components.dart';
+import '../../account/data/account_request_scope.dart';
+import '../../account/data/auth_controller.dart';
+import '../../account/presentation/actor_scoped_page.dart';
+import '../../messages/presentation/message_thread_card.dart';
 import '../data/support_repository.dart';
 import '../domain/support_models.dart';
+import 'support_help_screen.dart';
 
 class SupportCenterScreen extends ConsumerStatefulWidget {
-  const SupportCenterScreen({super.key});
+  const SupportCenterScreen({this.embedded = false, super.key});
+  final bool embedded;
 
   @override
   ConsumerState<SupportCenterScreen> createState() =>
       _SupportCenterScreenState();
 }
 
-class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> {
+class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with WidgetsBindingObserver {
   bool _loading = true;
   String? _error;
+  String? _pageError;
+  bool _loadingMore = false;
+  Timer? _poll;
+  bool _foreground = true;
+  int _page = 0;
+  bool _hasMore = false;
+  int _request = 0;
+  int? _actor;
+  int _sessionEpoch = 0;
+  int _identityVersion = 0;
+  bool _openingPage = false;
   List<SupportCaseSummary> _cases = const [];
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _poll = Timer.periodic(const Duration(seconds: 15), (_) => _refreshVisible());
+    ref.listenManual(unreadInboxRevisionProvider, (_, __) => _refreshVisible());
+    _actor = ref.read(authControllerProvider).asData?.value?.id;
+    _sessionEpoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    ref.listenManual(authControllerProvider, (_, next) {
+      final actor = next.asData?.value?.id;
+      final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+      if (!mounted || (_actor == actor && _sessionEpoch == epoch)) return;
+      setState(() {
+        _request++;
+        _identityVersion++;
+        _actor = actor;
+        _sessionEpoch = epoch;
+        _cases = const [];
+        _page = 0;
+        _hasMore = false;
+        _error = null;
+        _pageError = null;
+        _loadingMore = false;
+        _loading = actor != null;
+      });
+      if (actor != null) Future<void>.microtask(_load);
+    });
     Future<void>.microtask(_load);
   }
 
-  Future<void> _load() async {
-    if (mounted) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
+  void _refreshVisible() {
+    if (!mounted || !_foreground || !TickerMode.of(context) || ModalRoute.of(context)?.isCurrent == false ||
+        _loading || _loadingMore || _page > 1 || _actor == null) {
+      return;
     }
-    try {
-      final rows = await ref.read(supportRepositoryProvider).mine();
-      if (!mounted) {
-        return;
+    _fetchPage(1, quiet: true);
+  }
+
+  Future<void> _load() => _fetchPage(1);
+
+  Future<void> _loadMore() async {
+    if (_loading || _loadingMore || !_hasMore) return;
+    await _fetchPage(_page + 1, append: true);
+  }
+
+  Future<void> _fetchPage(int page, {bool append = false, bool quiet = false}) async {
+    if (!mounted) return;
+    final actor = ref.read(authControllerProvider).asData?.value?.id;
+    if (actor == null) return;
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    if (append && (_actor != actor || _sessionEpoch != epoch)) {
+      await _fetchPage(1);
+      return;
+    }
+    final request = ++_request;
+    setState(() {
+      if (_actor != actor || _sessionEpoch != epoch) _cases = const [];
+      _actor = actor;
+      _sessionEpoch = epoch;
+      _pageError = null;
+      if (append) {
+        _loadingMore = true;
+      } else if (!quiet) {
+        _loading = true;
+        _loadingMore = false;
+        _error = null;
+        _page = 0;
+        _hasMore = false;
       }
+    });
+    bool current() => mounted && request == _request &&
+        actor == ref.read(authControllerProvider).asData?.value?.id &&
+        epoch == Stage6SecureSessionStore.instance.sessionEpoch;
+    try {
+      final result = await ref.read(supportRepositoryProvider).mine(page: page);
+      if (!current()) return;
       setState(() {
-        _cases = rows;
+        _cases = <int, SupportCaseSummary>{
+          if (append) for (final item in _cases) item.id: item,
+          for (final item in result.items) item.id: item,
+        }.values.toList(growable: false);
+        _page = result.currentPage;
+        _hasMore = result.hasMore;
         _loading = false;
+        _loadingMore = false;
       });
     } catch (error) {
-      if (!mounted) {
-        return;
-      }
+      if (!current()) return;
       setState(() {
-        _error = friendlyApiError(error);
         _loading = false;
+        _loadingMore = false;
+        if (append && isTransientApiFailure(error)) {
+          _pageError = friendlyApiError(error);
+        } else {
+          if (!isTransientApiFailure(error)) _cases = const [];
+          _page = 0;
+          _hasMore = false;
+          _error = friendlyApiError(error);
+        }
       });
     }
   }
 
   @override
+  void dispose() { _poll?.cancel(); WidgetsBinding.instance.removeObserver(this); _request++; super.dispose(); }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground && mounted) _load();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (ref.watch(authControllerProvider).asData?.value == null) {
+      return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
+    }
+    final colors = Theme.of(context).colorScheme;
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('الدعم وبلاغاتي')),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: _openTicket,
-          icon: const Icon(Icons.support_agent_outlined),
-          label: const Text('تذكرة دعم'),
-        ),
+        appBar: widget.embedded ? null : const AppAppBar(title: 'سجل المحادثات'),
         body: RefreshIndicator(
           onRefresh: _load,
           child: ListView(
+            key: ValueKey((_actor, _sessionEpoch)),
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
             children: [
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'مركز الدعم',
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w900,
-                            ),
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'تظهر هنا تذاكر الدعم والبلاغات التي أرسلتها. الحالات المفتوحة لها مهلة خدمة 48 ساعة، وعند انتظار ردك تتوقف المهلة حتى تجيب.',
-                      ),
-                    ],
-                  ),
-                ),
+              AppButton(
+                label: 'محادثة جديدة',
+                icon: Icons.add_comment_outlined,
+                onPressed: _openConversation,
+                expand: true,
               ),
               const SizedBox(height: 12),
-              if (_loading)
+              if (_cases.isNotEmpty && (_loading || _error != null))
+                AppRefreshStatus(loading: _loading, error: _error, onRetry: _load),
+              if (_loading && _cases.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(32),
                   child: Center(child: CircularProgressIndicator()),
                 )
-              else if (_error != null)
+              else if (_error != null && _cases.isEmpty)
                 _ErrorCard(message: _error!, onRetry: _load)
               else if (_cases.isEmpty)
                 const Card(
                   child: Padding(
                     padding: EdgeInsets.all(24),
-                    child: Text('لا توجد تذاكر أو بلاغات حتى الآن.'),
+                    child: Text('لا توجد محادثات دعم بعد.'),
                   ),
                 )
               else
-                ..._cases.map(
-                  (item) => Card(
-                    child: ListTile(
-                      leading: Icon(
-                        item.kind == 'report'
-                            ? Icons.flag_outlined
-                            : Icons.support_agent_outlined,
-                      ),
-                      title: Text(
-                        item.subject,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      subtitle: Text(
-                        '${item.reference} • ${_statusLabel(item.status)}'
-                        '${item.isEscalated ? ' • مصعّدة' : ''}',
-                      ),
-                      trailing: const Icon(Icons.chevron_left),
-                      onTap: () => _openDetails(item.id),
+                for (final item in _cases) ...[
+                  MessageThreadCard(
+                    key: ValueKey('support-case-${item.id}'),
+                    threadId: item.id,
+                    otherUserName: item.subject == 'محادثة مع الدعم' ? 'الدعم' : item.subject,
+                    lastMessagePreview: item.lastMessagePreview,
+                    lastMessageIsMine: item.lastMessageActorRole == 'requester',
+                    lastMessageAt: item.lastActivityAt,
+                    unreadCount: item.unreadCount,
+                    unreadLabel: 'غير مقروء',
+                    leading: CircleAvatar(
+                      radius: 20,
+                      backgroundColor: colors.primaryContainer,
+                      foregroundColor: colors.onPrimaryContainer,
+                      child: const Icon(Icons.support_agent_outlined),
                     ),
+                    onTap: () => _openDetails(item.id),
                   ),
-                ),
+                  const SizedBox(height: 8),
+                ],
+              if (_hasMore)
+                _loadingMore || _pageError != null
+                  ? AppRefreshStatus(loading: _loadingMore, error: _pageError,
+                      onRetry: _loadMore)
+                  : Center(child: TextButton(
+                      key: const ValueKey('support-cases-more'),
+                      onPressed: _loading ? null : _loadMore,
+                      child: const Text('المزيد من المحادثات'))),
             ],
           ),
         ),
@@ -134,247 +228,39 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> {
     );
   }
 
-  Future<void> _openTicket() async {
-    const categories = <String, String>{
-      'account': 'الحساب',
-      'listing': 'الإعلانات',
-      'technical': 'مشكلة تقنية',
-      'payments_future': 'المدفوعات (للمستقبل)',
-      'other': 'أخرى',
-    };
-    var category = 'other';
-    final subject = TextEditingController();
-    final description = TextEditingController();
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('فتح تذكرة دعم'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  value: category,
-                  decoration: const InputDecoration(labelText: 'التصنيف'),
-                  items: categories.entries
-                      .map(
-                        (entry) => DropdownMenuItem(
-                          value: entry.key,
-                          child: Text(entry.value),
-                        ),
-                      )
-                      .toList(growable: false),
-                  onChanged: (value) {
-                    if (value != null) {
-                      setDialogState(() => category = value);
-                    }
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: subject,
-                  maxLength: 160,
-                  decoration: const InputDecoration(labelText: 'العنوان'),
-                ),
-                TextField(
-                  controller: description,
-                  minLines: 4,
-                  maxLines: 7,
-                  maxLength: 5000,
-                  decoration: const InputDecoration(labelText: 'التفاصيل'),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('فتح التذكرة'),
-            ),
-          ],
-        ),
-      ),
-    );
-    final subjectValue = subject.text.trim();
-    final descriptionValue = description.text.trim();
-    subject.dispose();
-    description.dispose();
-    if (accepted != true ||
-        subjectValue.length < 3 ||
-        descriptionValue.length < 5) {
+  Future<void> _openConversation() => _openPage(const SupportHelpConversationScreen());
+
+  Future<void> _openDetails(int caseId) => _openPage(SupportHelpConversationScreen(caseId: caseId));
+
+  Future<void> _openPage(Widget page) async {
+    final actor = _actor;
+    final identityVersion = _identityVersion;
+    final epoch = _sessionEpoch;
+    final scope = ref.read(accountRequestScopeProvider);
+    if (_openingPage || actor == null || !scope.isCurrent ||
+        epoch != Stage6SecureSessionStore.instance.sessionEpoch) {
       return;
     }
+    _openingPage = true;
     try {
-      final details = await ref.read(supportRepositoryProvider).openTicket(
-            subject: subjectValue,
-            description: descriptionValue,
-            category: category,
-          );
-      if (!mounted) {
-        return;
-      }
+      await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+        ActorBoundPage(
+          title: 'الدعم',
+          actorId: actor,
+          sessionEpoch: epoch,
+          requestScope: scope,
+          builder: (_) => page,
+        ),
+      ));
+    } finally {
+      _openingPage = false;
+    }
+    if (mounted && identityVersion == _identityVersion &&
+        epoch == Stage6SecureSessionStore.instance.sessionEpoch) {
       await _load();
-      if (!mounted) {
-        return;
-      }
-      await _showDetails(details.summary.id);
-    } catch (error) {
-      _showError(error);
     }
   }
 
-  Future<void> _openDetails(int caseId) async {
-    await _showDetails(caseId);
-    await _load();
-  }
-
-  Future<void> _showDetails(int caseId) async {
-    try {
-      var details = await ref.read(supportRepositoryProvider).details(caseId);
-      if (!mounted) {
-        return;
-      }
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
-            title: Text(details.summary.reference),
-            content: SizedBox(
-              width: 520,
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      details.summary.subject,
-                      style: const TextStyle(fontWeight: FontWeight.w900),
-                    ),
-                    const SizedBox(height: 6),
-                    Text('الحالة: ${_statusLabel(details.summary.status)}'),
-                    if (details.summary.isEscalated)
-                      const Text('هذه الحالة مصعّدة بسبب تجاوز SLA.'),
-                    const Divider(height: 24),
-                    Text(details.description),
-                    const Divider(height: 24),
-                    ...details.messages.map(
-                      (message) => Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  message.actorName ??
-                                      (message.actorRole == 'requester'
-                                          ? 'صاحب الطلب'
-                                          : 'الدعم'),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(message.body),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              if (!details.summary.isClosed)
-                TextButton.icon(
-                  onPressed: () async {
-                    final body = await _replyDialog(dialogContext);
-                    if (body == null) {
-                      return;
-                    }
-                    try {
-                      final next = await ref
-                          .read(supportRepositoryProvider)
-                          .reply(caseId, body);
-                      setDialogState(() => details = next);
-                    } catch (error) {
-                      if (dialogContext.mounted) {
-                        ScaffoldMessenger.of(dialogContext).showSnackBar(
-                          SnackBar(content: Text(friendlyApiError(error))),
-                        );
-                      }
-                    }
-                  },
-                  icon: const Icon(Icons.reply_outlined),
-                  label: const Text('إضافة رد'),
-                ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('إغلاق'),
-              ),
-            ],
-          ),
-        ),
-      );
-    } catch (error) {
-      _showError(error);
-    }
-  }
-
-  Future<String?> _replyDialog(BuildContext parentContext) async {
-    final controller = TextEditingController();
-    final accepted = await showDialog<bool>(
-      context: parentContext,
-      builder: (context) => AlertDialog(
-        title: const Text('رد على الدعم'),
-        content: TextField(
-          controller: controller,
-          minLines: 3,
-          maxLines: 6,
-          maxLength: 5000,
-          decoration: const InputDecoration(labelText: 'الرد'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('إرسال'),
-          ),
-        ],
-      ),
-    );
-    final body = controller.text.trim();
-    controller.dispose();
-    if (accepted != true || body.length < 2) {
-      return null;
-    }
-    return body;
-  }
-
-  void _showError(Object error) {
-    if (!mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(friendlyApiError(error))),
-    );
-  }
 }
 
 class _ErrorCard extends StatelessWidget {
@@ -392,9 +278,9 @@ class _ErrorCard extends StatelessWidget {
           children: [
             Text(message),
             const SizedBox(height: 10),
-            OutlinedButton.icon(
+            EbrokerOutlinedButton.icon(
               onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
+              icon: const EbrokerIcon(Icons.refresh),
               label: const Text('إعادة المحاولة'),
             ),
           ],
@@ -402,15 +288,4 @@ class _ErrorCard extends StatelessWidget {
       ),
     );
   }
-}
-
-String _statusLabel(String status) {
-  return switch (status) {
-    'open' => 'مفتوحة',
-    'in_progress' => 'قيد المعالجة',
-    'waiting_requester' => 'بانتظار ردك',
-    'resolved' => 'تم الحل',
-    'dismissed' => 'مغلقة',
-    _ => status,
-  };
 }

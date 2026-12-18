@@ -1,3 +1,5 @@
+import 'registration_terms.dart';
+
 class VerificationProfileSummary {
   const VerificationProfileSummary({
     required this.type,
@@ -27,7 +29,6 @@ class VerificationProfileSummary {
       flags['office_location_registered'] == true;
 
   String get typeLabel => switch (type) {
-        'owner' => 'مالك',
         'broker' => professionalDocumentReviewed ? 'دلال مهني' : 'دلال',
         'office' => 'مكتب عقارات',
         _ => 'باحث / متصفح / مشتري',
@@ -81,6 +82,17 @@ class AuthUser {
     required this.isPlatformOwner,
     required this.roles,
     required this.permissions,
+    this.emailVerifiedAt,
+    this.brokerEnrolled = false,
+    this.marketplaceIsOffice,
+    this.publicBio,
+    this.listingEligible,
+    this.listingManagementEligible,
+    this.publicationHoldCaseId,
+    this.temporaryAccountSuspensionId,
+    this.automaticAccountSuspension = false,
+    this.paymentOnlyReceivableId,
+    this.paymentOnlyReason,
   });
 
   final int id;
@@ -88,26 +100,40 @@ class AuthUser {
   final String email;
   final String? phone;
   final String accountType;
+  final String? publicBio;
   final String accountStatus;
   final DateTime? phoneVerifiedAt;
+  final DateTime? emailVerifiedAt;
+  bool get isEmailVerified => emailVerifiedAt != null;
   final DateTime? profileCompletedAt;
   final String brokerVerificationStatus;
   final DateTime? brokerVerificationSubmittedAt;
   final DateTime? brokerVerifiedAt;
   final String? brokerVerificationNote;
   final VerificationProfileSummary verificationProfile;
+  final bool brokerEnrolled;
+  final bool? marketplaceIsOffice;
+  final bool? listingEligible;
+  final bool? listingManagementEligible;
+  final int? publicationHoldCaseId;
+  final int? temporaryAccountSuspensionId;
+  final bool automaticAccountSuspension;
+  final int? paymentOnlyReceivableId;
+  final String? paymentOnlyReason;
   final bool isPlatformOwner;
   final List<String> roles;
   final List<String> permissions;
 
   bool get isPhoneVerified => phoneVerifiedAt != null;
-  bool get isActive => accountStatus == 'active' && isPhoneVerified;
+  bool get isActive => accountStatus == 'active' && isPhoneVerified && temporaryAccountSuspensionId == null;
+  bool get hasAutomaticSuspension => accountStatus == 'active' &&
+      isPhoneVerified && (temporaryAccountSuspensionId ?? 0) > 0 && automaticAccountSuspension;
   bool get needsPhoneVerification =>
       accountStatus == 'pending_verification' || !isPhoneVerified;
-  bool get needsProfileCompletion => profileCompletedAt == null;
-  bool get isOwner => verificationProfile.type == 'owner';
-  bool get isOffice => verificationProfile.type == 'office';
-  bool get isBroker => verificationProfile.type == 'broker' ||
+  bool get needsProfileCompletion => profileCompletedAt == null &&
+      listingEligible != true && listingManagementEligible != true && !hasVerifiedPublishingProfile;
+  bool get isOffice => !brokerEnrolled && verificationProfile.type == 'office';
+  bool get isBroker => brokerEnrolled || verificationProfile.type == 'broker' ||
       (verificationProfile.type == null && accountType == 'broker');
   bool get isRegular => !isBroker;
   bool get isBrokerVerified =>
@@ -119,9 +145,21 @@ class AuthUser {
   bool get hasVerifiedPublishingProfile =>
       verificationProfile.isApproved &&
       const {'owner', 'broker', 'office'}.contains(verificationProfile.type);
-  bool get canCreateListing =>
-      isActive && !needsProfileCompletion && hasVerifiedPublishingProfile;
-  String get accountTypeLabel => verificationProfile.typeLabel;
+  bool get hasVerifiedProfessionalProfile => verificationProfile.isApproved &&
+      const {'broker', 'office'}.contains(verificationProfile.type);
+  bool get hasMarketplaceProfessionalProfile => brokerEnrolled || hasVerifiedProfessionalProfile || isBrokerVerified;
+  bool get canEditPublicProfile => hasMarketplaceProfessionalProfile || hasVerifiedPublishingProfile;
+  bool get canCreateListing => isActive && (listingEligible ?? !needsProfileCompletion);
+  bool get canManageExistingListings => isActive && (listingManagementEligible ?? canCreateListing);
+  String get accountTypeLabel => brokerEnrolled ? 'دلال' : verificationProfile.typeLabel;
+
+  String? get marketplaceRoleLabel {
+    if (!isBroker && !isOffice) return null;
+    final office = marketplaceIsOffice ??
+        (verificationProfile.type == 'office' &&
+            (!brokerEnrolled || verificationProfile.isApproved));
+    return office ? 'مكتب عقاري' : 'دلال';
+  }
 
   bool hasRole(String key) => roles.contains(key);
   bool hasPermission(String key) =>
@@ -155,6 +193,7 @@ class AuthUser {
         accountStatus:
             json['account_status']?.toString() ?? 'pending_verification',
         phoneVerifiedAt: _date(json['phone_verified_at']),
+        emailVerifiedAt: _date(json['email_verified_at']),
         profileCompletedAt: _date(json['profile_completed_at']),
         brokerVerificationStatus:
             json['broker_verification_status']?.toString() ?? 'not_required',
@@ -164,6 +203,18 @@ class AuthUser {
         brokerVerificationNote: _nullable(json['broker_verification_note']),
         verificationProfile:
             VerificationProfileSummary.fromJson(json['verification_profile']),
+        brokerEnrolled: json['broker_enrolled'] == true,
+        marketplaceIsOffice: json['marketplace_is_office'] as bool?,
+        publicBio: _nullable(json['public_bio']),
+        listingEligible: json['can_create_listing'] is bool
+            ? json['can_create_listing'] as bool
+            : null,
+        listingManagementEligible: json['can_manage_existing_listings'] as bool?,
+        publicationHoldCaseId: int.tryParse(json['publication_hold_case_id']?.toString() ?? ''),
+        temporaryAccountSuspensionId: int.tryParse(json['temporary_account_suspension_id']?.toString() ?? ''),
+        automaticAccountSuspension: json['automatic_account_suspension'] == true,
+        paymentOnlyReceivableId: int.tryParse(json['payment_only_receivable_id']?.toString() ?? ''),
+        paymentOnlyReason: _nullable(json['payment_only_reason']),
         isPlatformOwner: json['is_platform_owner'] == true,
         roles: _strings(json['roles']),
         permissions: _strings(json['permissions']),
@@ -184,13 +235,20 @@ class AuthResult {
 class WhatsAppAuthPending {
   const WhatsAppAuthPending({
     required this.phone,
+    this.name,
+    this.email,
     required this.isNewAccount,
     this.debugCode,
+    this.registrationTerms,
   });
 
   final String phone;
+  final String? name, email;
+  bool get isEmail => email != null;
+  String get destination => email ?? phone;
   final bool isNewAccount;
   final String? debugCode;
+  final RegistrationTerms? registrationTerms;
 }
 
 String? _nullable(dynamic value) {
@@ -202,3 +260,4 @@ DateTime? _date(dynamic value) {
   final text = value?.toString().trim();
   return text == null || text.isEmpty ? null : DateTime.tryParse(text);
 }
+

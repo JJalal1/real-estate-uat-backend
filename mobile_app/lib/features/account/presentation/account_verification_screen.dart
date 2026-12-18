@@ -1,26 +1,40 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/widgets/app_components.dart';
 import '../../../core/platform/stage5_media_picker.dart';
 import '../../properties/presentation/property_location_picker_screen.dart';
+import '../../regions/presentation/governorate_picker.dart';
 import '../data/account_verification_repository.dart';
+import 'actor_scoped_page.dart';
 import '../data/auth_controller.dart';
 import '../domain/account_verification.dart';
 import '../domain/yemen_admin_divisions.dart';
 
-class AccountVerificationScreen extends ConsumerStatefulWidget {
-  const AccountVerificationScreen({super.key});
+class AccountVerificationScreen extends ConsumerWidget {
+  const AccountVerificationScreen({this.initialType, super.key});
+  final String? initialType;
 
   @override
-  ConsumerState<AccountVerificationScreen> createState() =>
-      _AccountVerificationScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final actor = ref.watch(authControllerProvider).asData?.value?.id;
+    return actor == null ? const Scaffold(body: Center(child: Text('سجّل الدخول أولاً.')))
+      : ActorBoundPage(title: 'نوع الحساب والتحقق', builder: (_) => _AccountVerificationBody(initialType: initialType));
+  }
+}
+class _AccountVerificationBody extends ConsumerStatefulWidget {
+  const _AccountVerificationBody({this.initialType});
+  final String? initialType;
+  @override
+  ConsumerState<_AccountVerificationBody> createState() => _AccountVerificationScreenState();
 }
 
 class _AccountVerificationScreenState
-    extends ConsumerState<AccountVerificationScreen> {
+    extends ConsumerState<_AccountVerificationBody> {
   final _picker = const Stage5MediaPicker();
   final _governorate = TextEditingController();
   final _district = TextEditingController();
@@ -36,16 +50,17 @@ class _AccountVerificationScreenState
 
   late Future<AccountVerificationApplication> _future;
   AccountVerificationApplication? _application;
-  String _type = 'owner';
+  String _type = 'broker';
   double? _latitude;
   double? _longitude;
   bool _initialized = false;
   bool _busy = false;
+  int _loadVersion = 0;
 
   @override
   void initState() {
     super.initState();
-    _future = _load();
+    _future = _load(); _future.ignore();
   }
 
   @override
@@ -69,8 +84,10 @@ class _AccountVerificationScreenState
   }
 
   Future<AccountVerificationApplication> _load() async {
+    final version = ++_loadVersion;
     final application =
         await ref.read(accountVerificationRepositoryProvider).status();
+    if (!mounted || version != _loadVersion) return application;
     if (!_initialized) {
       _applyApplication(application);
       _initialized = true;
@@ -80,7 +97,9 @@ class _AccountVerificationScreenState
   }
 
   void _applyApplication(AccountVerificationApplication application) {
-    _type = application.type ?? 'owner';
+    _type = _isProfessional(application)
+        ? application.type!
+        : widget.initialType == 'office' ? 'office' : 'broker';
     final storedGovernorate = application.detailText('governorate') ?? '';
     _governorate.text =
         YemenAdminDivisions.canonicalGovernorate(storedGovernorate);
@@ -110,7 +129,7 @@ class _AccountVerificationScreenState
             IconButton(
               tooltip: 'تحديث الحالة',
               onPressed: _busy ? null : _reload,
-              icon: const Icon(Icons.refresh),
+              icon: const EbrokerIcon(Icons.refresh),
             ),
           ],
         ),
@@ -133,48 +152,43 @@ class _AccountVerificationScreenState
                       _application == null) {
                     return const Center(child: CircularProgressIndicator());
                   }
-                  if (snapshot.hasError && _application == null) {
-                    return Center(
-                      child: FilledButton.icon(
-                        onPressed: _reload,
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('إعادة المحاولة'),
-                      ),
-                    );
+                  if (snapshot.hasError && (_application == null || !isTransientApiFailure(snapshot.error!))) {
+                    return AppErrorState(message: friendlyApiError(snapshot.error!), onRetry: _reload);
                   }
                   final application = snapshot.data ?? _application!;
+                  final professional = _isProfessional(application);
+                  final approved = professional && application.approved;
+                  final pending = professional && application.status == 'pending';
                   return ListView(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
                     children: [
-                      _StatusCard(application: application),
+                      if (snapshot.connectionState == ConnectionState.waiting || snapshot.hasError)
+                        AppRefreshStatus(loading: snapshot.connectionState == ConnectionState.waiting,
+                          error: snapshot.hasError ? friendlyApiError(snapshot.error!) : null, onRetry: _reload),
+                      if (application.type != 'owner') _StatusCard(application: application),
                       const SizedBox(height: 16),
                       Text(
                         'نوع الحساب',
                         style: Theme.of(context)
                             .textTheme
                             .titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w900),
+                            ?.copyWith(fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 8),
                       const Text(
                         'الحساب الأساسي يبقى للبحث والتصفح والشراء. اختر صفة موثقة فقط إذا أردت النشر بهذه الصفة.',
                       ),
                       const SizedBox(height: 12),
-                      SegmentedButton<String>(
+                      EbrokerSegmentedButton<String>(
                         segments: const [
                           ButtonSegment(
-                            value: 'owner',
-                            icon: Icon(Icons.home_work_outlined),
-                            label: Text('مالك'),
-                          ),
-                          ButtonSegment(
                             value: 'broker',
-                            icon: Icon(Icons.real_estate_agent_outlined),
+                            icon: EbrokerIcon(Icons.real_estate_agent_outlined),
                             label: Text('دلال'),
                           ),
                           ButtonSegment(
                             value: 'office',
-                            icon: Icon(Icons.apartment_outlined),
+                            icon: EbrokerIcon(Icons.apartment_outlined),
                             label: Text('مكتب عقارات'),
                           ),
                         ],
@@ -194,45 +208,34 @@ class _AccountVerificationScreenState
                         style: Theme.of(context)
                             .textTheme
                             .titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w900),
+                            ?.copyWith(fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 8),
                       ..._documentTiles(application),
-                      if (_type == 'owner') ...[
-                        const SizedBox(height: 8),
-                        const Card(
-                          child: Padding(
-                            padding: EdgeInsets.all(14),
-                            child: Text(
-                              'هوية المالك تُراجع مرة واحدة هنا. عند نشر كل عقار سيُطلب مستند العلاقة بذلك العقار بشكل مستقل، مثل بصيرة شراء أو سجل عقاري أو فصل قسمة أو إرث أو حكم قضائي أو عقد تمليك.',
-                            ),
-                          ),
-                        ),
-                      ],
                       const SizedBox(height: 18),
-                      FilledButton.icon(
+                      EbrokerFilledButton.icon(
                         onPressed: _formLocked ? null : _submit,
                         icon: _busy
                             ? const SizedBox.square(
                                 dimension: 18,
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               )
-                            : application.approved
-                                ? const Icon(Icons.verified_outlined)
-                                : application.status == 'pending'
-                                    ? const Icon(Icons.hourglass_top_outlined)
-                                    : const Icon(Icons.verified_user_outlined),
+                            : approved
+                                ? const EbrokerIcon(Icons.verified_outlined)
+                                : pending
+                                    ? const EbrokerIcon(Icons.hourglass_top_outlined)
+                                    : const EbrokerIcon(Icons.verified_user_outlined),
                         label: Text(
-                          application.approved
+                          approved
                               ? 'تم التحقق'
-                              : application.status == 'pending'
+                              : pending
                                   ? 'تم إرسال الطلب - قيد المراجعة'
-                                  : application.hasApplication
+                                  : professional && application.hasApplication
                                       ? 'إعادة إرسال طلب التحقق'
                                       : 'إرسال طلب التحقق للمراجعة',
                         ),
                       ),
-                      if (application.approved) ...[
+                      if (approved) ...[
                         const SizedBox(height: 12),
                         const Text(
                           'هذا النوع موثق حاليًا. تغيير نوع الحساب يتطلب مراجعة جديدة، لذلك لا يتم تغييره من هذه الشاشة أثناء حالة الاعتماد.',
@@ -247,11 +250,14 @@ class _AccountVerificationScreenState
     );
   }
 
+  bool _isProfessional(AccountVerificationApplication? application) =>
+      const {'broker', 'office'}.contains(application?.type);
+
   bool get _formLocked {
     final application = _application;
     return _busy ||
-        application?.status == 'pending' ||
-        application?.approved == true;
+        (_isProfessional(application) &&
+            (application?.status == 'pending' || application?.approved == true));
   }
 
   Widget _governorateDropdown() {
@@ -260,24 +266,17 @@ class _AccountVerificationScreenState
     if (current.isNotEmpty && !values.contains(current)) values.add(current);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: DropdownButtonFormField<String>(
+      child: GovernorateField<String>(
         value: current.isEmpty ? null : current,
-        isExpanded: true,
         decoration: const InputDecoration(
           labelText: 'المحافظة التي تقيم فيها',
-          prefixIcon: Icon(Icons.map_outlined),
-          border: OutlineInputBorder(),
+          prefixIcon: EbrokerIcon(Icons.map_outlined),
         ),
-        items: values
-            .map((value) => DropdownMenuItem<String>(
-                  value: value,
-                  child: Text(value),
-                ))
-            .toList(growable: false),
+        options: {for (final value in values) value: value},
         onChanged: _formLocked
             ? null
             : (value) {
-                if (value == null) return;
+                if (value == null || value == current || _formLocked) return;
                 setState(() {
                   _governorate.text = value;
                   _district.clear();
@@ -301,8 +300,8 @@ class _AccountVerificationScreenState
         isExpanded: true,
         decoration: const InputDecoration(
           labelText: 'المديرية التي تقيم فيها',
-          prefixIcon: Icon(Icons.location_city_outlined),
-          border: OutlineInputBorder(),
+          prefixIcon: EbrokerIcon(Icons.location_city_outlined),
+
         ),
         items: values
             .map((value) => DropdownMenuItem<String>(
@@ -372,17 +371,17 @@ class _AccountVerificationScreenState
         ),
         Card(
           child: ListTile(
-            leading: Icon(
+            leading: EbrokerIcon(
               _latitude == null ? Icons.add_location_alt_outlined : Icons.check_circle,
             ),
             title: const Text(
               'موقع المكتب',
-              style: TextStyle(fontWeight: FontWeight.w800),
+              style: TextStyle(fontWeight: FontWeight.w700),
             ),
             subtitle: Text(_latitude == null
                 ? 'اضغط لاختيار تحديد موقعك الحالي أو الموقع على الخريطة'
                 : 'تم تسجيل الموقع (${_latitude!.toStringAsFixed(5)}, ${_longitude!.toStringAsFixed(5)})'),
-            trailing: const Icon(Icons.chevron_left),
+            trailing: const EbrokerIcon(Icons.chevron_left),
             onTap: _formLocked ? null : _chooseOfficeLocation,
           ),
         ),
@@ -391,11 +390,6 @@ class _AccountVerificationScreenState
 
   List<Widget> _documentTiles(AccountVerificationApplication application) {
     final specs = switch (_type) {
-      'owner' => const <(String, String, bool)>[
-          ('identity_document', 'صورة البطاقة الشخصية أو جواز السفر', true),
-          ('identity_back', 'الوجه الخلفي للهوية إن وجد', false),
-          ('selfie', 'صورة حية / سيلفي', true),
-        ],
       'broker' => const <(String, String, bool)>[
           ('identity_document', 'صورة البطاقة الشخصية أو جواز السفر', true),
           ('identity_back', 'الوجه الخلفي للهوية إن وجد', false),
@@ -443,7 +437,7 @@ class _AccountVerificationScreenState
         decoration: InputDecoration(
           labelText: label,
           hintText: hint,
-          prefixIcon: icon == null ? null : Icon(icon),
+          prefixIcon: icon == null ? null : EbrokerIcon(icon),
           border: const OutlineInputBorder(),
         ),
       ),
@@ -462,12 +456,12 @@ class _AccountVerificationScreenState
             child: Wrap(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.camera_alt),
+                  leading: const EbrokerIcon(Icons.camera_alt),
                   title: const Text('فتح الكاميرا'),
                   onTap: () => Navigator.of(sheetContext).pop('camera'),
                 ),
                 ListTile(
-                  leading: const Icon(Icons.folder_open),
+                  leading: const EbrokerIcon(Icons.folder_open),
                   title: const Text('اختيار من الملفات'),
                   onTap: () => Navigator.of(sheetContext).pop('files'),
                 ),
@@ -509,13 +503,13 @@ class _AccountVerificationScreenState
         child: Wrap(
           children: [
             ListTile(
-              leading: const Icon(Icons.my_location),
+              leading: const EbrokerIcon(Icons.my_location),
               title: const Text('تحديد موقعي الحالي'),
               subtitle: const Text('استخدام GPS لتسجيل موقع المكتب الحالي'),
               onTap: () => Navigator.of(sheetContext).pop('current'),
             ),
             ListTile(
-              leading: const Icon(Icons.map_outlined),
+              leading: const EbrokerIcon(Icons.map_outlined),
               title: const Text('موقع المكتب على الخريطة'),
               subtitle: const Text('تحريك المؤشر واختيار موقع المكتب يدويًا'),
               onTap: () => Navigator.of(sheetContext).pop('map'),
@@ -615,22 +609,22 @@ class _AccountVerificationScreenState
       await _picker.clearTemporaryFiles(uploaded).catchError((_) {});
       if (!mounted) return;
       _application = result;
-      setState(() => _future = Future.value(result));
+      setState(() { _future = Future.value(result); _future.ignore(); });
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
         builder: (context) => AlertDialog(
-          icon: const Icon(Icons.mark_email_read_outlined, size: 44),
+          icon: const EbrokerIcon(Icons.mark_email_read_outlined, size: 44),
           title: const Text('تم استلام طلب التحقق بنجاح'),
           content: const Text(
-            'بياناتك ومستنداتك الآن قيد المراجعة من فريق الدعم\n'
+            'بياناتك ومستنداتك الآن قيد المراجعة من مركز الدعم\n'
             'سنرسل لك إشعار فور اكتمال المراجعة أو إذا احتجنا إلى مستند إضافي.\n\n'
             'المدة المتوقعة، من عدة ساعات إلى 24 ساعة\n\n'
             'حالة الطلب: قيد المراجعة',
             textAlign: TextAlign.center,
           ),
           actions: [
-            FilledButton(
+            EbrokerFilledButton(
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('حسنًا'),
             ),
@@ -651,7 +645,6 @@ class _AccountVerificationScreenState
         _files.containsKey(kind) ||
         (application?.type == _type && application!.hasDocument(kind));
     final required = switch (_type) {
-      'owner' => const ['identity_document', 'selfie'],
       'broker' => const ['identity_document', 'selfie'],
       _ => const [
           'responsible_identity',
@@ -691,8 +684,13 @@ class _AccountVerificationScreenState
       .toList(growable: false);
 
   void _reload() {
-    _initialized = false;
-    setState(() => _future = _load());
+    final future = _load();
+    // Observe immediate failures before FutureBuilder attaches on the next frame.
+    // Keep the original failed future so the page still renders its retry state.
+    future.then<void>((_) {}, onError: (Object error, StackTrace stack) {
+      if (mounted && _application != null) _message(friendlyApiError(error));
+    });
+    setState(() { _future = future; });
   }
 
   void _message(String message) {
@@ -724,7 +722,7 @@ class _StatusCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(icon, size: 34),
+                EbrokerIcon(icon, size: 34),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -734,7 +732,7 @@ class _StatusCard extends StatelessWidget {
                         application.typeLabel,
                         style: const TextStyle(
                           fontSize: 18,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       Text(
@@ -747,7 +745,7 @@ class _StatusCard extends StatelessWidget {
             ),
             if (application.note != null) ...[
               const Divider(height: 24),
-              Text('ملاحظة فريق الدعم: ${application.note}'),
+              Text('ملاحظة مركز الدعم: ${application.note}'),
             ],
             if (application.approved) ...[
               const Divider(height: 24),
@@ -777,7 +775,7 @@ class _VerifiedLine extends StatelessWidget {
         padding: const EdgeInsets.only(top: 4),
         child: Row(
           children: [
-            const Icon(Icons.check_circle, size: 18),
+            const EbrokerIcon(Icons.check_circle, size: 18),
             const SizedBox(width: 6),
             Expanded(child: Text(text)),
           ],
@@ -807,12 +805,12 @@ class _DocumentTile extends StatelessWidget {
     final ready = selected || alreadyStored;
     return Card(
       child: ListTile(
-        leading: Icon(
+        leading: EbrokerIcon(
           ready ? Icons.check_circle_outline : Icons.add_photo_alternate_outlined,
         ),
         title: Text(
           requiredDocument ? '$label *' : label,
-          style: const TextStyle(fontWeight: FontWeight.w800),
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         subtitle: Text(
           selected
@@ -823,7 +821,7 @@ class _DocumentTile extends StatelessWidget {
                       ? 'اضغط لالتقاط صورة مباشرة بالكاميرا'
                       : 'اضغط لاختيار فتح الكاميرا أو اختيار من الملفات',
         ),
-        trailing: const Icon(Icons.chevron_left),
+        trailing: const EbrokerIcon(Icons.chevron_left),
         onTap: onTap,
       ),
     );

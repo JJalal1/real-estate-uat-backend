@@ -1,6 +1,21 @@
-import 'package:dio/dio.dart';
+import 'dart:io';
 
-String friendlyApiError(Object error) {
+import 'package:dio/dio.dart';
+import 'ai_feature_quota.dart';
+import 'content_moderation_response.dart';
+
+/// Only a temporary transport/server failure may retain account content.
+/// Access denials and unavailable/deleted resources must clear it immediately.
+bool isTransientApiFailure(Object error) => error is DioException && (
+  const [DioExceptionType.connectionError, DioExceptionType.connectionTimeout,
+    DioExceptionType.receiveTimeout, DioExceptionType.sendTimeout].contains(error.type) ||
+  error.response?.statusCode == 429 || (error.response?.statusCode ?? 0) >= 500);
+
+String friendlyApiError(Object error, {DateTime? now}) {
+  final moderation = contentModerationFailureMessage(error);
+  if (moderation != null) return moderation;
+  final quota = aiFeatureQuotaMessage(error);
+  if (quota != null) return quota;
   if (error is StateError && error.toString().contains('AUTH_REQUIRED')) {
     return 'يجب تسجيل الدخول أولاً.';
   }
@@ -62,9 +77,22 @@ String friendlyApiError(Object error) {
       return 'بعض البيانات غير صالحة. راجع الحقول وحاول مرة أخرى.';
     }
     if (code == 429) {
+      final seconds = _retryAfterSeconds(error.response, now ?? DateTime.now());
+      if (seconds == 0) {
+        return 'تم إرسال طلبات كثيرة خلال وقت قصير. يمكنك إعادة المحاولة الآن.';
+      }
+      if (seconds != null) {
+        return 'تم إرسال طلبات كثيرة خلال وقت قصير. انتظر $seconds ثانية ثم حاول مرة أخرى.';
+      }
       return 'تم إرسال طلبات كثيرة خلال وقت قصير. حاول مرة أخرى بعد قليل.';
     }
     if (code != null && code >= 500) {
+      if (code == 503 && const [
+        'الدخول بالبريد غير مفعّل حاليًا. استخدم واتساب أو أعد المحاولة لاحقًا.',
+        'تعذر إرسال رمز البريد. جرّب مجددًا أو استخدم واتساب.',
+      ].contains(serverMessage)) {
+        return serverMessage!;
+      }
       return 'الخادم غير متاح مؤقتاً. حاول مرة أخرى بعد قليل.';
     }
     if (mappedMessage != null) {
@@ -82,6 +110,21 @@ String friendlyApiError(Object error) {
     return 'تعذر التحقق من اتصال الخادم الآمن.';
   }
   return 'حدثت مشكلة في الاتصال. حاول مرة أخرى.';
+}
+
+int? _retryAfterSeconds(Response<dynamic>? response, DateTime now) {
+  final values = response?.headers['retry-after'];
+  if (values == null || values.length != 1) return null;
+  final raw = values.single.trim();
+  if (RegExp(r'^\d+$').hasMatch(raw)) return int.tryParse(raw);
+  try {
+    final milliseconds = HttpDate.parse(raw).difference(now.toUtc()).inMilliseconds;
+    return milliseconds <= 0 ? 0 : (milliseconds / 1000).ceil();
+  } on FormatException {
+    return null;
+  } on HttpException {
+    return null;
+  }
 }
 
 String? _validationMessage(dynamic data) {

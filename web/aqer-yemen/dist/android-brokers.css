@@ -1,0 +1,175 @@
+.android-brokers {
+  --rail-inset: 18px;
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.android-broker-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-inline: 18px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.android-broker-card {
+  flex: 0 0 min(54cqw, 250px);
+  min-width: 0;
+  display: block;
+  box-sizing: border-box;
+  padding: 5px;
+  border: 1px solid #e3eaf1;
+  border-radius: 12px;
+  background: #fff;
+  color: #192f48;
+  text-align: start;
+}
+
+.android-broker-media {
+  position: relative;
+  display: block;
+  aspect-ratio: 1.75;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #e3eaf1;
+}
+
+.android-broker-media::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 22px;
+  background: linear-gradient(transparent, #007c8677);
+  content: '';
+}
+
+.android-broker-media img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.android-broker-role {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 5px;
+  inset-inline-start: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 6px;
+  padding: 2px 5px;
+  background: #e6f2f2;
+  color: #065858;
+  font-size: 8.5px;
+  line-height: 1.2;
+  font-weight: 400;
+}
+
+.android-broker-name {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  padding: 4px 3px 4px 1px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.android-broker-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.android-broker-name svg:last-child {
+  margin-inline-start: auto;
+  color: #087c7c;
+}
+
+.android-broker-metrics {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+  margin: 0;
+  padding: 4px 0;
+  background: #f1f8f8;
+}
+
+.android-broker-stat {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  padding-inline: 2px;
+}
+
+.android-broker-stat:not(:first-child)::before {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  width: 1px;
+  height: 22px;
+  background: #e3eaf1;
+  content: '';
+}
+
+.android-broker-stat strong {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 17px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.android-broker-stat strong svg {
+  color: #087c7c;
+}
+
+.android-broker-stat > span {
+  text-align: center;
+  font-size: 8.5px;
+  line-height: 1.2;
+}
+
+.android-brokers-preview > p,
+.android-broker-demo {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.android-broker-directory {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 10px;
+  margin-block-start: 8px;
+}
+
+.android-broker-detail h3 {
+  margin-block: 10px 0;
+  font-size: 18px;
+}
+
+.android-broker-detail h4 {
+  margin-block: 12px 2px;
+  font-size: 14px;
+}
+
+.android-broker-location {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #64748b;
+  margin-block-end: 12px;
+}
+
+.android-broker-demo {
+  margin-block-start: 12px;
+}

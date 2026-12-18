@@ -3,32 +3,36 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('free services hub contains the approved sections and actions', () {
+  test('services hub exposes current marketplace paths without deferred request matching', () {
     final source = File(
       'lib/features/services/presentation/services_screen.dart',
     ).readAsStringSync();
 
     for (final label in <String>[
-      'الخدمات السريعة',
-      'أضف عقار',
-      'اطلب عقار',
+      'الخدمات والأدوات',
+      'الخدمات الحالية مجانية',
+      'متاح الآن',
+      'إضافة عقار',
       'إعلاناتي',
-      'قيّم عقارك',
-      'الخدمات العقارية',
-      'طلبات العقار',
-      'عقود الإيجار',
-      'مؤشرات الأسعار',
-      'تقييم العقار',
-      'طلبات الباحثين',
-      'معلومات وأدوات',
+      'قادم لاحقاً',
+      'مقارنة العقارات',
       'الدليل العقاري',
-      'المستندات القانونية',
-      'مجانية بالكامل',
+      'نماذج وإرشادات المستندات',
     ]) {
       expect(source, contains(label), reason: 'Missing services label: $label');
     }
 
     for (final removed in <String>[
+      'رحلتي العقارية',
+      'البحوث المحفوظة والتنبيهات',
+      'اتفاقاتي وعقودي',
+      'مؤشرات الأسعار',
+      'اطلب عقار',
+      'طلبات العقار',
+      'طلبات الباحثين',
+      'create_property_request',
+      'property_requests',
+      'researcher_requests',
       'خدمات التسويق الحصري',
       'إعلانات اليوم',
       'الصفقات العقارية',
@@ -36,15 +40,15 @@ void main() {
       'حساب الخدمات',
       'إدارة الخدمات والترقيات',
       'المدفوعات والتسويات',
-      "title: 'المدونة'",
     ]) {
-      expect(source, isNot(contains(removed)), reason: 'Removed service leaked: $removed');
+      expect(source, isNot(contains(removed)), reason: 'Deferred/removed service leaked: $removed');
     }
 
     expect(source, contains("context.push('/add-property')"));
     expect(source, contains("context.push('/my-listings')"));
-    expect(source, contains("model.can('view_researcher_requests')"));
-    expect(source, contains('constraints: const BoxConstraints(minHeight: 74)'));
+    expect(source, contains('AppAppBar'));
+    expect(source, contains('AppSurface'));
+    expect(source, contains('AppStatusBadge'));
   });
 
   test('services visibility is sourced from authenticated backend hub', () {
@@ -63,19 +67,29 @@ void main() {
     expect(model, contains('bool can(String key)'));
   });
 
-  test('projects interface stays removed from mobile navigation and routes', () {
+  test('projects and the Account services shortcut stay removed while the hub remains routed', () {
     final shell = File(
       'lib/features/app_shell/presentation/app_shell_screen.dart',
+    ).readAsStringSync();
+    final account = File(
+      'lib/features/account/presentation/account_screen.dart',
     ).readAsStringSync();
     final router = File('lib/router/app_router.dart').readAsStringSync();
 
     expect(shell, isNot(contains('ProjectsScreen')));
     expect(shell, isNot(contains("label: 'المشاريع'")));
+    expect(shell, contains("label: 'الرئيسية'"));
+    expect(shell, contains("label: 'الرسائل'"));
+    expect(shell, contains("label: 'إعلاناتي'"));
+    final addRoute = router.substring(router.indexOf("path: '/add-property'"), router.indexOf("path: '/my-listings'"));
+    expect(addRoute, contains('requireListingEligible: true'));
+    expect(account, isNot(contains("context.push('/bookings')")));
     expect(shell, contains("label: 'حسابي'"));
-    expect(shell, contains("label: 'الإعلانات'"));
-    expect(shell, contains("label: 'الحجوزات'"));
-    expect(shell, contains("label: 'المحادثات'"));
-    expect(shell, contains("label: 'الخدمات'"));
+    expect(shell, isNot(contains("label: 'الخدمات'")));
+    expect(account, contains('الخدمات والدعم'));
+    expect(account, isNot(contains("context.push('/services')")));
+    expect(account, isNot(contains('الخدمات والأدوات')));
+    expect(router, contains("path: '/services'"));
 
     expect(router, isNot(contains("path: '/developments'")));
     expect(router, isNot(contains("path: '/developments/:id'")));

@@ -6,6 +6,8 @@ use App\Models\SupportTask;
 use App\Models\SupportTaskEvent;
 use App\Models\User;
 use App\Services\SupportTaskService;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -13,133 +15,101 @@ use Illuminate\Validation\Rule;
 class SupportWorkspaceController extends Controller
 {
     public function __construct(private readonly SupportTaskService $tasks) {}
-
     public function dashboard(Request $request): JsonResponse
     {
-        /** @var User $actor */ $actor = $request->user();
-        return response()->json(['data'=>$this->tasks->dashboard($actor)]);
+        $request->validate([
+            'acting_as_agent' => ['nullable', 'boolean'],
+            'workspace_v2' => ['nullable', 'boolean'],
+            'navigation_counts_only' => ['nullable', 'boolean'],
+        ]);
+        if ($request->boolean('navigation_counts_only')) {
+            return response()->json(['data' => $this->tasks->navigationCounts(
+                $request->user(), $request->boolean('acting_as_agent'),
+            )]);
+        }
+        return response()->json(['data' => $this->tasks->dashboard(
+            $request->user(), $request->boolean('acting_as_agent'), $request->boolean('workspace_v2'),
+        )]);
     }
 
     public function index(Request $request): JsonResponse
     {
-        /** @var User $actor */ $actor = $request->user();
-        $v = $request->validate([
-            'scope'=>['nullable',Rule::in(['inbox','mine','all'])],
-            'type'=>['nullable',Rule::in(['account_verification','listing_review','support_ticket','report'])],
+        $actor=$request->user();$v=$request->validate([
+            'scope'=>['nullable',Rule::in(['inbox','mine','all',...SupportTaskService::WORKSPACE_BUCKETS,...SupportTaskService::MANAGER_SCOPES])],
+            'type'=>['nullable',Rule::in(['account_verification','listing_review','support_ticket','report','payment_review','contact_followup',SupportTaskService::RECEIVABLE_FOLLOWUP])],
+            'category'=>['nullable',Rule::in(SupportTaskService::WORK_CATEGORIES)],
             'status'=>['nullable',Rule::in(['new','in_progress','waiting_user','waiting_internal','needs_followup','escalated','completed','rejected'])],
-            'priority'=>['nullable',Rule::in(['urgent','normal','low'])],
-            'severity'=>['nullable',Rule::in(['low','medium','high','critical'])],
-            'assignee_id'=>['nullable','integer','exists:users,id'],
-            'created_from'=>['nullable','date'],
-            'created_to'=>['nullable','date','after_or_equal:created_from'],
-            'overdue'=>['nullable','boolean'],
-            'per_page'=>['nullable','integer','min:1','max:100'],
+            'priority'=>['nullable',Rule::in(['urgent','normal','low'])],'severity'=>['nullable',Rule::in(['low','medium','high','critical'])],
+            'governorate'=>['nullable','string','max:120'],
+            'assignee_id'=>['nullable','integer','exists:users,id'],'created_from'=>['nullable','date'],'created_to'=>['nullable','date','after_or_equal:created_from'],
+            'overdue'=>['nullable','boolean'],'acting_as_agent'=>['nullable','boolean'],
+            'workspace_v2'=>['nullable','boolean'],'per_page'=>['nullable','integer','min:1','max:100'],
         ]);
+        $query=$this->tasks->queryFor($actor,[...$v,'overdue'=>$request->boolean('overdue'),'acting_as_agent'=>$request->boolean('acting_as_agent')]);
+        return $this->taskPage($query, $actor, (int)($v['per_page']??40));
+    }
 
-        $page = $this->tasks->queryFor($actor, [
-            ...$v,
-            'overdue'=>$request->boolean('overdue'),
-        ])->paginate((int)($v['per_page'] ?? 40));
-
-        return response()->json([
-            'data'=>collect($page->items())->map(
-                fn(SupportTask $task)=>$this->tasks->taskData($task,$actor)
-            )->values(),
-            'meta'=>[
-                'current_page'=>$page->currentPage(),
-                'last_page'=>$page->lastPage(),
-                'total'=>$page->total(),
-            ],
+    public function messages(Request $request): JsonResponse
+    {
+        $v = $request->validate([
+            'acting_as_agent' => ['nullable', 'boolean'], 'per_page' => ['nullable','integer','min:1','max:100'],
         ]);
+        $actor = $request->user();
+        return $this->taskPage(
+            $this->tasks->messagesFor($actor, $request->boolean('acting_as_agent')), $actor, (int)($v['per_page'] ?? 40),
+        );
     }
 
-    public function claim(Request $request, SupportTask $task): JsonResponse
+    private function taskPage(Builder $query, User $actor, int $perPage): JsonResponse
     {
-        /** @var User $actor */ $actor=$request->user();
-        $task=$this->tasks->claim($actor,$task,$request);
-        return response()->json(['message'=>'تم استلام المهمة.','data'=>$this->tasks->taskData($task,$actor)]);
+        $page = $query->paginate($perPage);
+        return response()->json(['data'=>collect($page->items())->map(fn(SupportTask $task)=>$this->tasks->taskData($task,$actor))->values(),'meta'=>['current_page'=>$page->currentPage(),'last_page'=>$page->lastPage(),'total'=>$page->total()]]);
     }
 
-    public function assign(Request $request, SupportTask $task): JsonResponse
+    public function show(Request $request, int $taskId): JsonResponse
     {
-        /** @var User $actor */ $actor=$request->user();
-        $v=$request->validate(['user_id'=>['required','integer','exists:users,id']]);
-        $assignee=User::query()->findOrFail((int)$v['user_id']);
-        $task=$this->tasks->assign($actor,$task,$assignee,$request);
-        return response()->json(['message'=>'تم إسناد المهمة.','data'=>$this->tasks->taskData($task,$actor)]);
+        $request->validate(['acting_as_agent'=>['nullable', 'boolean']]);
+        $actor = $request->user();
+        $task = $this->tasks->taskFor($actor, $taskId, $request->boolean('acting_as_agent'));
+
+        return response()->json(['data' => $this->tasks->taskData($task, $actor)]);
     }
 
+    public function claim(Request $request, SupportTask $task): JsonResponse { $v=$request->validate(['acting_as_agent'=>['nullable','boolean']]);$task=$this->tasks->claim($request->user(),$task,$request,(bool)($v['acting_as_agent']??false));return response()->json(['message'=>'تم استلام المهمة.','data'=>$this->tasks->taskData($task,$request->user())]); }
+    public function assign(Request $request, SupportTask $task): JsonResponse { $v=$request->validate(['user_id'=>['required','integer','exists:users,id']]);$task=$this->tasks->assign($request->user(),$task,User::query()->findOrFail((int)$v['user_id']),$request);return response()->json(['message'=>'تم إسناد المهمة.','data'=>$this->tasks->taskData($task,$request->user())]); }
+    public function release(Request $request, SupportTask $task): JsonResponse { $task=$this->tasks->releaseTask($request->user(),$task,$request);return response()->json(['message'=>'تمت إعادة المهمة إلى الوارد.','data'=>$this->tasks->taskData($task,$request->user())]); }
     public function classify(Request $request, SupportTask $task): JsonResponse
     {
-        /** @var User $actor */ $actor=$request->user();
-        $v=$request->validate([
-            'priority'=>['required',Rule::in(['urgent','normal','low'])],
-            'severity'=>['nullable',Rule::in(['low','medium','high','critical'])],
+        $v = $request->validate([
+            'priority' => ['required_without:category', Rule::in(['urgent','normal','low'])],
+            'severity' => ['nullable', Rule::in(['low','medium','high','critical'])],
+            'category' => ['nullable', Rule::in(SupportTaskService::CASE_CATEGORIES)],
+            'acting_as_agent' => ['nullable', 'boolean'],
         ]);
-        $task=$this->tasks->classify($actor,$task,$v['priority'],$v['severity']??null,$request);
-        return response()->json(['data'=>$this->tasks->taskData($task,$actor)]);
+        $task = $this->tasks->classify(
+            $request->user(), $task, $v['priority'] ?? null, $v['severity'] ?? null,
+            $request, $v['category'] ?? null, $request->boolean('acting_as_agent'),
+        );
+        return response()->json(['data' => $this->tasks->taskData($task, $request->user())]);
     }
+    public function operationalStatus(Request $request, SupportTask $task): JsonResponse { $v=$request->validate(['status'=>['required',Rule::in(['in_progress','waiting_internal'])],'acting_as_agent'=>['nullable','boolean']]);$task=$this->tasks->setOperationalStatus($request->user(),$task,$v['status'],$request,(bool)($v['acting_as_agent']??false));return response()->json(['data'=>$this->tasks->taskData($task,$request->user())]); }
+    public function escalate(Request $request, SupportTask $task): JsonResponse { $v=$request->validate(['reason'=>['required','string','min:3','max:1200'],'acting_as_agent'=>['nullable','boolean']]);$task=$this->tasks->escalate($request->user(),$task,trim($v['reason']),$request,(bool)($v['acting_as_agent']??false));return response()->json(['data'=>$this->tasks->taskData($task,$request->user())]); }
+    public function resolveEscalation(Request $request, SupportTask $task): JsonResponse { $v=$request->validate(['note'=>['required','string','min:3','max:1200']]);$task=$this->tasks->resolveEscalation($request->user(),$task,trim($v['note']),$request);return response()->json(['data'=>$this->tasks->taskData($task,$request->user())]); }
 
-    public function operationalStatus(Request $request, SupportTask $task): JsonResponse
-    {
-        /** @var User $actor */ $actor=$request->user();
-        $v=$request->validate(['status'=>['required',Rule::in(['in_progress','waiting_internal'])]]);
-        $task=$this->tasks->setOperationalStatus($actor,$task,$v['status'],$request);
-        return response()->json(['data'=>$this->tasks->taskData($task,$actor)]);
-    }
-
-    public function escalate(Request $request, SupportTask $task): JsonResponse
-    {
-        /** @var User $actor */ $actor=$request->user();
-        $task=$this->tasks->escalate($actor,$task,$request);
-        return response()->json(['data'=>$this->tasks->taskData($task,$actor)]);
-    }
-
-    public function reopen(Request $request, SupportTask $task): JsonResponse
-    {
-        /** @var User $actor */ $actor=$request->user();
-        $task=$this->tasks->reopen($actor,$task,$request);
-        return response()->json(['data'=>$this->tasks->taskData($task,$actor)]);
-    }
-
-    public function requestDocuments(Request $request, SupportTask $task): JsonResponse
-    {
-        /** @var User $actor */ $actor=$request->user();
-        $v=$request->validate(['note'=>['required','string','min:3','max:1000']]);
-        $task=$this->tasks->requestVerificationDocuments($actor,$task,trim($v['note']),$request);
-        return response()->json(['data'=>$this->tasks->taskData($task,$actor)]);
-    }
-
-    public function rejectVerification(Request $request, SupportTask $task): JsonResponse
-    {
-        /** @var User $actor */ $actor=$request->user();
-        $v=$request->validate(['reason'=>['required','string','min:3','max:1000']]);
-        $task=$this->tasks->rejectVerification($actor,$task,trim($v['reason']),$request);
-        return response()->json(['data'=>$this->tasks->taskData($task,$actor)]);
-    }
+    public function reopen(Request $request, SupportTask $task): JsonResponse { $task=$this->tasks->reopen($request->user(),$task,$request);return response()->json(['data'=>$this->tasks->taskData($task,$request->user())]); }
+    public function requestDocuments(Request $request, SupportTask $task): JsonResponse { $v=$request->validate(['note'=>['required','string','min:3','max:1000'],'acting_as_agent'=>['nullable','boolean']]);$task=$this->tasks->requestVerificationDocuments($request->user(),$task,trim($v['note']),$request,(bool)($v['acting_as_agent']??false));return response()->json(['data'=>$this->tasks->taskData($task,$request->user())]); }
+    public function rejectVerification(Request $request, SupportTask $task): JsonResponse { $v=$request->validate(['reason'=>['required','string','min:3','max:1000'],'acting_as_agent'=>['nullable','boolean']]);$task=$this->tasks->rejectVerification($request->user(),$task,trim($v['reason']),$request,(bool)($v['acting_as_agent']??false));return response()->json(['data'=>$this->tasks->taskData($task,$request->user())]); }
 
     public function events(Request $request, SupportTask $task): JsonResponse
     {
-        /** @var User $actor */ $actor=$request->user();
-        $this->tasks->assertTaskOwnership($actor,$task);
-        $rows=SupportTaskEvent::query()->where('support_task_id',$task->id)->orderByDesc('id')->limit(200)->get();
-        return response()->json(['data'=>$rows->map(fn(SupportTaskEvent $event)=>[
-            'id'=>$event->id,
-            'event'=>$event->event,
-            'from_status'=>$event->from_status,
-            'to_status'=>$event->to_status,
-            'actor_user_id'=>$event->actor_user_id,
-            'actor_name'=>$event->actor_name_snapshot,
-            'metadata'=>$event->metadata??[],
-            'created_at'=>$event->created_at?->toIso8601String(),
-        ])->values()]);
+        $actor=$request->user();$this->tasks->assertTaskOwnership($actor,$task);$rows=SupportTaskEvent::query()->where('support_task_id',$task->id)->orderByDesc('id')->limit(200)->get();
+        return response()->json(['data'=>$rows->map(fn(SupportTaskEvent $event)=>['id'=>$event->id,'event'=>$event->event,'from_status'=>$event->from_status,'to_status'=>$event->to_status,'actor_user_id'=>$event->actor_user_id,'actor_name'=>$event->actor_name_snapshot,'metadata'=>$event->metadata??[],'created_at'=>$event->created_at?->toIso8601String()])->values()]);
     }
 
-    public function team(Request $request): JsonResponse
+    public function staff(Request $request): JsonResponse
     {
-        /** @var User $actor */ $actor=$request->user();
-        if (!($actor->is_platform_owner || $actor->hasRole('super_admin')
-            || $actor->hasRole('support_manager') || $actor->hasPermission('support.manage'))) abort(403);
-        return response()->json(['data'=>$this->tasks->teamMetrics()]);
+        $input = $request->validate(['period' => ['nullable', Rule::in(['day', '7d', '30d'])]]);
+
+        return response()->json(['data' => $this->tasks->teamMetrics($request->user(), $input['period'] ?? null)]);
     }
 }

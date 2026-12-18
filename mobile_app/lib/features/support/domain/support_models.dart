@@ -1,3 +1,15 @@
+class SupportCasePage {
+  const SupportCasePage({required this.items, required this.currentPage,
+    required this.lastPage, required this.total, this.unreadCount = 0});
+
+  final List<SupportCaseSummary> items;
+  final int currentPage;
+  final int lastPage;
+  final int total;
+  final int unreadCount;
+  bool get hasMore => currentPage < lastPage;
+}
+
 class SupportCaseSummary {
   const SupportCaseSummary({
     required this.id,
@@ -10,6 +22,7 @@ class SupportCaseSummary {
     this.targetType,
     this.targetId,
     this.reasonCode,
+    this.channel,
     this.assignedToUserId,
     this.assignedToName,
     this.slaDueAt,
@@ -18,6 +31,9 @@ class SupportCaseSummary {
     this.escalatedAt,
     this.createdAt,
     this.lastActivityAt,
+    this.lastMessagePreview,
+    this.lastMessageActorRole,
+    this.unreadCount = 0,
   });
 
   final int id;
@@ -29,6 +45,7 @@ class SupportCaseSummary {
   final String? targetType;
   final int? targetId;
   final String? reasonCode;
+  final String? channel;
   final int? assignedToUserId;
   final String? assignedToName;
   final DateTime? slaDueAt;
@@ -38,6 +55,9 @@ class SupportCaseSummary {
   final int escalationLevel;
   final DateTime? createdAt;
   final DateTime? lastActivityAt;
+  final String? lastMessagePreview;
+  final String? lastMessageActorRole;
+  final int unreadCount;
 
   bool get isEscalated => escalatedAt != null || escalationLevel > 0;
   bool get isClosed => status == 'resolved' || status == 'dismissed';
@@ -45,6 +65,9 @@ class SupportCaseSummary {
   factory SupportCaseSummary.fromJson(Map<String, dynamic> json) {
     return SupportCaseSummary(
       id: _int(json['id']),
+      lastMessagePreview: _nullable(json['last_message_preview']),
+      lastMessageActorRole: _nullable(json['last_message_actor_role']),
+      unreadCount: _int(json['unread_count']),
       reference: json['reference']?.toString() ?? '',
       kind: json['kind']?.toString() ?? 'support_ticket',
       subject: json['subject']?.toString() ?? '',
@@ -53,6 +76,7 @@ class SupportCaseSummary {
       targetType: _nullable(json['target_type']),
       targetId: _nullableInt(json['target_id']),
       reasonCode: _nullable(json['reason_code']),
+      channel: _nullable(json['channel']),
       assignedToUserId: _nullableInt(json['assigned_to_user_id']),
       assignedToName: _nullable(json['assigned_to_name']),
       slaDueAt: _date(json['sla_due_at']),
@@ -66,6 +90,18 @@ class SupportCaseSummary {
   }
 }
 
+class SupportAttachment {
+  const SupportAttachment(this.id, this.name, this.mime);
+
+  final int id;
+  final String name;
+  final String mime;
+
+  factory SupportAttachment.fromJson(Map<String, dynamic> json) =>
+      SupportAttachment(_int(json['id']), json['name']?.toString() ?? 'مرفق',
+          json['mime']?.toString() ?? '');
+}
+
 class SupportMessageItem {
   const SupportMessageItem({
     required this.id,
@@ -75,6 +111,10 @@ class SupportMessageItem {
     this.actorUserId,
     this.actorName,
     this.createdAt,
+    this.clientKey,
+    this.actionPath,
+    this.aiReceipt,
+    this.attachments = const [],
   });
 
   final int id;
@@ -83,6 +123,10 @@ class SupportMessageItem {
   final String actorRole;
   final bool isInternal;
   final String body;
+  final String? clientKey;
+  final String? actionPath;
+  final String? aiReceipt;
+  final List<SupportAttachment> attachments;
   final DateTime? createdAt;
 
   factory SupportMessageItem.fromJson(Map<String, dynamic> json) {
@@ -93,6 +137,11 @@ class SupportMessageItem {
       actorRole: json['actor_role']?.toString() ?? 'requester',
       isInternal: json['is_internal'] == true || json['is_internal'] == 1,
       body: json['body']?.toString() ?? '',
+      clientKey: _nullable(json['client_key']),
+      actionPath: _nullable(json['action_path']),
+      aiReceipt: _nullable(json['ai_receipt']),
+      attachments: (json['attachments'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>().map(SupportAttachment.fromJson).toList(growable: false),
       createdAt: _date(json['created_at']),
     );
   }
@@ -105,9 +154,13 @@ class SupportCaseDetails {
     required this.messages,
     required this.events,
     this.targetPreview,
+    this.report,
     this.requesterId,
     this.requesterName,
     this.requesterEmail,
+    this.assistantPendingMessageId,
+    this.assistantHandoffOfferMessageId,
+    this.assistantHandoffState,
   });
 
   final SupportCaseSummary summary;
@@ -115,9 +168,13 @@ class SupportCaseDetails {
   final int? requesterId;
   final String? requesterName;
   final String? requesterEmail;
+  final int? assistantPendingMessageId;
+  final int? assistantHandoffOfferMessageId;
+  final String? assistantHandoffState;
   final List<SupportMessageItem> messages;
   final List<SupportEventItem> events;
   final Map<String, dynamic>? targetPreview;
+  final Map<String, dynamic>? report;
 
   factory SupportCaseDetails.fromJson(Map<String, dynamic> json) {
     final requester = json['requester'];
@@ -127,11 +184,16 @@ class SupportCaseDetails {
     final rows = json['messages'] as List<dynamic>? ?? const <dynamic>[];
     final eventRows = json['events'] as List<dynamic>? ?? const <dynamic>[];
     return SupportCaseDetails(
+      report: json['report'] is Map<String, dynamic> ? json['report'] as Map<String, dynamic> : null,
       summary: SupportCaseSummary.fromJson(json),
       description: json['description']?.toString() ?? '',
       requesterId: _nullableInt(requesterMap['id']),
       requesterName: _nullable(requesterMap['name']),
       requesterEmail: _nullable(requesterMap['email']),
+      assistantPendingMessageId: _nullableInt(json['assistant_pending_message_id']),
+      assistantHandoffOfferMessageId:
+          _nullableInt(json['assistant_handoff_offer_message_id']),
+      assistantHandoffState: _nullable(json['assistant_handoff_state']),
       messages: rows
           .whereType<Map<String, dynamic>>()
           .map(SupportMessageItem.fromJson)

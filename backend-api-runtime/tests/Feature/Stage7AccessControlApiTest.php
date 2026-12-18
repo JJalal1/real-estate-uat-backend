@@ -84,7 +84,7 @@ class Stage7AccessControlApiTest extends TestCase
         app(AccessControlService::class)->bootstrapPlatformOwner($owner);
 
         [$target,$targetHeaders]=$this->verifiedUser('support@example.test','+967700000208');
-        $this->grantRole($target,'support_manager');
+        $this->grantRole($target,'platform_admin');
         $this->withHeaders($targetHeaders)->getJson('/api/admin/access/audit-logs')->assertOk();
 
         $this->withHeaders($ownerHeaders)->putJson('/api/admin/access/users/'.$target->id.'/permission-overrides',[
@@ -98,6 +98,12 @@ class Stage7AccessControlApiTest extends TestCase
             ->assertForbidden()->assertJsonPath('code','PERMISSION_DENIED');
         $this->assertTrue($target->fresh()->hasPermission('users.manage_roles'));
         $this->assertFalse($target->fresh()->hasPermission('audit.view'));
+
+        $this->withHeaders($ownerHeaders)->putJson('/api/admin/access/users/'.$target->id.'/permission-overrides', [
+            'overrides' => [],
+        ])->assertOk()->assertJsonPath('data.user.permission_overrides', []);
+        $this->assertFalse($target->fresh()->hasPermission('users.manage_roles'));
+        $this->assertTrue($target->fresh()->hasPermission('audit.view'));
     }
 
     public function test_login_failure_and_listing_mutations_are_written_to_audit_log(): void
@@ -107,6 +113,16 @@ class Stage7AccessControlApiTest extends TestCase
         $this->assertDatabaseHas('audit_logs',['action'=>'auth.login_failed']);
 
         [$user,$headers]=$this->verifiedUser('listing-audit@example.test','+967700000209');
+        DB::table('account_verification_profiles')->insert([
+            'user_id'=>$user->id,
+            'type'=>'owner',
+            'status'=>'approved',
+            'details'=>json_encode([], JSON_THROW_ON_ERROR),
+            'submitted_at'=>now(),
+            'reviewed_at'=>now(),
+            'created_at'=>now(),
+            'updated_at'=>now(),
+        ]);
         $created=$this->withHeaders($headers)->postJson('/api/properties',$this->listingPayload());
         $created->assertCreated();
         $id=(int)$created->json('data.id');
@@ -142,14 +158,15 @@ class Stage7AccessControlApiTest extends TestCase
     {
         $log=AuditLog::query()->create(['action'=>'test.immutable','created_at'=>now()]);
         try {
-            DB::table('audit_logs')->where('id',$log->id)->update(['action'=>'tampered']);
+            // Let PostgreSQL roll back the rejected statement before the assertions query the row.
+            DB::transaction(fn () => DB::table('audit_logs')->where('id',$log->id)->update(['action'=>'tampered']));
             $this->fail('Audit update should have been blocked by database trigger.');
         } catch (QueryException) {
             $this->assertDatabaseHas('audit_logs',['id'=>$log->id,'action'=>'test.immutable']);
         }
 
         try {
-            DB::table('audit_logs')->where('id',$log->id)->delete();
+            DB::transaction(fn () => DB::table('audit_logs')->where('id',$log->id)->delete());
             $this->fail('Audit delete should have been blocked by database trigger.');
         } catch (QueryException) {
             $this->assertDatabaseHas('audit_logs',['id'=>$log->id,'action'=>'test.immutable']);
@@ -164,7 +181,7 @@ class Stage7AccessControlApiTest extends TestCase
         [$other]=$this->verifiedUser('other-owner@example.test','+967700000212');
 
         try {
-            DB::table('users')->where('id',$other->id)->update(['is_platform_owner'=>true]);
+            DB::transaction(fn () => DB::table('users')->where('id',$other->id)->update(['is_platform_owner'=>true]));
             $this->fail('A second platform owner should have been blocked by the database constraint.');
         } catch (QueryException) {
             $this->assertSame(1,User::query()->where('is_platform_owner',true)->count());
@@ -185,7 +202,7 @@ class Stage7AccessControlApiTest extends TestCase
         }
 
         try {
-            DB::table('users')->where('id',$owner->id)->delete();
+            DB::transaction(fn () => DB::table('users')->where('id',$owner->id)->delete());
             $this->fail('Platform owner deletion should have been blocked by database trigger.');
         } catch (QueryException) {
             $this->assertDatabaseHas('users',['id'=>$owner->id,'is_platform_owner'=>true]);
@@ -194,8 +211,8 @@ class Stage7AccessControlApiTest extends TestCase
 
     public function test_system_roles_and_access_permissions_are_seeded(): void
     {
-        $this->assertSame(9,Role::query()->count());
-        foreach(['super_admin','platform_admin','permissions_manager','support_manager','support_agent','regions_manager','content_moderator','broker','registered_user'] as $key){
+        $this->assertSame(8,Role::query()->count());
+        foreach(['super_admin','platform_admin','permissions_manager','support_agent','regions_manager','content_moderator','broker','registered_user'] as $key){
             $this->assertDatabaseHas('roles',['key'=>$key]);
         }
         foreach(['users.view','users.manage_status','users.manage_roles','users.manage_permissions','audit.view','regions.manage','brokers.manage','listings.moderate','support.handle_reports','conversations.review_private','dashboard.view','settings.view','settings.manage','support.reassign','support.escalate','support.reopen','support.view_team_metrics','support.view_worklog'] as $key){

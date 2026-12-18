@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../bookings/presentation/booking_request_sheet.dart';
 import '../data/development_repository.dart';
 import '../domain/development_models.dart';
 
@@ -33,18 +33,18 @@ class DevelopmentDetailsScreen extends ConsumerWidget {
                   style: Theme.of(context)
                       .textTheme
                       .headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.w900)),
+                      ?.copyWith(fontWeight: FontWeight.w600)),
               const SizedBox(height: 6),
               Text(p.developer?.name ?? '',
                   style: Theme.of(context)
                       .textTheme
                       .titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w800)),
+                      ?.copyWith(fontWeight: FontWeight.w700)),
               if (p.address != null) ...[
                 const SizedBox(height: 10),
                 ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.location_on_outlined),
+                    leading: const EbrokerIcon(Icons.location_on_outlined),
                     title: Text(p.address!))
               ],
               if (p.description != null) ...[
@@ -53,7 +53,7 @@ class DevelopmentDetailsScreen extends ConsumerWidget {
                     style: Theme.of(context)
                         .textTheme
                         .titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w900)),
+                        ?.copyWith(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 6),
                 Text(p.description!, style: const TextStyle(height: 1.6))
               ],
@@ -62,7 +62,7 @@ class DevelopmentDetailsScreen extends ConsumerWidget {
                   style: Theme.of(context)
                       .textTheme
                       .titleLarge
-                      ?.copyWith(fontWeight: FontWeight.w900)),
+                      ?.copyWith(fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
               if (details.units.isEmpty)
                 const Card(
@@ -70,14 +70,7 @@ class DevelopmentDetailsScreen extends ConsumerWidget {
                         padding: EdgeInsets.all(16),
                         child: Text('لا توجد وحدات معروضة حالياً.')))
               else
-                ...details.units.map((unit) => _UnitCard(
-                    unit: unit,
-                    onRequest: unit.status == 'available'
-                        ? () => BookingRequestSheet.showForDevelopmentUnit(
-                            context,
-                            unitId: unit.id,
-                            title: '${p.name} - ${unit.title}')
-                        : null)),
+                ...details.units.map((unit) => _UnitCard(unit: unit)),
             ]);
           },
         ),
@@ -87,9 +80,8 @@ class DevelopmentDetailsScreen extends ConsumerWidget {
 }
 
 class _UnitCard extends StatelessWidget {
-  const _UnitCard({required this.unit, this.onRequest});
+  const _UnitCard({required this.unit});
   final DevelopmentUnitItem unit;
-  final VoidCallback? onRequest;
   @override
   Widget build(BuildContext context) {
     final price = unit.price == null
@@ -103,7 +95,7 @@ class _UnitCard extends StatelessWidget {
               Row(children: [
                 Expanded(
                     child: Text('${unit.title} (${unit.code})',
-                        style: const TextStyle(fontWeight: FontWeight.w900))),
+                        style: const TextStyle(fontWeight: FontWeight.w600))),
                 Chip(label: Text(_status(unit.status)))
               ]),
               const SizedBox(height: 6),
@@ -115,13 +107,7 @@ class _UnitCard extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(unit.description!)
               ],
-              if (onRequest != null) ...[
-                const SizedBox(height: 10),
-                FilledButton.tonalIcon(
-                    onPressed: onRequest,
-                    icon: const Icon(Icons.event_available_outlined),
-                    label: const Text('طلب معاينة هذه الوحدة'))
-              ],
+
             ])));
   }
 

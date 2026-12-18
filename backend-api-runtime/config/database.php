@@ -1,7 +1,18 @@
 <?php
 
+use App\Support\IosUatDatabaseUrl;
 use Illuminate\Support\Str;
 use Pdo\Mysql;
+
+$iosUatProjectRef = (string) env('AQER_IOS_UAT_SUPABASE_PROJECT_REF', '');
+$iosUatDbUsesParameters = $iosUatProjectRef !== '' && env('AQER_IOS_UAT_DB_METHOD') === 'parameters';
+$postgresUrl = env('DB_URL');
+
+if ($iosUatDbUsesParameters) {
+    $postgresUrl = null;
+} elseif ($iosUatProjectRef !== '') {
+    $postgresUrl = IosUatDatabaseUrl::normalize((string) $postgresUrl, $iosUatProjectRef);
+}
 
 return [
 
@@ -86,17 +97,22 @@ return [
 
         'pgsql' => [
             'driver' => 'pgsql',
-            'url' => env('DB_URL'),
+            'url' => $postgresUrl,
             'host' => env('DB_HOST', '127.0.0.1'),
             'port' => env('DB_PORT', '5432'),
             'database' => env('DB_DATABASE', 'laravel'),
             'username' => env('DB_USERNAME', 'root'),
-            'password' => env('DB_PASSWORD', ''),
+            'password' => $iosUatDbUsesParameters ? (string) getenv('DB_PASSWORD') : env('DB_PASSWORD', ''),
             'charset' => env('DB_CHARSET', 'utf8'),
             'prefix' => '',
             'prefix_indexes' => true,
+            // Eloquent binds date attributes in the application's UTC timezone.
+            'timezone' => 'UTC',
             'search_path' => env('DB_SEARCH_PATH', 'public'),
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'options' => extension_loaded('pdo_pgsql') ? [
+                \PDO::ATTR_PERSISTENT => env('DB_PERSISTENT', false),
+            ] : [],
         ],
 
         'sqlsrv' => [
@@ -121,9 +137,9 @@ return [
     | Migration Repository Table
     |--------------------------------------------------------------------------
     |
-    | This table keeps track of all the migrations that have already run for
-    | your application. Using this information, we can determine which of
-    | the migrations on disk haven't actually been run on the database.
+    | This table keeps track of all of the migrations that have already run for
+    | your application. Using this information, we can determine which of the
+    | migrations on disk haven't actually been run in the database.
     |
     */
 
@@ -137,9 +153,9 @@ return [
     | Redis Databases
     |--------------------------------------------------------------------------
     |
-    | Redis is an open source, fast, and advanced key-value store that also
-    | provides a richer body of commands than a typical key-value system
-    | such as Memcached. You may define your connection settings here.
+    | Redis is an open source, fast, and advanced key-value store that provides
+    | richer functionality than a typical key-value store. You may define your
+    | connection settings here.
     |
     */
 

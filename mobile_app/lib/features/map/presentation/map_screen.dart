@@ -1,19 +1,50 @@
+import '../../../core/offline/offline_connection.dart';
+import '../../../core/offline/offline_store.dart';
+import '../../../core/local/stage6_secure_session_store.dart';
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'package:dio/dio.dart';
 
 import 'package:flutter/material.dart';
+import '../../../core/widgets/ebroker_widgets.dart';
+import '../../../core/widgets/ebroker_property_card.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/platform/uat_network_trace.dart';
 import '../../../core/theme/app_theme.dart';
 import '../domain/map_area_geometry.dart';
 import '../domain/map_screen_coordinate_space.dart';
+import '../domain/property_marker_cluster.dart';
+import '../data/property_discovery_history_store.dart';
+import 'aqer_map.dart';
+import 'map_address_search_sheet.dart';
+import '../../account/data/auth_controller.dart';
+import '../../account/data/auth_return_intent.dart';
+import '../../properties/data/favorites_repository.dart';
+import '../../properties/presentation/property_favorite_status.dart';
 import '../../properties/data/property_repository.dart';
 import '../../properties/domain/property_marker.dart';
+import '../../properties/domain/property_details.dart';
+import '../../properties/domain/property_coordinates.dart';
+import '../../../core/widgets/app_components.dart';
+import '../../discovery/presentation/smart_search_filter_editor.dart';
+import '../../discovery/data/discovery_suggestions.dart';
+import 'property_map_results_page.dart';
+import 'property_map_results_sheet.dart';
+import '../../properties/presentation/property_compare_actions.dart';
+import '../../discovery/data/smart_search_session.dart';
+import '../../discovery/data/marketplace_repository.dart';
+import '../../discovery/data/marketplace_search_session.dart';
+import '../../discovery/domain/governorate_search.dart';
+import '../../discovery/domain/smart_search_filters.dart';
+import '../../discovery/presentation/smart_search_assistant.dart';
+import '../../discovery/presentation/assisted_search_screen.dart';
 
 const double mapPropertyPriceIconSize = 1.0;
 
@@ -68,67 +99,113 @@ Future<Uint8List> renderMapPropertyPriceImage(
   required bool rent,
 }) async {
   const renderScale = 2.0;
-  final borderColor = selected
-      ? const Color(0xFF246BFD)
-      : rent
-          ? const Color(0xFF147D92)
-          : const Color(0xFF0B8A55);
-  final background = selected ? const Color(0xFF246BFD) : Colors.white;
+  const selectedColor = Color(0xFF246BFD);
+  final borderColor = selected ? selectedColor : rent ? mapRentColor : mapSaleColor;
+  final background = selected ? selectedColor : Colors.white;
   final foreground = selected ? Colors.white : borderColor;
-  final height = selected ? 32.0 : 30.0;
-  final borderWidth = selected ? 2.2 : 1.5;
-
+  const height = 32.0;
+  final localized = arabicDigits(label.replaceAll('.', '٫'));
   final textPainter = TextPainter(
     text: TextSpan(
-      text: label,
+      text: '${rent ? 'إيجار' : 'بيع'} $localized',
       style: TextStyle(
-        color: foreground,
-        fontSize: selected ? 13 : 12,
-        fontWeight: FontWeight.w900,
-        height: 1.05,
+        fontFamily: AppTypography.fontFamily,
+        fontFamilyFallback: AppTypography.fontFamilyFallback,
+        color: foreground, fontSize: 13, fontWeight: FontWeight.w600, height: 1.05,
       ),
     ),
-    textDirection: TextDirection.rtl,
-    maxLines: 1,
-  )..layout(maxWidth: 96);
+    textDirection: TextDirection.rtl, maxLines: 1, ellipsis: '…',
+  )..layout(maxWidth: 123);
 
-  final width = (textPainter.width + 18).clamp(48.0, 112.0).toDouble();
+  final width = math.max(49.0, textPainter.width + 17.0);
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder)..scale(renderScale);
-  final rect = Rect.fromLTWH(3, 3, width - 6, height - 6);
-  final rrect = RRect.fromRectAndRadius(rect, Radius.circular(height / 2));
-
-  canvas.drawRRect(
-    rrect.shift(const Offset(0, 1.5)),
-    Paint()
-      ..color = const Color(0x26000000)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
-  );
-  canvas.drawRRect(rrect, Paint()..color = background);
-  canvas.drawRRect(
-    rrect,
-    Paint()
-      ..color = borderColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = borderWidth,
+  final body = RRect.fromRectAndRadius(Rect.fromLTWH(2, 2, width - 4, 23), const Radius.circular(7));
+  final center = width / 2;
+  final marker = Path.combine(
+    PathOperation.union,
+    Path()..addRRect(body),
+    Path()..moveTo(center - 5, 24)..lineTo(center, 29)..lineTo(center + 5, 24)..close(),
   );
 
-  final textOffset = Offset(
-    (width - textPainter.width) / 2,
-    (height - textPainter.height) / 2 - 0.5,
-  );
-  textPainter.paint(canvas, textOffset);
+  canvas.drawShadow(marker, const Color(0x26000000), 2, true);
+  canvas.drawPath(marker, Paint()..color = background);
+  canvas.drawPath(marker, Paint()..color = borderColor
+    ..style = PaintingStyle.stroke..strokeWidth = 1.8);
+
+  textPainter.paint(canvas, Offset((width - textPainter.width) / 2, (27 - textPainter.height) / 2));
+  textPainter.dispose();
 
   final picture = recorder.endRecording();
   final image = await picture.toImage(
     (width * renderScale).ceil(),
     (height * renderScale).ceil(),
   );
+  picture.dispose();
   final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
   image.dispose();
   if (byteData == null) {
     throw StateError('Unable to encode map price image.');
   }
+  return byteData.buffer.asUint8List();
+}
+
+String mapPropertyClusterImageName(int count, {bool nearby = false, int nearbyCount = 0}) =>
+  're_cluster_${count.clamp(2, 999)}${nearby || nearbyCount == count ? '_nearby' : ''}${nearbyCount > 0 && nearbyCount < count ? '_mixed_$nearbyCount' : ''}';
+
+String mapPropertyClusterLabel(int count, {bool nearby = false, int nearbyCount = 0}) {
+  String number(int value) => value > 999 ? '999+' : '$value';
+  if (nearbyCount > 0 && nearbyCount < count) return '${number(count - nearbyCount)} + ≈${number(nearbyCount)}';
+  return '${nearby || nearbyCount == count ? '≈ ' : ''}${number(count)}';
+}
+
+Future<Uint8List> renderMapPropertyClusterImage(int count, {bool nearby = false, int nearbyCount = 0}) async {
+  const renderScale = 2.0;
+  final label = mapPropertyClusterLabel(count, nearby: nearby, nearbyCount: nearbyCount);
+  final mixed = nearbyCount > 0 && nearbyCount < count;
+  final diameter = nearby || nearbyCount == count || count >= 100 ? 48.0 : 40.0;
+  final painter = TextPainter(text: TextSpan(text: arabicDigits(label),
+    style: const TextStyle(fontFamily: AppTypography.fontFamily, color: Colors.white,
+      fontSize: 13, fontWeight: FontWeight.w700, height: 1)),
+    textDirection: TextDirection.ltr)..layout();
+  final width = mixed ? math.max(72.0, painter.width + 20) : diameter;
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder)..scale(renderScale);
+  final shape = RRect.fromRectAndRadius(Rect.fromLTWH(2, 2, width - 4, diameter - 4), Radius.circular(diameter / 2));
+
+  canvas.drawRRect(
+    shape.shift(const Offset(0, 1.5)),
+    Paint()
+      ..color = const Color(0x26000000)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+  );
+  canvas.drawRRect(shape, Paint()..color = mapSaleColor);
+  canvas.drawRRect(
+    shape.deflate(1),
+    Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2,
+  );
+
+  painter.paint(
+    canvas,
+    Offset(
+      (width - painter.width) / 2,
+      (diameter - painter.height) / 2,
+    ),
+  );
+
+  painter.dispose();
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(
+    (width * renderScale).ceil(),
+    (diameter * renderScale).ceil(),
+  );
+  picture.dispose();
+  final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  if (byteData == null) throw StateError('Unable to encode map cluster image.');
   return byteData.buffer.asUint8List();
 }
 
@@ -149,8 +226,10 @@ class NearbyQuery {
     this.west,
     this.north,
     this.east,
+    this.extraFilters = const {},
   });
 
+  final Map<String, dynamic> extraFilters;
   final LatLng center;
   final double radiusKm;
   final String? purpose;
@@ -186,7 +265,8 @@ class NearbyQuery {
             other.south == south &&
             other.west == west &&
             other.north == north &&
-            other.east == east;
+            other.east == east && other.extraFilters.length == extraFilters.length &&
+            extraFilters.entries.every((entry) => other.extraFilters[entry.key] == entry.value);
   }
 
   @override
@@ -207,6 +287,7 @@ class NearbyQuery {
         west,
         north,
         east,
+        Object.hashAllUnordered(extraFilters.entries.map((entry) => Object.hash(entry.key, entry.value))),
       ]);
 }
 
@@ -214,6 +295,23 @@ final nearbyPropertiesProvider =
     FutureProvider.autoDispose.family<List<PropertyMarker>, NearbyQuery>(
   (ref, query) {
     ref.watch(propertyDataRevisionProvider);
+    ref.watch(authControllerProvider.select((value) =>
+        (value.asData?.value?.id, Stage6SecureSessionStore.instance.sessionEpoch)));
+    final transfer = CancelToken();
+    ref.onDispose(() => transfer.cancel('Map viewport superseded'));
+    if (query.extraFilters.isNotEmpty) {
+      return ref.watch(propertyRepositoryProvider).nearbyFiltered({
+      ...query.extraFilters, 'latitude': query.center.latitude, 'longitude': query.center.longitude, 'radius_km': query.radiusKm,
+      if (query.purpose != null) 'purpose': query.purpose, if (query.type != null) 'type': query.type,
+      if (query.minPrice != null) (query.purpose == 'rent' ? 'min_monthly_rent' : 'min_price'): query.minPrice,
+      if (query.maxPrice != null) (query.purpose == 'rent' ? 'max_monthly_rent' : 'max_price'): query.maxPrice,
+      if (query.minBedrooms != null) 'min_bedrooms': query.minBedrooms, if (query.minBathrooms != null) 'min_bathrooms': query.minBathrooms,
+      if (query.minArea != null) 'min_area_m2': query.minArea, if (query.maxArea != null) 'max_area_m2': query.maxArea,
+      if (query.search?.isNotEmpty == true) 'search': query.search,
+      if (query.south != null) 'south': query.south, if (query.west != null) 'west': query.west,
+      if (query.north != null) 'north': query.north, if (query.east != null) 'east': query.east,
+    }, cancelToken: transfer);
+    }
     return ref.watch(propertyRepositoryProvider).nearby(
           latitude: query.center.latitude,
           longitude: query.center.longitude,
@@ -231,29 +329,120 @@ final nearbyPropertiesProvider =
           west: query.west,
           north: query.north,
           east: query.east,
+          cancelToken: transfer,
         );
   },
 );
 
+typedef SharedSearchMapBuilder = Widget Function(BuildContext context, List<PropertyMarker> markers,
+  ValueChanged<int> onSelect, void Function(double south,double west,double north,double east) onViewport);
+// Native MapLibre is the default. Tests replace only the canvas, retaining the real journey/controller.
+final sharedSearchMapBuilderProvider = Provider<SharedSearchMapBuilder?>((ref)=>null);
+
+typedef SharedSearchMapProjector = Future<LatLng> Function(math.Point<num> pixels);
+final sharedSearchMapProjectorProvider = Provider<SharedSearchMapProjector?>((ref) => null);
+
+/// Presentation-only governorate center. It never narrows a province to a
+/// radius or changes the caller's accepted geographic criteria.
+LatLng? mapSearchInitialCamera(SmartSearchFilters filters, HomeLocation home,
+    [Iterable<HomeLocation> locations = const []]) {
+  if (filters.hasMapArea || (filters.values['latitude'] is num && filters.values['longitude'] is num)) return null;
+  String clean(String value) => value.trim().replaceAll('محافظة ', '')
+    .replaceAll('أ', 'ا').replaceAll('إ', 'ا').replaceAll('آ', 'ا').replaceAll('ى', 'ي');
+  final code = filters.values['governorate_code']?.toString();
+  final name = filters.values['governorate']?.toString();
+  if (code == null && name == null) return null;
+  for (final candidate in [if (!home.needsConfirmation) home, ...locations]) {
+    final matches = code != null && candidate.governorateCode != null
+      ? code.toUpperCase() == candidate.governorateCode!.toUpperCase()
+      : name != null && [candidate.governorate, candidate.label].whereType<String>()
+          .any((label) => clean(label) == clean(name));
+    if (matches && hasValidPropertyCoordinates(candidate.latitude, candidate.longitude)) {
+      return LatLng(candidate.latitude, candidate.longitude);
+    }
+  }
+  return null;
+}
+
+bool mapSearchRequestedNewProvince(
+  SmartSearchFilters before,
+  SmartSearchFilters after,
+  String submittedQuery,
+) {
+  final code = after.values['governorate_code'];
+  if (code == null || after.hasMapArea || (!before.hasMapArea && before.values['governorate_code'] == code)) {
+    return false;
+  }
+  return GovernorateSearch.inRequest(submittedQuery)?.filters['governorate_code'] == code;
+}
+
+class MapSearchActions {
+  const MapSearchActions({required this.onDrawArea, required this.onClearArea,
+    required this.onSmartSearch, required this.hasDrawnArea, this.onFindAddress});
+  final VoidCallback onDrawArea, onClearArea, onSmartSearch;
+  final VoidCallback? onFindAddress;
+  final bool hasDrawnArea;
+}
+
 class MapScreen extends ConsumerStatefulWidget {
-  const MapScreen({super.key});
+  const MapScreen({this.initialLatitude, this.initialLongitude, this.initialType, this.initialFilters, this.sharedSearchJourney=false, this.searchToolbar, this.onShowList,
+    this.searchSessionProvider, this.enforceViewport = false, this.resultsMaxExtent = .84,
+    this.collapseResults = false, this.onMapInteraction, this.searchToolbarBuilder, this.onSmartSearch, this.toolbarAboveMap = false, this.isJourneyCurrent, this.cameraCenterHint, this.lockedGovernorateCode, this.allowListingCreation = true, super.key});
+  final double? initialLatitude, initialLongitude;
+  final String? initialType;
+  final SmartSearchFilters? initialFilters;
+  final bool sharedSearchJourney;
+  final Widget? searchToolbar;
+  final Widget Function(BuildContext, MapSearchActions)? searchToolbarBuilder;
+  final Future<void> Function()? onSmartSearch;
+  final bool Function()? isJourneyCurrent;
+  final LatLng? cameraCenterHint;
+  final String? lockedGovernorateCode;
+  final bool allowListingCreation;
+  final VoidCallback? onShowList;
+  final StateNotifierProvider<SmartSearchSession, SmartSearchState>? searchSessionProvider;
+  final bool enforceViewport, collapseResults, toolbarAboveMap;
+  final double resultsMaxExtent;
+  final VoidCallback? onMapInteraction;
+  bool get hasInitialLocation => initialLatitude != null && initialLongitude != null &&
+      initialLatitude!.isFinite && initialLongitude!.isFinite &&
+      initialLatitude!.abs() <= 90 && initialLongitude!.abs() <= 180;
 
   @override
   ConsumerState<MapScreen> createState() => _MapScreenState();
 }
 
 class _MapScreenState extends ConsumerState<MapScreen> {
+  StateNotifierProvider<SmartSearchSession, SmartSearchState> get _searchSession => widget.searchSessionProvider ?? smartSearchSessionProvider;
   static const _fallback = LatLng(15.3694, 44.1910);
-  static const _openFreeMapStyle =
-      'https://tiles.openfreemap.org/styles/liberty';
   static const double _defaultRadiusKm = 30;
+  bool get _journeyCurrent => mounted && (widget.isJourneyCurrent?.call() ?? true);
+  bool _initialCameraResolved = true, _mapUserTouched = false;
 
-  MapLibreMapController? _mapController;
-  Timer? _styleLoadTimer;
+  AqerMapController? _mapController;
+  Timer? _styleLoadTimer, _viewportTimer;
+  bool _fittingShared = false;
+  bool _mapViewportGesture = false;
+  bool _previewingAddress = false, _googleAddressUsed = false;
+  String _lastSharedViewport = '';
+  LatLngBounds? _cameraBounds;
+  int _viewportGeneration = 0;
+  int? _pendingProvinceCameraRevision;
+  List<PropertyMarker> _lastGoodItems = const [];
+  String _lastGoodCriteria = '';
+  final _mapSymbols = <String, Symbol>{};
+  final _symbolSignatures = <String, String>{};
+  bool _syncingAnnotations = false;
+  List<PropertyMarker>? _pendingMarkerItems;
 
   LatLng _center = _fallback;
   LatLng? _userLocation;
+  bool _locating = false;
+  bool _mapLoadFailed = false;
+  int _mapRetry = 0;
+  CameraPosition? _retryCamera;
   PropertyMarker? _selected;
+  int _markerSelection = 0;
 
   String? _filterPurpose;
   String? _filterType;
@@ -270,75 +459,380 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Line? _selectedAreaLine;
   List<Offset> _areaDraftPoints = <Offset>[];
   bool _selectingArea = false;
-  bool _listMode = false;
-  int _sortMode = 0;
+  int _areaSelectionGeneration = 0;
+  bool _convertingArea = false;
+  int _areaAnnotationGeneration = 0;
+  bool _resultsPageOpen = false;
+  bool _changingFavorite = false;
 
   final TextEditingController _searchController = TextEditingController();
+  final PropertyDiscoveryHistoryStore _historyStore = const PropertyDiscoveryHistoryStore();
   String _searchText = '';
+  double _radiusKm = _defaultRadiusKm;
+  Map<String, dynamic> _extraFilters = const {};
+  double? _sharedResultsExtent;
+  double? _pendingResultsExtent;
+  bool _resultsExtentQueued = false;
+  double? _visibleSharedMapHeight, _visibleSharedSheetMaximum;
+  List<String> _recentSearches = const <String>[];
+
+  bool _cameraRestored = false, _restoringCamera = false;
+  String get _offlineCameraKey =>
+      'actor:${ref.read(authControllerProvider).asData?.value?.id ?? 'guest'}:${widget.lockedGovernorateCode == null ? (widget.sharedSearchJourney ? 'shared' : 'map') : 'support:${widget.lockedGovernorateCode}'}';
+  String get _cameraCriteria => (widget.sharedSearchJourney
+          ? ref.read(_searchSession).filters
+          : _currentSmartFilters())
+      .signature;
+  Future<bool> _restoreOfflineCamera() async {
+    if (!_journeyCurrent || _cameraRestored ||
+        widget.hasInitialLocation ||
+        ref.read(offlineConnectionProvider) != OfflineConnection.offline)
+      { return false; }
+    _cameraRestored = true;
+    final key = _offlineCameraKey,
+        criteria = _cameraCriteria,
+        generation = _viewportGeneration;
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    final row = await ref
+        .read(offlineStoreProvider)
+        .read('map_views', key, private: true);
+    if (!_journeyCurrent ||
+        epoch != Stage6SecureSessionStore.instance.sessionEpoch ||
+        generation != _viewportGeneration ||
+        key != _offlineCameraKey ||
+        criteria != _cameraCriteria ||
+        row?['criteria'] != criteria) { return false; }
+    final latitude = (row?['latitude'] as num?)?.toDouble(),
+        longitude = (row?['longitude'] as num?)?.toDouble();
+    final zoom = (row?['zoom'] as num?)?.toDouble(),
+        bearing = (row?['bearing'] as num?)?.toDouble(),
+        tilt = (row?['tilt'] as num?)?.toDouble();
+    if (latitude == null ||
+        longitude == null ||
+        zoom == null ||
+        bearing == null ||
+        tilt == null ||
+        ![latitude, longitude, zoom, bearing, tilt].every((v) => v.isFinite) ||
+        latitude.abs() > 90 ||
+        longitude.abs() > 180 ||
+        zoom < 3 ||
+        zoom > 19 ||
+        tilt < 0 ||
+        tilt > 60) { return false; }
+    final controller = _mapController;
+    if (controller == null) return false;
+    _restoringCamera = true;
+    try {
+      await controller.moveCamera(CameraUpdate.newCameraPosition(CameraPosition(
+          target: LatLng(latitude, longitude),
+          zoom: zoom,
+          bearing: bearing,
+          tilt: tilt)));
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _restoringCamera = false;
+    }
+  }
+
+  void _saveCamera() {
+    if (!_journeyCurrent || _restoringCamera ||
+        _googleAddressUsed ||
+        _selectingArea ||
+        !_styleLoaded ||
+        ref.read(offlineConnectionProvider) != OfflineConnection.online) { return; }
+    final camera = _mapController?.cameraPosition;
+    if (camera == null) return;
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch,
+        key = _offlineCameraKey;
+    unawaited(ref
+        .read(offlineStoreProvider)
+        .write(
+            'map_views',
+            key,
+            {
+              'criteria': _cameraCriteria,
+              'latitude': camera.target.latitude,
+              'longitude': camera.target.longitude,
+              'zoom': camera.zoom,
+              'bearing': camera.bearing,
+              'tilt': camera.tilt
+            },
+            private: true,
+            current: () =>
+                mounted &&
+                epoch == Stage6SecureSessionStore.instance.sessionEpoch &&
+                key == _offlineCameraKey)
+        .catchError((Object _) {}));
+  }
 
   bool _styleLoaded = false;
   String? _mapMessage;
   String _lastMarkerSignature = '';
-  int _annotationGeneration = 0;
+  int _annotationGeneration = 0, _styleGeneration = 0;
   List<PropertyMarker> _latestMarkerItems = const <PropertyMarker>[];
   final Set<String> _registeredPriceImages = <String>{};
 
   @override
   void initState() {
     super.initState();
-    _loadCurrentLocation();
+    ref.listenManual(propertyDataRevisionProvider, (_, __) {
+      if (!mounted) return;
+      setState(() {
+        _lastGoodItems = const [];
+        _selected = null;
+      });
+      _queueMarkerSync(const []);
+    });
+    if (widget.cameraCenterHint != null) _center = widget.cameraCenterHint!;
+    if (widget.hasInitialLocation) _center = LatLng(widget.initialLatitude!, widget.initialLongitude!);
+    if (const ['apartment', 'house', 'villa', 'building', 'land', 'shop', 'office', 'farm'].contains(widget.initialType)) _filterType = widget.initialType;
+    if (widget.initialFilters != null) { _applySharedFilters(widget.initialFilters!); }
+    if (widget.sharedSearchJourney) {
+      final filters = ref.read(_searchSession).filters;
+      final hint = widget.cameraCenterHint ?? mapSearchInitialCamera(filters, ref.read(homeLocationProvider));
+      if (!widget.hasInitialLocation && hint != null) _center = hint;
+      _applySharedFilters(filters);
+      final rows=ref.read(_searchSession).rows;
+      if(rows.isNotEmpty && !filters.hasMapArea) _center=LatLng(rows.first.latitude,rows.first.longitude);
+      _initialCameraResolved = hint != null || widget.hasInitialLocation || filters.hasMapArea ||
+        (filters.values['latitude'] is num && filters.values['longitude'] is num) || rows.isNotEmpty ||
+        !filters.values.keys.any((key) => const ['governorate', 'governorate_code'].contains(key));
+    } else {
+      if (!widget.hasInitialLocation && widget.initialFilters == null) {
+        _applySharedFilters(SmartSearchFilters.fromMap({...ref.read(homeLocationProvider).searchContext,
+          if (widget.initialType != null) 'type':widget.initialType}));
+      }
+      if (widget.lockedGovernorateCode == null) unawaited(_restoreDiscoveryHistory());
+    }
+  }
+
+  @override
+  void didUpdateWidget(MapScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final hint = widget.cameraCenterHint;
+    if (!_initialCameraResolved && !_mapUserTouched && hint != null) {
+      _center = hint;
+      _initialCameraResolved = true;
+      unawaited(() async {
+        final controller = _mapController;
+        if (!_journeyCurrent || controller == null) return;
+        try { await controller.moveCamera(CameraUpdate.newLatLngZoom(hint, 13.5)); }
+        catch (_) { return; }
+        if (_journeyCurrent) await _sharedViewport();
+      }());
+    }
   }
 
   @override
   void dispose() {
-    _styleLoadTimer?.cancel();
+    _areaSelectionGeneration++;
+    _areaAnnotationGeneration++;
+    _viewportGeneration++;
+    _styleLoadTimer?.cancel(); _viewportTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
+  Future<void> _restoreDiscoveryHistory() async {
+    final history = await _historyStore.load();
+    if (!mounted) return;
+    if (widget.hasInitialLocation || widget.initialType != null || widget.initialFilters != null ||
+        ref.read(homeLocationProvider).manual || ref.read(homeLocationProvider).device) {
+      setState(() => _recentSearches = history.recentSearches);
+      return;
+    }
+    final filters = history.lastFilters;
+    setState(() {
+      _recentSearches = history.recentSearches;
+      _applySharedFilters(SmartSearchFilters.fromMap(filters).without('purpose'));
+    });
+  }
+
+  String? _historyString(dynamic value) {
+    final text = value?.toString().trim();
+    return text == null || text.isEmpty ? null : text;
+  }
+
+  double? _historyDouble(dynamic value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString() ?? '');
+  }
+
+  int? _historyInt(dynamic value) {
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '');
+  }
+
+  Map<String, dynamic> _discoveryHistorySnapshot() => <String, dynamic>{
+        ..._extraFilters,
+        if (_filterPurpose != null) 'purpose': _filterPurpose,
+        if (_filterType != null) 'type': _filterType,
+        if (_filterMinPrice != null) 'min_price': _filterMinPrice,
+        if (_filterMaxPrice != null) 'max_price': _filterMaxPrice,
+        if (_filterMinBedrooms != null) 'min_bedrooms': _filterMinBedrooms,
+        if (_filterMinBathrooms != null) 'min_bathrooms': _filterMinBathrooms,
+        if (_filterMinArea != null) 'min_area_m2': _filterMinArea,
+        if (_filterMaxArea != null) 'max_area_m2': _filterMaxArea,
+        if (_searchText.trim().isNotEmpty) 'search': _searchText.trim(),
+      };
+
+  void _persistDiscoveryHistory() {
+    if (widget.sharedSearchJourney || widget.lockedGovernorateCode != null) return;
+    unawaited(
+      _historyStore.record(
+        query: _searchText,
+        filters: _discoveryHistorySnapshot(),
+      ),
+    );
+  }
+
+  void _applySharedFilters(SmartSearchFilters filters) {
+    final values = filters.values;
+    _filterPurpose = _historyString(values['purpose']); _filterType = _historyString(values['type']);
+    _filterMinPrice = _historyDouble(values['min_price']); _filterMaxPrice = _historyDouble(values['max_price']);
+    _filterMinBedrooms = _historyInt(values['min_bedrooms']); _filterMinBathrooms = _historyInt(values['min_bathrooms']);
+    _filterMinArea = _historyDouble(values['min_area_m2']); _filterMaxArea = _historyDouble(values['max_area_m2']);
+    _searchText = _historyString(values['search']) ?? ''; _searchController.text = _searchText;
+    _radiusKm = _historyDouble(values['radius_km']) ?? _defaultRadiusKm;
+    final lat = _historyDouble(values['latitude']), lon = _historyDouble(values['longitude']);
+    if (lat != null && lon != null) _center = LatLng(lat, lon);
+    _selectedAreaGeometry = null; _selectedAreaBounds = null;
+    if (values['area_polygon'] is String) {
+      try { _selectedAreaGeometry = MapAreaGeometry.fromEncodedRing(values['area_polygon'] as String); } catch (_) { /* Server validation remains authoritative. */ }
+      _selectedAreaBounds = _selectedAreaGeometry?.bounds;
+      if (lat == null && _selectedAreaGeometry != null) _center = _selectedAreaGeometry!.center;
+    } else if (values['south'] is num && values['west'] is num && values['north'] is num && values['east'] is num) {
+      _selectedAreaBounds = LatLngBounds(southwest: LatLng((values['south'] as num).toDouble(), (values['west'] as num).toDouble()),
+        northeast: LatLng((values['north'] as num).toDouble(), (values['east'] as num).toDouble()));
+      if (lat == null) _center = LatLng(((values['south'] as num) + (values['north'] as num)) / 2, ((values['west'] as num) + (values['east'] as num)) / 2);
+    }
+    _extraFilters = Map.unmodifiable(Map<String, dynamic>.from(values)..removeWhere((key, _) => const {
+      'purpose','type','min_price','max_price','min_bedrooms','min_bathrooms','min_area_m2','max_area_m2','search',
+      'latitude','longitude','radius_km','south','west','north','east','area_polygon'}.contains(key)));
+    _selected = null; _lastMarkerSignature = '';
+  }
+
+  SmartSearchFilters _currentSmartFilters() => SmartSearchFilters.fromMap({
+    ..._extraFilters, ..._discoveryHistorySnapshot(), 'latitude': _center.latitude, 'longitude': _center.longitude, 'radius_km': _radiusKm,
+    if (_selectedAreaGeometry != null) 'area_polygon': _selectedAreaGeometry!.encodedRing,
+    if (_selectedAreaBounds != null) ...{
+      'south': _selectedAreaBounds!.southwest.latitude, 'west': _selectedAreaBounds!.southwest.longitude,
+      'north': _selectedAreaBounds!.northeast.latitude, 'east': _selectedAreaBounds!.northeast.longitude,
+    },
+  });
+
+  Future<void> _openSmartSearch() async {
+    if (widget.onSmartSearch != null) { await widget.onSmartSearch!(); return; }
+    final initial = widget.sharedSearchJourney ? ref.read(_searchSession).filters : _assistantEntryFilters();
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      settings: const RouteSettings(name: 'map-smart-search'),
+      builder: (_) => AssistedSearchScreen(initialMapMode: true, entryFilters: initial)));
+  }
+
+  SmartSearchFilters _assistantEntryFilters() {
+    final current = _currentSmartFilters();
+    final bounds = _selectedAreaBounds ?? _cameraBounds;
+    if (bounds == null) return current;
+    final values = Map<String, dynamic>.of(current.values)
+      ..remove('latitude')
+      ..remove('longitude')
+      ..remove('radius_km')
+      ..addAll({
+        'south': bounds.southwest.latitude,
+        'west': bounds.southwest.longitude,
+        'north': bounds.northeast.latitude,
+        'east': bounds.northeast.longitude,
+      });
+    return SmartSearchFilters.fromMap(values);
+  }
+
+  void _showLocationGuidance(
+    String message, {
+    Future<bool> Function()? openSettings,
+  }) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(
+      content: Text(message),
+      action: openSettings == null
+          ? null
+          : SnackBarAction(
+              label: 'الإعدادات',
+              onPressed: () { unawaited(openSettings()); },
+            ),
+    ));
+  }
+
   Future<void> _loadCurrentLocation() async {
+    if (!_journeyCurrent || _locating) return;
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    bool current() => _journeyCurrent && epoch == Stage6SecureSessionStore.instance.sessionEpoch;
+    _locating = true;
     try {
       final enabled = await Geolocator.isLocationServiceEnabled();
-      if (!enabled) return;
-
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
+      if (!current()) return;
+      if (!enabled) {
+        _showLocationGuidance(
+          'خدمة الموقع مغلقة. يمكنك تشغيلها من إعدادات الهاتف.',
+          openSettings: Geolocator.openLocationSettings,
+        );
         return;
       }
 
-      final position = await Geolocator.getCurrentPosition();
-      if (!mounted) return;
+      var permission = await Geolocator.checkPermission();
+      if (!current()) return;
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (!current()) return;
+      if (permission == LocationPermission.deniedForever) {
+        _showLocationGuidance(
+          'تم منع إذن الموقع نهائيًا. يمكنك السماح به من إعدادات التطبيق.',
+          openSettings: Geolocator.openAppSettings,
+        );
+        return;
+      }
+      if (permission != LocationPermission.whileInUse && permission != LocationPermission.always) {
+        _showLocationGuidance('لم يتم السماح بالموقع. يمكنك البحث بالخريطة دون تفعيل الموقع.');
+        return;
+      }
 
-      final location = LatLng(position.latitude, position.longitude);
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(timeLimit: Duration(seconds: 8)),
+      );
+      if (!current()) return;
       setState(() {
-        _center = location;
-        _userLocation = location;
+        _userLocation = LatLng(position.latitude, position.longitude);
         _selected = null;
       });
-
-      final controller = _mapController;
-      if (controller != null) {
-        await controller.animateCamera(
-          CameraUpdate.newLatLngZoom(location, 14),
-        );
-      }
+      await _moveToMyLocation();
     } catch (_) {
-      if (mounted) setState(() => _userLocation = null);
+      if (current()) _showLocationGuidance('تعذّر تحديد موقعك. يمكنك تحريك الخريطة يدويًا.');
+    } finally {
+      _locating = false;
     }
   }
 
-  void _onMapCreated(MapLibreMapController controller) {
+  void _onMapCreated(AqerMapController controller) {
+    if (!_journeyCurrent) return;
+    if (_mapController != null) {
+      _styleLoaded = false;
+      _previewingAddress = false;
+      _annotationGeneration++;
+      _areaAnnotationGeneration++;
+      _viewportGeneration++;
+    }
     _mapController = controller;
-    controller.onSymbolTapped.add(_onPropertySymbolTapped);
+    controller.listenForSymbolTaps(_onPropertySymbolTapped);
 
     _styleLoadTimer?.cancel();
     _styleLoadTimer = Timer(const Duration(seconds: 20), () {
-      if (!mounted || _styleLoaded) return;
+      if (!_journeyCurrent || _styleLoaded) return;
       setState(() {
+        _mapLoadFailed = true;
         _mapMessage =
             'تعذر تحميل الخريطة. تحقق من اتصال الهاتف بالإنترنت ثم حاول مرة أخرى.';
       });
@@ -347,92 +841,203 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   void _onStyleLoaded() {
     _styleLoadTimer?.cancel();
-    if (!mounted) return;
+    if (!_journeyCurrent) return;
     setState(() {
       _styleLoaded = true;
+      _mapLoadFailed = false;
       _mapMessage = null;
       _lastMarkerSignature = '';
       _selectedAreaFill = null;
       _selectedAreaLine = null;
       _registeredPriceImages.clear();
+      _mapSymbols.clear(); _symbolSignatures.clear(); _annotationGeneration++; _styleGeneration++;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _renderSelectedAreaAnnotations();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!_journeyCurrent) return;
+      if (await _restoreOfflineCamera()) {
+        if (mounted) _queueMarkerSync(_latestMarkerItems);
+        return;
+      }
+      if (mounted && widget.sharedSearchJourney) {
+        unawaited(_renderSelectedAreaAnnotations());
+        if (ref.read(_searchSession).started) {
+          await _fitSharedRows();
+        } else {
+          await _sharedViewport();
+        }
+      } else if (mounted) { _renderSelectedAreaAnnotations(); _commitCameraCenter(); }
     });
   }
 
   Future<void> _moveToMyLocation() async {
     final controller = _mapController;
     final location = _userLocation;
-    if (controller == null || location == null) return;
-    await controller.animateCamera(CameraUpdate.newLatLngZoom(location, 14));
+    if (controller == null || location == null || !_journeyCurrent) return;
+    _mapUserTouched = true;
+    _prepareCameraMovement();
+    // Keep the GPS fix on the device. Search uses the rounded camera view.
+    final center = LatLng(double.parse(location.latitude.toStringAsFixed(2)),
+        double.parse(location.longitude.toStringAsFixed(2)));
+    try {
+      await controller.animateCamera(CameraUpdate.newLatLngZoom(center, 14));
+    } catch (_) {
+      if (!_journeyCurrent || controller != _mapController) return;
+      if (widget.sharedSearchJourney) ref.read(_searchSession.notifier).resumeAfterCameraMovement();
+      _showLocationGuidance('تعذّر تحريك الخريطة إلى موقعك. حاول مرة أخرى.');
+    }
   }
 
   Future<void> _commitCameraCenter() async {
-    if (_selectingArea) return;
-    final controller = _mapController;
-    if (controller == null) return;
-    final camera = controller.cameraPosition;
-    if (!mounted || camera == null) return;
-    final next = camera.target;
-    if (_samePoint(_center, next)) {
-      _lastMarkerSignature = '';
-      _queueMarkerSync(_latestMarkerItems);
+    if (!_journeyCurrent) return;
+    if (_selectingArea || _fittingShared|| _restoringCamera) return;
+    if (ref.read(offlineConnectionProvider) == OfflineConnection.offline) {
+      _mapViewportGesture = false;
+      _lastGoodItems = const [];
+      _queueMarkerSync(const []);
+      const offlineMessage = 'اتصل بالإنترنت لعرض العقارات المتاحة في هذا النطاق.';
+      if (mounted && (_mapMessage != offlineMessage || _selected != null)) {
+        setState(() { _mapMessage = offlineMessage; _selected = null; });
+      }
       return;
     }
-    setState(() {
-      _center = next;
-      _selected = null;
-      _lastMarkerSignature = '';
+    final generation = ++_viewportGeneration;
+    _viewportTimer?.cancel();
+    _viewportTimer = Timer(const Duration(milliseconds: 300), () async {
+      if (!_journeyCurrent || generation != _viewportGeneration) return;
+      if (widget.sharedSearchJourney) { await _sharedViewport(generation); if (_journeyCurrent) _saveCamera();
+        return; }
+      final controller = _mapController;
+      if (controller == null || !_styleLoaded) return;
+      try {
+        final bounds = await controller.getVisibleRegion();
+        if (!mounted || generation != _viewportGeneration) return;
+        _applyCameraViewport(bounds);
+        _saveCamera();
+      } catch (_) {
+        if (mounted && generation == _viewportGeneration) setState(() => _mapMessage = 'تعذر تحديد النطاق. حرّك الخريطة للمحاولة مجددًا.');
+      }
     });
   }
 
-  bool _samePoint(LatLng a, LatLng b) {
-    return (a.latitude - b.latitude).abs() < 0.000001 &&
-        (a.longitude - b.longitude).abs() < 0.000001;
+  void _applyCameraViewport(LatLngBounds bounds) {
+    if (_cameraBounds != null && _viewportSignature(_cameraBounds!) == _viewportSignature(bounds)) {
+      _queueMarkerSync(_latestMarkerItems); return;
+    }
+    setState(() {
+      _cameraBounds = bounds;
+      _center = LatLng((bounds.southwest.latitude + bounds.northeast.latitude) / 2,
+        (bounds.southwest.longitude + bounds.northeast.longitude) / 2);
+      // The camera owns the viewport after a pan; a Home city must not pin it.
+      _extraFilters = Map<String, dynamic>.from(_extraFilters)..remove('governorate')..remove('governorate_code');
+      if (_selected != null && !_insideBounds(_selected!, bounds)) _selected = null;
+    });
+  }
+
+  bool _insideBounds(PropertyMarker row, LatLngBounds bounds) =>
+    row.latitude >= bounds.southwest.latitude && row.latitude <= bounds.northeast.latitude &&
+    (bounds.southwest.longitude <= bounds.northeast.longitude
+      ? row.longitude >= bounds.southwest.longitude && row.longitude <= bounds.northeast.longitude
+      : row.longitude >= bounds.southwest.longitude || row.longitude <= bounds.northeast.longitude);
+
+  List<PropertyMarker> _currentVisibleItems(List<PropertyMarker> rows) {
+    final bounds = _cameraBounds;
+    return _filterToSelectedArea(rows).where((row) =>
+      hasValidPropertyCoordinates(row.latitude, row.longitude) &&
+      (bounds == null || _insideBounds(row, bounds)) &&
+      (_filterPurpose == null || row.purpose == _filterPurpose) &&
+      (_filterType == null || row.type == _filterType ||
+        (_filterType == 'apartment' && row.type == 'floor'))).toList(growable: false);
   }
 
   String _markerSignature(List<PropertyMarker> items) {
-    final ids = items
-        .take(150)
+    final ids = propertyMarkersForAnnotations(items)
         .map((item) =>
-            '${item.id}:${item.price}:${item.purpose}:${item.latitude}:${item.longitude}')
+            '${item.id}:${item.price}:${item.purpose}:${item.latitude}:${item.longitude}:${item.discoveryMatch?.nearby}')
         .join('|');
-    return '${_selected?.id ?? 0}|$ids';
+    return '${_selected?.id ?? 0}|${((_mapController?.cameraPosition?.zoom ?? 13.5) * 2).floor()}|$ids';
   }
 
   void _queueMarkerSync(List<PropertyMarker> items) {
-    _latestMarkerItems = items.take(150).toList(growable: false);
+    _latestMarkerItems = propertyMarkersForAnnotations(items);
     if (!_styleLoaded || _mapController == null) return;
     final signature = _markerSignature(items);
     if (signature == _lastMarkerSignature) return;
     _lastMarkerSignature = signature;
+    _annotationGeneration++;
+    _pendingMarkerItems = _latestMarkerItems;
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _drainMarkerUpdates(); });
+  }
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _syncPropertyAnnotations(items);
-    });
+  Future<void> _drainMarkerUpdates() async {
+    if (_syncingAnnotations) return;
+    _syncingAnnotations = true;
+    try {
+      while (mounted && _pendingMarkerItems != null) {
+        final rows = _pendingMarkerItems!; _pendingMarkerItems = null;
+        await _syncPropertyAnnotations(rows);
+      }
+    } finally { _syncingAnnotations = false; }
   }
 
   Future<void> _syncPropertyAnnotations(List<PropertyMarker> items) async {
     final controller = _mapController;
     if (controller == null || !_styleLoaded) return;
 
-    final generation = ++_annotationGeneration;
-    final visible = items.take(150).toList(growable: false);
+    final generation = _annotationGeneration, style = _styleGeneration;
+    final session = UatNetworkTrace.mapEnabled && widget.sharedSearchJourney
+      ? ref.read(_searchSession.notifier) : null;
+    final timing = session?.resultTiming;
+    final visible = propertyMarkersForAnnotations(items);
+    final zoom = controller.cameraPosition?.zoom ?? 13.5;
+    final clusters = clusterPropertyMarkers(
+      visible,
+      zoom: zoom,
+      selectedPropertyId: _selected?.id,
+    );
 
     try {
-      // Price markers are native MapLibre symbols. Their label is rendered by
-      // Flutter into a PNG first so Arabic remains reliable, while MapLibre
-      // owns the geographic position and moves the marker with every camera
-      // frame without Flutter overlay lag or post-pan jumping.
       final options = <SymbolOptions>[];
       final data = <Map<String, dynamic>>[];
+      final keys = <String>[];
 
-      for (final property in visible) {
+      for (final cluster in clusters) {
+        if (cluster.isCluster) {
+          final ids = cluster.items.map((row) => row.id).toList()..sort();
+          keys.add('cluster:${ids.join(',')}');
+          final nearby = cluster.nearbyCount == cluster.items.length;
+          final imageName = mapPropertyClusterImageName(cluster.items.length, nearby: nearby, nearbyCount: cluster.nearbyCount);
+          await _ensureMapClusterImage(
+            controller,
+            imageName: imageName,
+            count: cluster.items.length,
+            nearby: nearby,
+            nearbyCount: cluster.nearbyCount,
+          );
+          if (generation != _annotationGeneration) return;
+          options.add(
+            SymbolOptions(
+              geometry: LatLng(cluster.latitude, cluster.longitude),
+              iconImage: imageName,
+              iconSize: 1,
+              iconAnchor: 'center',
+              zIndex: 10,
+            ),
+          );
+          data.add(<String, dynamic>{
+            'cluster_count': cluster.items.length,
+            'cluster_exact_count': cluster.exactCount,
+            'cluster_nearby_count': cluster.nearbyCount,
+            'cluster_lat': cluster.latitude,
+            'cluster_lon': cluster.longitude,
+          });
+          continue;
+        }
+
+        final property = cluster.first;
+        keys.add('property:${property.id}');
         final selected = property.id == _selected?.id;
         final rent = property.purpose == 'rent';
-        final label = mapPropertyPriceLabel(property.price);
+        final label = '${property.discoveryMatch?.nearby == true ? '≈ ' : ''}${mapPropertyPriceLabel(property.price)}';
         final imageName = mapPropertyPriceImageName(
           label,
           selected: selected,
@@ -452,7 +1057,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             geometry: LatLng(property.latitude, property.longitude),
             iconImage: imageName,
             iconSize: mapPropertyPriceIconSize,
-            iconAnchor: 'center',
+            iconAnchor: 'bottom',
             zIndex: selected ? 20 : 1,
           ),
         );
@@ -460,18 +1065,42 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       }
 
       if (generation != _annotationGeneration) return;
-      await controller.clearSymbols();
-      await controller.clearCircles();
-      if (generation != _annotationGeneration) return;
-
-      if (options.isNotEmpty) {
-        await controller.addSymbols(options, data);
-        if (generation != _annotationGeneration) return;
-        await controller.setSymbolIconAllowOverlap(true);
-        await controller.setSymbolIconIgnorePlacement(true);
+      // Keep unchanged native annotations. Add/update before removal so a
+      // refresh never clears the entire map between two platform messages.
+      final desired = keys.toSet(), addedKeys = <String>[];
+      final additions = <SymbolOptions>[], additionData = <Map<String, dynamic>>[];
+      for (var index = 0; index < keys.length; index++) {
+        final key = keys[index], option = options[index], existing = _mapSymbols[key];
+        final signature = '${option.iconImage}:${option.geometry?.latitude}:${option.geometry?.longitude}:${option.zIndex}';
+        if (existing == null) {
+          addedKeys.add(key); additions.add(option); additionData.add(data[index]);
+        } else if (_symbolSignatures[key] != signature) {
+          await controller.updateSymbol(existing, option);
+          _symbolSignatures[key] = signature;
+          if (!mounted || generation != _annotationGeneration) return;
+        }
+      }
+      if (additions.isNotEmpty) {
+        final symbols = await controller.addSymbols(additions, additionData);
+        if (!mounted || style != _styleGeneration) return;
+        for (var index = 0; index < symbols.length; index++) {
+          final key = addedKeys[index], option = additions[index];
+          _mapSymbols[key] = symbols[index];
+          _symbolSignatures[key] = '${option.iconImage}:${option.geometry?.latitude}:${option.geometry?.longitude}:${option.zIndex}';
+        }
+        if (!mounted || generation != _annotationGeneration) return;
+        await controller.allowSymbolOverlap();
+      }
+      final removed = _mapSymbols.keys.where((key) => !desired.contains(key)).toList();
+      if (removed.isNotEmpty) {
+        await controller.removeSymbols(removed.map((key) => _mapSymbols[key]!));
+        for (final key in removed) { _mapSymbols.remove(key); _symbolSignatures.remove(key); }
       }
 
       if (!mounted || generation != _annotationGeneration) return;
+      if (_mapSymbols.isNotEmpty && timing != null && identical(session?.resultTiming, timing)) {
+        timing.mark(UatMapPhase.markersCommitted);
+      }
       if (_mapMessage == 'تعذر تحديث أسعار العقارات على الخريطة.') {
         setState(() => _mapMessage = null);
       }
@@ -485,7 +1114,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   Future<void> _ensureMapPriceImage(
-    MapLibreMapController controller, {
+    AqerMapController controller, {
     required String imageName,
     required String label,
     required bool selected,
@@ -498,10 +1127,33 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       rent: rent,
     );
     await controller.addImage(imageName, bytes);
-    _registeredPriceImages.add(imageName);
+    if (_mapController == controller) _registeredPriceImages.add(imageName);
+  }
+
+  Future<void> _ensureMapClusterImage(
+    AqerMapController controller, {
+    required String imageName,
+    required int count,
+    bool nearby = false,
+    int nearbyCount = 0,
+  }) async {
+    if (_registeredPriceImages.contains(imageName)) return;
+    final bytes = await renderMapPropertyClusterImage(count, nearby: nearby, nearbyCount: nearbyCount);
+    await controller.addImage(imageName, bytes);
+    if (_mapController == controller) _registeredPriceImages.add(imageName);
   }
 
   void _onPropertySymbolTapped(Symbol symbol) {
+    final clusterCountRaw = symbol.data?['cluster_count'];
+    final clusterCount = clusterCountRaw is int
+        ? clusterCountRaw
+        : int.tryParse('$clusterCountRaw');
+    if (clusterCount != null && clusterCount > 1) {
+      final geometry = symbol.options.geometry;
+      if (geometry != null) unawaited(_zoomIntoCluster(geometry));
+      return;
+    }
+
     final rawId = symbol.data?['property_id'];
     final propertyId = rawId is int ? rawId : int.tryParse('$rawId');
 
@@ -527,72 +1179,142 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
     if (property == null || !mounted) return;
 
+    _selectMarker(property);
+  }
+
+  void _dismissMarker() {
+    if (_selected != null) setState(() => _selected = null);
+  }
+
+  void _selectMarker(PropertyMarker property) {
     setState(() {
       _selected = property;
+      _markerSelection++;
+      _lastMarkerSignature = '';
+    });
+  }
+
+  Future<void> _zoomIntoCluster(LatLng center) async {
+    final controller = _mapController;
+    if (controller == null) return;
+    final currentZoom = controller.cameraPosition?.zoom ?? 13.5;
+    await controller.animateCamera(
+      CameraUpdate.newLatLngZoom(center, (currentZoom + 2).clamp(3, 17).toDouble()),
+    );
+    if (!mounted) return;
+    setState(() {
+      _selected = null;
       _lastMarkerSignature = '';
     });
   }
 
   Future<void> _focusProperty(PropertyMarker property) async {
     final controller = _mapController;
-    if (controller == null) return;
     final target = LatLng(property.latitude, property.longitude);
     setState(() {
-      _listMode = false;
       _selected = property;
       _lastMarkerSignature = '';
     });
+    if (controller == null) return;
     await controller.animateCamera(CameraUpdate.newLatLngZoom(target, 16));
     if (!mounted) return;
-    setState(() => _center = target);
+    // onCameraIdle commits center and bounds together after the animation.
   }
 
-  void _openDetails(PropertyMarker property) {
-    setState(() => _selected = property);
-    context.push('/properties/${property.id}');
+  Future<void> _openDetails(PropertyMarker property) async {
+    if (!_journeyCurrent) return;
+    await context.push('/properties/${property.id}', extra: PropertySummary(id: property.id, title: property.title,
+      purpose: property.purpose ?? '', type: property.type ?? '', price: property.price, currency: property.currency,
+      latitude: property.latitude, longitude: property.longitude, monthlyRent: property.monthlyRent,
+      mainImage: property.mainImage, imageUrls: property.imageUrls));
+    if (_journeyCurrent && widget.enforceViewport && !_resultsPageOpen) {
+      await ref.read(_searchSession.notifier).search();
+    }
+  }
+
+  VoidCallback? _favoriteAction(int propertyId, AsyncValue<Set<int>>? ids) {
+    final status = PropertyFavoriteStatus.fromAsync(ids, propertyId);
+    if (_changingFavorite || status.loading) return null;
+    if (status.failed) return () => ref.invalidate(favoritePropertyIdsProvider);
+    return () => _toggleFavorite(propertyId, currentlyFavorite: status.selected);
+  }
+
+  Future<void> _toggleFavorite(
+    int propertyId, {
+    required bool currentlyFavorite,
+  }) async {
+    final user = ref.read(authControllerProvider).asData?.value;
+    if (user == null) {
+      ref.read(pendingFavoriteAfterAuthProvider.notifier).state = propertyId;
+      setAuthReturnLocation(ref, '/properties/$propertyId');
+      await context.push('/auth');
+      if (!mounted) return;
+      if (ref.read(authControllerProvider).asData?.value == null) {
+        if (ref.read(pendingFavoriteAfterAuthProvider) == propertyId) {
+          ref.read(pendingFavoriteAfterAuthProvider.notifier).state = null;
+        }
+        takeAuthReturnLocation(ref);
+      }
+      return;
+    }
+
+    if (!user.isActive) {
+      ref.read(pendingFavoriteAfterAuthProvider.notifier).state = propertyId;
+      setAuthReturnLocation(ref, '/properties/$propertyId');
+      await context.push('/verify-phone');
+      return;
+    }
+    if (_changingFavorite) return;
+
+    setState(() => _changingFavorite = true);
+    try {
+      final repository = ref.read(favoritesRepositoryProvider);
+      if (currentlyFavorite) {
+        await repository.remove(propertyId);
+      } else {
+        await repository.add(propertyId);
+      }
+      ref.read(favoriteDataRevisionProvider.notifier).state++;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            currentlyFavorite
+                ? 'تمت إزالة العقار من المفضلة.'
+                : 'تم حفظ العقار في المفضلة.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(friendlyApiError(error))),
+      );
+    } finally {
+      if (mounted) setState(() => _changingFavorite = false);
+    }
   }
 
   bool _typeUsesRooms(String? type) {
-    return type == 'apartment' || type == 'house' || type == 'villa';
+    return type == 'apartment' || type == 'floor' || type == 'house' || type == 'villa';
   }
 
   void _setQuickPurpose(String? purpose) {
-    setState(() {
-      _filterPurpose = _filterPurpose == purpose ? null : purpose;
-      _selected = null;
-      _lastMarkerSignature = '';
-    });
+    final current = _currentSmartFilters();
+    final next = Map<String, dynamic>.from(current.values)..remove('purpose');
+    if (purpose != null && current.values['purpose'] != purpose) next['purpose'] = purpose;
+    setState(() => _applySharedFilters(SmartSearchFilters.fromMap(next)));
+    _persistDiscoveryHistory();
   }
 
   void _setQuickType(String? type) {
-    setState(() {
-      _filterType = _filterType == type ? null : type;
-      if (!_typeUsesRooms(_filterType)) {
-        _filterMinBedrooms = null;
-        _filterMinBathrooms = null;
-      }
-      _selected = null;
-      _lastMarkerSignature = '';
-    });
-  }
-
-  void _resetFilters() {
-    setState(() {
-      _filterPurpose = null;
-      _filterType = null;
-      _filterMinPrice = null;
-      _filterMaxPrice = null;
-      _filterMinBedrooms = null;
-      _filterMinBathrooms = null;
-      _filterMinArea = null;
-      _filterMaxArea = null;
-      _selected = null;
-      _lastMarkerSignature = '';
-    });
+    final current = _currentSmartFilters();
+    setState(() => _applySharedFilters(type == null ? current.without('type') : current.toggleType(type)));
+    _persistDiscoveryHistory();
   }
 
   int get _filterCount {
-    var count = 0;
+    var count = _extraFilters.length;
     if (_filterPurpose != null) count++;
     if (_filterType != null) count++;
     if (_filterMinPrice != null || _filterMaxPrice != null) count++;
@@ -602,65 +1324,60 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     return count;
   }
 
-  Future<void> _showFilters() async {
-    final result = await showModalBottomSheet<_FilterResult>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => _PropertyFilterSheet(
-        initialPurpose: _filterPurpose,
-        initialType: _filterType,
-        initialMinPrice: _filterMinPrice,
-        initialMaxPrice: _filterMaxPrice,
-        initialMinBedrooms: _filterMinBedrooms,
-        initialMinBathrooms: _filterMinBathrooms,
-        initialMinArea: _filterMinArea,
-        initialMaxArea: _filterMaxArea,
-      ),
-    );
-
-    if (!mounted || result == null) return;
-    setState(() {
-      _filterPurpose = result.purpose;
-      _filterType = result.type;
-      _filterMinPrice = result.minPrice;
-      _filterMaxPrice = result.maxPrice;
-      _filterMinBedrooms = result.minBedrooms;
-      _filterMinBathrooms = result.minBathrooms;
-      _filterMinArea = result.minArea;
-      _filterMaxArea = result.maxArea;
-      _selected = null;
-      _lastMarkerSignature = '';
-    });
+  Future<void> _showFilters({String? focus}) async {
+    final value=await AppBottomSheet.show<SmartSearchFilters>(context,builder:(_)=>SmartSearchFilterEditor(initial:_currentSmartFilters(), focus: focus));
+    if(value!=null && mounted) setState(()=>_applySharedFilters(value));
   }
 
   Future<void> _showSearchSheet(List<PropertyMarker> items) async {
-    final value = await showModalBottomSheet<String>(
+    final value = await showModalBottomSheet<DiscoverySearchChoice>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) => _SearchSheet(
+      builder: (context) => DiscoverySearchSheet(
         initialValue: _searchController.text,
         suggestions: _searchSuggestions(items),
+        recentSearches: _recentSearches,
       ),
     );
     if (!mounted || value == null) return;
 
-    final normalized = value.trim();
+    final normalized = value.text.trim(), suggestion = value.suggestion;
     _searchController.text = normalized;
     setState(() {
       _searchText = normalized;
+      if (suggestion?.type != null) {
+        _filterType = suggestion!.type;
+        if (!_typeUsesRooms(_filterType)) { _filterMinBedrooms = null; _filterMinBathrooms = null; }
+      }
+      if (suggestion?.location case final HomeLocation location) {
+        _center = LatLng(location.latitude, location.longitude);
+        _cameraBounds = null;
+        _selectedAreaBounds = null; _selectedAreaGeometry = null;
+        _extraFilters = Map<String, dynamic>.from(_extraFilters)..remove('governorate')..remove('governorate_code');
+      }
+      if (normalized.isNotEmpty) {
+        _recentSearches = <String>[
+          normalized,
+          ..._recentSearches.where(
+            (value) => value.toLowerCase() != normalized.toLowerCase(),
+          ),
+        ].take(5).toList(growable: false);
+      }
       _selected = null;
       _lastMarkerSignature = '';
     });
+    _persistDiscoveryHistory();
+    if (suggestion?.location != null && _mapController != null) {
+      await _mapController!.animateCamera(CameraUpdate.newLatLngZoom(_center, 13.5));
+    }
   }
 
   List<String> _searchSuggestions(List<PropertyMarker> items) {
     final seen = <String>{};
     final values = <String>[];
     for (final item in items) {
-      for (final candidate in [item.address, item.title]) {
+      for (final candidate in [item.address]) {
         final text = candidate?.trim();
         if (text != null && text.isNotEmpty && seen.add(text)) {
           values.add(text);
@@ -672,17 +1389,25 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   void _beginAreaSelection() {
+    if (!_journeyCurrent) return;
+    FocusScope.of(context).unfocus();
+    _areaSelectionGeneration++;
+    _viewportGeneration++;
+    _mapViewportGesture = false;
+    widget.onMapInteraction?.call();
     setState(() {
+      _convertingArea = false;
       _selectingArea = true;
       _areaDraftPoints = <Offset>[];
-      _listMode = false;
       _selected = null;
       _mapMessage = null;
     });
   }
 
   void _cancelAreaSelection() {
+    _areaSelectionGeneration++;
     setState(() {
+      _convertingArea = false;
       _selectingArea = false;
       _areaDraftPoints = <Offset>[];
     });
@@ -703,9 +1428,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   Future<void> _finishAreaStroke(DragEndDetails _) async {
+    if (!_journeyCurrent) return;
     final controller = _mapController;
+    final projector = ref.read(sharedSearchMapProjectorProvider);
     final draft = _simplifyAreaStroke(_areaDraftPoints);
-    if (controller == null || draft.length < 5) {
+    if ((controller == null && projector == null) || draft.length < 5) {
       if (mounted) {
         setState(() {
           _areaDraftPoints = <Offset>[];
@@ -714,19 +1441,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       }
       return;
     }
-
+    final generation = ++_areaSelectionGeneration;
+    setState(() => _convertingArea = true);
     try {
       final geoPoints = <LatLng>[];
       final pixelRatio = MediaQuery.devicePixelRatioOf(context);
-      for (final point in draft) {
-        geoPoints.add(
-          await controller.toLatLng(
-            MapScreenCoordinateSpace.logicalToPlatformPixels(
-              point,
-              pixelRatio,
-            ),
-          ),
-        );
+      // Project a bounded batch per platform round trip instead of serializing
+      // every sampled vertex. Future.wait preserves the order of the stroke.
+      for (var start = 0; start < draft.length; start += 12) {
+        geoPoints.addAll(await Future.wait(draft.skip(start).take(12).map((point) {
+          final pixels = MapScreenCoordinateSpace.logicalToPlatformPixels(point, pixelRatio);
+          return projector != null ? projector(pixels) : controller!.toLatLng(pixels);
+        })));
+        if (!_journeyCurrent || generation != _areaSelectionGeneration || !_selectingArea) return;
       }
       final geometry = MapAreaGeometry.fromPoints(geoPoints);
       if (!geometry.isMeaningful) {
@@ -738,7 +1465,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         }
         return;
       }
-      if (!mounted) return;
+      if (!_journeyCurrent) return;
       setState(() {
         _selectedAreaGeometry = geometry;
         _selectedAreaBounds = geometry.bounds;
@@ -747,15 +1474,22 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         _selected = null;
         _lastMarkerSignature = '';
         _center = geometry.center;
-        _mapMessage = 'تم اعتماد المنطقة المرسومة وعرض العقارات داخلها فقط.';
+        _mapMessage = widget.sharedSearchJourney ? null : 'تم اعتماد المنطقة المرسومة وعرض العقارات داخلها فقط.';
       });
+      Future<void>? sharedSearch;
+      if (widget.sharedSearchJourney) {
+        sharedSearch = ref.read(_searchSession.notifier).applyDrawnArea(geometry.encodedRing);
+      }
       await _renderSelectedAreaAnnotations();
+      if (sharedSearch != null) await sharedSearch;
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || generation != _areaSelectionGeneration) return;
       setState(() {
         _areaDraftPoints = <Offset>[];
         _mapMessage = 'تعذر تحويل الرسم إلى منطقة على الخريطة. حاول مرة أخرى.';
       });
+    } finally {
+      if (mounted && generation == _areaSelectionGeneration) setState(() => _convertingArea = false);
     }
   }
 
@@ -803,14 +1537,18 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   Future<void> _renderSelectedAreaAnnotations() async {
+    final generation = ++_areaAnnotationGeneration;
     final controller = _mapController;
     final geometry = _selectedAreaGeometry;
     if (controller == null || !_styleLoaded) return;
     await _removeAreaAnnotations();
+    if (!mounted || generation != _areaAnnotationGeneration) return;
     if (geometry == null) return;
 
+    Fill? fill;
+    Line? line;
     try {
-      final fill = await controller.addFill(
+      fill = await controller.addFill(
         FillOptions(
           geometry: <List<LatLng>>[geometry.points],
           fillColor: '#0B8A55',
@@ -818,7 +1556,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           fillOutlineColor: '#0B8A55',
         ),
       );
-      final line = await controller.addLine(
+      line = await controller.addLine(
         LineOptions(
           geometry: geometry.points,
           lineColor: '#0B8A55',
@@ -826,11 +1564,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           lineOpacity: 0.96,
         ),
       );
-      if (!mounted) return;
+      if (!mounted || generation != _areaAnnotationGeneration) {
+        try { await controller.removeFill(fill); } catch (_) {}
+        try { await controller.removeLine(line); } catch (_) {}
+        return;
+      }
       _selectedAreaFill = fill;
       _selectedAreaLine = line;
     } catch (_) {
-      if (mounted) {
+      try { if (fill != null) await controller.removeFill(fill); } catch (_) {}
+      try { if (line != null) await controller.removeLine(line); } catch (_) {}
+      if (mounted && generation == _areaAnnotationGeneration) {
         setState(() => _mapMessage =
             'تم تطبيق فلتر المنطقة، لكن تعذر رسم حدودها فوق الخريطة.');
       }
@@ -838,26 +1582,58 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   void _clearSelectedArea() {
+    if (!_journeyCurrent) return;
+    FocusScope.of(context).unfocus();
+    _areaSelectionGeneration++;
+    _areaAnnotationGeneration++;
     unawaited(_removeAreaAnnotations());
     setState(() {
       _selectedAreaBounds = null;
       _selectedAreaGeometry = null;
+      _convertingArea = false;
       _selected = null;
       _lastMarkerSignature = '';
       _mapMessage = null;
     });
+    if (widget.sharedSearchJourney) {
+      unawaited(ref.read(_searchSession.notifier).clearDrawnArea());
+    }
   }
 
+
   void _openAddProperty() {
+    if (!widget.allowListingCreation ||
+        ref.read(authControllerProvider).asData?.value?.canCreateListing != true) {
+      return;
+    }
     context.push('/add-property');
   }
 
   @override
   Widget build(BuildContext context) {
-    final bounds = _selectedAreaBounds;
+    if (widget.sharedSearchJourney) return _sharedJourney();
+    ref.listen(authControllerProvider.select((value) =>
+        (value.asData?.value?.id, Stage6SecureSessionStore.instance.sessionEpoch)), (previous, next) {
+      if (previous == null || previous == next) return;
+      setState(() {
+        _lastGoodItems = const [];
+        _userLocation = null;
+        _selected = null;
+      });
+    });
+    final bounds = _selectedAreaBounds ?? _cameraBounds;
+    final effective = Map<String, dynamic>.from(_currentSmartFilters().apiFilters)..removeWhere((key, _) => const {
+      'purpose','type','min_price','max_price','min_monthly_rent','max_monthly_rent','min_bedrooms','min_bathrooms','min_area_m2','max_area_m2','search',
+      'latitude','longitude','radius_km','south','west','north','east'}.contains(key));
+    if (widget.lockedGovernorateCode case final code?) {
+      effective.remove('governorate');
+      effective['governorate_code'] = code;
+    }
+    if (bounds != null) effective['viewport'] = 1;
     final query = NearbyQuery(
       center: _center,
-      radiusKm: _defaultRadiusKm,
+      radiusKm: _radiusKm,
+      extraFilters: effective,
       purpose: _filterPurpose,
       type: _filterType,
       minPrice: _filterMinPrice,
@@ -873,86 +1649,612 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       east: bounds?.northeast.longitude,
     );
     final rawProperties = ref.watch(nearbyPropertiesProvider(query));
-    final properties = rawProperties.whenData(_filterToSelectedArea);
-
-    properties.when(
-      data: (items) => _queueMarkerSync(_selectingArea ? const [] : items),
-      loading: () {},
-      error: (_, __) {},
-    );
-
-    if (_listMode) {
-      return _buildListMode(properties, query);
-    }
+    final criterionValues = Map<String, dynamic>.from(_currentSmartFilters().apiFilters)
+      ..removeWhere((key, _) => const ['latitude','longitude','radius_km','south','west','north','east','governorate','governorate_code'].contains(key));
+    final criterionKeys = criterionValues.keys.toList()..sort();
+    final criteria = [for (final key in criterionKeys) '$key:${criterionValues[key]}'].join('|');
+    final offline = ref.watch(offlineConnectionProvider) == OfflineConnection.offline;
+    final current = offline || rawProperties.isLoading || rawProperties.hasError ? null : rawProperties.asData?.value;
+    if (current != null) { _lastGoodItems = current; _lastGoodCriteria = criteria; }
+    final displayed = _currentVisibleItems(offline ? const [] : current ?? (criteria == _lastGoodCriteria ? _lastGoodItems : const []));
+    final properties = rawProperties.whenData(_currentVisibleItems);
+    _queueMarkerSync(_selectingArea ? const [] : displayed);
+    if (_selected != null && !displayed.any((row) => row.id == _selected!.id)) _selected = null;
+    final user = ref.watch(authControllerProvider).asData?.value;
+    final favoriteState = user == null ? null : ref.watch(favoritePropertyIdsProvider);
 
     final apiError = properties.asError?.error;
+    final canvas = ref.watch(sharedSearchMapBuilderProvider);
 
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        body: Stack(
+        body: SmartSearchAssistantLayer(enabled: false, showComparisonTray: false, showMapButton: false, child: Stack(
           fit: StackFit.expand,
           children: [
-            Positioned.fill(child: _buildMap()),
-            if (!_selectingArea) _buildTopFilterPanel(properties),
+            Positioned.fill(child: canvas != null
+              ? canvas(context, displayed, (id) { for (final row in displayed) { if (row.id == id) setState(() => _selected = row); } },
+                (south, west, north, east) => _applyCameraViewport(LatLngBounds(southwest: LatLng(south, west), northeast: LatLng(north, east))))
+              : _buildMap()),
             if (!_selectingArea) _buildMapControls(),
-            if (apiError != null)
-              PositionedDirectional(
-                start: 12,
-                end: 12,
-                bottom: 78,
-                child: _ApiFailureBanner(
-                  message: friendlyApiError(apiError),
-                  onRetry: () =>
-                      ref.invalidate(nearbyPropertiesProvider(query)),
-                ),
-              ),
             if (_selectedAreaBounds != null && !_selectingArea)
               _buildAreaChip(),
             if (_selectingArea) _buildAreaSelectionOverlay(),
-            if (!_selectingArea) _buildMapBottomBar(properties),
-            if (!_selectingArea && _selected != null)
-              _buildSelectedPreview(_selected!),
-            if (_mapMessage != null && !_selectingArea)
+            if (!_selectingArea) PropertyMapResultsSheet(items: displayed, selectedId: _selected?.id,
+              hasDrawnArea: _selectedAreaGeometry != null,
+              onMarkerDetails: _openDetails, onDismissMarker: _dismissMarker,
+              filterPanel: _buildFilterPanel(properties),
+              loading: rawProperties.isLoading,
+              error: _mapLoadFailed ? _mapMessage : apiError == null ? null : friendlyApiError(apiError),
+              onRetry: _mapLoadFailed ? _retryMap : () => ref.invalidate(nearbyPropertiesProvider(query)),
+              onShowList: () => _openFullResults(nearbyQuery: query, nearbyItems: displayed),
+              itemBuilder: (row) => PropertyMapResultCard(property: row,
+                favorite: favoriteState?.asData?.value.contains(row.id) ?? false,
+                favoriteStatus: PropertyFavoriteStatus.fromAsync(favoriteState, row.id),
+                onFavorite: _favoriteAction(row.id, favoriteState), onMap: () => _focusProperty(row), onDetails: () => _openDetails(row))),
+            if (_mapMessage != null && !_selectingArea && !_mapLoadFailed)
               PositionedDirectional(
                 start: 14,
                 end: 14,
-                bottom: 82,
+                bottom: MediaQuery.sizeOf(context).height * .29 + 14,
                 child: _MessageCard(text: _mapMessage!),
               ),
           ],
-        ),
+        )),
       ),
     );
   }
 
-  Widget _buildMap() {
-    return MapLibreMap(
-      styleString: _openFreeMapStyle,
-      initialCameraPosition: CameraPosition(target: _center, zoom: 13.5),
+  String _viewportSignature(LatLngBounds bounds) => '${bounds.southwest.latitude.toStringAsFixed(5)}:${bounds.southwest.longitude.toStringAsFixed(5)}:${bounds.northeast.latitude.toStringAsFixed(5)}:${bounds.northeast.longitude.toStringAsFixed(5)}';
+
+  void _onMapViewportGesture(PointerEvent _) => _prepareCameraMovement();
+
+  void _prepareCameraMovement() {
+    if (!_journeyCurrent || _selectingArea || _fittingShared || _restoringCamera) return;
+    if (_previewingAddress) setState(() => _previewingAddress = false);
+    if (!_mapViewportGesture && widget.sharedSearchJourney) {
+      ref.read(_searchSession.notifier).pauseForCameraMovement();
+    }
+    _mapViewportGesture = true;
+    _viewportGeneration++;
+    _viewportTimer?.cancel();
+  }
+
+  bool get _canApplySharedViewport =>
+      !_previewingAddress && (_mapViewportGesture || !ref.read(_searchSession).started);
+
+  Future<void> _findAddress() async {
+    final controller = _mapController;
+    if (!_journeyCurrent || !_styleLoaded || controller == null || _selectingArea) return;
+    final address = await showMapAddressSearch(context, useGoogle: controller.usesGoogle);
+    if (address == null || !_journeyCurrent || _mapController != controller || !_styleLoaded) return;
+    setState(() {
+      _mapUserTouched = true;
+      _mapViewportGesture = false;
+      _previewingAddress = true;
+      _googleAddressUsed = _googleAddressUsed || address.google;
+    });
+    try {
+      await controller.animateCamera(CameraUpdate.newLatLngZoom(
+        LatLng(address.latitude, address.longitude), address.zoom,
+      ));
+    } catch (_) {
+      if (!_journeyCurrent || _mapController != controller) return;
+      setState(() {
+        _previewingAddress = false;
+        _mapMessage = 'تعذّر فتح المكان على الخريطة. حاول مرة أخرى.';
+      });
+    }
+  }
+
+  void _searchAtAddress() {
+    if (!_journeyCurrent || !_previewingAddress ||
+        ref.read(offlineConnectionProvider) == OfflineConnection.offline) {
+      return;
+    }
+    setState(() {
+      _previewingAddress = false;
+      _mapViewportGesture = true;
+    });
+    unawaited(_commitCameraCenter());
+  }
+
+  Future<void> _sharedViewport([int? generation]) async {
+    final controller=_mapController;
+    if(controller==null || !_journeyCurrent || (!_initialCameraResolved && !_mapUserTouched) || _fittingShared || _selectingArea||
+        _restoringCamera ||
+        ref.read(offlineConnectionProvider) == OfflineConnection.offline){ return; }
+    // A native idle also follows initial layout, fitting and style changes.
+    // In an active search, only a gesture on the map can adopt new
+    // bounds. Keep the current rows and pages while the camera is positioned.
+    if (!_canApplySharedViewport) {
+      _queueMarkerSync(_latestMarkerItems);
+      return;
+    }
+    final revision = ref.read(_searchSession).revision;
+    try {
+      final bounds=await controller.getVisibleRegion();
+      if (!_journeyCurrent || _fittingShared || (generation != null && generation != _viewportGeneration) ||
+          !_canApplySharedViewport || ref.read(_searchSession).revision != revision) {
+        return;
+      }
+      _mapViewportGesture = false;
+      final signature = _viewportSignature(bounds);
+      final session = ref.read(_searchSession.notifier);
+      if (signature == _lastSharedViewport) {
+        session.resumeAfterCameraMovement();
+        return;
+      }
+      _lastSharedViewport = signature;
+      session.updateViewport(south: bounds.southwest.latitude, west: bounds.southwest.longitude,
+          north: bounds.northeast.latitude, east: bounds.northeast.longitude);
+    } catch (_) {
+      if (!_journeyCurrent || (generation != null && generation != _viewportGeneration)) return;
+      _mapViewportGesture = false;
+      ref.read(_searchSession.notifier).resumeAfterCameraMovement();
+      setState(() => _mapMessage = 'تعذر تحديد النطاق. حرّك الخريطة للمحاولة مجددًا.');
+    }
+  }
+
+  Future<void> _fitSharedRows() async {
+    if (!_journeyCurrent) return;
+    final search=ref.read(_searchSession), controller=_mapController;
+    if(controller==null || !_journeyCurrent)return;
+    final values=search.filters.values;
+    final hasViewport = (widget.enforceViewport || search.filters.hasMapArea) &&
+        const ['south', 'west', 'north', 'east'].every((key) => values[key] is num);
+    final drawnBounds = _selectedAreaGeometry?.bounds;
+    if (hasViewport || drawnBounds != null) {
+      // Reopening the same map restores its actual bounds, including an empty
+      // result viewport, rather than fitting only its remaining listing pins.
+      final bounds = hasViewport
+          ? LatLngBounds(southwest: LatLng((values['south'] as num).toDouble(), (values['west'] as num).toDouble()),
+              northeast: LatLng((values['north'] as num).toDouble(), (values['east'] as num).toDouble()))
+          : drawnBounds!;
+      _fittingShared=true;
+      try {
+        await controller.moveCamera(CameraUpdate.newLatLngBounds(bounds,left:0,top:0,right:0,bottom:0));
+        if (!_journeyCurrent) return;
+        final visibleBounds = await controller.getVisibleRegion();
+        if (!_journeyCurrent) return;
+        _lastSharedViewport=_viewportSignature(visibleBounds);
+      } catch(_) { /* Keep the canonical viewport when the native camera is unavailable. */ }
+      finally { _fittingShared=false; }
+      return;
+    }
+    final rows=search.rows;
+    if(rows.isEmpty)return;
+    final points=rows.where((p)=>hasValidPropertyCoordinates(p.latitude, p.longitude)).toList();
+    if(points.isEmpty)return;
+    double south=points.first.latitude,north=south,west=points.first.longitude,east=west;
+    for(final p in points){if(p.latitude<south)south=p.latitude;if(p.latitude>north)north=p.latitude;if(p.longitude<west)west=p.longitude;if(p.longitude>east)east=p.longitude;}
+    _fittingShared=true;
+    try {
+      if(south==north && west==east) { await controller.moveCamera(CameraUpdate.newLatLngZoom(LatLng(south,west),14)); }
+      else { await controller.moveCamera(CameraUpdate.newLatLngBounds(LatLngBounds(southwest:LatLng(south,west),northeast:LatLng(north,east)),left:32,top:150,right:32,bottom:180)); }
+      if (!_journeyCurrent) return;
+      final visibleBounds = await controller.getVisibleRegion();
+      if (!_journeyCurrent) return;
+      _lastSharedViewport=_viewportSignature(visibleBounds);
+    } catch(_) { /* Retain the user's existing search when camera fitting is unavailable. */ }
+    finally { _fittingShared=false; }
+  }
+
+  List<PropertyMarker> _sharedMapMarkers(List<PropertySummary> rows) =>
+      rows.where((row) => hasValidPropertyCoordinates(row.latitude, row.longitude))
+          .map((row) => PropertyMarker(
+            id: row.id, title: row.title, price: row.monthlyRent ?? row.price,
+            currency: row.currency, latitude: row.latitude, longitude: row.longitude,
+            distanceKm: 0, purpose: row.purpose, type: row.type, areaM2: row.areaM2,
+            bedrooms: row.bedrooms, bathrooms: row.bathrooms, address: row.address,
+            mainImage: row.mainImage, imageUrls: row.imageUrls, isSpotlight: row.isSpotlight,
+            monthlyRent: row.monthlyRent, discoveryMatch: row.discoveryMatch,
+          )).toList(growable: false);
+
+  Future<void> _openFullResults({
+    NearbyQuery? nearbyQuery,
+    List<PropertyMarker> nearbyItems = const [],
+  }) async {
+    if (!_journeyCurrent || _selectingArea || _resultsPageOpen) return;
+    _resultsPageOpen = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    widget.onMapInteraction?.call();
+    final provider = _searchSession;
+    final owner = nearbyQuery == null ? ref.read(provider.notifier) : null;
+    final nearbyFilters = nearbyQuery == null ? null : _currentSmartFilters();
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    final actor = ref.read(authControllerProvider).asData?.value?.id;
+    bool current() => _journeyCurrent &&
+        epoch == Stage6SecureSessionStore.instance.sessionEpoch &&
+        actor == ref.read(authControllerProvider).asData?.value?.id &&
+        (owner == null || identical(owner, ref.read(provider.notifier)));
+
+    try {
+      final selected = await Navigator.of(context).push<PropertyMarker>(
+        MaterialPageRoute<PropertyMarker>(
+          settings: const RouteSettings(name: 'map-property-results'),
+          builder: (pageContext) => Consumer(builder: (_, pageRef, __) {
+            final user = pageRef.watch(authControllerProvider).asData?.value;
+            final shared = owner == null ? null : pageRef.watch(provider);
+            if (!current()) {
+              return const Directionality(
+                textDirection: TextDirection.rtl,
+                child: Scaffold(
+                  appBar: AppAppBar(title: 'قائمة العقارات'),
+                  body: AppEmptyState(
+                    title: 'انتهت جلسة البحث',
+                    message: 'عد إلى الخريطة لعرض نتائج الجلسة الحالية.',
+                  ),
+                ),
+              );
+            }
+            final nearby = nearbyQuery == null
+                ? null
+                : pageRef.watch(nearbyPropertiesProvider(nearbyQuery));
+            final items = shared == null
+                ? _currentVisibleItems(nearby?.asData?.value ?? nearbyItems)
+                : _sharedMapMarkers(shared.rows);
+            final favorites = user == null ? null : pageRef.watch(favoritePropertyIdsProvider);
+            final nearbyError = nearby?.asError?.error;
+            final more = shared?.more ?? false;
+            final reportedTotal = shared?.total;
+            final total = !more ? items.length
+                : shared?.rows.length == items.length &&
+                    reportedTotal != null && reportedTotal > items.length
+                    ? reportedTotal : null;
+            return PropertyMapResultsPage(
+              filters: shared?.filters ?? nearbyFilters ?? const SmartSearchFilters(),
+              items: items,
+              total: total,
+              loading: shared?.loading ?? nearby?.isLoading ?? false,
+              more: more,
+              error: shared?.resultsError ??
+                  (nearbyError == null ? null : friendlyApiError(nearbyError)),
+              onRetry: () {
+                if (!current()) return;
+                if (owner != null) {
+                  unawaited(owner.retryResults());
+                } else if (nearbyQuery != null) {
+                  pageRef.invalidate(nearbyPropertiesProvider(nearbyQuery));
+                }
+              },
+              onMore: shared != null && shared.canLoadMore && owner != null ? () {
+                if (current()) unawaited(owner.loadNextPage(shared));
+              } : null,
+              itemBuilder: (property) {
+                final status = PropertyFavoriteStatus.fromAsync(favorites, property.id);
+                void showLocation() => Navigator.of(pageContext).pop(property);
+                void showDetails() => unawaited(_openDetails(property));
+                final favorite = _favoriteAction(property.id, favorites);
+                return owner == null
+                    ? _PropertyResultCard(
+                        property: property, selected: property.id == _selected?.id,
+                        favorite: status.selected, favoriteStatus: status, onFavorite: favorite,
+                        onMap: showLocation, onDetails: showDetails,
+                      )
+                    : PropertyMapResultCard(
+                        property: property, favorite: status.selected, favoriteStatus: status,
+                        onFavorite: favorite, onMap: showLocation, onDetails: showDetails,
+                      );
+              },
+            );
+          }),
+        ),
+      );
+      if (current() && selected != null) await _focusProperty(selected);
+    } finally {
+      _resultsPageOpen = false;
+    }
+  }
+
+  void _showRequestedProvince(SmartSearchState state) {
+    final revision = _pendingProvinceCameraRevision;
+    final hint = widget.cameraCenterHint;
+    if (revision == null || state.revision != revision || state.page == 0 ||
+        state.loading || state.resultsError != null || !_styleLoaded) {
+      return;
+    }
+    final hasPins = state.rows.any((row) => hasValidPropertyCoordinates(row.latitude, row.longitude));
+    if (!hasPins && hint == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!_journeyCurrent || revision != _pendingProvinceCameraRevision ||
+          ref.read(_searchSession).revision != revision ||
+          ModalRoute.of(context)?.isCurrent == false || _selectingArea) {
+        return;
+      }
+      final controller = _mapController;
+      if (controller == null) return;
+      _pendingProvinceCameraRevision = null;
+      _mapViewportGesture = false;
+      if (hasPins) {
+        await _fitSharedRows();
+      } else if (hint != null) {
+        try {
+          await controller.moveCamera(CameraUpdate.newLatLngZoom(hint, 13.5));
+        } catch (_) {
+          // The native view can disappear while the route is being closed.
+        }
+      }
+    });
+  }
+
+  Widget _sharedJourney() {
+    final state=ref.watch(_searchSession);
+    final session = ref.read(_searchSession.notifier);
+    if (UatNetworkTrace.mapEnabled && !state.loading && state.started) {
+      final timing = session.resultTiming;
+      if (timing != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_journeyCurrent && identical(session.snapshot, state)) {
+            timing.mark(UatMapPhase.frameRendered);
+          }
+        });
+      }
+    }
+    ref.listen<SmartSearchState>(_searchSession, (before, after) {
+      if (before != null && before.revision != after.revision) {
+        _mapViewportGesture = false;
+        final query = _searchSession == marketplaceMapResultsProvider
+            ? ref.read(marketplaceSearchControllerProvider).mapEditor?.submittedQuery ?? ''
+            : after.lastRequest;
+        final pendingSameProvince = _pendingProvinceCameraRevision == before.revision &&
+            !after.filters.hasMapArea && before.filters.values['governorate_code'] == after.filters.values['governorate_code'];
+        _pendingProvinceCameraRevision = pendingSameProvince ||
+                mapSearchRequestedNewProvince(before.filters, after.filters, query)
+            ? after.revision : null;
+      }
+      if (before?.filters.values['area_polygon'] == after.filters.values['area_polygon']) return;
+      final encoded = after.filters.values['area_polygon'];
+      MapAreaGeometry? geometry;
+      if (encoded is String) {
+        try { geometry = MapAreaGeometry.fromEncodedRing(encoded); } catch (_) { /* Invalid areas are rejected by the API. */ }
+      }
+      setState(() { _selectedAreaGeometry = geometry; _selectedAreaBounds = geometry?.bounds; });
+      unawaited(_renderSelectedAreaAnnotations());
+    });
+    _showRequestedProvince(state);
+    final rows = _sharedMapMarkers(state.rows);
+    if(_selected!=null && !rows.any((p)=>p.id==_selected!.id))_selected=null;
+    _queueMarkerSync(rows);
+    final user = ref.watch(authControllerProvider).asData?.value;
+    final favoriteState = user == null ? null : ref.watch(favoritePropertyIdsProvider);
+    final canvas=ref.watch(sharedSearchMapBuilderProvider);
+    void select(int id) {
+      for (final property in rows) {
+        if (property.id == id) {
+          _selectMarker(property);
+          break;
+        }
+      }
+    }
+    final actions = MapSearchActions(onDrawArea: _beginAreaSelection,
+      onClearArea: _clearSelectedArea, onSmartSearch: _openSmartSearch,
+      onFindAddress: _styleLoaded && !_selectingArea ? _findAddress : null,
+      hasDrawnArea: state.filters.values.containsKey('area_polygon'));
+    final toolbar = widget.searchToolbarBuilder?.call(context, actions) ?? widget.searchToolbar;
+    final compact = widget.toolbarAboveMap && widget.collapseResults;
+    return PopScope(canPop: !_selectingArea, onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && _selectingArea) _cancelAreaSelection();
+    }, child: LayoutBuilder(builder: (context, viewport) {
+      final keyboard = View.of(context).viewInsets.bottom > 0;
+      final map = LayoutBuilder(builder: (context, bounds) {
+        final height = bounds.maxHeight > 0 ? bounds.maxHeight : 1.0;
+        final horizontalActions = height < (compact ? 440 : 340);
+        final actionHeight = compact ? (horizontalActions ? 44.0 : 194.0) : horizontalActions ? 58.0 : 120.0;
+        // Reserve actual map room for the controls even when results expand.
+        final visibleMap = math.max(70.0, actionHeight + 24);
+        final maximum = widget.toolbarAboveMap
+          ? math.min(widget.resultsMaxExtent, (1 - visibleMap / height).clamp(.29, .84)).toDouble()
+          : widget.resultsMaxExtent;
+        final titleStyle = Theme.of(context).textTheme.titleSmall;
+        final titleHeight = MediaQuery.textScalerOf(context).scale(titleStyle?.fontSize ?? 16) * (titleStyle?.height ?? 1.4);
+        final headerHeight = compact ? compactMapResultsHeaderHeight(context) : 40 + math.max(titleHeight * 2, 48);
+        final minimum = (headerHeight / height).clamp(compact ? .0 : .14, maximum).toDouble();
+        final extent = (_sharedResultsExtent ?? (compact ? minimum : .29)).clamp(minimum, maximum).toDouble();
+        final showResults = !widget.toolbarAboveMap || (!keyboard && height >= headerHeight + visibleMap);
+        if (showResults) {
+          _visibleSharedMapHeight = height;
+          _visibleSharedSheetMaximum = maximum;
+        }
+        final sheetMaximum = showResults ? maximum : (_visibleSharedSheetMaximum ?? .84);
+        // Keep the hidden results controller and its full layout alive while
+        // the keyboard temporarily reduces the usable native-map height.
+        final sheetHeight = showResults ? height
+          : math.max(_visibleSharedMapHeight ?? height, headerHeight / sheetMaximum + 1).toDouble();
+        return NotificationListener<DraggableScrollableNotification>(onNotification: (notification) {
+          if (notification.depth == 0) _trackSharedResultsExtent(notification.extent);
+          return false;
+        }, child: Stack(key: const ValueKey('shared-search-map-viewport'), fit: StackFit.expand, children: [
+          Positioned.fill(child: Listener(onPointerDown: (_) { _mapUserTouched = true; _pendingProvinceCameraRevision = null; widget.onMapInteraction?.call(); },
+            onPointerMove: _onMapViewportGesture,
+            onPointerPanZoomUpdate: _onMapViewportGesture,
+            onPointerSignal: _onMapViewportGesture,
+            child: canvas == null ? _buildMap(
+              bottomPadding: !_selectingArea && showResults ? extent * height + 4 : 0,
+            ) : canvas(context, rows, select, (south, west, north, east) {
+              if (_journeyCurrent && !_selectingArea && ref.read(offlineConnectionProvider) != OfflineConnection.offline) {
+                ref.read(_searchSession.notifier).updateViewport(south: south, west: west, north: north, east: east);
+              }
+            }))),
+          if (!compact && _styleLoaded && !_selectingArea && _mapController?.usesGoogle == true)
+            const PositionedDirectional(
+              top: 8, start: 12,
+              child: Card(
+                margin: EdgeInsets.zero,
+                child: AqerMapLayerButton(),
+              ),
+            ),
+          if (_previewingAddress && !_selectingArea)
+            PositionedDirectional(
+              top: 8, end: 12,
+              child: FilledButton.tonalIcon(
+                onPressed: _searchAtAddress,
+                icon: const Icon(Icons.search, size: 18),
+                label: const Text('ابحث هنا'),
+              ),
+            ),
+          if (!_selectingArea) Offstage(offstage: !showResults, child: OverflowBox(
+            alignment: Alignment.bottomCenter, minHeight: sheetHeight, maxHeight: sheetHeight,
+            child: SizedBox(height: sheetHeight, child: PropertyMapResultsSheet(
+            items: rows, total: state.total, selectedId: _selected?.id, markerSelection: _markerSelection, loading: state.loading,
+            hasDrawnArea: _selectedAreaGeometry != null, onMarkerDetails: _openDetails, onDismissMarker: _dismissMarker,
+            onAdd: widget.allowListingCreation && user?.canCreateListing == true ? _openAddProperty : null,
+            staleResults: state.resultsError != null && rows.isNotEmpty,
+            maxExtent: sheetMaximum, collapsed: widget.collapseResults,
+            filterPanel: widget.toolbarAboveMap ? null : toolbar,
+            error: _mapLoadFailed ? _mapMessage : state.resultsError ?? _mapMessage,
+            onRetry: _mapLoadFailed ? _retryMap : () => ref.read(_searchSession.notifier).retryResults(),
+            more: state.more, onMore: () {
+              if (_journeyCurrent) unawaited(session.loadNextPage(state));
+            },
+            onShowList: widget.onShowList,
+            onOpenFullList: widget.onShowList == null ? _openFullResults : null,
+            itemBuilder: (row) => PropertyMapResultCard(property: row,
+              favorite: favoriteState?.asData?.value.contains(row.id) ?? false,
+              favoriteStatus: PropertyFavoriteStatus.fromAsync(favoriteState, row.id),
+              onFavorite: _favoriteAction(row.id, favoriteState), onMap: () => _focusProperty(row), onDetails: () => _openDetails(row)))))),
+          if (!_selectingArea && _selected == null && widget.toolbarAboveMap && height >= actionHeight + 12) Positioned(
+            left: compact ? 10 : 16, bottom: (showResults ? extent * height : 0) + 12,
+            child: compact ? _compactMapTools(actions, horizontal: horizontalActions)
+              : _sharedFloatingActions(actions, horizontal: horizontalActions)),
+          if (!_selectingArea && compact && showResults && extent <= minimum + .015 &&
+              _selectedAreaGeometry != null && rows.isEmpty && !state.loading && state.resultsError == null)
+            Positioned(bottom: headerHeight + 6, left: 68, right: 12,
+              child: IgnorePointer(child: _MessageCard(text: 'لا توجد إعلانات داخل المنطقة المحددة'))),
+          if (_selectingArea) _buildAreaSelectionOverlay(),
+        ]));
+      });
+      if (!widget.toolbarAboveMap || toolbar == null) return map;
+      final toolbarHeight = keyboard
+        ? (viewport.maxHeight - 72).clamp(viewport.maxHeight * .42, viewport.maxHeight * .75).toDouble()
+        : viewport.maxHeight * .42;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ConstrainedBox(key: const ValueKey('map-top-search-region'),
+          constraints: BoxConstraints(maxHeight: math.min(toolbarHeight, keyboard ? 340.0 : 280.0)),
+          child: SingleChildScrollView(key: const ValueKey('map-top-search-scroll'),
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 6), child: toolbar)),
+        Expanded(child: map),
+      ]);
+    }));
+  }
+
+  void _trackSharedResultsExtent(double extent) {
+    _pendingResultsExtent = extent;
+    if (_resultsExtentQueued || (_sharedResultsExtent != null && (_sharedResultsExtent! - extent).abs() < .0001)) return;
+    _resultsExtentQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _resultsExtentQueued = false;
+      if (!mounted || _pendingResultsExtent == null) return;
+      final next = _pendingResultsExtent!;
+      if (_sharedResultsExtent == null || (_sharedResultsExtent! - next).abs() >= .0001) {
+        setState(() => _sharedResultsExtent = next);
+      }
+    });
+  }
+
+  Widget _compactMapTools(MapSearchActions actions, {required bool horizontal}) {
+    final colors = Theme.of(context).colorScheme;
+    Widget button(Widget child, {bool active = false}) => Material(
+      color: active ? colors.primaryContainer : colors.surface, elevation: 2,
+      shadowColor: colors.shadow.withValues(alpha: .14),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9),
+        side: BorderSide(color: colors.outlineVariant)),
+      child: IconTheme(data: IconThemeData(color: colors.primary, size: 23),
+        child: SizedBox.square(dimension: 44, child: child)),
+    );
+    final children = [
+      button(AqerMapLayerButton(enabled: _mapController?.usesGoogle == true)),
+      button(IconButton(
+        key: const ValueKey('map-my-location'),
+        onPressed: _userLocation == null ? _loadCurrentLocation : _moveToMyLocation,
+        tooltip: 'موقعي', padding: EdgeInsets.zero,
+        icon: const Icon(Icons.my_location, size: 23),
+      )),
+      button(IconButton(
+        key: const ValueKey('map-draw-area'),
+        onPressed: actions.hasDrawnArea ? actions.onClearArea : actions.onDrawArea,
+        tooltip: actions.hasDrawnArea ? 'إلغاء المنطقة المرسومة' : 'رسم منطقة على الخريطة',
+        icon: Icon(actions.hasDrawnArea ? Icons.close_rounded : Icons.gesture_rounded),
+      ), active: actions.hasDrawnArea),
+      button(IconButton(
+        key: const ValueKey('map-smart-search'),
+        onPressed: () { FocusScope.of(context).unfocus(); actions.onSmartSearch(); },
+        tooltip: 'البحث الذكي',
+        icon: const SmartSearchRobotIcon(size: 28),
+      )),
+    ];
+    return Flex(
+      key: const ValueKey('map-floating-search-actions'),
+      direction: horizontal ? Axis.horizontal : Axis.vertical,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < children.length; i++) ...[
+          if (i > 0) const SizedBox(width: 6, height: 6),
+          children[i],
+        ],
+      ],
+    );
+  }
+
+  Widget _sharedFloatingActions(MapSearchActions actions, {required bool horizontal}) {
+    final scheme = Theme.of(context).colorScheme;
+    final draw = Material(color: actions.hasDrawnArea ? scheme.primaryContainer : scheme.surface,
+      elevation: 3, shape: const CircleBorder(), child: IconButton(
+        key: const ValueKey('map-draw-area'),
+        tooltip: actions.hasDrawnArea ? 'إلغاء المنطقة المرسومة' : 'رسم منطقة على الخريطة',
+        constraints: const BoxConstraints(minWidth: 52, minHeight: 52),
+        onPressed: actions.hasDrawnArea ? actions.onClearArea : actions.onDrawArea,
+        icon: Icon(actions.hasDrawnArea ? Icons.close_rounded : Icons.gesture_rounded, color: scheme.primary)));
+    final assistant = Material(color: scheme.surface, elevation: 5,
+      shadowColor: scheme.primary.withValues(alpha: .24), shape: const CircleBorder(),
+      child: InkWell(key: const ValueKey('map-smart-search'), customBorder: const CircleBorder(),
+        onTap: () { FocusScope.of(context).unfocus(); actions.onSmartSearch(); },
+        child: Tooltip(message: 'البحث الذكي', child: Semantics(button: true, label: 'فتح مساعد البحث الذكي',
+          child: const Padding(padding: EdgeInsets.all(10), child: SmartSearchRobotIcon(size: 38))))));
+    return SizedBox(key: const ValueKey('map-floating-search-actions'), child: horizontal
+      ? Row(textDirection: TextDirection.ltr, mainAxisSize: MainAxisSize.min,
+          children: [draw, const SizedBox(width: 10), assistant])
+      : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+          children: [draw, const SizedBox(height: 10), assistant]));
+  }
+
+  void _retryMap() {
+    if (!_journeyCurrent) return;
+    setState(() {
+      _retryCamera = _googleAddressUsed ? null : _mapController?.cameraPosition;
+      _mapRetry++;
+      _mapLoadFailed = false;
+      _mapMessage = null;
+      _styleLoaded = false;
+      _viewportGeneration++;
+    });
+    _viewportTimer?.cancel();
+  }
+
+  Widget _buildMap({double bottomPadding = 0}) {
+    return AqerMap(
+      key: ValueKey(_mapRetry),
+      initialCameraPosition: _retryCamera ?? CameraPosition(target: _center, zoom: 13.5),
       onMapCreated: _onMapCreated,
       onStyleLoadedCallback: _onStyleLoaded,
       onCameraIdle: _commitCameraCenter,
-      trackCameraPosition: true,
+      onMapClick: (_) => _dismissMarker(),
+      padding: EdgeInsets.only(bottom: bottomPadding),
+      rememberCameraAcrossRenderers: !_googleAddressUsed,
       myLocationEnabled: _userLocation != null,
-      myLocationTrackingMode: MyLocationTrackingMode.none,
       minMaxZoomPreference: const MinMaxZoomPreference(3, 19),
-      rotateGesturesEnabled: false,
-      tiltGesturesEnabled: false,
+      rotateGesturesEnabled: !_selectingArea,
+      tiltGesturesEnabled: !_selectingArea,
       scrollGesturesEnabled: !_selectingArea,
       zoomGesturesEnabled: !_selectingArea,
       doubleClickZoomEnabled: !_selectingArea,
     );
   }
 
-  Widget _buildTopFilterPanel(AsyncValue<List<PropertyMarker>> properties) {
-    return PositionedDirectional(
-      top: MediaQuery.paddingOf(context).top + 8,
-      start: 10,
-      end: 10,
-      child: _MapQuickFilterPanel(
+  Widget _buildFilterPanel(AsyncValue<List<PropertyMarker>> properties) {
+    return _MapQuickFilterPanel(
         purpose: _filterPurpose,
-        type: _filterType,
+        types: _currentSmartFilters().selectedTypes,
         filterCount: _filterCount,
         searchText: _searchText,
         onPurpose: _setQuickPurpose,
@@ -961,47 +2263,59 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           final items = properties.asData?.value ?? const <PropertyMarker>[];
           _showSearchSheet(items);
         },
-        onMore: _showFilters,
-      ),
-    );
+        onMore: () => _showFilters(),
+        onRooms: () => _showFilters(focus: 'min_bedrooms'),
+      );
   }
 
   Widget _buildMapControls() {
+    final hasDrawnArea = _selectedAreaGeometry != null;
     return PositionedDirectional(
-      end: 12,
-      bottom: 86,
+      start: 12,
+      top: MediaQuery.paddingOf(context).top + 8,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
+          if (widget.lockedGovernorateCode == null) ...[
+            Material(elevation: 3, color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(16), child: TextButton.icon(
+              key: const ValueKey('map-smart-search'), onPressed: _openSmartSearch, icon: const SmartSearchRobotIcon(), label: const Text('بحث ذكي'))),
+            const SizedBox(height: 8),
+          ],
           Material(
             elevation: 5,
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(8),
             child: InkWell(
-              onTap: _beginAreaSelection,
-              borderRadius: BorderRadius.circular(18),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+              key: const ValueKey('map-draw-area'),
+              onTap: hasDrawnArea ? _clearSelectedArea : _beginAreaSelection,
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.gesture_rounded, color: AppTheme.brand),
-                    SizedBox(width: 7),
+                    EbrokerIcon(hasDrawnArea ? Icons.close_rounded : Icons.gesture_rounded,
+                      color: Theme.of(context).colorScheme.primary),
+                    const SizedBox(width: 7),
                     Text(
-                      'رسم منطقة',
-                      style: TextStyle(fontWeight: FontWeight.w900),
+                      hasDrawnArea ? 'إلغاء الرسم' : 'رسم منطقة',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ],
                 ),
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          _MapActionButton(
-            tooltip: 'موقعي',
-            icon: Icons.my_location,
-            onPressed: _userLocation == null ? null : _moveToMyLocation,
-          ),
+          if (widget.lockedGovernorateCode == null) ...[
+            const SizedBox(height: 8),
+            _MapActionButton(
+              tooltip: 'موقعي',
+              icon: Icons.my_location,
+              onPressed: _userLocation == null
+                  ? _loadCurrentLocation
+                  : _moveToMyLocation,
+            ),
+          ],
         ],
       ),
     );
@@ -1009,16 +2323,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   Widget _buildAreaChip() {
     return PositionedDirectional(
-      top: MediaQuery.paddingOf(context).top + 154,
-      start: 14,
+      top: MediaQuery.paddingOf(context).top + 8,
+      end: 14,
       child: Material(
         elevation: 3,
-        borderRadius: BorderRadius.circular(14),
-        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        color: Theme.of(context).colorScheme.surface,
         child: InputChip(
-          avatar: const Icon(Icons.gesture_rounded, size: 18),
+          avatar: const EbrokerIcon(Icons.gesture_rounded, size: 18),
           label: const Text('منطقة مرسومة'),
-          deleteIcon: const Icon(Icons.close_rounded, size: 18),
+          deleteIcon: const EbrokerIcon(Icons.close_rounded, size: 18),
           onDeleted: _clearSelectedArea,
         ),
       ),
@@ -1031,10 +2345,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         children: [
           Positioned.fill(
             child: GestureDetector(
+              key: const ValueKey('map-area-drawing'),
               behavior: HitTestBehavior.opaque,
-              onPanStart: _startAreaStroke,
-              onPanUpdate: _updateAreaStroke,
-              onPanEnd: _finishAreaStroke,
+              onPanStart: _convertingArea ? null : _startAreaStroke,
+              onPanUpdate: _convertingArea ? null : _updateAreaStroke,
+              onPanEnd: _convertingArea ? null : _finishAreaStroke,
               child: CustomPaint(
                 painter: _AreaStrokePainter(points: _areaDraftPoints),
               ),
@@ -1047,17 +2362,18 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             child: IgnorePointer(
               child: Card(
                 elevation: 5,
-                color: Colors.white.withValues(alpha: 0.96),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.96),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   child: Row(
                     children: [
-                      Icon(Icons.draw_rounded, color: AppTheme.brand),
-                      SizedBox(width: 10),
+                      const EbrokerIcon(Icons.draw_rounded, color: AppTheme.brand),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'ارسم بإصبعك حدود المنطقة المطلوبة مثل القلم. عند رفع إصبعك سيتم عرض العقارات داخل الرسم فقط.',
-                          style: TextStyle(fontWeight: FontWeight.w900),
+                          _convertingArea ? 'جارٍ تحديد حدود المنطقة…' :
+                            _mapMessage ?? 'ارسم بإصبعك حدود المنطقة المطلوبة مثل القلم. عند رفع إصبعك سيتم عرض العقارات داخل الرسم فقط.',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                       ),
                     ],
@@ -1075,13 +2391,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               child: Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton.icon(
+                    child: EbrokerOutlinedButton.icon(
                       onPressed: _cancelAreaSelection,
                       style: OutlinedButton.styleFrom(
                         backgroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 13),
                       ),
-                      icon: const Icon(Icons.close_rounded),
+                      icon: const EbrokerIcon(Icons.close_rounded),
                       label: const Text('إلغاء'),
                     ),
                   ),
@@ -1095,12 +2411,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                       ),
                       decoration: BoxDecoration(
                         color: AppTheme.brand.withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(13),
+                        borderRadius: BorderRadius.circular(8),
                       ),
                       child: const Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.touch_app_rounded, color: Colors.white),
+                          EbrokerIcon(Icons.touch_app_rounded, color: Colors.white),
                           SizedBox(width: 8),
                           Flexible(
                             child: Text(
@@ -1108,7 +2424,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: Colors.white,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
@@ -1124,366 +2440,39 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       ),
     );
   }
-
-  Widget _buildMapBottomBar(AsyncValue<List<PropertyMarker>> properties) {
-    return PositionedDirectional(
-      start: 12,
-      end: 12,
-      bottom: 10,
-      child: _MapListSwitcherBar(
-        countText: properties.when(
-          data: (items) => '${items.length} إعلان',
-          loading: () => 'جاري التحميل…',
-          error: (_, __) => 'تعذر الاتصال',
-        ),
-        mapMode: true,
-        onSwitch: () => setState(() => _listMode = true),
-        onAdd: _openAddProperty,
-      ),
-    );
-  }
-
-  Widget _buildSelectedPreview(PropertyMarker property) {
-    return PositionedDirectional(
-      start: 12,
-      end: 12,
-      bottom: 78,
-      child: _MapSelectionCard(
-        property: property,
-        onDetails: () => _openDetails(property),
-        onClose: () {
-          setState(() {
-            _selected = null;
-            _lastMarkerSignature = '';
-          });
-        },
-      ),
-    );
-  }
-
-  Widget _buildListMode(
-    AsyncValue<List<PropertyMarker>> properties,
-    NearbyQuery query,
-  ) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('قائمة العقارات'),
-          actions: [
-            IconButton.filledTonal(
-              tooltip: 'بحث وتصفية',
-              onPressed: () {
-                final items =
-                    properties.asData?.value ?? const <PropertyMarker>[];
-                _showSearchSheet(items);
-              },
-              icon: const Icon(Icons.search),
-            ),
-            const SizedBox(width: 8),
-          ],
-        ),
-        body: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SegmentedButton<int>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(value: 0, label: Text('الأحدث')),
-                        ButtonSegment(value: 1, label: Text('السعر')),
-                        ButtonSegment(value: 2, label: Text('الأقرب')),
-                      ],
-                      selected: {_sortMode},
-                      onSelectionChanged: (value) {
-                        setState(() => _sortMode = value.first);
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _FilterCountButton(
-                      count: _filterCount, onPressed: _showFilters),
-                ],
-              ),
-            ),
-            if (_searchText.isNotEmpty || _selectedAreaBounds != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-                child: Wrap(
-                  spacing: 7,
-                  runSpacing: 7,
-                  children: [
-                    if (_searchText.isNotEmpty)
-                      InputChip(
-                        avatar: const Icon(Icons.search, size: 18),
-                        label: Text(_searchText),
-                        onDeleted: () {
-                          _searchController.clear();
-                          setState(() => _searchText = '');
-                        },
-                      ),
-                    if (_selectedAreaBounds != null)
-                      InputChip(
-                        avatar: const Icon(Icons.crop_free, size: 18),
-                        label: const Text('منطقة محددة'),
-                        onDeleted: _clearSelectedArea,
-                      ),
-                  ],
-                ),
-              ),
-            Expanded(child: _buildListContent(properties, query)),
-          ],
-        ),
-        bottomNavigationBar: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-            child: _MapListSwitcherBar(
-              countText: properties.when(
-                data: (items) => '${items.length} إعلان',
-                loading: () => 'جاري التحميل…',
-                error: (_, __) => 'تعذر الاتصال',
-              ),
-              mapMode: false,
-              onSwitch: () => setState(() => _listMode = false),
-              onAdd: _openAddProperty,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildListContent(
-    AsyncValue<List<PropertyMarker>> properties,
-    NearbyQuery query,
-  ) {
-    return properties.when(
-      loading: () => ListView.separated(
-        padding: const EdgeInsets.fromLTRB(14, 4, 14, 18),
-        itemCount: 4,
-        separatorBuilder: (_, __) => const SizedBox(height: 10),
-        itemBuilder: (_, __) => const _LoadingPropertyCard(),
-      ),
-      error: (error, _) => _ResultsState(
-        icon: Icons.cloud_off_outlined,
-        title: 'تعذر تحميل العقارات',
-        message: friendlyApiError(error),
-        buttonLabel: 'إعادة المحاولة',
-        onPressed: () => ref.invalidate(nearbyPropertiesProvider(query)),
-      ),
-      data: (items) {
-        if (items.isEmpty) {
-          return _ResultsState(
-            icon: Icons.search_off_outlined,
-            title: 'لا توجد نتائج مطابقة',
-            message: 'جرّب تغيير المنطقة أو البحث أو إزالة بعض الفلاتر.',
-            buttonLabel: _filterCount > 0 ? 'مسح الفلاتر' : null,
-            onPressed: _filterCount > 0 ? _resetFilters : null,
-          );
-        }
-
-        final sorted = List<PropertyMarker>.of(items);
-        if (_sortMode == 1) {
-          sorted.sort((a, b) => a.price.compareTo(b.price));
-        } else if (_sortMode == 2) {
-          sorted.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
-        }
-
-        return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(14, 4, 14, 18),
-          itemCount: sorted.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 10),
-          itemBuilder: (context, index) {
-            final property = sorted[index];
-            return _PropertyResultCard(
-              property: property,
-              selected: property.id == _selected?.id,
-              onMap: () => _focusProperty(property),
-              onDetails: () => _openDetails(property),
-            );
-          },
-        );
-      },
-    );
-  }
 }
 
 class _MapQuickFilterPanel extends StatelessWidget {
-  const _MapQuickFilterPanel({
-    required this.purpose,
-    required this.type,
-    required this.filterCount,
-    required this.searchText,
-    required this.onPurpose,
-    required this.onType,
-    required this.onSearch,
-    required this.onMore,
-  });
-
+  const _MapQuickFilterPanel({required this.purpose, required this.filterCount,
+    required this.searchText, required this.onPurpose, required this.onType, required this.onSearch,
+    required this.onMore, required this.onRooms, required this.types});
+  final List<String> types;
   final String? purpose;
-  final String? type;
   final int filterCount;
   final String searchText;
-  final ValueChanged<String?> onPurpose;
-  final ValueChanged<String?> onType;
-  final VoidCallback onSearch;
-  final VoidCallback onMore;
-
+  final ValueChanged<String?> onPurpose, onType;
+  final VoidCallback onSearch, onMore, onRooms;
   @override
-  Widget build(BuildContext context) {
-    return Material(
-      elevation: 6,
-      shadowColor: Colors.black.withValues(alpha: 0.14),
-      borderRadius: BorderRadius.circular(22),
-      color: Colors.white.withValues(alpha: 0.97),
-      child: Padding(
-        padding: const EdgeInsets.all(10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: _PurposeButton(
-                    label: 'للإيجار',
-                    icon: Icons.key_outlined,
-                    selected: purpose == 'rent',
-                    onTap: () => onPurpose('rent'),
-                  ),
-                ),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: _PurposeButton(
-                    label: 'للبيع',
-                    icon: Icons.sell_outlined,
-                    selected: purpose == 'sale',
-                    onTap: () => onPurpose('sale'),
-                  ),
-                ),
-                const SizedBox(width: 7),
-                FilledButton.icon(
-                  onPressed: onSearch,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppTheme.accent,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
-                  icon: const Icon(Icons.search),
-                  label: Text(searchText.isEmpty ? 'بحث' : 'بحث ✓'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 9),
-            SizedBox(
-              height: 40,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
-                  _TypeChip(
-                      label: 'الكل',
-                      selected: type == null,
-                      onTap: () => onType(null)),
-                  _TypeChip(
-                      label: 'شقة',
-                      selected: type == 'apartment',
-                      onTap: () => onType('apartment')),
-                  _TypeChip(
-                      label: 'فيلا',
-                      selected: type == 'villa',
-                      onTap: () => onType('villa')),
-                  _TypeChip(
-                      label: 'منزل',
-                      selected: type == 'house',
-                      onTap: () => onType('house')),
-                  _TypeChip(
-                      label: 'أرض',
-                      selected: type == 'land',
-                      onTap: () => onType('land')),
-                  _TypeChip(
-                      label: 'محل',
-                      selected: type == 'shop',
-                      onTap: () => onType('shop')),
-                  _TypeChip(
-                      label: 'مكتب',
-                      selected: type == 'office',
-                      onTap: () => onType('office')),
-                  const SizedBox(width: 4),
-                  OutlinedButton.icon(
-                    onPressed: onMore,
-                    icon: const Icon(Icons.tune, size: 17),
-                    label: Text(
-                        filterCount == 0 ? 'المزيد' : 'المزيد ($filterCount)'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PurposeButton extends StatelessWidget {
-  const _PurposeButton({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppTheme.brandSoft : Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          height: 48,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? AppTheme.brand : AppTheme.outlineSoft,
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 19,
-                color: selected ? AppTheme.brandStrong : AppTheme.textStrong,
-              ),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color:
-                        selected ? AppTheme.brandStrong : AppTheme.textStrong,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Material(elevation: 3,
+    color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(12),
+    child: Padding(padding: const EdgeInsets.all(8), child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Row(children: [Expanded(child: TextFormField(key: ValueKey('map-search-field-$searchText'),
+        initialValue: searchText, readOnly: true, onTap: onSearch,
+        decoration: const InputDecoration(isDense: true, hintText: 'ابحث عن عقار أو منطقة…', prefixIcon: Icon(Icons.search)))),
+        IconButton(key: const ValueKey('map-more-filters'), tooltip: filterCount == 0 ? 'المزيد من الفلاتر' : 'الفلاتر ($filterCount)',
+          onPressed: onMore, icon: const Icon(Icons.tune)),
+      ]),
+      const SizedBox(height: 6),
+      SizedBox(height: 44 + (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(0, 26).toDouble(),
+        child: ListView(scrollDirection: Axis.horizontal, children: [
+          _TypeChip(label: 'للإيجار', selected: purpose == 'rent', onTap: () => onPurpose('rent')),
+          _TypeChip(label: 'للبيع', selected: purpose == 'sale', onTap: () => onPurpose('sale')),
+          for (final entry in SmartSearchFilters.types.entries)
+            _TypeChip(label: entry.value, selected: types.contains(entry.key), onTap: () => onType(entry.key)),
+          if (types.isNotEmpty && types.every((type) => const ['apartment','house','villa'].contains(type)))
+            ActionChip(label: const Text('الغرف'), onPressed: onRooms),
+        ])),
+    ])));
 }
 
 class _TypeChip extends StatelessWidget {
@@ -1498,106 +2487,10 @@ class _TypeChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: 6),
-      child: ChoiceChip(
+      child: EbrokerChoiceChip(
         label: Text(label),
         selected: selected,
-        showCheckmark: selected,
-        checkmarkColor: AppTheme.brandStrong,
-        backgroundColor: Colors.white,
-        selectedColor: AppTheme.brandSoft,
-        side: BorderSide(
-          color: selected ? AppTheme.brand : AppTheme.outlineSoft,
-          width: selected ? 1.5 : 1.1,
-        ),
-        labelStyle: TextStyle(
-          color: selected ? AppTheme.brandStrong : AppTheme.textStrong,
-          fontWeight: FontWeight.w900,
-        ),
         onSelected: (_) => onTap(),
-      ),
-    );
-  }
-}
-
-class _MapListSwitcherBar extends StatelessWidget {
-  const _MapListSwitcherBar({
-    required this.countText,
-    required this.mapMode,
-    required this.onSwitch,
-    required this.onAdd,
-  });
-
-  final String countText;
-  final bool mapMode;
-  final VoidCallback onSwitch;
-  final VoidCallback onAdd;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      elevation: 8,
-      shadowColor: Colors.black.withValues(alpha: 0.16),
-      borderRadius: BorderRadius.circular(18),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        height: 58,
-        child: Row(
-          children: [
-            Expanded(
-              child: InkWell(
-                onTap: onSwitch,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(mapMode
-                        ? Icons.view_list_outlined
-                        : Icons.map_outlined),
-                    const SizedBox(width: 7),
-                    Text(
-                      mapMode ? 'قائمة' : 'خريطة',
-                      style: const TextStyle(fontWeight: FontWeight.w900),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const VerticalDivider(),
-            Expanded(
-              child: Center(
-                child: Text(
-                  countText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppTheme.textStrong,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
-            ),
-            const VerticalDivider(),
-            Expanded(
-              child: InkWell(
-                onTap: onAdd,
-                child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.add_circle, color: AppTheme.brandStrong),
-                    SizedBox(width: 7),
-                    Text(
-                      'إضافة',
-                      style: TextStyle(
-                        color: AppTheme.brandStrong,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1665,152 +2558,73 @@ class _MapActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
+      color: Theme.of(context).colorScheme.surface,
       elevation: 4,
       shadowColor: Colors.black.withValues(alpha: 0.14),
       shape: const CircleBorder(),
       child: IconButton(
         tooltip: tooltip,
         onPressed: onPressed,
-        icon: Icon(icon),
+        icon: EbrokerIcon(icon),
       ),
     );
   }
 }
 
-class _FilterCountButton extends StatelessWidget {
-  const _FilterCountButton({required this.count, required this.onPressed});
-
-  final int count;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return OutlinedButton.icon(
-      onPressed: onPressed,
-      icon: const Icon(Icons.tune, size: 18),
-      label: Text(count == 0 ? 'تصفية' : '$count'),
-    );
-  }
-}
-
-class _SearchSheet extends StatefulWidget {
-  const _SearchSheet({required this.initialValue, required this.suggestions});
-
+class DiscoverySearchSheet extends ConsumerStatefulWidget {
+  const DiscoverySearchSheet({required this.initialValue, this.suggestions = const [], this.recentSearches = const [], super.key});
   final String initialValue;
-  final List<String> suggestions;
-
+  final List<String> suggestions, recentSearches;
   @override
-  State<_SearchSheet> createState() => _SearchSheetState();
+  ConsumerState<DiscoverySearchSheet> createState() => _DiscoverySearchSheetState();
 }
 
-class _SearchSheetState extends State<_SearchSheet> {
-  late final TextEditingController _controller;
-
+class _DiscoverySearchSheetState extends ConsumerState<DiscoverySearchSheet> {
+  late final _controller = TextEditingController(text: widget.initialValue);
+  bool _submitted = false;
   @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initialValue);
+  void dispose() { _controller.dispose(); super.dispose(); }
+  void _submit(String text, {DiscoverySuggestion? suggestion}) {
+    if (_submitted) return;
+    _submitted = true;
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).pop(DiscoverySearchChoice(text.trim(), suggestion: suggestion));
   }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
-    final query = _controller.text.trim().toLowerCase();
-    final suggestions = widget.suggestions
-        .where((value) => query.isEmpty || value.toLowerCase().contains(query))
-        .take(6)
-        .toList(growable: false);
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        18,
-        12,
-        18,
-        MediaQuery.viewInsetsOf(context).bottom + 18,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Center(
-            child: Container(
-              width: 44,
-              height: 5,
-              decoration: BoxDecoration(
-                color: AppTheme.outlineSoft,
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'ابحث عن عقارك',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w900,
-                ),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            textInputAction: TextInputAction.search,
-            decoration: const InputDecoration(
-              hintText: 'اسم منطقة، شارع أو عقار',
-              prefixIcon: Icon(Icons.search),
-            ),
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (value) => Navigator.of(context).pop(value),
-          ),
-          if (suggestions.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 220),
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: suggestions.length,
-                separatorBuilder: (_, __) => const Divider(),
-                itemBuilder: (context, index) => ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.location_on_outlined),
-                  title: Text(
-                    suggestions[index],
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () => Navigator.of(context).pop(suggestions[index]),
-                ),
-              ),
-            ),
+    final query = _controller.text.trim(), normal = normalizeDiscoveryText(query);
+    final remote = ref.watch(discoverySuggestionsProvider(query));
+    final seen = <String>{};
+    final rows = <DiscoverySuggestion>[
+      ...?remote.asData?.value,
+      if (query.length >= 2) for (final entry in SmartSearchFilters.types.entries)
+        if (normalizeDiscoveryText(entry.value).contains(normal)) DiscoverySuggestion(label: entry.value, kind: 'نوع العقار', type: entry.key),
+      if (query.length >= 2) for (final text in widget.suggestions)
+        if (normalizeDiscoveryText(text).contains(normal)) DiscoverySuggestion(label: text, kind: 'منطقة من إعلان منشور'),
+    ].where((row) => seen.add('${row.kind}:${row.label}')).take(8).toList();
+    return Directionality(textDirection: TextDirection.rtl, child: Padding(
+      padding: EdgeInsets.fromLTRB(18, 16, 18, MediaQuery.viewInsetsOf(context).bottom + 18),
+      child: ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .8),
+        child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('ابحث عن عقارك', style: Theme.of(context).textTheme.titleLarge), const SizedBox(height: 12),
+          TextField(key: const ValueKey('discovery-search-input'), controller: _controller, autofocus: true,
+            maxLength: 120, textInputAction: TextInputAction.search,
+            decoration: const InputDecoration(hintText: 'اسم منطقة أو نوع العقار', prefixIcon: Icon(Icons.search), counterText: ''),
+            onChanged: (_) => setState(() {}), onSubmitted: (text) => _submit(text)),
+          if (remote.isLoading && query.length >= 2) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
+          if (query.isEmpty && widget.recentSearches.isNotEmpty) ...[
+            const SizedBox(height: 12), const Text('بحثت مؤخراً'),
+            Wrap(spacing: 8, children: [for (final text in widget.recentSearches)
+              ActionChip(label: Text(text), avatar: const Icon(Icons.history, size: 16), onPressed: () => _submit(text))]),
           ],
+          for (final row in rows) ListTile(key: ValueKey('search-suggestion-${row.kind}-${row.label}'),
+            leading: Icon(row.type == null ? Icons.location_on_outlined : Icons.home_work_outlined),
+            title: Text(row.label), subtitle: Text(row.kind), onTap: () => _submit(row.label, suggestion: row)),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.of(context).pop(''),
-                  child: const Text('مسح البحث'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 2,
-                child: FilledButton.icon(
-                  onPressed: () => Navigator.of(context).pop(_controller.text),
-                  icon: const Icon(Icons.search),
-                  label: const Text('عرض النتائج'),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
+          Row(children: [Expanded(child: OutlinedButton(onPressed: () => _submit(''), child: const Text('مسح البحث'))),
+            const SizedBox(width: 10), Expanded(flex: 2, child: FilledButton.icon(key: const ValueKey('discovery-search-submit'),
+              onPressed: () => _submit(_controller.text), icon: const Icon(Icons.search), label: const Text('عرض النتائج')))]),
+        ])))));
   }
 }
 
@@ -1818,144 +2632,47 @@ class _PropertyResultCard extends StatelessWidget {
   const _PropertyResultCard({
     required this.property,
     required this.selected,
+    required this.favorite,
+    this.favoriteStatus,
+    required this.onFavorite,
     required this.onMap,
     required this.onDetails,
   });
 
   final PropertyMarker property;
   final bool selected;
+  final bool favorite;
+  final PropertyFavoriteStatus? favoriteStatus;
+  final VoidCallback? onFavorite;
   final VoidCallback onMap;
   final VoidCallback onDetails;
 
   @override
   Widget build(BuildContext context) {
-    final imageUrl = property.mainImage;
-
-    return SizedBox(
-      height: 164,
-      child: Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+    final scheme = Theme.of(context).colorScheme;
+    final favoritePresentation = favoriteStatus ?? PropertyFavoriteStatus.ready(favorite);
+    return Container(decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface,
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: selected ? scheme.primary : Theme.of(context).colorScheme.outlineVariant)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        EbrokerPropertyHorizontalCard(embedded: true, title: property.title,
+          price: _formatPrice(property.purpose == 'rent' ? property.monthlyRent ?? property.price : property.price), currency: _currencyLabel(property.currency),
+          priceSuffix: property.purpose == 'rent' && property.monthlyRent != null ? 'شهريًا' : null,
+          imageUrl: property.mainImage, imageUrls: property.imageUrls, isSpotlight: property.isSpotlight,
+          location: property.address ?? '${property.distanceKm.toStringAsFixed(1)} كم من مركز البحث',
+          categoryLabel: _typeLabel(property.type ?? ''),
+          purposeLabel: property.purpose == 'rent' ? 'للإيجار' : 'للبيع',
           onTap: onDetails,
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: selected ? AppTheme.brand : AppTheme.outlineSoft,
-                width: selected ? 1.6 : 1,
-              ),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: 132,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      imageUrl == null
-                          ? const _PropertyImageFallback()
-                          : Image.network(
-                              imageUrl,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) =>
-                                  const _PropertyImageFallback(),
-                              loadingBuilder: (context, child, progress) {
-                                if (progress == null) return child;
-                                return const _PropertyImageFallback(
-                                    showLoader: true);
-                              },
-                            ),
-                      PositionedDirectional(
-                        top: 0,
-                        start: 10,
-                        child: Container(
-                          width: 26,
-                          height: 34,
-                          decoration: const BoxDecoration(
-                            color: AppTheme.warning,
-                            borderRadius: BorderRadius.vertical(
-                                bottom: Radius.circular(6)),
-                          ),
-                          child: const Icon(Icons.bookmark_border,
-                              size: 18, color: Colors.white),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            if (property.purpose != null)
-                              _MiniTag(label: _purposeLabel(property.purpose!)),
-                            if (property.type != null) ...[
-                              const SizedBox(width: 6),
-                              _MiniTag(label: _typeLabel(property.type!)),
-                            ],
-                            const Spacer(),
-                            IconButton(
-                              tooltip: 'عرض على الخريطة',
-                              visualDensity: VisualDensity.compact,
-                              constraints: const BoxConstraints.tightFor(
-                                  width: 32, height: 32),
-                              padding: EdgeInsets.zero,
-                              onPressed: onMap,
-                              icon: const Icon(Icons.location_on_outlined,
-                                  size: 19),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          property.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              Theme.of(context).textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${_formatPrice(property.price)} ${_currencyLabel(property.currency)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              Theme.of(context).textTheme.titleMedium?.copyWith(
-                                    color: AppTheme.brandStrong,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                        ),
-                        const Spacer(),
-                        _PropertyFacts(property: property),
-                        const SizedBox(height: 6),
-                        Text(
-                          property.address ??
-                              '${property.distanceKm.toStringAsFixed(1)} كم من مركز البحث',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: AppTheme.textMuted,
-                                  ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+          action: PropertyCompareAction(propertyId: property.id),
+          trailing:
+            IconButton(tooltip: favoritePresentation.tooltip, onPressed: favoritePresentation.loading ? null : onFavorite,
+              style: IconButton.styleFrom(backgroundColor: scheme.surface, minimumSize: const Size(44,44), shape: const CircleBorder()),
+              icon: Icon(favoritePresentation.icon, size: 19, color: favoritePresentation.iconColor ?? scheme.secondary))),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: _PropertyFacts(property: property)),
+        TextButton.icon(onPressed: onMap,
+          icon: EbrokerImage('location', size: 18, color: scheme.primary),
+          label: const Text('عرض على الخريطة')),
+      ]));
   }
 }
 
@@ -1993,12 +2710,12 @@ class _Fact extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 16, color: AppTheme.textMuted),
+        EbrokerIcon(icon, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
         const SizedBox(width: 4),
         Text(
           text,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: AppTheme.textMuted,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
         ),
       ],
@@ -2006,802 +2723,24 @@ class _Fact extends StatelessWidget {
   }
 }
 
-class _MiniTag extends StatelessWidget {
-  const _MiniTag({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: AppTheme.brandSoft,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: AppTheme.brandStrong,
-          fontSize: 11,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-    );
-  }
-}
-
-class _MapSelectionCard extends StatelessWidget {
-  const _MapSelectionCard({
-    required this.property,
-    required this.onDetails,
-    required this.onClose,
-  });
-
-  final PropertyMarker property;
-  final VoidCallback onDetails;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      elevation: 8,
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onDetails,
-        child: SizedBox(
-          height: 112,
-          child: Row(
-            children: [
-              SizedBox(
-                width: 108,
-                height: double.infinity,
-                child: property.mainImage == null
-                    ? const _PropertyImageFallback()
-                    : Image.network(
-                        property.mainImage!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) =>
-                            const _PropertyImageFallback(),
-                      ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      property.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w900, fontSize: 16),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      '${_formatPrice(property.price)} ${_currencyLabel(property.currency)}',
-                      style: const TextStyle(
-                        color: AppTheme.brandStrong,
-                        fontWeight: FontWeight.w900,
-                        fontSize: 18,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      property.address ?? 'اضغط لعرض التفاصيل',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          color: AppTheme.textMuted, fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: 'إغلاق',
-                onPressed: onClose,
-                icon: const Icon(Icons.close),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PropertyImageFallback extends StatelessWidget {
-  const _PropertyImageFallback({this.showLoader = false});
-
-  final bool showLoader;
-
-  @override
-  Widget build(BuildContext context) {
-    return ColoredBox(
-      color: AppTheme.brandSoft,
-      child: Center(
-        child: showLoader
-            ? const SizedBox.square(
-                dimension: 24,
-                child: CircularProgressIndicator(strokeWidth: 2.4),
-              )
-            : const Icon(
-                Icons.home_work_outlined,
-                color: AppTheme.brandStrong,
-                size: 38,
-              ),
-      ),
-    );
-  }
-}
-
-class _LoadingPropertyCard extends StatelessWidget {
-  const _LoadingPropertyCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 164,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.outlineSoft),
-      ),
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        children: [
-          Container(
-            width: 118,
-            decoration: BoxDecoration(
-              color: AppTheme.brandSoft,
-              borderRadius: BorderRadius.circular(14),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: const [
-                _LoadingLine(widthFactor: 0.8),
-                SizedBox(height: 10),
-                _LoadingLine(widthFactor: 0.55),
-                SizedBox(height: 16),
-                _LoadingLine(widthFactor: 0.68),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LoadingLine extends StatelessWidget {
-  const _LoadingLine({required this.widthFactor});
-
-  final double widthFactor;
-
-  @override
-  Widget build(BuildContext context) {
-    return FractionallySizedBox(
-      widthFactor: widthFactor,
-      alignment: AlignmentDirectional.centerStart,
-      child: Container(
-        height: 12,
-        decoration: BoxDecoration(
-          color: const Color(0xFFEAF1F0),
-          borderRadius: BorderRadius.circular(999),
-        ),
-      ),
-    );
-  }
-}
-
-class _ResultsState extends StatelessWidget {
-  const _ResultsState({
-    required this.icon,
-    required this.title,
-    required this.message,
-    this.buttonLabel,
-    this.onPressed,
-  });
-
-  final IconData icon;
-  final String title;
-  final String message;
-  final String? buttonLabel;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 48, color: AppTheme.textMuted),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w900,
-                  ),
-            ),
-            const SizedBox(height: 6),
-            Text(message, textAlign: TextAlign.center),
-            if (buttonLabel != null && onPressed != null) ...[
-              const SizedBox(height: 14),
-              FilledButton.tonal(
-                onPressed: onPressed,
-                child: Text(buttonLabel!),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _FilterResult {
-  const _FilterResult({
-    this.purpose,
-    this.type,
-    this.minPrice,
-    this.maxPrice,
-    this.minBedrooms,
-    this.minBathrooms,
-    this.minArea,
-    this.maxArea,
-  });
-
-  final String? purpose;
-  final String? type;
-  final double? minPrice;
-  final double? maxPrice;
-  final int? minBedrooms;
-  final int? minBathrooms;
-  final double? minArea;
-  final double? maxArea;
-}
-
-class _PropertyFilterSheet extends StatefulWidget {
-  const _PropertyFilterSheet({
-    this.initialPurpose,
-    this.initialType,
-    this.initialMinPrice,
-    this.initialMaxPrice,
-    this.initialMinBedrooms,
-    this.initialMinBathrooms,
-    this.initialMinArea,
-    this.initialMaxArea,
-  });
-
-  final String? initialPurpose;
-  final String? initialType;
-  final double? initialMinPrice;
-  final double? initialMaxPrice;
-  final int? initialMinBedrooms;
-  final int? initialMinBathrooms;
-  final double? initialMinArea;
-  final double? initialMaxArea;
-
-  @override
-  State<_PropertyFilterSheet> createState() => _PropertyFilterSheetState();
-}
-
-class _PropertyFilterSheetState extends State<_PropertyFilterSheet> {
-  late String? _purpose;
-  late String? _type;
-  late int? _minBedrooms;
-  late int? _minBathrooms;
-  late final TextEditingController _minPriceController;
-  late final TextEditingController _maxPriceController;
-  late final TextEditingController _minAreaController;
-  late final TextEditingController _maxAreaController;
-
-  String? _error;
-  bool _submitting = false;
-  bool _showMore = false;
-
-  bool get _showRoomFilters =>
-      _type == 'apartment' || _type == 'house' || _type == 'villa';
-
-  @override
-  void initState() {
-    super.initState();
-    _purpose = widget.initialPurpose;
-    _type = widget.initialType;
-    _minBedrooms = widget.initialMinBedrooms;
-    _minBathrooms = widget.initialMinBathrooms;
-    _minPriceController = TextEditingController(
-      text: widget.initialMinPrice?.toStringAsFixed(0) ?? '',
-    );
-    _maxPriceController = TextEditingController(
-      text: widget.initialMaxPrice?.toStringAsFixed(0) ?? '',
-    );
-    _minAreaController = TextEditingController(
-      text: widget.initialMinArea?.toStringAsFixed(0) ?? '',
-    );
-    _maxAreaController = TextEditingController(
-      text: widget.initialMaxArea?.toStringAsFixed(0) ?? '',
-    );
-    _showMore = widget.initialMinPrice != null ||
-        widget.initialMaxPrice != null ||
-        widget.initialMinBedrooms != null ||
-        widget.initialMinBathrooms != null ||
-        widget.initialMinArea != null ||
-        widget.initialMaxArea != null;
-  }
-
-  @override
-  void dispose() {
-    _minPriceController.dispose();
-    _maxPriceController.dispose();
-    _minAreaController.dispose();
-    _maxAreaController.dispose();
-    super.dispose();
-  }
-
-  void _setType(String? value) {
-    setState(() {
-      _type = value;
-      if (!_showRoomFilters) {
-        _minBedrooms = null;
-        _minBathrooms = null;
-      }
-    });
-  }
-
-  void _reset() {
-    FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _purpose = null;
-      _type = null;
-      _minBedrooms = null;
-      _minBathrooms = null;
-      _minPriceController.clear();
-      _maxPriceController.clear();
-      _minAreaController.clear();
-      _maxAreaController.clear();
-      _error = null;
-      _showMore = false;
-    });
-  }
-
-  double? _parseOptionalDouble(TextEditingController controller) {
-    final value = controller.text.trim();
-    if (value.isEmpty) return null;
-    return double.tryParse(value);
-  }
-
-  void _apply() {
-    if (_submitting) return;
-    FocusManager.instance.primaryFocus?.unfocus();
-
-    final minPriceText = _minPriceController.text.trim();
-    final maxPriceText = _maxPriceController.text.trim();
-    final minAreaText = _minAreaController.text.trim();
-    final maxAreaText = _maxAreaController.text.trim();
-
-    final minPrice = _parseOptionalDouble(_minPriceController);
-    final maxPrice = _parseOptionalDouble(_maxPriceController);
-    final minArea = _parseOptionalDouble(_minAreaController);
-    final maxArea = _parseOptionalDouble(_maxAreaController);
-
-    final invalidNumber = (minPriceText.isNotEmpty && minPrice == null) ||
-        (maxPriceText.isNotEmpty && maxPrice == null) ||
-        (minAreaText.isNotEmpty && minArea == null) ||
-        (maxAreaText.isNotEmpty && maxArea == null);
-    if (invalidNumber) {
-      setState(() => _error = 'تأكد من كتابة الأرقام بشكل صحيح.');
-      return;
-    }
-
-    final hasNegative = (minPrice != null && minPrice < 0) ||
-        (maxPrice != null && maxPrice < 0) ||
-        (minArea != null && minArea < 0) ||
-        (maxArea != null && maxArea < 0);
-    if (hasNegative) {
-      setState(() => _error = 'القيم لا يمكن أن تكون سالبة.');
-      return;
-    }
-
-    if (minPrice != null && maxPrice != null && maxPrice < minPrice) {
-      setState(() => _error = 'أعلى سعر يجب أن يكون أكبر من أقل سعر.');
-      return;
-    }
-
-    if (minArea != null && maxArea != null && maxArea < minArea) {
-      setState(() => _error = 'أكبر مساحة يجب أن تكون أكبر من أقل مساحة.');
-      return;
-    }
-
-    setState(() {
-      _error = null;
-      _submitting = true;
-    });
-
-    Navigator.of(context).pop(
-      _FilterResult(
-        purpose: _purpose,
-        type: _type,
-        minPrice: minPrice,
-        maxPrice: maxPrice,
-        minBedrooms: _showRoomFilters ? _minBedrooms : null,
-        minBathrooms: _showRoomFilters ? _minBathrooms : null,
-        minArea: minArea,
-        maxArea: maxArea,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      constraints:
-          BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92),
-      decoration: const BoxDecoration(
-        color: AppTheme.page,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      child: Column(
-        children: [
-          const SizedBox(height: 10),
-          Container(
-            width: 44,
-            height: 5,
-            decoration: BoxDecoration(
-              color: AppTheme.outlineSoft,
-              borderRadius: BorderRadius.circular(999),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'تصفية العقارات',
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w900,
-                            ),
-                      ),
-                      const SizedBox(height: 2),
-                      const Text(
-                        'الفلاتر الأساسية أمامك، واضغط المزيد للخيارات التفصيلية.',
-                        style: TextStyle(color: AppTheme.textMuted),
-                      ),
-                    ],
-                  ),
-                ),
-                TextButton(
-                  onPressed: _submitting ? null : _reset,
-                  child: const Text('مسح'),
-                ),
-              ],
-            ),
-          ),
-          const Divider(),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(
-                20,
-                16,
-                20,
-                MediaQuery.viewInsetsOf(context).bottom + 20,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const _FilterSectionTitle('الغرض'),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _choice('الكل', _purpose == null,
-                          () => setState(() => _purpose = null)),
-                      _choice('للبيع', _purpose == 'sale',
-                          () => setState(() => _purpose = 'sale')),
-                      _choice('للإيجار', _purpose == 'rent',
-                          () => setState(() => _purpose = 'rent')),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  const _FilterSectionTitle('نوع العقار'),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _choice('الكل', _type == null, () => _setType(null)),
-                      _choice('شقة', _type == 'apartment',
-                          () => _setType('apartment')),
-                      _choice(
-                          'منزل', _type == 'house', () => _setType('house')),
-                      _choice(
-                          'فيلا', _type == 'villa', () => _setType('villa')),
-                      _choice('أرض', _type == 'land', () => _setType('land')),
-                      _choice('محل', _type == 'shop', () => _setType('shop')),
-                      _choice(
-                          'مكتب', _type == 'office', () => _setType('office')),
-                      _choice('مزرعة', _type == 'farm', () => _setType('farm')),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  Material(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(18),
-                      onTap: () => setState(() => _showMore = !_showMore),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.tune, color: AppTheme.accent),
-                            const SizedBox(width: 9),
-                            const Expanded(
-                              child: Text(
-                                'المزيد من الفلاتر',
-                                style: TextStyle(fontWeight: FontWeight.w900),
-                              ),
-                            ),
-                            Icon(_showMore
-                                ? Icons.expand_less
-                                : Icons.expand_more),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  AnimatedCrossFade(
-                    duration: const Duration(milliseconds: 180),
-                    crossFadeState: _showMore
-                        ? CrossFadeState.showSecond
-                        : CrossFadeState.showFirst,
-                    firstChild: const SizedBox.shrink(),
-                    secondChild: Padding(
-                      padding: const EdgeInsets.only(top: 18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (_showRoomFilters) ...[
-                            const _FilterSectionTitle('غرف النوم'),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                for (final number in [1, 2, 3, 4, 5])
-                                  _numberChoice(
-                                    label: '$number+',
-                                    value: _minBedrooms,
-                                    number: number,
-                                    onChanged: (value) =>
-                                        setState(() => _minBedrooms = value),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            const _FilterSectionTitle('الحمامات'),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                for (final number in [1, 2, 3, 4])
-                                  _numberChoice(
-                                    label: '$number+',
-                                    value: _minBathrooms,
-                                    number: number,
-                                    onChanged: (value) =>
-                                        setState(() => _minBathrooms = value),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 18),
-                          ],
-                          const _FilterSectionTitle('المساحة (م²)'),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _minAreaController,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                          decimal: true),
-                                  decoration:
-                                      const InputDecoration(labelText: 'من'),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: TextField(
-                                  controller: _maxAreaController,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                          decimal: true),
-                                  decoration:
-                                      const InputDecoration(labelText: 'إلى'),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 18),
-                          const _FilterSectionTitle('السعر'),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _minPriceController,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                          decimal: true),
-                                  decoration: const InputDecoration(
-                                      labelText: 'أقل سعر'),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: TextField(
-                                  controller: _maxPriceController,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                          decimal: true),
-                                  decoration: const InputDecoration(
-                                      labelText: 'أعلى سعر'),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (_error != null) ...[
-                    const SizedBox(height: 14),
-                    _MessageCard(text: _error!, error: true),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _submitting ? null : _apply,
-                icon: const Icon(Icons.search),
-                label: const Text('عرض العقارات'),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _choice(String label, bool selected, VoidCallback onTap) {
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      onSelected: _submitting ? null : (_) => onTap(),
-    );
-  }
-
-  Widget _numberChoice({
-    required String label,
-    required int? value,
-    required int number,
-    required ValueChanged<int?> onChanged,
-  }) {
-    return ChoiceChip(
-      label: Text(label),
-      selected: value == number,
-      onSelected: _submitting
-          ? null
-          : (_) => onChanged(value == number ? null : number),
-    );
-  }
-}
-
-class _FilterSectionTitle extends StatelessWidget {
-  const _FilterSectionTitle(this.title);
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      title,
-      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w900,
-          ),
-    );
-  }
-}
-
-class _ApiFailureBanner extends StatelessWidget {
-  const _ApiFailureBanner({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFFFFF7F4),
-      elevation: 6,
-      shadowColor: Colors.black.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFFE5A497), width: 1.2),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.cloud_off_outlined, color: Color(0xFF9B3D2B)),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Text(
-                message,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Color(0xFF6D2D21),
-                  fontWeight: FontWeight.w800,
-                  height: 1.35,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            TextButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('إعادة'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _MessageCard extends StatelessWidget {
-  const _MessageCard({required this.text, this.error = false});
+  const _MessageCard({required this.text});
 
   final String text;
-  final bool error;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: error ? const Color(0xFFFFECEC) : Colors.white,
-      elevation: error ? 0 : 4,
+      color: Theme.of(context).colorScheme.surface,
+      elevation: 4,
       borderRadius: BorderRadius.circular(16),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Row(
           children: [
-            Icon(
-              error ? Icons.error_outline : Icons.info_outline,
-              color: error ? Colors.red.shade700 : AppTheme.accent,
+            EbrokerIcon(
+              Icons.info_outline,
+              color: Theme.of(context).colorScheme.primary,
             ),
             const SizedBox(width: 8),
             Expanded(child: Text(text)),
@@ -2812,19 +2751,12 @@ class _MessageCard extends StatelessWidget {
   }
 }
 
-String _purposeLabel(String value) {
-  switch (value) {
-    case 'sale':
-      return 'للبيع';
-    case 'rent':
-      return 'للإيجار';
-    default:
-      return value;
-  }
-}
-
 String _typeLabel(String value) {
   switch (value) {
+    case 'floor':
+      return 'دور كامل';
+    case 'building':
+      return 'عمارة كاملة';
     case 'apartment':
       return 'شقة';
     case 'house':
@@ -2853,7 +2785,7 @@ String _currencyLabel(String value) {
     case 'USD':
       return 'دولار';
     default:
-      return value;
+      return currencyLabel(value);
   }
 }
 

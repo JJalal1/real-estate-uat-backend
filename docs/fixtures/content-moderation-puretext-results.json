@@ -1,0 +1,308 @@
+{
+    "harness_sha256": "8300986302fef94cb609dba64f263881c0aad2f4e29abc93cd9077b4dc48d8df",
+    "upstream_file_sha256": {
+        "src/Contracts/TextFilterInterface.php": "e54a45e7227738a8bfe851a19435d6e199e199ee9c28691b0a0f8c9d84840fb9",
+        "src/Services/PureTextFilterService.php": "e8a57eeb991c3880e69231306f51d7633431857ba89f9a55f6c5ef19a8589922",
+        "src/Middleware/PureTextMiddleware.php": "6ded21dc2acefa2da02d443ac37f77dd652e3d6d584d479b31bb808ee74a77f1",
+        "config/badwords.php": "37176fbd5c4330f5248efaf31b422fedbc6aadd2be614ee724e0c463e5552f92"
+    },
+    "candidate_file_sha256": {
+        "backend-api-runtime/app/Services/ContentModeration/BoundedRegex.php": "3a47b169b6b87a12fe20cec0c4cb6214fea1143c74a7861ab4570bec64103533",
+        "backend-api-runtime/app/Services/ContentModeration/ContentModerationEngine.php": "978641f644455ecc95c130c5baa6ffb94ad0924d92aa1ce916faa5d682cb2313",
+        "backend-api-runtime/app/Services/ContentModeration/ContentModerationService.php": "b244393c2023e3714fa522d2f884974f25136540e03af921d7d2de13d30854be",
+        "backend-api-runtime/app/Services/ContentModeration/DictionaryMatcher.php": "1cd1efafd8603a626a7eb41a3a6c02db6b45133cbf6db07ca12b14ca9cccaf26",
+        "backend-api-runtime/app/Services/ContentModeration/ModerationDecision.php": "d08581f76eaa725f4cb3a9bf733487a0b836ad296faf231f1295788e7818dbda",
+        "backend-api-runtime/app/Services/ContentModeration/TextNormalizer.php": "b08d93f9471311707b4ee3614c4711c47270e3222616eee73db8356812b8a628",
+        "backend-api-runtime/config/content_moderation.php": "2c600e147c02535df05eb95108e6023f92bdd47f58aab72eca69207c7d9d459e"
+    },
+    "upstream_commit": "b6228b52f54e6245cdcb33c888927fefa8cd6cc5",
+    "upstream_version": "2.2.0",
+    "php": "8.4.27",
+    "laravel": "13.30.0",
+    "pcre": "10.46 2025-08-27",
+    "quality": [
+        {
+            "case": "ordinary_arabic",
+            "expected_flag": false,
+            "puretext_flag": false,
+            "local_action": "allow",
+            "puretext_matches_expectation": true,
+            "local_matches_expectation": true
+        },
+        {
+            "case": "literal_english",
+            "expected_flag": true,
+            "puretext_flag": true,
+            "local_action": "block",
+            "puretext_matches_expectation": true,
+            "local_matches_expectation": true
+        },
+        {
+            "case": "literal_arabic_diacritics",
+            "expected_flag": true,
+            "puretext_flag": true,
+            "local_action": "block",
+            "puretext_matches_expectation": true,
+            "local_matches_expectation": true
+        },
+        {
+            "case": "zero_width_evasion",
+            "expected_flag": true,
+            "puretext_flag": true,
+            "local_action": "block",
+            "puretext_matches_expectation": true,
+            "local_matches_expectation": true
+        },
+        {
+            "case": "whole_word_suffix_arabic",
+            "expected_flag": false,
+            "puretext_flag": false,
+            "local_action": "allow",
+            "puretext_matches_expectation": true,
+            "local_matches_expectation": true
+        },
+        {
+            "case": "whole_word_prefix_arabic",
+            "expected_flag": false,
+            "puretext_flag": false,
+            "local_action": "allow",
+            "puretext_matches_expectation": true,
+            "local_matches_expectation": true
+        },
+        {
+            "case": "whole_word_ascii",
+            "expected_flag": false,
+            "puretext_flag": false,
+            "local_action": "allow",
+            "puretext_matches_expectation": true,
+            "local_matches_expectation": true
+        },
+        {
+            "case": "arabic_space_context",
+            "expected_flag": false,
+            "puretext_flag": false,
+            "local_action": "allow",
+            "puretext_matches_expectation": true,
+            "local_matches_expectation": true
+        },
+        {
+            "case": "exception_does_not_cover_later_match",
+            "expected_flag": true,
+            "puretext_flag": true,
+            "local_action": "block",
+            "puretext_matches_expectation": true,
+            "local_matches_expectation": true
+        },
+        {
+            "case": "normalized_exception",
+            "expected_flag": false,
+            "puretext_flag": true,
+            "local_action": "allow",
+            "puretext_matches_expectation": false,
+            "local_matches_expectation": true
+        },
+        {
+            "case": "presentation_forms",
+            "expected_flag": true,
+            "puretext_flag": false,
+            "local_action": "block",
+            "puretext_matches_expectation": false,
+            "local_matches_expectation": true
+        },
+        {
+            "case": "nonword_unicode_boundary",
+            "expected_flag": true,
+            "puretext_flag": true,
+            "local_action": "block",
+            "puretext_matches_expectation": true,
+            "local_matches_expectation": true
+        },
+        {
+            "case": "dialect_literal",
+            "expected_flag": true,
+            "puretext_flag": true,
+            "local_action": "block",
+            "puretext_matches_expectation": true,
+            "local_matches_expectation": true
+        }
+    ],
+    "benchmark": [
+        {
+            "dictionary_count": 100,
+            "text_bytes": 1344,
+            "puretext_default_cold": {
+                "median_ms": 2.932064,
+                "max_ms": 2.932064,
+                "iterations": 1,
+                "result": true
+            },
+            "puretext_default_warm": {
+                "median_ms": 1.301561,
+                "max_ms": 3.671913,
+                "iterations": 10,
+                "result": true
+            },
+            "puretext_warning_count": 11,
+            "puretext_log_count": 11,
+            "local_build_ms": 2.834885,
+            "local_warm": {
+                "median_ms": 0.158547,
+                "max_ms": 0.29561,
+                "iterations": 10,
+                "result": "allow"
+            },
+            "puretext_chunk25_cold": {
+                "median_ms": 3.52559,
+                "max_ms": 3.52559,
+                "iterations": 1,
+                "result": true
+            },
+            "puretext_chunk25_warm": {
+                "median_ms": 0.859108,
+                "max_ms": 3.126355,
+                "iterations": 10,
+                "result": true
+            },
+            "puretext_chunk25_warning_count": 11,
+            "puretext_chunk25_log_count": 11,
+            "puretext_chunk1_cold": {
+                "median_ms": 16.227842,
+                "max_ms": 16.227842,
+                "iterations": 1,
+                "result": false
+            },
+            "puretext_chunk1_warm": {
+                "median_ms": 0.018615,
+                "max_ms": 0.063343,
+                "iterations": 10,
+                "result": false
+            },
+            "puretext_chunk1_warning_count": 0,
+            "puretext_chunk1_log_count": 0
+        },
+        {
+            "dictionary_count": 1000,
+            "text_bytes": 1344,
+            "puretext_default_cold": {
+                "median_ms": 16.275414,
+                "max_ms": 16.275414,
+                "iterations": 1,
+                "result": true
+            },
+            "puretext_default_warm": {
+                "median_ms": 2.266185,
+                "max_ms": 2.596425,
+                "iterations": 10,
+                "result": true
+            },
+            "puretext_warning_count": 11,
+            "puretext_log_count": 11,
+            "local_build_ms": 5.285302,
+            "local_warm": {
+                "median_ms": 0.157922,
+                "max_ms": 0.26351,
+                "iterations": 10,
+                "result": "allow"
+            },
+            "puretext_chunk25_cold": {
+                "median_ms": 16.621626,
+                "max_ms": 16.621626,
+                "iterations": 1,
+                "result": true
+            },
+            "puretext_chunk25_warm": {
+                "median_ms": 0.688021,
+                "max_ms": 0.950157,
+                "iterations": 10,
+                "result": true
+            },
+            "puretext_chunk25_warning_count": 11,
+            "puretext_chunk25_log_count": 11,
+            "puretext_chunk1_cold": {
+                "median_ms": 212.242155,
+                "max_ms": 212.242155,
+                "iterations": 1,
+                "result": false
+            },
+            "puretext_chunk1_warm": {
+                "median_ms": 0.489507,
+                "max_ms": 1.328436,
+                "iterations": 10,
+                "result": false
+            },
+            "puretext_chunk1_warning_count": 0,
+            "puretext_chunk1_log_count": 0
+        },
+        {
+            "dictionary_count": 5000,
+            "text_bytes": 1344,
+            "puretext_default_cold": {
+                "median_ms": 96.213823,
+                "max_ms": 96.213823,
+                "iterations": 1,
+                "result": true
+            },
+            "puretext_default_warm": {
+                "median_ms": 2.273899,
+                "max_ms": 3.048105,
+                "iterations": 10,
+                "result": true
+            },
+            "puretext_warning_count": 11,
+            "puretext_log_count": 11,
+            "local_build_ms": 26.257102,
+            "local_warm": {
+                "median_ms": 0.152734,
+                "max_ms": 0.239196,
+                "iterations": 10,
+                "result": "allow"
+            },
+            "puretext_chunk25_cold": {
+                "median_ms": 69.914407,
+                "max_ms": 69.914407,
+                "iterations": 1,
+                "result": true
+            },
+            "puretext_chunk25_warm": {
+                "median_ms": 0.737075,
+                "max_ms": 0.869233,
+                "iterations": 10,
+                "result": true
+            },
+            "puretext_chunk25_warning_count": 11,
+            "puretext_chunk25_log_count": 11,
+            "puretext_chunk1_cold": {
+                "median_ms": 631.64894,
+                "max_ms": 631.64894,
+                "iterations": 1,
+                "result": false
+            },
+            "puretext_chunk1_warm": {
+                "median_ms": 771.018836,
+                "max_ms": 904.435361,
+                "iterations": 10,
+                "result": false
+            },
+            "puretext_chunk1_warning_count": 0,
+            "puretext_chunk1_log_count": 0
+        }
+    ],
+    "privacy_probe": {
+        "default_middleware_mutates_password": true,
+        "default_middleware_mutates_token": true,
+        "default_middleware_mutates_description": true,
+        "runtime_log_context_keys": [
+            "error",
+            "pattern_hash"
+        ]
+    },
+    "unique_php_warnings": [
+        "preg_match(): Compilation failed: regular expression is too large at offset N"
+    ],
+    "limitations": [
+        "Synthetic corpus; not real-world accuracy measurement.",
+        "Warm timings on this host only; no throughput or device claim.",
+        "Local literal matcher intentionally does not infer leetspeak/spaced-letter offenses; policy dictionary/regex must be explicitly approved.",
+        "Package not installed in application dependency tree."
+    ]
+}

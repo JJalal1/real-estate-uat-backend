@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "عقاري",
+  "short_name": "عقاري",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f7fa",
+  "theme_color": "#f5f7fa",
+  "icons": [
+    { "src": "assets/aqer-mark.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "assets/aqari-icon.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" }
+  ]
+}

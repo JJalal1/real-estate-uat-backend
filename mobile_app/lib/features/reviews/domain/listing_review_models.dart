@@ -1,3 +1,6 @@
+import '../../regions/domain/sanaa_region.dart';
+import 'listing_duplicate_candidate.dart';
+
 class BrokerVerificationRecord {
   const BrokerVerificationRecord({
     required this.id,
@@ -96,6 +99,31 @@ class BrokerVerificationState {
   }
 }
 
+class ReviewWorkspacePage<T> {
+  const ReviewWorkspacePage({
+    required this.items,
+    required this.currentPage,
+    required this.lastPage,
+    required this.total,
+  });
+
+  final List<T> items;
+  final int currentPage;
+  final int lastPage;
+  final int total;
+  bool get hasMore => currentPage < lastPage;
+}
+
+class ReviewListingPage extends ReviewWorkspacePage<ReviewListingItem> {
+  const ReviewListingPage({required super.items, required super.currentPage,
+    required super.lastPage, required super.total});
+}
+
+class PublicationBlockPage extends ReviewWorkspacePage<PublicationBlockItem> {
+  const PublicationBlockPage({required super.items, required super.currentPage,
+    required super.lastPage, required super.total});
+}
+
 class ReviewListingItem {
   const ReviewListingItem({
     required this.id,
@@ -111,6 +139,7 @@ class ReviewListingItem {
     required this.proofCount,
     required this.brokerVerification,
     this.reason,
+    this.duplicateDetection,
   });
 
   final int id;
@@ -126,6 +155,7 @@ class ReviewListingItem {
   final int proofCount;
   final BrokerVerificationState brokerVerification;
   final String? reason;
+  final ListingDuplicateDetection? duplicateDetection;
 
   factory ReviewListingItem.fromJson(Map<String, dynamic> json) {
     final owner = json['owner'];
@@ -150,6 +180,7 @@ class ReviewListingItem {
       brokerVerification:
           BrokerVerificationState.fromJson(json['broker_verification']),
       reason: _nullable(json['last_review_reason']),
+      duplicateDetection: ListingDuplicateDetection.fromJson(json),
     );
   }
 }
@@ -181,16 +212,27 @@ class PublicationBlockItem {
 
 class ReviewMediaItem {
   const ReviewMediaItem(
-      {required this.id, required this.url, this.name, this.kind});
+      {required this.id, required this.url, this.name, this.kind, this.relevance = 'pending',
+        this.reviewReason, this.relevanceToken, this.safetyRequired = false, this.safety = 'pending'});
   final int id;
   final String url;
   final String? name;
   final String? kind;
+  final String relevance;
+  final String? reviewReason;
+  final String? relevanceToken;
+  final bool safetyRequired;
+  final String safety;
 
   factory ReviewMediaItem.fromImageJson(Map<String, dynamic> json) {
     return ReviewMediaItem(
       id: _asInt(json['id']),
       url: json['url']?.toString() ?? '',
+      relevanceToken: json['relevance_token']?.toString(),
+      relevance: (json['relevance_review'] as Map?)?['decision']?.toString() ?? 'pending',
+      reviewReason: (json['relevance_review'] as Map?)?['reason']?.toString(),
+      safetyRequired: json['safety_required'] == true,
+      safety: (json['relevance_review'] as Map?)?['safety']?.toString() ?? 'pending',
     );
   }
 
@@ -212,6 +254,7 @@ class ReviewListingDetail {
     required this.type,
     required this.tenureType,
     required this.price,
+    this.currency,
     required this.reviewStatus,
     required this.ownerName,
     required this.ownerEmail,
@@ -237,10 +280,13 @@ class ReviewListingDetail {
     this.hasParking,
     this.buildingFacade,
     required this.images,
+    this.video,
     required this.proofDocuments,
     required this.reviewHistory,
     required this.brokerVerification,
     this.reason,
+    this.duplicateCheckStatus,
+    this.duplicateDetection,
   });
 
   final int id;
@@ -249,6 +295,7 @@ class ReviewListingDetail {
   final String type;
   final String? tenureType;
   final double price;
+  final String? currency;
   final String reviewStatus;
   final String ownerName;
   final String ownerEmail;
@@ -274,10 +321,20 @@ class ReviewListingDetail {
   final bool? hasParking;
   final String? buildingFacade;
   final List<ReviewMediaItem> images;
+  final Map<String, dynamic>? video;
   final List<ReviewMediaItem> proofDocuments;
   final List<ReviewHistoryItem> reviewHistory;
+
+  int? get latestSubmissionReviewId {
+    for (final entry in reviewHistory.reversed) {
+      if (entry.action == 'submitted') return entry.id;
+    }
+    return null;
+  }
   final BrokerVerificationState brokerVerification;
   final String? reason;
+  final String? duplicateCheckStatus;
+  final ListingDuplicateDetection? duplicateDetection;
 
   factory ReviewListingDetail.fromJson(Map<String, dynamic> json) {
     final owner = json['owner'];
@@ -292,11 +349,13 @@ class ReviewListingDetail {
     final historyRows = json['review_history'];
     return ReviewListingDetail(
       id: _asInt(json['id']),
+      video: json['video'] is Map<String, dynamic> ? json['video'] as Map<String, dynamic> : null,
       title: json['title']?.toString() ?? '',
       purpose: json['purpose']?.toString() ?? '',
       type: json['type']?.toString() ?? '',
       tenureType: _nullable(json['tenure_type']),
       price: _asDouble(json['price']),
+      currency: _nullable(json['currency']),
       reviewStatus: json['review_status']?.toString() ?? '',
       ownerName: ownerMap['name']?.toString() ?? '',
       ownerEmail: ownerMap['email']?.toString() ?? '',
@@ -314,7 +373,7 @@ class ReviewListingDetail {
       ownershipDocumentPresent: ownershipMap['document_present'] == true ||
           ownershipMap['document_present'] == 1,
       description: json['description']?.toString() ?? '',
-      address: json['address']?.toString() ?? '',
+      address: SanaaRegion.text(json['address']?.toString()) ?? '',
       latitude: _asDouble(json['latitude']),
       longitude: _asDouble(json['longitude']),
       areaM2: _nullableInt(json['area_m2']),
@@ -345,6 +404,8 @@ class ReviewListingDetail {
       brokerVerification:
           BrokerVerificationState.fromJson(json['broker_verification']),
       reason: _nullable(json['last_review_reason']),
+      duplicateCheckStatus: _nullable(json['duplicate_check_status']),
+      duplicateDetection: ListingDuplicateDetection.fromJson(json),
     );
   }
 }
@@ -352,19 +413,43 @@ class ReviewListingDetail {
 class ReviewHistoryItem {
   const ReviewHistoryItem(
       {required this.action,
+      this.id,
       this.fromStatus,
       this.toStatus,
       this.reason,
       this.actorName,
       this.createdAt});
+  final int? id;
   final String action;
+  String get actionLabel => switch (action) {
+    'submitted' => 'أُرسل للمراجعة',
+    'review_started' => 'بدأت المراجعة',
+    'returned_for_correction' => 'أُعيد للتصحيح',
+    'approved' => 'اعتُمد ونُشر',
+    'rejected_blocked' => 'رُفض وحُظر النشر',
+    'rejected_duplicate' => 'رُفض الإعلان لتكراره',
+    'duplicate_suspected_after_submission' => 'رُصد اشتباه تكرار',
+    'identity_check_unavailable' => 'تعذّر فحص هوية العقار',
+    'property_identity_linked' => 'رُبطت هوية العقار',
+    'duplicate_review_cleared' => 'ثبُت اختلاف العقار',
+    'media_relevance_review' => 'مراجعة صلة الصورة بالعقار',
+    _ => 'تحديث المراجعة',
+  };
   final String? fromStatus;
   final String? toStatus;
   final String? reason;
+  String? get displayReason => switch (reason) {
+    'Automated identity evidence requires support review before publication.' =>
+      'تحتاج هوية العقار إلى تحقق الدعم قبل النشر.',
+    'Identity evidence is unavailable; retry the check before approval.' =>
+      'أعد فحص هوية العقار قبل الاعتماد.',
+    _ => reason,
+  };
   final String? actorName;
   final DateTime? createdAt;
   factory ReviewHistoryItem.fromJson(Map<String, dynamic> json) =>
       ReviewHistoryItem(
+        id: _nullableInt(json['id']),
         action: json['action']?.toString() ?? '',
         fromStatus: _nullable(json['from']),
         toStatus: _nullable(json['to']),
@@ -409,7 +494,7 @@ class BrokerVerificationQueueItem {
       listingTitle: listingMap['title']?.toString() ?? '',
       purpose: listingMap['purpose']?.toString() ?? '',
       type: listingMap['type']?.toString() ?? '',
-      address: listingMap['address']?.toString() ?? '',
+      address: SanaaRegion.text(listingMap['address']?.toString()) ?? '',
       areaValue: _nullableDouble(listingMap['area_value']),
       areaUnit: _nullable(listingMap['area_unit']),
       areaM2: _nullableInt(listingMap['area_m2']),

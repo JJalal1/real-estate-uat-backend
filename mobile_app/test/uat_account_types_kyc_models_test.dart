@@ -3,9 +3,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_estate_mobile/features/account/domain/account_verification.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
+import 'package:real_estate_mobile/features/broker/domain/broker_models.dart';
+import 'package:real_estate_mobile/features/properties/domain/property_details.dart';
 
 void main() {
-  test('base account is a researcher/browser/buyer and cannot publish', () {
+  test('base account can prepare and publish its first listing', () {
     final user = AuthUser.fromJson({
       'id': 10,
       'name': 'أحمد محمد علي صالح',
@@ -28,11 +30,40 @@ void main() {
 
     expect(user.needsProfileCompletion, isFalse);
     expect(user.hasVerifiedPublishingProfile, isFalse);
-    expect(user.canCreateListing, isFalse);
+    expect(user.canCreateListing, isTrue);
+    expect(user.hasMarketplaceProfessionalProfile, isFalse);
+    expect(user.marketplaceRoleLabel, isNull);
     expect(user.accountTypeLabel, 'باحث / متصفح / مشتري');
   });
 
-  test('approved owner account can create listing after account identity review',
+  test('legacy advertiser follows server publishing eligibility without a profile timestamp', () {
+    final user = AuthUser.fromJson({
+      'id': 15, 'account_status': 'active',
+      'phone_verified_at': '2026-08-29T00:00:00Z', 'can_create_listing': true,
+    });
+    expect(user.canCreateListing, isTrue);
+    expect(user.needsProfileCompletion, isFalse);
+  });
+
+  test('enrolled owner gets a broker workspace without identity or staff privileges', () {
+    final user = AuthUser.fromJson({
+      'id': 14,
+      'broker_enrolled': true,
+      'account_type': 'broker',
+      'account_status': 'active',
+      'phone_verified_at': '2026-08-29T00:00:00Z',
+      'profile_completed_at': '2026-08-29T00:01:00Z',
+      'verification_profile': {'type': 'owner', 'status': 'not_submitted'},
+    });
+    expect(user.isBroker, isTrue);
+    expect(user.accountTypeLabel, 'دلال');
+    expect(user.hasMarketplaceProfessionalProfile, isTrue);
+    expect(user.isBrokerVerified, isFalse);
+    expect(user.verificationProfile.identityReviewed, isFalse);
+    expect(user.canAccessAdminPanel, isFalse);
+  });
+
+  test('historical owner verification retains access without a marketplace role',
       () {
     final user = AuthUser.fromJson({
       'id': 11,
@@ -53,10 +84,28 @@ void main() {
       'permissions': <String>[],
     });
 
-    expect(user.isOwner, isTrue);
+    expect(user.verificationProfile.type, 'owner');
     expect(user.verificationProfile.identityReviewed, isTrue);
     expect(user.canCreateListing, isTrue);
-    expect(user.accountTypeLabel, 'مالك');
+    expect(user.marketplaceRoleLabel, isNull);
+    expect(user.hasMarketplaceProfessionalProfile, isFalse);
+    expect(user.accountTypeLabel, 'باحث / متصفح / مشتري');
+  });
+
+  test('legacy advertiser payloads do not display owner or verification badges', () {
+    final profile = BrokerProfile.fromJson({
+      'account_type': 'owner', 'name': 'معلن سابق', 'verified': true,
+    });
+    final advertiser = AdvertiserCommunitySummary.fromJson({
+      'verification_type': 'owner', 'verification_label': 'مالك العقار',
+      'verification_status': 'approved',
+      'verification_flags': {'identity_reviewed': true, 'relationship_document_reviewed': true},
+    });
+    expect(profile.marketplaceRoleLabel, isNull);
+    expect(profile.marketplaceVerified, isFalse);
+    expect(advertiser.marketplaceRoleLabel, isNull);
+    expect(advertiser.marketplaceVerified, isFalse);
+    expect(advertiser.verificationFlag('relationship_document_reviewed'), isTrue);
   });
 
   test('broker professional label requires approved professional document', () {
@@ -124,12 +173,18 @@ void main() {
     expect(application.verificationFlags['office_location_registered'], isTrue);
   });
 
-  test('mobile login source exposes one WhatsApp flow without account type selector',
+  test('mobile entry separates login and registration with two OTP channels and no professional type selection',
       () async {
     final source = await File('lib/features/account/presentation/auth_screen.dart')
         .readAsString();
-    expect(source.contains('حساب واحد للجميع'), isTrue);
+    expect(source.contains('الاسم الرباعي'), isTrue);
     expect(source.contains('رقم واتساب'), isTrue);
+    expect(source.contains('auth-mode-login'), isTrue);
+    expect(source.contains('auth-mode-register'), isTrue);
+    expect(source.contains('auth.startWhatsApp('), isTrue);
+    expect(source.contains('auth.startEmail('), isTrue);
+    expect(source.contains('auth-channel-email'), isTrue);
+    expect(source.contains("context.push('/verify-phone')"), isTrue);
     expect(source.contains('مستخدم عادي'), isFalse);
     expect(source.contains('DropdownButtonFormField'), isFalse);
   });
@@ -151,3 +206,4 @@ void main() {
     expect(normalized.contains('_picker.pickImages()'), isTrue);
   });
 }
+

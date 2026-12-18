@@ -2,13 +2,28 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_estate_mobile/core/network/report_receipt.dart';
+import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/account/data/auth_repository.dart';
+import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
 import 'package:real_estate_mobile/features/community/data/community_repository.dart';
 import 'package:real_estate_mobile/features/community/domain/community_models.dart';
 import 'package:real_estate_mobile/features/community/presentation/community_dialogs.dart';
+import 'package:real_estate_mobile/features/community/presentation/listing_community_screen.dart';
 import 'package:real_estate_mobile/features/properties/data/property_repository.dart';
 import 'package:real_estate_mobile/features/properties/domain/property_details.dart';
 import 'package:real_estate_mobile/features/properties/presentation/property_details_screen.dart';
+import 'package:real_estate_mobile/features/properties/presentation/property_location_preview.dart';
+
+class _ReportAuthController extends AuthController {
+  @override
+  Future<AuthUser?> build() async => AuthUser.fromJson({
+    'id': 1,
+    'name': 'مستخدم اختبار',
+    'account_status': 'active',
+    'phone_verified_at': '2026-11-27T00:00:00Z',
+  });
+}
 
 void main() {
   testWidgets('comment dialog closes without lifecycle exceptions',
@@ -45,40 +60,54 @@ void main() {
 
   testWidgets('rating and report dialogs own their controllers safely',
       (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     CommunityRatingDialogResult? rating;
     CommunityReportDialogResult? report;
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: Column(
-              children: [
-                FilledButton(
-                  onPressed: () async {
-                    rating = await showAdvertiserRatingDialog(
-                      context,
-                      initialRating: 4,
-                      initialComment: 'جيد',
-                    );
-                  },
-                  child: const Text('تقييم'),
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith(_ReportAuthController.new),
+        ],
+        child: MaterialApp(
+          home: Consumer(
+            builder: (context, ref, _) {
+              ref.watch(authControllerProvider);
+              return Scaffold(
+                body: Column(
+                  children: [
+                    FilledButton(
+                      onPressed: () async {
+                        rating = await showAdvertiserRatingDialog(
+                          context,
+                          initialRating: 4,
+                          initialComment: 'جيد',
+                        );
+                      },
+                      child: const Text('تقييم'),
+                    ),
+                    FilledButton(
+                      onPressed: () async {
+                        report = await showCommunityReportDialog(
+                          context,
+                          ref: ref,
+                          label: 'الإعلان',
+                        );
+                      },
+                      child: const Text('بلاغ'),
+                    ),
+                  ],
                 ),
-                FilledButton(
-                  onPressed: () async {
-                    report = await showCommunityReportDialog(
-                      context,
-                      label: 'الإعلان',
-                    );
-                  },
-                  child: const Text('بلاغ'),
-                ),
-              ],
-            ),
+              );
+            },
           ),
         ),
       ),
     );
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('تقييم'));
     await tester.pumpAndSettle();
@@ -108,6 +137,7 @@ void main() {
         overrides: [
           propertyRepositoryProvider.overrideWithValue(propertyRepository),
           communityRepositoryProvider.overrideWithValue(communityRepository),
+          propertyMapPreviewBuilderProvider.overrideWithValue((context, lat, lon) => const SizedBox()),
         ],
         child: const MaterialApp(
           home: PropertyDetailsScreen(propertyId: 77),
@@ -116,10 +146,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // The community section is below the initial ListView viewport. Scroll to
-    // it first so the lazily-built children exist before checking the count.
-    final communityButton = find.text('التعليقات وتقييم المعلن والبلاغات');
-    await tester.scrollUntilVisible(communityButton, 300);
+    final communityButton = find.text('التعليقات والتقييمات');
+    final trustDetails = find.byKey(const ValueKey('property-advertiser-feedback'));
+    await tester.scrollUntilVisible(trustDetails, 300, scrollable: find.byType(Scrollable).first);
+    await Scrollable.ensureVisible(tester.element(trustDetails), alignment: .5);
+    await tester.pumpAndSettle();
+    await tester.tap(trustDetails);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(communityButton, 300, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     expect(find.text('0 تعليق ظاهر'), findsOneWidget);
     await tester.tap(communityButton);
     await tester.pumpAndSettle();
@@ -129,8 +164,62 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(propertyRepository.detailsCalls, greaterThanOrEqualTo(2));
-    await tester.scrollUntilVisible(communityButton, 300);
+    await tester.scrollUntilVisible(trustDetails, -300, scrollable: find.byType(Scrollable).first);
+    await Scrollable.ensureVisible(tester.element(trustDetails), alignment: .5);
+    await tester.pumpAndSettle();
+    if (communityButton.evaluate().isEmpty) {
+      await tester.tap(trustDetails);
+      await tester.pumpAndSettle();
+    }
+    await tester.scrollUntilVisible(communityButton, 300, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     expect(find.text('3 تعليق ظاهر'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('community reports an individual comment or the advertiser in context',
+      (tester) async {
+    final repository = _FakeCommunityRepository();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authControllerProvider.overrideWith(_ReportAuthController.new),
+        communityRepositoryProvider.overrideWithValue(repository),
+      ],
+      child: const MaterialApp(home: ListingCommunityScreen(
+        propertyId: 77, advertiserId: 9, advertiserName: 'معلن اختبار',
+      )),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('بلاغ عن الإعلان'), findsNothing);
+
+    Finder optionsFor(String body) => find.descendant(
+      of: find.ancestor(of: find.text(body), matching: find.byType(Card)),
+      matching: find.byTooltip('خيارات التعليق'),
+    );
+    expect(optionsFor('تعليق 1'), findsNothing);
+    final otherComment = optionsFor('تعليق 2');
+    await tester.ensureVisible(otherComment);
+    await tester.tap(otherComment);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('الإبلاغ عن التعليق'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'تفاصيل بلاغ التعليق');
+    await tester.tap(find.text('إرسال البلاغ'));
+    await tester.pumpAndSettle();
+    expect(repository.reports.single, ('comment', 2, null));
+
+    final advertiser = find.text('بلاغ عن المعلن');
+    await Scrollable.ensureVisible(tester.element(advertiser), alignment: .5);
+    await tester.pumpAndSettle();
+    await tester.tap(advertiser.hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(AlertDialog), matching: advertiser),
+        findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'تفاصيل بلاغ بحق المعلن');
+    await tester.tap(find.text('إرسال البلاغ'));
+    await tester.pumpAndSettle();
+    expect(repository.reports, hasLength(2));
+    expect(repository.reports.last, ('advertiser', 9, 77));
     expect(tester.takeException(), isNull);
   });
 }
@@ -169,6 +258,8 @@ class _FakePropertyRepository extends PropertyRepository {
 class _FakeCommunityRepository extends CommunityRepository {
   _FakeCommunityRepository() : super(Dio(), AuthRepository(Dio()));
 
+  final reports = <(String, int, int?)>[];
+
   @override
   Future<List<ListingCommentItem>> comments(int propertyId) async {
     return List.generate(
@@ -179,7 +270,7 @@ class _FakeCommunityRepository extends CommunityRepository {
         authorName: 'مستخدم ${index + 1}',
         body: 'تعليق ${index + 1}',
         status: 'visible',
-        isOwner: false,
+        isOwner: index == 0,
       ),
     );
   }
@@ -193,5 +284,19 @@ class _FakeCommunityRepository extends CommunityRepository {
       count: 1,
       distribution: const {4: 1},
     );
+  }
+
+  @override
+  Future<ReportReceipt> report({
+    required String targetType,
+    required int targetId,
+    required String reason,
+    required String details,
+    String? attachment,
+    int? propertyId,
+    int? conversationId,
+  }) async {
+    reports.add((targetType, targetId, propertyId));
+    return const ReportReceipt();
   }
 }

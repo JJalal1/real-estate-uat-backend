@@ -13,7 +13,7 @@ return [
     |
     */
 
-    'name' => env('APP_NAME', 'Laravel'),
+    'name' => env('APP_NAME', 'Aqari'),
 
     /*
     |--------------------------------------------------------------------------
@@ -27,6 +27,8 @@ return [
     */
 
     'env' => env('APP_ENV', 'production'),
+
+    'marketplace_catalog_only' => env('AQER_MARKETPLACE_CATALOG_ONLY', false),
 
     /*
     |--------------------------------------------------------------------------

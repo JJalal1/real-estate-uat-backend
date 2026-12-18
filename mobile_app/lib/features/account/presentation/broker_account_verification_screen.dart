@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'actor_scoped_page.dart';
+import '../../../core/widgets/app_components.dart';
+import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,16 +11,21 @@ import '../data/auth_controller.dart';
 import '../data/broker_verification_repository.dart';
 import '../domain/broker_verification.dart';
 
-class BrokerAccountVerificationScreen extends ConsumerStatefulWidget {
+class BrokerAccountVerificationScreen extends ConsumerWidget {
   const BrokerAccountVerificationScreen({super.key});
-
   @override
-  ConsumerState<BrokerAccountVerificationScreen> createState() =>
-      _BrokerAccountVerificationScreenState();
+  Widget build(BuildContext context, WidgetRef ref) => ActorBoundPage(
+    title: 'توثيق حساب الدلال', builder: (_) => const _BrokerAccountVerificationScreenBody());
+}
+
+class _BrokerAccountVerificationScreenBody extends ConsumerStatefulWidget {
+  const _BrokerAccountVerificationScreenBody();
+  @override
+  ConsumerState<_BrokerAccountVerificationScreenBody> createState() => _BrokerAccountVerificationScreenState();
 }
 
 class _BrokerAccountVerificationScreenState
-    extends ConsumerState<BrokerAccountVerificationScreen> {
+    extends ConsumerState<_BrokerAccountVerificationScreenBody> {
   final _picker = const Stage5MediaPicker();
   String? _idFront;
   String? _idBack;
@@ -28,7 +36,7 @@ class _BrokerAccountVerificationScreenState
   @override
   void initState() {
     super.initState();
-    _future = _loadStatus();
+    _future = _loadStatus(); _future.ignore();
   }
 
   @override
@@ -52,7 +60,7 @@ class _BrokerAccountVerificationScreenState
           actions: [
             IconButton(
               onPressed: _busy ? null : _reload,
-              icon: const Icon(Icons.refresh),
+              icon: const EbrokerIcon(Icons.refresh),
               tooltip: 'تحديث حالة التوثيق',
             ),
           ],
@@ -66,13 +74,7 @@ class _BrokerAccountVerificationScreenState
                     return const Center(child: CircularProgressIndicator());
                   }
                   if (snapshot.hasError) {
-                    return Center(
-                      child: FilledButton.icon(
-                        onPressed: _reload,
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('إعادة المحاولة'),
-                      ),
-                    );
+                    return AppErrorState(message: friendlyApiError(snapshot.error!), onRetry: _reload);
                   }
                   final application = snapshot.data!;
                   return ListView(
@@ -82,7 +84,7 @@ class _BrokerAccountVerificationScreenState
                       if (!application.approved) ...[
                         const SizedBox(height: 16),
                         const Text(
-                          'أرسل الصور الثلاث التالية إلى فريق الدعم. تبقى خاصة ولا تظهر في الإعلان.',
+                          'أرسل الصور الثلاث التالية إلى مركز الدعم. تبقى خاصة ولا تظهر في الإعلان.',
                           style: TextStyle(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 14),
@@ -105,14 +107,14 @@ class _BrokerAccountVerificationScreenState
                                 ? null
                                 : () => _pick((value) => _selfie = value)),
                         const SizedBox(height: 14),
-                        FilledButton.icon(
+                        EbrokerFilledButton.icon(
                           onPressed: _busy ? null : _submit,
                           icon: _busy
                               ? const SizedBox.square(
                                   dimension: 18,
                                   child:
                                       CircularProgressIndicator(strokeWidth: 2))
-                              : const Icon(Icons.verified_user_outlined),
+                              : const EbrokerIcon(Icons.verified_user_outlined),
                           label: Text(application.pending
                               ? 'إعادة إرسال طلب التوثيق'
                               : 'إرسال طلب التوثيق'),
@@ -161,7 +163,8 @@ class _BrokerAccountVerificationScreenState
         return;
       }
       await ref.read(authControllerProvider.notifier).refresh();
-      _message('تم إرسال طلب التوثيق إلى فريق الدعم.');
+      if (!mounted) return;
+      _message('تم إرسال طلب التوثيق إلى مركز الدعم.');
       _reload();
     } catch (error) {
       _message(friendlyApiError(error));
@@ -175,13 +178,13 @@ class _BrokerAccountVerificationScreenState
   Future<BrokerVerificationApplication> _loadStatus() async {
     final application =
         await ref.read(brokerVerificationRepositoryProvider).status();
-    if (application.approved) {
+    if (mounted && application.approved) {
       await ref.read(authControllerProvider.notifier).refresh();
     }
     return application;
   }
 
-  void _reload() => setState(() => _future = _loadStatus());
+  void _reload() => setState(() { _future = _loadStatus(); _future.ignore(); });
   void _message(String text) {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -219,8 +222,8 @@ class _StatusCard extends StatelessWidget {
     };
     return Card(
       child: ListTile(
-        leading: Icon(icon, size: 34),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
+        leading: EbrokerIcon(icon, size: 34),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text(subtitle),
       ),
     );
@@ -236,14 +239,14 @@ class _PickTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
         child: ListTile(
-          leading: Icon(value == null
+          leading: EbrokerIcon(value == null
               ? Icons.add_photo_alternate_outlined
               : Icons.check_circle_outline),
           title:
-              Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle:
               Text(value == null ? 'اضغط لاختيار الصورة' : 'تم اختيار الصورة'),
-          trailing: const Icon(Icons.chevron_left),
+          trailing: const EbrokerIcon(Icons.chevron_left),
           onTap: onTap,
         ),
       );

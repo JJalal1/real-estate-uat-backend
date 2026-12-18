@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../account/presentation/actor_scoped_page.dart';
+import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
@@ -7,21 +9,27 @@ import '../../../core/theme/app_theme.dart';
 import '../../account/data/auth_controller.dart';
 import '../data/region_repository.dart';
 import '../domain/region_models.dart';
+import 'governorate_picker.dart';
 
 /// Neutral regions workspace for the platform owner.
 ///
 /// This intentionally does not expose the historical regional broker assignment
 /// model. Regions are managed only as geographic/operational entities.
-class PlatformRegionsScreen extends ConsumerStatefulWidget {
+class PlatformRegionsScreen extends ConsumerWidget {
   const PlatformRegionsScreen({super.key});
-
   @override
-  ConsumerState<PlatformRegionsScreen> createState() =>
-      _PlatformRegionsScreenState();
+  Widget build(BuildContext context, WidgetRef ref) => ActorBoundPage(
+    title: 'المناطق والخريطة', builder: (_) => const _PlatformRegionsScreenBody());
+}
+
+class _PlatformRegionsScreenBody extends ConsumerStatefulWidget {
+  const _PlatformRegionsScreenBody();
+  @override
+  ConsumerState<_PlatformRegionsScreenBody> createState() => _PlatformRegionsScreenState();
 }
 
 class _PlatformRegionsScreenState
-    extends ConsumerState<PlatformRegionsScreen> {
+    extends ConsumerState<_PlatformRegionsScreenBody> {
   static const _style = 'https://tiles.openfreemap.org/styles/liberty';
   static const _fallback = LatLng(15.3694, 44.1910);
 
@@ -64,6 +72,7 @@ class _PlatformRegionsScreenState
       }
       final repo = ref.read(regionRepositoryProvider);
       final governorates = await repo.governorates();
+      if (!mounted) return;
       final selected = governorateId ??
           _governorateId ??
           (governorates.isEmpty ? null : governorates.first.id);
@@ -172,7 +181,7 @@ class _PlatformRegionsScreenState
             IconButton(
               tooltip: 'تحديث',
               onPressed: _loading ? null : () => _load(),
-              icon: const Icon(Icons.refresh),
+              icon: const EbrokerIcon(Icons.refresh),
             ),
           ],
         ),
@@ -188,20 +197,16 @@ class _PlatformRegionsScreenState
                       children: [
                         _introCard(),
                         const SizedBox(height: 12),
-                        DropdownButtonFormField<int>(
+                        GovernorateField<int>(
                           value: _governorateId,
                           decoration: const InputDecoration(
                             labelText: 'المحافظة',
-                            prefixIcon: Icon(Icons.location_city_outlined),
+                            prefixIcon: EbrokerIcon(Icons.location_city_outlined),
                           ),
-                          items: _governorates
-                              .map(
-                                (gov) => DropdownMenuItem(
-                                  value: gov.id,
-                                  child: Text('${gov.nameAr} (${gov.cellsCount})'),
-                                ),
-                              )
-                              .toList(growable: false),
+                          options: {
+                            for (final gov in _governorates)
+                              gov.id: '${gov.nameAr} (${gov.cellsCount})',
+                          },
                           onChanged: (value) {
                             if (value != null) _load(governorateId: value);
                           },
@@ -210,7 +215,7 @@ class _PlatformRegionsScreenState
                         TextField(
                           decoration: const InputDecoration(
                             labelText: 'البحث في المناطق',
-                            prefixIcon: Icon(Icons.search),
+                            prefixIcon: EbrokerIcon(Icons.search),
                           ),
                           onChanged: (value) {
                             setState(() => _search = value);
@@ -219,7 +224,7 @@ class _PlatformRegionsScreenState
                         ),
                         const SizedBox(height: 12),
                         ClipRRect(
-                          borderRadius: BorderRadius.circular(18),
+                          borderRadius: BorderRadius.circular(8),
                           child: SizedBox(
                             height: 280,
                             child: MapLibreMap(
@@ -244,7 +249,7 @@ class _PlatformRegionsScreenState
                                 'المناطق',
                                 style: TextStyle(
                                   fontSize: 18,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
@@ -267,7 +272,7 @@ class _PlatformRegionsScreenState
                                   backgroundColor: cell.isActive
                                       ? AppTheme.brandSoft
                                       : Colors.grey.shade200,
-                                  child: Icon(
+                                  child: EbrokerIcon(
                                     Icons.place_outlined,
                                     color: cell.isActive
                                         ? AppTheme.brandStrong
@@ -276,7 +281,7 @@ class _PlatformRegionsScreenState
                                 ),
                                 title: Text(
                                   cell.nameAr,
-                                  style: const TextStyle(fontWeight: FontWeight.w800),
+                                  style: const TextStyle(fontWeight: FontWeight.w700),
                                 ),
                                 subtitle: Text(
                                   '${cell.governorateName} • ${cell.code} • ${cell.isActive ? 'نشطة' : 'متوقفة'}',
@@ -301,12 +306,12 @@ class _PlatformRegionsScreenState
         padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
           color: AppTheme.brandSoft,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(8),
         ),
         child: const Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.map_outlined, color: AppTheme.brandStrong),
+            EbrokerIcon(Icons.map_outlined, color: AppTheme.brandStrong),
             SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -323,13 +328,13 @@ class _PlatformRegionsScreenState
         padding: const EdgeInsets.all(24),
         children: [
           const SizedBox(height: 80),
-          const Icon(Icons.error_outline, size: 50),
+          const EbrokerIcon(Icons.error_outline, size: 50),
           const SizedBox(height: 10),
           Text(_error!, textAlign: TextAlign.center),
           const SizedBox(height: 12),
-          FilledButton.icon(
+          EbrokerFilledButton.icon(
             onPressed: _load,
-            icon: const Icon(Icons.refresh),
+            icon: const EbrokerIcon(Icons.refresh),
             label: const Text('إعادة المحاولة'),
           ),
         ],

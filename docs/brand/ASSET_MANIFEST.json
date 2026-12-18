@@ -1,0 +1,237 @@
+{
+  "approval": "owner-approved",
+  "approved_on": "2026-10-21",
+  "source_pdf_sha256": "f96761f6422339fc8b7b5dc09d3d935a7dc76dc9f0840e317b37f9eca9781bc2",
+  "assets": [
+    {
+      "path": "backend-api-runtime/resources/brand/aqer-approved.json",
+      "bytes": 67019,
+      "sha256": "4bc92bf13bf1af2c13528da23c21f4e06356fe6f7bca955210e4866dec9d3930"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/drawable/aqer_icon_background.xml",
+      "bytes": 795,
+      "sha256": "8ca8b213401e919274fa1318646d8463167028f85c649d178920156924d59128"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/drawable/aqer_icon_foreground.xml",
+      "bytes": 27259,
+      "sha256": "3df92a86466984ebb743db2bc4a7be3ddac3418f045b8d5fe0ab1199c15a1723"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/drawable/aqer_splash_icon.xml",
+      "bytes": 27850,
+      "sha256": "2c2aab819f5c8c6219f43d0ecde83e738924277918ecaf5d07d1ee9346809577"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/drawable/aqer_wordmark.xml",
+      "bytes": 53897,
+      "sha256": "93292a6f2445091450a4ae88180f870332c35c9603f740b5b8d01adfd4b6676b"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/drawable/launch_background.xml",
+      "bytes": 276,
+      "sha256": "1cfbd748bbf62de516b17a527d492c4bb6715e21c4666d80c37dfecef56e4eda"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/drawable-hdpi/aqer_launch_wordmark.png",
+      "bytes": 9599,
+      "sha256": "b4e1b4530bb08b616013fa8ad91de938a864780a656343b95f18e9f0084849c1"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/drawable-mdpi/aqer_launch_wordmark.png",
+      "bytes": 6356,
+      "sha256": "cff53fb236dc666b1b7ac5dad851d1449ef4eb8083aa5b2510fcd56f6346ee3c"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/drawable-v21/launch_background.xml",
+      "bytes": 276,
+      "sha256": "1cfbd748bbf62de516b17a527d492c4bb6715e21c4666d80c37dfecef56e4eda"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/drawable-xhdpi/aqer_launch_wordmark.png",
+      "bytes": 12978,
+      "sha256": "88b7ab183046c4782ca292d1e09542201965b1e8d8d219912febc1a418c49bf4"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/drawable-xxhdpi/aqer_launch_wordmark.png",
+      "bytes": 20486,
+      "sha256": "a2419a312e44d662f56e47bdb4cd6e41355d91c2dd15ed87c6caacf12e45e1d2"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/drawable-xxxhdpi/aqer_launch_wordmark.png",
+      "bytes": 28239,
+      "sha256": "2c0e9295b19676a985eea7f8af89116f2d0e2276f065611f1ac6ed130bd4b64a"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
+      "bytes": 269,
+      "sha256": "827a31fe9c66da8d5426053287e7109c965aec74fb4d221632475f47c3a2a3db"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/mipmap-anydpi-v33/ic_launcher.xml",
+      "bytes": 338,
+      "sha256": "95ae6c7fea78edd9b33a31c26255bfd286f67e80ecc80d00951b66835116740b"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/mipmap-hdpi/ic_launcher.png",
+      "bytes": 2785,
+      "sha256": "d2e5599b353c410f3b69d10690ce8901cdc9f943414482ea6223d9abeb4b5bf6"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/mipmap-mdpi/ic_launcher.png",
+      "bytes": 1918,
+      "sha256": "0ff16f2ed237b9c6612252ea2eb29ab5ca928f4d02bb63a40455b34dbc6ed2f1"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png",
+      "bytes": 3710,
+      "sha256": "ebf6f349f12575138f9adadefe8711dca9662b74361d0181a34f699224c9a4ae"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png",
+      "bytes": 5405,
+      "sha256": "1ab3ec025d16adc3f9c6674c956a70c28d856fdac7fc0bcdf992db43e1402ac6"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png",
+      "bytes": 7213,
+      "sha256": "95a06e2247809be9cd776e7a8e102fe95a96205f9f501704ff42b174aba333bc"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/values/styles.xml",
+      "bytes": 996,
+      "sha256": "937d7c82f539c72eb94fd3a3773f29b3d3fef1997213c92cb632298cedf4bda9"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/values-night/styles.xml",
+      "bytes": 991,
+      "sha256": "5f0f2de6589ba1f4fab29bf7262b04064bb5760436e37a7a40769cdc77066b98"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/values-night-v31/styles.xml",
+      "bytes": 403,
+      "sha256": "1d0841511c50afd60f0752a18eb23f6d15e1c32f7672b42c16883b47e470526b"
+    },
+    {
+      "path": "mobile_app/android/app/src/main/res/values-v31/styles.xml",
+      "bytes": 403,
+      "sha256": "1d0841511c50afd60f0752a18eb23f6d15e1c32f7672b42c16883b47e470526b"
+    },
+    {
+      "path": "mobile_app/assets/brand/aqer-mark.svg",
+      "bytes": 27367,
+      "sha256": "f9b9f4f274e8db90fa5ca012095f0f26053fc9b6b880ffc72bb0e83a8af79cb1"
+    },
+    {
+      "path": "mobile_app/assets/brand/aqer-monochrome.svg",
+      "bytes": 27246,
+      "sha256": "56bbd33f60bebdba8e4868e74b904cdc0bd3ec682722a4e352ceea3d5ddc0f98"
+    },
+    {
+      "path": "mobile_app/assets/brand/aqer-watermark.svg",
+      "bytes": 53352,
+      "sha256": "7757ef8b848905b518a8024aba63ebb78d60ddcce4eea139d073c49485a92927"
+    },
+    {
+      "path": "mobile_app/assets/brand/aqer-wordmark.svg",
+      "bytes": 53475,
+      "sha256": "f5c2c09f81b0566cbc30a11b1c7f461c65d9d0ec4e2400c2633cf9e88171da0c"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png",
+      "bytes": 45799,
+      "sha256": "31f8e8b416bae1fb2d4c5325832fd01a09bcc38dd127d9e54f17c224031e5fc8"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@1x.png",
+      "bytes": 734,
+      "sha256": "aaebe4b20b1a44099353bed459cfab23cdb62ac8ee56e503b7e1e6ec566594e3"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png",
+      "bytes": 1477,
+      "sha256": "87993d47c633600979736bea05fa0cc3a55f7e2cc6f8e6e00b55bd0d3d85dc00"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@3x.png",
+      "bytes": 2135,
+      "sha256": "bdc0afb6a5f2e8d597316a699a50cd32b2a3e110637408fcad4071b30c213a80"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@1x.png",
+      "bytes": 1085,
+      "sha256": "1d9b24b283b65af13fe0d567126ed648fcd9251b47c86e2ae0a212d275b9c91b"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@2x.png",
+      "bytes": 2114,
+      "sha256": "d6505b8738ba5655c1fdf2da60d73f0f83332a3155363a83a58b9612427df5e7"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@3x.png",
+      "bytes": 3065,
+      "sha256": "46f72cec0539d941ef957f8be9ee58d699694685e8ce48d8498fa86f8d873493"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@1x.png",
+      "bytes": 1477,
+      "sha256": "87993d47c633600979736bea05fa0cc3a55f7e2cc6f8e6e00b55bd0d3d85dc00"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@2x.png",
+      "bytes": 2719,
+      "sha256": "ad18d07fe589999c712122477d78004fb35e07b9b940ca11275ac0c105178473"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@3x.png",
+      "bytes": 4167,
+      "sha256": "826811bc9bddcacd5e6c77f126c73b8fce63354a7c91178984950fc239caf2f9"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@2x.png",
+      "bytes": 4167,
+      "sha256": "826811bc9bddcacd5e6c77f126c73b8fce63354a7c91178984950fc239caf2f9"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@3x.png",
+      "bytes": 6212,
+      "sha256": "f1e199fc05fc93071cd5c346b31acfcda48b5fa136ae76b2f1d71f21011a3c02"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@1x.png",
+      "bytes": 2632,
+      "sha256": "64c703beb0edc8543716916d507a04102ba17f629447d06761e2adafc10e7b46"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@2x.png",
+      "bytes": 5270,
+      "sha256": "3ed4420495b692a4c0bc92e63f1db8c701fd976e7faa6ee74cf7c36415c47524"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-83.5x83.5@2x.png",
+      "bytes": 5613,
+      "sha256": "c59864ebde03441d1797f781d032e614a2dd8f36ac9b57f0dc11bb140f7a83b1"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage.png",
+      "bytes": 6356,
+      "sha256": "cff53fb236dc666b1b7ac5dad851d1449ef4eb8083aa5b2510fcd56f6346ee3c"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png",
+      "bytes": 12971,
+      "sha256": "aefa059195bf35d6409bdfa9b6e75cd86e75cffbf55d352dce68b5297be13465"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@3x.png",
+      "bytes": 20475,
+      "sha256": "dec76cd876a8b2fdb4def39f4a3a25d5f295a409f774bafed73a161e3aad3515"
+    },
+    {
+      "path": "mobile_app/ios/Runner/Base.lproj/LaunchScreen.storyboard",
+      "bytes": 2376,
+      "sha256": "547eebd8333c416c004efd8eabc2ae3dcba4c89b45aeabde0b3ec1b7e2ed102d"
+    }
+  ]
+}

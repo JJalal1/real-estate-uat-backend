@@ -1,3 +1,4 @@
+import '../../regions/domain/sanaa_region.dart';
 class ViewingBooking {
   const ViewingBooking({
     required this.id,
@@ -22,6 +23,11 @@ class ViewingBooking {
     required this.canManage,
     required this.canCancel,
     required this.canReschedule,
+    required this.canConfirm,
+    required this.canDecline,
+    required this.canAcceptReschedule,
+    required this.awaitingRequesterConfirmation,
+    this.targetLatitude, this.targetLongitude,
   });
 
   factory ViewingBooking.fromJson(Map<String, dynamic> json) => ViewingBooking(
@@ -35,7 +41,8 @@ class ViewingBooking {
         targetType: json['target_type']?.toString() ?? 'property',
         targetId: _int(json['target_id']),
         targetTitle: json['target_title']?.toString() ?? '',
-        targetAddress: json['target_address']?.toString(),
+        targetAddress: SanaaRegion.text(json['target_address']?.toString()),
+        targetLatitude: (json['target_latitude'] as num?)?.toDouble(), targetLongitude: (json['target_longitude'] as num?)?.toDouble(),
         startsAt: DateTime.parse(json['starts_at'].toString()),
         endsAt: DateTime.parse(json['ends_at'].toString()),
         timezone: json['timezone']?.toString() ?? 'UTC',
@@ -47,6 +54,11 @@ class ViewingBooking {
         canManage: json['can_manage'] == true,
         canCancel: json['can_cancel'] == true,
         canReschedule: json['can_reschedule'] == true,
+        canConfirm: json['can_confirm'] == true,
+        canDecline: json['can_decline'] == true,
+        canAcceptReschedule: json['can_accept_reschedule'] == true,
+        awaitingRequesterConfirmation:
+            json['awaiting_requester_confirmation'] == true,
       );
 
   final int id;
@@ -60,6 +72,7 @@ class ViewingBooking {
   final int targetId;
   final String targetTitle;
   final String? targetAddress;
+  final double? targetLatitude, targetLongitude;
   final DateTime startsAt;
   final DateTime endsAt;
   final String timezone;
@@ -71,8 +84,14 @@ class ViewingBooking {
   final bool canManage;
   final bool canCancel;
   final bool canReschedule;
+  final bool canConfirm;
+  final bool canDecline;
+  final bool canAcceptReschedule;
+  final bool awaitingRequesterConfirmation;
 
   bool get isActive => status == 'requested' || status == 'confirmed';
+  bool get canComplete =>
+      canManage && status == 'confirmed' && !endsAt.isAfter(DateTime.now());
   String get targetLabel =>
       targetType == 'development_unit' ? 'وحدة مشروع' : 'عقار';
   String get statusLabel => switch (status) {
@@ -80,6 +99,10 @@ class ViewingBooking {
         'declined' => 'مرفوض',
         'cancelled' => 'ملغي',
         'completed' => 'مكتمل',
+        'requested' when awaitingRequesterConfirmation && isRequester =>
+          'بانتظار موافقتك',
+        'requested' when awaitingRequesterConfirmation =>
+          'بانتظار موافقة طالب المعاينة',
         _ => 'بانتظار التأكيد',
       };
 }

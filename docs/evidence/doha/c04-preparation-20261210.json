@@ -1,0 +1,149 @@
+{
+  "checked_at_utc": "2026-12-10T20:38:15.484760+00:00",
+  "baseline_source": "c7900581d571ff7d72b99b481eae2afc3822b989",
+  "new_secret_guard_unit_tests": {
+    "passed": 6,
+    "database_calls": false,
+    "synthetic_test_values_only": true
+  },
+  "yaml_syntax": "passed using PyYAML 6.0.2 in local tooling only",
+  "manual_dispatch_no_app_build": "passed",
+  "synthetic_ci_has_no_database_secret": "passed",
+  "inline_database_url_removed_from_workflow": "passed",
+  "original_fixture_assertions_preserved": "passed, exact comparison after moving setup",
+  "fixture_bash_syntax": "passed with bash -n; full fixture execution not repeated",
+  "canonical_source_pins": {
+    "passed": 12,
+    "basis": "LF Git text blob bytes"
+  },
+  "application_components_changed": false,
+  "final_readiness_gate": "correctly rejects incomplete source/origin/lock/signing",
+  "live_database_or_provider_test": false,
+  "github_workflow_dispatched": false,
+  "new_app_build": false,
+  "deployment": false,
+  "private_review_attachment_read": false,
+  "rotation": "not performed; the inspected URI was a synthetic fixture, other evidence requires private review",
+  "cloud_read_only_verification": {
+    "checked_at_utc": "2026-12-10T20:32:23.723799+00:00",
+    "operations": "metadata reads only",
+    "mutations": false,
+    "http_app_requests": false,
+    "aqer-doha-load-pg": {
+      "state": "STOPPED",
+      "activation_policy": "NEVER",
+      "tier": "db-custom-2-8192",
+      "settings_version": "35"
+    },
+    "aqer-posttgres": {
+      "state": "RUNNABLE",
+      "activation_policy": "ALWAYS",
+      "tier": "db-custom-2-8192",
+      "settings_version": "25"
+    },
+    "aqer-doha-events": {
+      "state": "PAUSED"
+    },
+    "aqer-doha-reminders": {
+      "state": "PAUSED"
+    },
+    "aqer-api": {
+      "url": "https://aqer-api-focs2w5m6q-ww.a.run.app",
+      "cpu_memory": {
+        "cpu": "2",
+        "memory": "4Gi"
+      },
+      "concurrency": 20,
+      "min": "0",
+      "max": "8",
+      "service_scaling": null,
+      "service_max": "8",
+      "traffic": [
+        {
+          "percent": 100,
+          "revisionName": "aqer-api-00001-7rw"
+        },
+        {
+          "revisionName": "aqer-api-00002-dun",
+          "tag": "source-key-check",
+          "url": "https://source-key-check---aqer-api-focs2w5m6q-ww.a.run.app"
+        },
+        {
+          "revisionName": "aqer-api-00004-buy",
+          "tag": "doha-discovery",
+          "url": "https://doha-discovery---aqer-api-focs2w5m6q-ww.a.run.app"
+        },
+        {
+          "revisionName": "aqer-api-00006-zin",
+          "tag": "doha-wire",
+          "url": "https://doha-wire---aqer-api-focs2w5m6q-ww.a.run.app"
+        },
+        {
+          "revisionName": "aqer-api-00007-big",
+          "tag": "doha-handset-read",
+          "url": "https://doha-handset-read---aqer-api-focs2w5m6q-ww.a.run.app"
+        },
+        {
+          "revisionName": "aqer-api-00008-xav",
+          "tag": "doha-bounded-read",
+          "url": "https://doha-bounded-read---aqer-api-focs2w5m6q-ww.a.run.app"
+        },
+        {
+          "revisionName": "aqer-api-00009-paw",
+          "tag": "doha-release-read",
+          "url": "https://doha-release-read---aqer-api-focs2w5m6q-ww.a.run.app"
+        },
+        {
+          "revisionName": "aqer-api-00010-soj",
+          "tag": "doha-release-read-r2",
+          "url": "https://doha-release-read-r2---aqer-api-focs2w5m6q-ww.a.run.app"
+        },
+        {
+          "revisionName": "aqer-api-00011-riw",
+          "tag": "doha-release-sizing",
+          "url": "https://doha-release-sizing---aqer-api-focs2w5m6q-ww.a.run.app"
+        },
+        {
+          "revisionName": "aqer-api-phase1-read",
+          "tag": "phase1-read",
+          "url": "https://phase1-read---aqer-api-focs2w5m6q-ww.a.run.app"
+        }
+      ],
+      "public_iam": false
+    },
+    "aqer-doha-preview": {
+      "url": "https://aqer-doha-preview-focs2w5m6q-ww.a.run.app",
+      "cpu_memory": {
+        "cpu": "2",
+        "memory": "4Gi"
+      },
+      "concurrency": 20,
+      "min": "0",
+      "max": "8",
+      "service_scaling": null,
+      "service_max": "3",
+      "traffic": [
+        {
+          "percent": 100,
+          "revisionName": "aqer-doha-preview-00003-wkz"
+        },
+        {
+          "revisionName": "aqer-doha-preview-phase1-accept",
+          "tag": "phase1-accept",
+          "url": "https://phase1-accept---aqer-doha-preview-focs2w5m6q-ww.a.run.app"
+        },
+        {
+          "revisionName": "aqer-doha-preview-phase1-perf-a2",
+          "tag": "phase1-perf-a",
+          "url": "https://phase1-perf-a---aqer-doha-preview-focs2w5m6q-ww.a.run.app"
+        },
+        {
+          "revisionName": "aqer-doha-preview-phase1-perf-b",
+          "tag": "phase1-perf-b",
+          "url": "https://phase1-perf-b---aqer-doha-preview-focs2w5m6q-ww.a.run.app"
+        }
+      ],
+      "public_iam": false
+    }
+  }
+}

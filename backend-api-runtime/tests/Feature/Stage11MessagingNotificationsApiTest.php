@@ -10,11 +10,12 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Tests\Concerns\OpensConsentedSupportConversation;
 use Tests\TestCase;
 
 class Stage11MessagingNotificationsApiTest extends TestCase
 {
-    use RefreshDatabase;
+    use OpensConsentedSupportConversation, RefreshDatabase;
 
     public function test_listing_conversation_is_private_and_new_message_creates_notification(): void
     {
@@ -26,6 +27,10 @@ class Stage11MessagingNotificationsApiTest extends TestCase
         $created=$this->withHeaders($buyerHeaders)->postJson("/api/properties/{$listing->id}/conversation")->assertCreated();
         $threadId=(int)$created->json('data.id');
         $this->withHeaders($buyerHeaders)->postJson("/api/messages/threads/$threadId/messages",['body'=>'Is this listing still available?'])->assertCreated();
+        $this->withHeaders($buyerHeaders)->getJson('/api/messages/threads')->assertOk()
+            ->assertJsonPath('data.0.last_message_is_mine', true);
+        $this->withHeaders($adHeaders)->getJson('/api/messages/threads')->assertOk()
+            ->assertJsonPath('data.0.last_message_is_mine', false);
         $this->withHeaders($outsiderHeaders)->getJson("/api/messages/threads/$threadId")->assertNotFound();
         $this->withHeaders($adHeaders)->getJson('/api/notifications/unread-count')->assertOk()->assertJsonPath('data.count',1);
         $this->withHeaders($adHeaders)->getJson("/api/messages/threads/$threadId")->assertOk()->assertJsonPath('data.messages.0.body','Is this listing still available?');
@@ -34,23 +39,95 @@ class Stage11MessagingNotificationsApiTest extends TestCase
 
     public function test_private_content_admin_access_requires_report_permission_and_is_logged(): void
     {
-        [$advertiser]=$this->user('s11-report-ad@example.test','+967730000004');
-        [, $buyerHeaders]=$this->user('s11-report-buyer@example.test','+967730000005');
+        [$advertiser, $advertiserHeaders]=$this->user('s11-report-ad@example.test','+967730000004');
+        [$buyer, $buyerHeaders]=$this->user('s11-report-buyer@example.test','+967730000005');
         [, $agentHeaders]=$this->user('s11-report-agent@example.test','+967730000006',['support_agent']);
-        [, $managerHeaders]=$this->user('s11-report-manager@example.test','+967730000007',['support_manager']);
+        [, $managerHeaders]=$this->user('s11-report-manager@example.test','+967730000007',['super_admin']);
         $listing=$this->publishedListing($advertiser,'Stage 11 complaint listing');
         $threadId=(int)$this->withHeaders($buyerHeaders)->postJson("/api/properties/{$listing->id}/conversation")->json('data.id');
         $this->withHeaders($buyerHeaders)->postJson("/api/messages/threads/$threadId/messages",['body'=>'Private smoke-worthy message.'])->assertCreated();
-        $report=$this->withHeaders($buyerHeaders)->postJson("/api/messages/threads/$threadId/report",['reason'=>'abuse','details'=>'I need support to review this conversation.'])->assertCreated();
-        $reportId=(int)$report->json('data.id');
-        $queue=$this->withHeaders($agentHeaders)->getJson('/api/admin/messages/reports')->assertOk();
-        $this->assertArrayNotHasKey('messages',$queue->json('data.0'));
-        $this->assertArrayNotHasKey('details',$queue->json('data.0'));
-        $this->withHeaders($agentHeaders)->getJson("/api/admin/messages/reports/$reportId/content")->assertForbidden();
-        $this->withHeaders($managerHeaders)->getJson("/api/admin/messages/reports/$reportId/content")->assertOk()->assertJsonPath('data.messages.0.body','Private smoke-worthy message.');
-        $this->assertDatabaseHas('audit_logs',['action'=>'conversations.private_content_opened','subject_id'=>$reportId]);
-        $this->assertDatabaseHas('private_message_access_events',['conversation_report_id'=>$reportId,'action'=>'opened_reported_private_content']);
-        $this->withHeaders($managerHeaders)->patchJson("/api/admin/messages/reports/$reportId/resolve",['status'=>'resolved','resolution_note'=>'Reviewed under the authorized complaint workflow.'])->assertOk()->assertJsonPath('data.status','resolved');
+        $this->withHeaders($buyerHeaders)->postJson("/api/messages/threads/$threadId/report", [
+            'reason' => 'abuse', 'details' => 'I need support to review this conversation.',
+        ])->assertCreated()->assertJsonMissingPath('data');
+        $this->withHeaders($advertiserHeaders)->postJson("/api/messages/threads/$threadId/messages", [
+            'body' => 'This message was sent after the report.',
+        ])->assertCreated();
+        $report = \App\Models\ConversationReport::query()->sole();
+        $url = "/api/admin/messages/reports/{$report->id}/content";
+        $this->withHeaders($agentHeaders)->getJson($url)->assertForbidden();
+        $this->withHeaders($managerHeaders)->getJson($url)->assertConflict();
+        foreach (range(40, 44) as $suffix) {
+            [, $reporterHeaders] = $this->user("s11-reporter-$suffix@example.test", '+9677300000'.$suffix);
+            $this->withHeaders($reporterHeaders)->postJson('/api/reports', [
+                'target_type' => 'listing', 'target_id' => $listing->id, 'reason' => 'abuse',
+                'details' => 'بلاغ مستقل عن الحساب.',
+            ])->assertCreated();
+        }
+        $task = \App\Models\SupportTask::query()->where('source_type', 'report')->sole();
+        $base = "/api/admin/workspace/tasks/{$task->id}";
+        $this->withHeaders($agentHeaders)->postJson("$base/claim")->assertOk();
+        $this->withHeaders($agentHeaders)->getJson($url)->assertForbidden();
+        $this->withHeaders($managerHeaders)->getJson($url)->assertConflict();
+        $this->withHeaders($agentHeaders)->postJson("$base/escalate", ['reason' => 'مراجعة أدلة المحادثة.'])->assertOk();
+        $this->withHeaders($managerHeaders)->getJson($url)->assertOk()->assertJsonCount(1, 'data.messages')
+            ->assertJsonPath('data.messages.0.body', 'Private smoke-worthy message.');
+        $this->assertDatabaseHas('audit_logs', ['action' => 'conversations.private_content_opened', 'subject_id' => $report->id]);
+        $this->assertDatabaseHas('private_message_access_events', ['conversation_report_id' => $report->id, 'action' => 'opened_reported_private_content']);
+        $this->withHeaders($managerHeaders)->postJson("$base/report-decision", [
+            'action' => 'resolve', 'reason' => 'تمت مراجعة الأدلة.', 'client_key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertOk();
+        $this->withHeaders($managerHeaders)->getJson($url)->assertConflict();
+        $this->assertDatabaseHas('conversation_reports', ['id' => $report->id, 'status' => 'resolved']);
+        $this->assertDatabaseMissing('user_notifications', ['user_id' => $buyer->id, 'type' => 'conversation_report_closed']);
+        $this->withHeaders($buyerHeaders)->getJson('/api/support/cases/mine')->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_typing_signal_is_ephemeral_thread_scoped_and_hidden_for_blocked_parties(): void
+    {
+        [$advertiser, $adHeaders] = $this->user('s11-typing-ad@example.test', '+967730000021');
+        [$buyer, $buyerHeaders] = $this->user('s11-typing-buyer@example.test', '+967730000022');
+        [, $outsiderHeaders] = $this->user('s11-typing-outsider@example.test', '+967730000023', ['support_agent']);
+        $listing = $this->publishedListing($advertiser, 'Typing signal listing');
+        $secondListing = $this->publishedListing($advertiser, 'Other typing thread listing');
+        $threadId = $this->withHeaders($buyerHeaders)->postJson("/api/properties/{$listing->id}/conversation")->assertCreated()->json('data.id');
+        $secondId = $this->withHeaders($buyerHeaders)->postJson("/api/properties/{$secondListing->id}/conversation")->assertCreated()->json('data.id');
+        $url = "/api/messages/threads/$threadId/typing";
+        $otherUrl = "/api/messages/threads/$secondId/typing";
+        $this->withHeader('Authorization', '')->getJson($url)->assertUnauthorized();
+        $this->withHeaders($outsiderHeaders)->getJson($url)->assertNotFound();
+        $this->withHeaders($outsiderHeaders)->postJson($url, ['typing' => true])->assertNotFound();
+        $this->withHeaders($buyerHeaders)->postJson($url, [])->assertUnprocessable();
+        $response = $this->withHeaders($buyerHeaders)->postJson($url, ['typing' => true])->assertOk()
+            ->assertExactJson(['data' => ['other_typing' => false]]);
+        $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+        $this->withHeaders($adHeaders)->getJson($url)->assertOk()
+            ->assertExactJson(['data' => ['other_typing' => true]]);
+        $this->withHeaders($adHeaders)->getJson($otherUrl)->assertOk()->assertJsonPath('data.other_typing', false);
+        $this->withHeaders($adHeaders)->postJson($url, ['typing' => true])->assertOk()
+            ->assertJsonPath('data.other_typing', true);
+        $this->withHeaders($buyerHeaders)->getJson($url)->assertOk()->assertJsonPath('data.other_typing', true);
+        $this->assertDatabaseCount('private_messages', 0);
+        $this->assertDatabaseCount('user_notifications', 0);
+
+        $this->withHeaders($buyerHeaders)->postJson($url, ['typing' => false])->assertOk();
+        $this->withHeaders($adHeaders)->getJson($url)->assertOk()->assertJsonPath('data.other_typing', false);
+        $this->travel(6)->seconds();
+        $this->withHeaders($buyerHeaders)->getJson($url)->assertOk()->assertJsonPath('data.other_typing', false);
+
+        $this->withHeaders($buyerHeaders)->postJson($url, ['typing' => true])->assertOk();
+        $this->withHeaders($buyerHeaders)->postJson("/api/messages/threads/$threadId/messages", [
+            'body' => 'رسالة أرسلت بعد الكتابة',
+        ])->assertCreated();
+        $this->withHeaders($adHeaders)->getJson($url)->assertOk()->assertJsonPath('data.other_typing', false);
+        $this->withHeaders($adHeaders)->getJson('/api/notifications/unread-count')->assertOk()->assertJsonPath('data.count', 1);
+
+        $this->withHeaders($buyerHeaders)->postJson($url, ['typing' => true])->assertOk();
+        $this->withHeaders($adHeaders)->putJson("/api/users/{$buyer->id}/messaging-block")->assertOk();
+        $this->withHeaders($adHeaders)->getJson($url)->assertOk()->assertJsonPath('data.other_typing', false);
+        $this->withHeaders($buyerHeaders)->postJson($url, ['typing' => true])->assertForbidden();
+        $this->withHeaders($buyerHeaders)->postJson($url, ['typing' => false])->assertOk()
+            ->assertJsonPath('data.other_typing', false);
+        $this->assertDatabaseCount('private_messages', 1);
     }
 
     public function test_private_access_history_is_immutable(): void
@@ -63,12 +140,21 @@ class Stage11MessagingNotificationsApiTest extends TestCase
 
     public function test_support_staff_reply_creates_in_app_notification(): void
     {
-        [, $requesterHeaders]=$this->user('s11-support-requester@example.test','+967730000008');
+        [$requester, $requesterHeaders]=$this->user('s11-support-requester@example.test','+967730000008');
         [, $agentHeaders]=$this->user('s11-support-agent@example.test','+967730000009',['support_agent']);
-        $caseId=(int)$this->withHeaders($requesterHeaders)->postJson('/api/support/cases',['subject'=>'Notification case','description'=>'Please send me a support reply notification.','category'=>'other'])->assertCreated()->json('data.id');
+        $caseId=(int)$this->openConsentedSupportConversation($requesterHeaders, 'Please send me a support reply notification.')->json('data.id');
+        $queue=$this->withHeaders($agentHeaders)->getJson('/api/admin/workspace/tasks?scope=inbox&type=support_ticket')->assertOk();
+        $task=collect($queue->json('data'))->first(fn(array $item):bool=>(int)$item['source_id']===$caseId);
+        $this->assertNotNull($task);
+        $this->withHeaders($agentHeaders)->postJson('/api/admin/workspace/tasks/'.(int)$task['id'].'/claim')->assertOk();
         $this->withHeaders($agentHeaders)->postJson("/api/admin/support/cases/$caseId/reply",['body'=>'Support notification test reply.'])->assertOk();
         $items=$this->withHeaders($requesterHeaders)->getJson('/api/notifications')->assertOk();
         $this->assertContains('support_reply',collect($items->json('data'))->pluck('type')->all());
+        $this->assertDatabaseHas('user_notifications',[
+            'user_id'=>$requester->id,
+            'entity_type'=>'support_case',
+            'entity_id'=>$caseId,
+        ]);
     }
 
     private function user(string $email,string $phone,array $roles=[]): array

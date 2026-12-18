@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "recipe": "C04",
+  "prepared_at_utc": "2026-12-10T20:38:13.834185+00:00",
+  "baseline_source_commit": "c7900581d571ff7d72b99b481eae2afc3822b989",
+  "baseline_pr": "https://github.com/JJalal1/real-estate-uat-backend/pull/250",
+  "baseline_readiness_run": "https://github.com/JJalal1/real-estate-uat-backend/actions/runs/48456711243",
+  "final_unified_software_commit": null,
+  "final_build_authorized": false,
+  "component_trees": {
+    "backend-api-runtime": "8ecf6dce937d8d7798868949e859c02e95e1d179",
+    "mobile_app": "4471420bc47f8e5bdcd955d4d6efc2aebb0ae9c4",
+    "web/aqer-yemen": "6b1d18f4a3a96d3efa9495058384d7f359fa7057"
+  },
+  "source_file_digest_encoding": "UTF-8 source text bytes with CRLF normalized to LF, matching Git text blobs",
+  "source_file_sha256": {
+    "mobile_app/pubspec.yaml": "46fe07fb87884504f2dcb9a199d209ab331165128aa3cfc4cab5b4bc966ea79f",
+    "mobile_app/pubspec.lock": "2b05efbb1ca33a760f0da34e13336921fe1ce5b2c5a4c103f26653d4c376d103",
+    "docs/ui-transplant-v3/pubspec_overrides.yaml": "c223c5abf9d81b3a22192b97d1f00461bb0e519e93fd6ec7aed289bb8ddceed3",
+    "mobile_app/android/app/build.gradle": "9007e27e1a988829260dce8928ce5b1fa4b5c0fe7b656527ffca202395d603d0",
+    "mobile_app/android/settings.gradle": "79b06886ad75bcbd3fad38fc8b53b0940f7927ac82359d63112ab80180c2a8a7",
+    "mobile_app/android/gradle/wrapper/gradle-wrapper.properties": "40973ca10837682009d4c4793452ec758645b30a9fc15231d083a51d3149808d",
+    "mobile_app/ios/Podfile": "d6e5bb6aabfbaa644203b3e036cb806dc33921bc788e42c430444f210cdab6b4",
+    "mobile_app/ios/Runner/Runner.entitlements": "a96f99969792f8edf5dd4991f6433d10b177b8916c03289e60e94c864967d0ce",
+    "mobile_app/ios/Flutter/Aqer.xcconfig": "b9784d78425e3c0a505821c93bf530bbe0ee8c6b91c0f5dc8fb7017c34a17d86",
+    "backend-api-runtime/composer.lock": "f5088567a05155c33bde3ee0bf9bcdbf17577c25dc97f669cf8d5a54073b8298",
+    "scripts/verify_v3_dependency_lock.py": "2acfe1ee9371e582fa447be822bb24366a50cffc7a9cdaee4a114814ea3136ee",
+    "scripts/import_ci_uat_signing.py": "3615a76a43d2e43d98bfa59c78667578071f6b1574e38b5fb59cf35b0f26a785"
+  },
+  "sdk": {
+    "android_ci_and_owner1868": {
+      "flutter": "3.27.3",
+      "dart": "3.6.1",
+      "flutter_revision": "c519ee916eaeb88923e67befb89c0f1dabfa83e6",
+      "jdk_major": 17,
+      "compile_sdk": 36,
+      "target_sdk": 36,
+      "build_tools": "36.0.0",
+      "ndk": "28.1.13356709",
+      "gradle": "8.11.1",
+      "android_gradle_plugin": "8.10.1",
+      "kotlin": "1.8.22"
+    },
+    "ios_existing_recipe": {
+      "flutter": "3.38.10",
+      "dart": "3.10.9",
+      "min_ios": "15.5",
+      "device_runner": "macos-26",
+      "device_sdk_min_major": 26,
+      "simulator_runner": "macos-15-intel",
+      "simulator_xcode": "16.4",
+      "simulator_sdk": "18.5",
+      "simulator_arch": "x86_64"
+    },
+    "common_sdk_decision": "pending Pro agreement; preserve pinned profiles, do not use the laptop PATH SDK",
+    "laptop_path_observed": {
+      "flutter": "3.44.9",
+      "dart": "3.12.2",
+      "approved_for_C04": false
+    }
+  },
+  "dependencies": {
+    "tracked_lock_preserved": true,
+    "override_source": "docs/ui-transplant-v3/pubspec_overrides.yaml",
+    "existing_guard": "scripts/verify_v3_dependency_lock.py",
+    "effective_android_lock": "pending approved resolved lock from pinned SDK",
+    "effective_ios_lock": "pending approved resolved lock from pinned SDK",
+    "podfile_lock_tracked": false,
+    "podfile_lock_sha256": null,
+    "pro_local_3_38_10_lock_sha256": "e3ca81e3332e91abc4bcd221981a343c6e68c8f2ddb2fb28c353d65c44459e59",
+    "pro_local_lock_is_build_approval": false
+  },
+  "acceptance_dart_defines": {
+    "APP_ENVIRONMENT": "uat",
+    "APP_BUILD_NUMBER": null,
+    "APP_PACKAGE_ID": "com.aqer.yemen.uat.offline",
+    "API_BASE_URL": null,
+    "APP_SHARE_BASE_URL": null,
+    "AQER_GOOGLE_MAPS_UAT": true,
+    "AQER_GOOGLE_MAPS_IOS": true,
+    "AQER_RANKED_DISCOVERY": true,
+    "AQER_MAP_SEARCH_TRACE": true,
+    "AQER_NATIVE_NETWORK_TRACE": false
+  },
+  "android": {
+    "acceptance_application_id": "com.aqer.yemen.uat.offline",
+    "production_application_id": null,
+    "approved_signer_sha256": "8d878aa972d1b101025b2f1b6b8c60c0783f5f80d901e1e57de97b718f6726f3",
+    "owner1868_source": "16e13f4406780c88290284095e3cb8d5bce42d80",
+    "owner1868_apk_sha256": "0ad54adef5d4ebc8834107660cedb825b2cf23de2136fbc04683aea6645904ca",
+    "no_debug_signing_fallback": true,
+    "existing_signer_importer_ref_update": "pending exact final trusted ref; no wildcard widening",
+    "device_abi": "arm64-v8a",
+    "emulator_abi": "x86_64",
+    "owner1868_flags_preserved": true
+  },
+  "ios": {
+    "acceptance_bundle_id": "com.aqer.yemen.ios.uat",
+    "production_bundle_id": null,
+    "apple_team_id": null,
+    "signing_certificate_and_profile_verified": false,
+    "apns_key_or_certificate_verified": false,
+    "simulator_is_device_signing_evidence": false,
+    "map_flag_required": true
+  },
+  "client_configuration": {
+    "firebase_project": "aqer-yemen",
+    "sender_id": "982331876719",
+    "android_config_secret": "AQER_UAT_OFFLINE_GOOGLE_SERVICES_JSON_BASE64",
+    "android_maps_secret": "AQER_UAT_GOOGLE_MAPS_ANDROID_KEY",
+    "ios_google_service_plist_reference": null,
+    "ios_maps_key_reference": null,
+    "server_geocoding": "existing key is restricted to Render egress; no unrestricted fallback"
+  },
+  "signing_secret_names": [
+    "AQER_UAT_KEYSTORE_BASE64",
+    "AQER_RELEASE_STORE_PASSWORD",
+    "AQER_RELEASE_KEY_ALIAS",
+    "AQER_RELEASE_KEY_PASSWORD",
+    "AQER_UAT_SIGNING_CERT_SHA256"
+  ],
+  "legacy_ios_binding": {
+    "secret_reference": "AQER_IOS_UAT_DB_URL",
+    "owner_approved_name": true,
+    "provisioned": false,
+    "environment": "doha-staging",
+    "project_variable": "AQER_IOS_UAT_SUPABASE_PROJECT_REF",
+    "production_or_frankfurt_fallback": false,
+    "required_for_mobile_compilation": false,
+    "database_connection_performed": false
+  },
+  "origins": {
+    "custom_domain_and_cloudflare": "deferred by owner",
+    "proposed_site_origin": "https://aqer-yemen.qarat924.chatgpt.site",
+    "proposed_web_api_base": "/api",
+    "upstream_existing_api": "https://aqer-api-982331876719.me-central1.run.app",
+    "topology_approved": false,
+    "proxy_identity_verified": false,
+    "web_session_enabled": false,
+    "same_origin_proxy_requires_Work_and_Pro_review": true,
+    "share_host_approved": false
+  },
+  "delivery": {
+    "final_build_number": null,
+    "build_number_must_exceed_delivered_builds": true,
+    "exact_checkout_required": true,
+    "android_public_delivery": "recipient-encrypted-cms-only per existing policy",
+    "ios_device_ipa_requires_apple_signing": true,
+    "artifact_receipt_fields": [
+      "source_commit",
+      "component_tree_hashes",
+      "sdk_versions",
+      "effective_lock_sha256",
+      "podfile_lock_sha256",
+      "dart_defines_non_secret",
+      "package_or_bundle",
+      "build_number",
+      "signer_certificate_sha256",
+      "apk_or_ipa_sha256",
+      "run_url",
+      "acceptance_limits"
+    ]
+  },
+  "guards": {
+    "test_sql": "STOPPED/NEVER",
+    "tasks_queue": "PAUSED",
+    "scheduler": "PAUSED",
+    "private_acceptance": true,
+    "new_resources": false,
+    "dns_changes": false,
+    "build_or_deploy_run": false
+  }
+}

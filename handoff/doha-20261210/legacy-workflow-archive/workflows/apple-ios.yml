@@ -1,0 +1,263 @@
+name: Aqer iOS UAT verification
+
+on:
+  push:
+    branches: [apple]
+  pull_request:
+    branches: [apple]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aqer-apple-ios-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-ios:
+    name: Compile and inspect the iPhone app
+    if: github.event.deleted != true
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      IOS_UAT_ORIGIN: https://aqer-ios-uat-api-0f8y.onrender.com
+    defaults:
+      run:
+        working-directory: mobile_app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the Android baseline in the Apple branch
+        working-directory: .
+        run: |
+          baseline=16e13f4406780c88290284095e3cb8d5bce42d80
+          git merge-base --is-ancestor "$baseline" HEAD
+          git diff --exit-code "$baseline" HEAD -- mobile_app/android .github/workflows/uat-alazzi-1846.yml
+      - name: Verify the Apple toolchain
+        run: |
+          xcodebuild -version
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          major="${sdk%%.*}"
+          test "$major" -ge 26
+          pod --version
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+      - name: Resolve Flutter dependencies
+        run: |
+          cp ../docs/ui-transplant-v3/pubspec_overrides.yaml pubspec_overrides.yaml
+          flutter pub get
+      - name: Compile unsigned iPhone app
+        run: |
+          flutter build ios --release --no-codesign --no-pub \
+            --build-number="$GITHUB_RUN_NUMBER" \
+            --dart-define=APP_BUILD_NUMBER="$GITHUB_RUN_NUMBER" \
+            --dart-define=APP_ENVIRONMENT=uat \
+            --dart-define=API_BASE_URL="$IOS_UAT_ORIGIN/api" \
+            --dart-define=APP_SHARE_BASE_URL="$IOS_UAT_ORIGIN" \
+            --dart-define=AQER_GOOGLE_MAPS_IOS=true
+      - name: Verify the compiled iPhone app
+        run: |
+          app=build/ios/iphoneos/Runner.app
+          plist="$app/Info.plist"
+          test -x "$app/Runner"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = com.aqer.yemen.ios.uat
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = "$GITHUB_RUN_NUMBER"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$plist")" = iPhoneOS
+  verify-flutter:
+    name: Analyze and test mobile parity
+    if: github.event.deleted != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile_app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+      - name: Resolve Flutter dependencies
+        run: |
+          cp ../docs/ui-transplant-v3/pubspec_overrides.yaml pubspec_overrides.yaml
+          flutter pub get
+      - name: Analyze and test iOS parity contracts
+        run: |
+          flutter analyze --no-fatal-infos
+          flutter test --no-pub --reporter expanded \
+            --dart-define=APP_ENVIRONMENT=uat \
+            --dart-define=API_BASE_URL=https://aqer-ios.example.invalid/api \
+            --dart-define=AQER_GOOGLE_MAPS_UAT=true \
+            --dart-define=AQER_GOOGLE_MAPS_IOS=true \
+            test/map_layers_test.dart \
+            test/owner_share_release_test.dart \
+            test/release_gate_store_uri_test.dart \
+            test/push_registration_guard_test.dart \
+            test/offline_connection_detection_test.dart \
+            test/offline_message_outbox_test.dart \
+            test/offline_photo_and_draft_test.dart \
+            test/in_app_voice_search_test.dart \
+            test/phase04_governorates_test.dart \
+            test/support_start_or_resume_test.dart \
+            test/support_task_pagination_test.dart \
+            test/uat_notification_actions_test.dart
+
+  verify-platform-api:
+    name: Verify Android and iOS API compatibility
+    if: github.event.deleted != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_DB: aqer_ios_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d aqer_ios_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend-api-runtime
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: ''
+      DB_URL: ''
+      DB_SEARCH_PATH: public,extensions
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bcmath, curl, dom, exif, fileinfo, gd, intl, mbstring, pdo_sqlite, pdo_pgsql
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Verify Google configuration checks with fixtures
+        working-directory: .
+        run: python3 -m unittest discover -s scripts/tests -p test_check_ios_google_config.py
+      - name: Verify the iOS UAT database binding
+        env:
+          APP_ENV: staging
+          DB_CONNECTION: pgsql
+          AQER_IOS_UAT_SUPABASE_PROJECT_REF: abcdefghijklmnopqrst
+          SUPABASE_URL: https://abcdefghijklmnopqrst.supabase.co
+          SUPABASE_STORAGE_BUCKET: aqer-ios-uat
+        run: |
+          export APP_KEY="base64:$(php -r 'echo base64_encode(str_repeat("x", 32));')"
+          export DB_URL='CREDENTIAL_URL_REMOVED_USE_SECRET_MANAGER'
+          php -l app/Support/IosUatDatabaseUrl.php
+          php -l config/database.php
+          php -l docker/verify-ios-uat.php
+          sh -n docker/uat-entrypoint.sh
+          php docker/verify-ios-uat.php
+          DB_URL="$DB_URL?sslmode=require" php docker/verify-ios-uat.php
+          raw_password_url="${DB_URL/fixture%40password/fixture#?\/@+%}"
+          DB_URL="$raw_password_url" php docker/verify-ios-uat.php
+          DB_URL="$raw_password_url" php -r '
+              require "vendor/autoload.php";
+              require "bootstrap/app.php";
+              $config = require "config/database.php";
+              $connection = (new Illuminate\Support\ConfigurationUrlParser)->parseConfiguration($config["connections"]["pgsql"]);
+              exit($connection["password"] === "fixture#?/@+%"
+                  && $connection["username"] === "postgres.abcdefghijklmnopqrst"
+                  && $connection["host"] === "aws-0-eu-central-1.pooler.supabase.com"
+                  && $connection["sslmode"] === "require" ? 0 : 1);
+          '
+          if DB_URL= php docker/verify-ios-uat.php; then exit 1; fi
+          if DB_URL="${DB_URL/abcdefghijklmnopqrst/foreignproject000000}" php docker/verify-ios-uat.php; then exit 1; fi
+          if DB_URL="$DB_URL?username=postgres.foreignproject000000" php docker/verify-ios-uat.php; then exit 1; fi
+          if DB_URL="$DB_URL?sslmode=require&host=example.invalid" php docker/verify-ios-uat.php; then exit 1; fi
+          if DB_URL="$DB_URL#not-a-password" php docker/verify-ios-uat.php; then exit 1; fi
+          if DB_URL="${DB_URL/fixture%40password/%5BYOUR-DATABASE-PASSWORD%5D}" php docker/verify-ios-uat.php; then exit 1; fi
+          if SUPABASE_URL=https://foreignproject000000.supabase.co php docker/verify-ios-uat.php; then exit 1; fi
+          if APP_KEY=base64:invalid php docker/verify-ios-uat.php; then exit 1; fi
+          export AQER_IOS_UAT_DB_METHOD=parameters DB_URL=unused
+          export DB_HOST=aws-0-eu-central-1.pooler.supabase.com DB_PORT=5432
+          export DB_DATABASE=postgres DB_SSLMODE=require DB_USERNAME=postgres.abcdefghijklmnopqrst
+          export DB_PASSWORD='fixture#?/@+%40'
+          php docker/verify-ios-uat.php
+          php -r '
+              require "vendor/autoload.php";
+              require "bootstrap/app.php";
+              $config = require "config/database.php";
+              $connection = (new Illuminate\Support\ConfigurationUrlParser)->parseConfiguration($config["connections"]["pgsql"]);
+              exit($connection["password"] === "fixture#?/@+%40"
+                  && $connection["username"] === "postgres.abcdefghijklmnopqrst"
+                  && $connection["host"] === "aws-0-eu-central-1.pooler.supabase.com"
+                  && $connection["sslmode"] === "require"
+                  && $config["connections"]["pgsql"]["url"] === null ? 0 : 1);
+          '
+          if DB_PASSWORD= php docker/verify-ios-uat.php; then exit 1; fi
+          if DB_USERNAME=postgres.foreignproject000000 php docker/verify-ios-uat.php; then exit 1; fi
+          if DB_HOST=localhost php docker/verify-ios-uat.php; then exit 1; fi
+      - name: Prepare disposable Laravel test configuration
+        run: |
+          touch .env
+          printf 'APP_KEY=base64:%s\n' "$(php -r 'echo base64_encode(random_bytes(32));')" >> "$GITHUB_ENV"
+      - name: Test release metadata, push and support contracts
+        run: >-
+          php artisan test --fail-on-warning --fail-on-risky
+          tests/Feature/LaunchReadinessWave4Test.php
+          tests/Feature/PushLaunchPrepTest.php
+          tests/Feature/PushDeliveryLifecycleTest.php
+          tests/Feature/Stage10CommunitySupportApiTest.php
+          tests/Feature/Stage11MessagingNotificationsApiTest.php
+          tests/Feature/UatSupportCompletedInboxFlowApiTest.php
+          tests/Feature/UnifiedSupportReportsApiTest.php
+      - name: Boot a clean iOS UAT database and exercise HTTP
+        env:
+          APP_ENV: staging
+          APP_DEBUG: 'false'
+          APP_URL: http://127.0.0.1:18765
+          DB_CONNECTION: pgsql
+          DB_DATABASE: aqer_ios_ci
+          IOS_MIN_SUPPORTED_BUILD: 1
+          IOS_LATEST_BUILD: 2
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+          UAT_CLOUD_STORAGE_ENABLED: 'false'
+          UAT_TEST_OTP_ENABLED: 'false'
+        run: |
+          psql -h "$DB_HOST" -U "$DB_USERNAME" -d "$DB_DATABASE" -v ON_ERROR_STOP=1 \
+            -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;'
+          php artisan migrate --force
+          psql -h "$DB_HOST" -U "$DB_USERNAME" -d "$DB_DATABASE" -v ON_ERROR_STOP=1 \
+            -c 'SELECT PostGIS_Version(); SELECT count(*) AS applied_migrations FROM migrations;'
+
+          log="$(mktemp)"
+          php artisan serve --host=127.0.0.1 --port=18765 >"$log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; rm -f "$log"' EXIT
+          curl --fail --silent --show-error --retry 12 --retry-connrefused \
+            --retry-delay 1 --retry-max-time 30 "$APP_URL/api/health" >/dev/null
+          python3 - <<'PY'
+          import json
+          from urllib.request import urlopen
+
+          def get(path):
+              with urlopen(f"http://127.0.0.1:18765{path}", timeout=5) as response:
+                  return json.load(response)
+
+          health = get("/api/health")
+          assert health == {"status": "ok", "database": True, "postgis": True}, health
+          ios = get("/api/release?platform=ios")["data"]
+          assert (ios["platform"], ios["minimum_supported_build"], ios["latest_build"]) == ("ios", 1, 2), ios
+          assert get("/api/release")["data"]["platform"] == "android"
+          assert get("/.well-known/apple-app-site-association")["applinks"]["details"] == []
+          print("iOS staging HTTP passed with independent PostgreSQL/PostGIS and no Apple account.")
+          PY

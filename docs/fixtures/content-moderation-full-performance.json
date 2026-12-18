@@ -1,0 +1,482 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "timezone": "Asia/Aden",
+  "source_base_pr": 252,
+  "source_base_sha": "94e9fdb52b89b63afd2a42870e1a54979fd9d125",
+  "source_binding": "Hashes identify the measured benchmark programs; the release test manifest binds the composed runtime.",
+  "microbenchmark": {
+    "runtime": "8.4.28",
+    "driver": "sqlite_memory",
+    "starter_rules": 87,
+    "clean_text_bytes": 732,
+    "long_text_bytes": 68200,
+    "warm_catalog_queries_per_inspection": 1,
+    "notes": [
+      "Synthetic local CLI; not Cloud Run or phone acceptance.",
+      "RSS is the cumulative process high-water mark.",
+      "CPU includes local PHP work only; no remote calls."
+    ],
+    "metrics": [
+      {
+        "scenario": "starter_compile_cold",
+        "iterations": 50,
+        "p50_ms": 3.8621,
+        "p95_ms": 4.916,
+        "max_ms": 8.9296,
+        "cpu_ms_per_iteration": 4.059,
+        "total_wall_ms": 202.8494,
+        "iterations_per_second": 246.49,
+        "php_peak_mib": 26,
+        "php_live_peak_mib": 25.144,
+        "php_peak_delta_mib": 0,
+        "process_peak_rss_mib": 51.387
+      },
+      {
+        "scenario": "starter_clean_warm",
+        "iterations": 300,
+        "p50_ms": 0.9615,
+        "p95_ms": 1.5587,
+        "max_ms": 4.6727,
+        "cpu_ms_per_iteration": 1.0707,
+        "total_wall_ms": 320.7039,
+        "iterations_per_second": 935.44,
+        "php_peak_mib": 26,
+        "php_live_peak_mib": 23.71,
+        "php_peak_delta_mib": 0,
+        "process_peak_rss_mib": 51.637
+      },
+      {
+        "scenario": "starter_evasion_warm",
+        "iterations": 300,
+        "p50_ms": 0.0973,
+        "p95_ms": 0.2717,
+        "max_ms": 0.6034,
+        "cpu_ms_per_iteration": 0.1319,
+        "total_wall_ms": 39.4952,
+        "iterations_per_second": 7595.87,
+        "php_peak_mib": 26,
+        "php_live_peak_mib": 23.247,
+        "php_peak_delta_mib": 0,
+        "process_peak_rss_mib": 51.637
+      },
+      {
+        "scenario": "starter_long_warm",
+        "iterations": 30,
+        "p50_ms": 89.388,
+        "p95_ms": 104.128,
+        "max_ms": 116.057,
+        "cpu_ms_per_iteration": 89.2917,
+        "total_wall_ms": 2686.086,
+        "iterations_per_second": 11.17,
+        "php_peak_mib": 66,
+        "php_live_peak_mib": 62.357,
+        "php_peak_delta_mib": 0,
+        "process_peak_rss_mib": 90.387
+      },
+      {
+        "scenario": "1000_rules_compile_cold",
+        "iterations": 15,
+        "p50_ms": 4.3029,
+        "p95_ms": 4.4628,
+        "max_ms": 5.7464,
+        "cpu_ms_per_iteration": 4.3287,
+        "total_wall_ms": 64.9116,
+        "iterations_per_second": 231.08,
+        "php_peak_mib": 66,
+        "php_live_peak_mib": 25.331,
+        "php_peak_delta_mib": 0,
+        "process_peak_rss_mib": 90.387
+      },
+      {
+        "scenario": "1000_rules_clean_warm",
+        "iterations": 100,
+        "p50_ms": 0.3412,
+        "p95_ms": 0.507,
+        "max_ms": 0.5657,
+        "cpu_ms_per_iteration": 0.3696,
+        "total_wall_ms": 36.9339,
+        "iterations_per_second": 2707.54,
+        "php_peak_mib": 66,
+        "php_live_peak_mib": 24.806,
+        "php_peak_delta_mib": 0,
+        "process_peak_rss_mib": 90.387
+      },
+      {
+        "scenario": "1000_rules_256_matches",
+        "iterations": 100,
+        "p50_ms": 3.486,
+        "p95_ms": 3.9436,
+        "max_ms": 5.7735,
+        "cpu_ms_per_iteration": 3.5515,
+        "total_wall_ms": 355.0949,
+        "iterations_per_second": 281.61,
+        "php_peak_mib": 66,
+        "php_live_peak_mib": 27.832,
+        "php_peak_delta_mib": 0,
+        "process_peak_rss_mib": 90.512
+      },
+      {
+        "scenario": "5000_rules_compile_cold",
+        "iterations": 15,
+        "p50_ms": 21.6188,
+        "p95_ms": 24.5507,
+        "max_ms": 25.6495,
+        "cpu_ms_per_iteration": 22.3431,
+        "total_wall_ms": 335.1472,
+        "iterations_per_second": 44.76,
+        "php_peak_mib": 68,
+        "php_live_peak_mib": 33.891,
+        "php_peak_delta_mib": 0,
+        "process_peak_rss_mib": 93.637
+      },
+      {
+        "scenario": "5000_rules_clean_warm",
+        "iterations": 100,
+        "p50_ms": 0.3326,
+        "p95_ms": 0.4743,
+        "max_ms": 0.524,
+        "cpu_ms_per_iteration": 0.3567,
+        "total_wall_ms": 35.7207,
+        "iterations_per_second": 2799.5,
+        "php_peak_mib": 68,
+        "php_live_peak_mib": 29.682,
+        "php_peak_delta_mib": 0,
+        "process_peak_rss_mib": 93.637
+      },
+      {
+        "scenario": "5000_rules_256_matches",
+        "iterations": 100,
+        "p50_ms": 3.4516,
+        "p95_ms": 3.8569,
+        "max_ms": 5.9442,
+        "cpu_ms_per_iteration": 3.5071,
+        "total_wall_ms": 350.6629,
+        "iterations_per_second": 285.17,
+        "php_peak_mib": 68,
+        "php_live_peak_mib": 32.708,
+        "php_peak_delta_mib": 0,
+        "process_peak_rss_mib": 93.637
+      },
+      {
+        "scenario": "hard_disabled_inspection",
+        "iterations": 1000,
+        "p50_ms": 0.0026,
+        "p95_ms": 0.0027,
+        "max_ms": 0.1433,
+        "cpu_ms_per_iteration": 0.0031,
+        "total_wall_ms": 2.7913,
+        "iterations_per_second": 358254.08,
+        "php_peak_mib": 78,
+        "php_live_peak_mib": 42.476,
+        "php_peak_delta_mib": 0,
+        "process_peak_rss_mib": 109.441
+      },
+      {
+        "scenario": "catalog_cold_snapshot_and_compile",
+        "iterations": 30,
+        "p50_ms": 8.442,
+        "p95_ms": 10.1254,
+        "max_ms": 11.3138,
+        "cpu_ms_per_iteration": 8.7131,
+        "total_wall_ms": 261.3709,
+        "iterations_per_second": 114.78,
+        "php_peak_mib": 80.5,
+        "php_live_peak_mib": 46.39,
+        "php_peak_delta_mib": 0,
+        "process_peak_rss_mib": 111.441
+      },
+      {
+        "scenario": "catalog_warm_revision_and_scan",
+        "iterations": 300,
+        "p50_ms": 1.3292,
+        "p95_ms": 1.685,
+        "max_ms": 2.1523,
+        "cpu_ms_per_iteration": 1.363,
+        "total_wall_ms": 408.8364,
+        "iterations_per_second": 733.79,
+        "php_peak_mib": 80.5,
+        "php_live_peak_mib": 46.405,
+        "php_peak_delta_mib": 0,
+        "process_peak_rss_mib": 111.441
+      },
+      {
+        "scenario": "catalog_warm_scan_and_metadata_audit",
+        "iterations": 100,
+        "p50_ms": 1.8029,
+        "p95_ms": 2.2032,
+        "max_ms": 3.9229,
+        "cpu_ms_per_iteration": 1.8707,
+        "total_wall_ms": 186.9919,
+        "iterations_per_second": 534.78,
+        "php_peak_mib": 80.5,
+        "php_live_peak_mib": 46.509,
+        "php_peak_delta_mib": 0,
+        "process_peak_rss_mib": 111.441
+      }
+    ]
+  },
+  "http": {
+    "kind": "local_real_http_content_moderation",
+    "host": "127.0.0.1",
+    "driver": "sqlite_temporary_wal",
+    "starter_rules": 87,
+    "requests_per_batch": 100,
+    "total_measured_requests": 400,
+    "all_responses_verified": true,
+    "privacy": {
+      "temporary_credentials_mode": "0600",
+      "tokens_or_bodies_in_output": false,
+      "temporary_database_removed": true,
+      "external_http_prevented_by_laravel_http_fake": true
+    },
+    "notes": [
+      "Real Laravel HTTP endpoint and authentication, not in-process controller calls.",
+      "PHP built-in fork workers; the parent may also serve requests; observed processes are reported.",
+      "SQLite WAL/busy timeout are local fixture settings, not production configuration changes.",
+      "Peak RSS sums the server process group, so shared pages may be counted more than once.",
+      "These results do not measure Google Cloud capacity or physical phones."
+    ],
+    "batches": [
+      {
+        "moderation_enabled": false,
+        "concurrency": 1,
+        "requests": 100,
+        "warmup_requests_excluded": 5,
+        "php_worker_setting": 4,
+        "observed_server_processes": 5,
+        "workers_returning_requests": 5,
+        "duration_seconds": 2.62,
+        "requests_per_second": 38.166,
+        "p50_ms": 24.218,
+        "p95_ms": 34.415,
+        "p99_ms": 42.353,
+        "max_ms": 52.572,
+        "status_counts": {
+          "201": 100
+        },
+        "verified_requests": 100,
+        "unexpected_results": 0,
+        "server_cpu_seconds": 2.53,
+        "server_cpu_ms_per_request": 25.3,
+        "server_processes_peak_rss_mib": 213.074,
+        "db_queries": {
+          "reported_requests": 100,
+          "min": 8,
+          "max": 8,
+          "mean": 8
+        },
+        "by_case": {
+          "benign": {
+            "requests": 60,
+            "verified": 60,
+            "status_counts": {
+              "201": 60
+            },
+            "p50_ms": 23.849,
+            "p95_ms": 33.588
+          },
+          "mask": {
+            "requests": 20,
+            "verified": 20,
+            "status_counts": {
+              "201": 20
+            },
+            "p50_ms": 25.443,
+            "p95_ms": 31.859
+          },
+          "block": {
+            "requests": 20,
+            "verified": 20,
+            "status_counts": {
+              "201": 20
+            },
+            "p50_ms": 26.257,
+            "p95_ms": 38.879
+          }
+        }
+      },
+      {
+        "moderation_enabled": true,
+        "concurrency": 1,
+        "requests": 100,
+        "warmup_requests_excluded": 5,
+        "php_worker_setting": 4,
+        "observed_server_processes": 5,
+        "workers_returning_requests": 5,
+        "duration_seconds": 3.609,
+        "requests_per_second": 27.707,
+        "p50_ms": 32.098,
+        "p95_ms": 52.359,
+        "p99_ms": 73.364,
+        "max_ms": 89.723,
+        "status_counts": {
+          "201": 80,
+          "422": 20
+        },
+        "verified_requests": 100,
+        "unexpected_results": 0,
+        "server_cpu_seconds": 3.5,
+        "server_cpu_ms_per_request": 35.0,
+        "server_processes_peak_rss_mib": 225.891,
+        "db_queries": {
+          "reported_requests": 100,
+          "min": 8,
+          "max": 10,
+          "mean": 9.6
+        },
+        "by_case": {
+          "benign": {
+            "requests": 60,
+            "verified": 60,
+            "status_counts": {
+              "201": 60
+            },
+            "p50_ms": 33.077,
+            "p95_ms": 50.716
+          },
+          "mask": {
+            "requests": 20,
+            "verified": 20,
+            "status_counts": {
+              "201": 20
+            },
+            "p50_ms": 31.215,
+            "p95_ms": 52.359
+          },
+          "block": {
+            "requests": 20,
+            "verified": 20,
+            "status_counts": {
+              "422": 20
+            },
+            "p50_ms": 30.715,
+            "p95_ms": 42.207
+          }
+        }
+      },
+      {
+        "moderation_enabled": false,
+        "concurrency": 20,
+        "requests": 100,
+        "warmup_requests_excluded": 5,
+        "php_worker_setting": 4,
+        "observed_server_processes": 5,
+        "workers_returning_requests": 5,
+        "duration_seconds": 0.729,
+        "requests_per_second": 137.208,
+        "p50_ms": 131.198,
+        "p95_ms": 164.239,
+        "p99_ms": 186.252,
+        "max_ms": 197.905,
+        "status_counts": {
+          "201": 100
+        },
+        "verified_requests": 100,
+        "unexpected_results": 0,
+        "server_cpu_seconds": 2.94,
+        "server_cpu_ms_per_request": 29.4,
+        "server_processes_peak_rss_mib": 213.738,
+        "db_queries": {
+          "reported_requests": 100,
+          "min": 8,
+          "max": 8,
+          "mean": 8
+        },
+        "by_case": {
+          "benign": {
+            "requests": 60,
+            "verified": 60,
+            "status_counts": {
+              "201": 60
+            },
+            "p50_ms": 130.538,
+            "p95_ms": 155.04
+          },
+          "mask": {
+            "requests": 20,
+            "verified": 20,
+            "status_counts": {
+              "201": 20
+            },
+            "p50_ms": 136.358,
+            "p95_ms": 178.509
+          },
+          "block": {
+            "requests": 20,
+            "verified": 20,
+            "status_counts": {
+              "201": 20
+            },
+            "p50_ms": 129.92,
+            "p95_ms": 164.239
+          }
+        }
+      },
+      {
+        "moderation_enabled": true,
+        "concurrency": 20,
+        "requests": 100,
+        "warmup_requests_excluded": 5,
+        "php_worker_setting": 4,
+        "observed_server_processes": 5,
+        "workers_returning_requests": 5,
+        "duration_seconds": 0.785,
+        "requests_per_second": 127.34,
+        "p50_ms": 148.011,
+        "p95_ms": 186.881,
+        "p99_ms": 197.979,
+        "max_ms": 198.524,
+        "status_counts": {
+          "201": 80,
+          "422": 20
+        },
+        "verified_requests": 100,
+        "unexpected_results": 0,
+        "server_cpu_seconds": 3.16,
+        "server_cpu_ms_per_request": 31.6,
+        "server_processes_peak_rss_mib": 228.07,
+        "db_queries": {
+          "reported_requests": 100,
+          "min": 8,
+          "max": 10,
+          "mean": 9.6
+        },
+        "by_case": {
+          "benign": {
+            "requests": 60,
+            "verified": 60,
+            "status_counts": {
+              "201": 60
+            },
+            "p50_ms": 147.893,
+            "p95_ms": 186.881
+          },
+          "mask": {
+            "requests": 20,
+            "verified": 20,
+            "status_counts": {
+              "201": 20
+            },
+            "p50_ms": 146.304,
+            "p95_ms": 164.338
+          },
+          "block": {
+            "requests": 20,
+            "verified": 20,
+            "status_counts": {
+              "422": 20
+            },
+            "p50_ms": 153.154,
+            "p95_ms": 178.278
+          }
+        }
+      }
+    ]
+  },
+  "sha256": {
+    "backend-api-runtime/tests/Benchmarks/ContentModerationBenchmark.php": "0806c53807a55d19b109e34fc1f4a098e9772fa2df22066ce15d2e7447382a02",
+    "backend-api-runtime/tests/Benchmarks/ContentModerationHttpBenchmark.py": "977fdd3bea3cbf2553a0615d6cf02f2ddc18b6d19bfecb90fdfd246523028125",
+    "backend-api-runtime/tests/Benchmarks/ContentModerationHttpFixture.php": "29133cda8f237c2323b2f37e41782bd5bddca06e9ad9435dec75be763a84fda7"
+  }
+}

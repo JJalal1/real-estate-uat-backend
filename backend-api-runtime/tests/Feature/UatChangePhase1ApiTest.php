@@ -40,10 +40,7 @@ class UatChangePhase1ApiTest extends TestCase
             'reason' => 'misleading',
             'details' => 'تفاصيل كافية لاختبار بلاغ الإعلان في المرحلة الأولى.',
         ]);
-        $listingReport->assertCreated()
-            ->assertJsonPath('data.kind', 'report')
-            ->assertJsonPath('data.target_type', 'listing')
-            ->assertJsonPath('data.status', 'open');
+        $listingReport->assertCreated()->assertJsonMissingPath('data');
 
         $this->withHeaders($viewerHeaders)->postJson('/api/reports', [
             'target_type' => 'listing',
@@ -58,8 +55,7 @@ class UatChangePhase1ApiTest extends TestCase
             'reason' => 'other',
             'details' => 'تفاصيل كافية لاختبار بلاغ المعلن بصورة مستقلة.',
         ]);
-        $advertiserReport->assertCreated()
-            ->assertJsonPath('data.target_type', 'advertiser');
+        $advertiserReport->assertCreated()->assertJsonMissingPath('data');
 
         $conversation = $this->withHeaders($viewerHeaders)->postJson(
             "/api/properties/{$listing->id}/conversation",

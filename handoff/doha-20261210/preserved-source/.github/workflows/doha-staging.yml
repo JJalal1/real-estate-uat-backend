@@ -1,0 +1,137 @@
+name: Doha staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_digest:
+        description: "Optional sha256 digest from the approved staging image repository"
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: aqer-doha-staging
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    name: Verify federation and stage an approved image
+    if: github.ref == 'refs/heads/work/doha-verification-20261206'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: doha-staging
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DOHA_REGION: me-central1
+      DOHA_PROJECT_ID: ${{ secrets.DOHA_PROJECT_ID }}
+      DOHA_IMAGE: ${{ secrets.DOHA_IMAGE }}
+      DOHA_RUN_SERVICE: ${{ secrets.DOHA_RUN_SERVICE }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ secrets.DOHA_PROJECT_ID }}
+          workload_identity_provider: ${{ secrets.DOHA_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.DOHA_DEPLOYER_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+
+      - name: Verify access to the staging image repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$DOHA_PROJECT_ID" && -n "$DOHA_RUN_SERVICE" ]]
+          registry="${DOHA_REGION}-docker.pkg.dev/${DOHA_PROJECT_ID}/"
+          [[ "$DOHA_IMAGE" == "$registry"* ]]
+          path="${DOHA_IMAGE#"$registry"}"
+          [[ "$path" =~ ^[a-z0-9-]+/[a-z0-9-]+$ ]]
+          format="$(gcloud artifacts repositories describe "${path%/*}" \
+            --project="$DOHA_PROJECT_ID" --location="$DOHA_REGION" --format='value(format)')"
+          test "$format" = DOCKER
+
+      - name: Create a private revision without assigning traffic
+        if: inputs.image_digest != ''
+        env:
+          IMAGE_DIGEST: ${{ inputs.image_digest }}
+          EXPECTED_RUNTIME: ${{ secrets.DOHA_RUNTIME_SERVICE_ACCOUNT }}
+          EXPECTED_DATABASE: ${{ secrets.DOHA_CANDIDATE_DATABASE }}
+          EXPECTED_BUCKET: ${{ secrets.DOHA_CANDIDATE_MEDIA_BUCKET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ -n "$EXPECTED_RUNTIME" && -n "$EXPECTED_DATABASE" && -n "$EXPECTED_BUCKET" ]]
+          [[ "$DOHA_RUN_SERVICE" == aqer-handset-test ]]
+          pinned_image="$DOHA_IMAGE@$IMAGE_DIGEST"
+          gcloud artifacts docker images describe "$pinned_image" \
+            --project="$DOHA_PROJECT_ID" --format=none
+
+          service="$RUNNER_TEMP/aqer-candidate-service.json"
+          policy="$RUNNER_TEMP/aqer-candidate-policy.json"
+          gcloud run services describe "$DOHA_RUN_SERVICE" \
+            --project="$DOHA_PROJECT_ID" --region="$DOHA_REGION" --format=json > "$service"
+          gcloud run services get-iam-policy "$DOHA_RUN_SERVICE" \
+            --project="$DOHA_PROJECT_ID" --region="$DOHA_REGION" --format=json > "$policy"
+          python3 - "$service" "$policy" <<'PY'
+          import json
+          import os
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as service_file:
+              service = json.load(service_file)
+          with open(sys.argv[2], encoding="utf-8") as policy_file:
+              policy = json.load(policy_file)
+          metadata = service["metadata"]
+          config = service["spec"]["template"]["spec"]
+          container = config["containers"][0]
+          environment = {entry["name"]: entry.get("value") for entry in container.get("env", [])}
+          assert metadata.get("labels", {}).get("aqer-stage") == "handset-synthetic"
+          assert metadata.get("annotations", {}).get("run.googleapis.com/invoker-iam-disabled") != "true"
+          assert not any(member in ("allUsers", "allAuthenticatedUsers")
+                         for binding in policy.get("bindings", []) for member in binding.get("members", []))
+          assert config["serviceAccountName"] == os.environ["EXPECTED_RUNTIME"]
+          assert config["serviceAccountName"] != "aqer-api-runtime@aqer-yemen.iam.gserviceaccount.com"
+          assert environment["DB_DATABASE"] == os.environ["EXPECTED_DATABASE"]
+          assert environment["GCS_BUCKET"] == os.environ["EXPECTED_BUCKET"]
+          assert environment["DB_DATABASE"] == "aqer_doha_handset_test"
+          assert environment["DB_USERNAME"] == "aqer_handset_api"
+          assert environment["GCS_BUCKET"] == "aqer-yemen-doha-handset-test"
+          assert environment["PUSH_NOTIFICATIONS_ENABLED"] == "false"
+          assert environment["UAT_RUN_MIGRATIONS"] == "false"
+          assert environment["MAIL_MAILER"] == "array"
+          assert environment["AQER_REMINDERS_VIA_SCHEDULER"] == "true"
+          assert "WHATSAPP_ACCESS_TOKEN" not in environment
+          assert "WHATSAPP_PHONE_NUMBER_ID" not in environment
+          PY
+
+          suffix="gh-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gcloud run services update "$DOHA_RUN_SERVICE" --project="$DOHA_PROJECT_ID" --region="$DOHA_REGION" \
+            --image="$pinned_image" --revision-suffix="$suffix" --no-traffic --tag=github-staging --quiet --format=none
+          after="$RUNNER_TEMP/aqer-candidate-service-after.json"
+          gcloud run services describe "$DOHA_RUN_SERVICE" \
+            --project="$DOHA_PROJECT_ID" --region="$DOHA_REGION" --format=json > "$after"
+          python3 - "$service" "$after" "$DOHA_RUN_SERVICE-$suffix" <<'PY'
+          import json
+          import sys
+
+          def status(path):
+              with open(path, encoding="utf-8") as source:
+                  return json.load(source)["status"]
+
+          def positive(rows):
+              return sorted((row["revisionName"], row["percent"]) for row in rows if row.get("percent", 0))
+
+          previous, current = map(status, sys.argv[1:3])
+          revision = sys.argv[3]
+          assert current["latestReadyRevisionName"] == revision
+          assert positive(previous["traffic"]) == positive(current["traffic"])
+          assert any(row.get("tag") == "github-staging" and row.get("revisionName") == revision
+                     and not row.get("percent", 0) for row in current["traffic"])
+          print("Private staging tag verified at zero traffic.")
+          PY

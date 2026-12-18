@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/ebroker_widgets.dart';
+import '../../../core/widgets/ebroker_otp_field.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
 import '../data/auth_controller.dart';
+import '../data/auth_repository.dart';
+import '../data/auth_return_intent.dart';
 
 class PhoneVerificationScreen extends ConsumerStatefulWidget {
   const PhoneVerificationScreen({super.key});
@@ -34,28 +38,28 @@ class _PhoneVerificationScreenState
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('رمز التحقق عبر واتساب')),
+        appBar: AppBar(title: Text(pending?.isEmail == true ? 'رمز التحقق عبر البريد' : 'رمز التحقق عبر واتساب')),
         body: ListView(
           padding: const EdgeInsets.all(20),
           children: [
             Text(
               pending != null
-                  ? 'أدخل الرمز الذي أُرسل إلى واتساب: ${pending.phone}'
+                  ? 'أدخل رمز التحقق المرسل إلى ${pending.isEmail ? 'البريد' : 'واتساب'}: ${pending.destination}'
                   : user?.phone == null
-                      ? 'اطلب رمز التحقق.'
+                      ? 'أضف رقم واتساب إلى ملفك الشخصي ثم أكّد الرقم.'
                       : 'سيتم التحقق من الرقم: ${user!.phone}',
             ),
             const SizedBox(height: 16),
             if (pending == null)
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _requestLegacyCode,
-                icon: const Icon(Icons.chat_outlined),
-                label: const Text('إرسال رمز واتساب'),
+              EbrokerOutlinedButton.icon(
+                onPressed: _busy ? null : user?.phone == null ? () => context.push('/profile') : _requestLegacyCode,
+                icon: const EbrokerIcon(Icons.chat_outlined),
+                label: Text(user?.phone == null ? 'إضافة رقم واتساب' : 'إرسال رمز واتساب'),
               )
             else
-              OutlinedButton.icon(
+              EbrokerOutlinedButton.icon(
                 onPressed: _busy ? null : _resendPending,
-                icon: const Icon(Icons.refresh),
+                icon: const EbrokerIcon(Icons.refresh),
                 label: const Text('إعادة إرسال الرمز'),
               ),
             if (debugCode != null) ...[
@@ -66,24 +70,18 @@ class _PhoneVerificationScreenState
                   child: Text(
                     'رمز بيئة الاختبار المحلية: $debugCode',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontWeight: FontWeight.w900),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ),
               ),
             ],
             const SizedBox(height: 16),
-            TextField(
-              controller: _code,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              onSubmitted: _busy ? null : (_) => _verify(),
-              decoration: const InputDecoration(
-                  labelText: 'رمز التحقق', border: OutlineInputBorder()),
-            ),
+            EbrokerOtpField(controller: _code,
+              onSubmitted: _busy ? null : (_) => _verify()),
             const SizedBox(height: 12),
-            FilledButton.icon(
+            EbrokerFilledButton.icon(
               onPressed: _busy ? null : _verify,
-              icon: const Icon(Icons.verified_outlined),
+              icon: const EbrokerIcon(Icons.verified_outlined),
               label: const Text('تأكيد والدخول'),
             ),
           ],
@@ -99,17 +97,17 @@ class _PhoneVerificationScreenState
     }
     setState(() => _busy = true);
     try {
-      await ref
-          .read(authControllerProvider.notifier)
-          .startWhatsApp(phone: pending.phone);
+      final auth = ref.read(authControllerProvider.notifier);
+      if (pending.isEmail) {
+        await auth.startEmail(email: pending.email!, name: pending.name, registrationTerms: pending.registrationTerms);
+      } else {
+        await auth.startWhatsApp(phone: pending.phone, name: pending.name, registrationTerms: pending.registrationTerms);
+      }
       if (mounted) {
         setState(() {});
       }
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
-      }
+      _showVerificationError(error);
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -127,10 +125,7 @@ class _PhoneVerificationScreenState
         setState(() => _legacyDebugCode = code);
       }
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
-      }
+      _showVerificationError(error);
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -148,9 +143,13 @@ class _PhoneVerificationScreenState
             .verifyWhatsApp(_code.text);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم التحقق من رقم واتساب بنجاح.')),
+          SnackBar(content: Text(pending.isEmail ? 'تم التحقق من البريد بنجاح.' : 'تم التحقق من رقم واتساب بنجاح.')),
         );
-        context.go(result.user.needsProfileCompletion ? '/complete-profile' : '/');
+        if (result.user.needsProfileCompletion) {
+          context.go('/complete-profile');
+        } else {
+          context.go(takeAuthReturnLocation(ref));
+        }
         return;
       }
 
@@ -160,16 +159,32 @@ class _PhoneVerificationScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم التحقق من رقم واتساب بنجاح.')),
       );
-      context.go(user?.needsProfileCompletion == true ? '/complete-profile' : '/');
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
+      if (user?.needsProfileCompletion == true) {
+        context.go('/complete-profile');
+      } else {
+        context.go(takeAuthReturnLocation(ref));
       }
+    } catch (error) {
+      _showVerificationError(error);
     } finally {
       if (mounted) {
         setState(() => _busy = false);
       }
     }
   }
+
+  void _showVerificationError(Object error) {
+    if (!mounted) return;
+    if (needsCurrentRegistrationTerms(error)) {
+      ref.read(whatsAppAuthPendingProvider.notifier).state = null;
+      ref.invalidate(registrationTermsProvider);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('راجع شروط الاستخدام الحالية ثم أعد تأكيد موافقتك.'),
+      ));
+      context.go('/auth?register=1');
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
+  }
 }
+

@@ -1,0 +1,101 @@
+name: Doha phase-one platform contracts
+
+on:
+  push:
+    branches: [work/doha-phase1-platform-20261209]
+    paths:
+      - backend-api-runtime/**
+      - .github/workflows/doha-phase1-platform-ci.yml
+  pull_request:
+    branches: [work/doha-phase1-baseline-20261209]
+    paths:
+      - backend-api-runtime/**
+      - .github/workflows/doha-phase1-platform-ci.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: doha-phase1-platform-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: Contracts on ${{ matrix.database }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, pgsql]
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_DB: real_estate_audit
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d real_estate_audit"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: ${{ matrix.database }}
+      DB_DATABASE: ${{ matrix.database == 'pgsql' && 'real_estate_audit' || ':memory:' }}
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_USERNAME: postgres
+      DB_PASSWORD: ''
+      DB_URL: ''
+      DB_SEARCH_PATH: public,extensions
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      MAIL_MAILER: array
+      QUEUE_CONNECTION: sync
+      ASSET_STORAGE_ENABLED: 'false'
+      PUSH_NOTIFICATIONS_ENABLED: 'false'
+      AQER_REMINDERS_VIA_SCHEDULER: 'true'
+    defaults:
+      run:
+        working-directory: backend-api-runtime
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bcmath, curl, dom, exif, fileinfo, gd, intl, mbstring, pdo_pgsql, pdo_sqlite, sqlite3
+          coverage: none
+      - name: Install pinned dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Create ephemeral key and database roles
+        shell: bash
+        run: |
+          set -euo pipefail
+          key="$(php -r 'echo base64_encode(random_bytes(32));')"
+          printf 'APP_KEY=base64:%s\n' "$key" > .env
+          if [ "$DB_CONNECTION" = pgsql ]; then
+            psql -h 127.0.0.1 -U postgres -d real_estate_audit -v ON_ERROR_STOP=1 \
+              -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;' \
+              -c 'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;'
+          fi
+      - name: Discovery, privacy, financial and diagnostics regressions
+        run: >-
+          php artisan test
+          --filter 'DohaPerformanceContractTest|DiscoverySearchQualityTest|Wave3MarketplacePurposeTest|ActiveWaveDiscoveryTest|Phase3BuyerDiscoveryFavoritesApiTest|Wave1ViewportDiscoveryTest|UatPerformanceRegressionTest|BrokerRanking|Stage9ListingReviewApiTest'
+          --log-junit phase1-contracts.xml
+          --display-warnings --fail-on-warning --fail-on-risky
+      - name: Prepare disposable PostgreSQL security schema
+        if: matrix.database == 'pgsql'
+        run: php artisan migrate --force
+      - name: PostgreSQL security contracts
+        if: matrix.database == 'pgsql'
+        run: php artisan test tests/Postgres --display-warnings --fail-on-warning --fail-on-risky --fail-on-skipped
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: doha-phase1-platform-${{ matrix.database }}-${{ github.sha }}
+          path: backend-api-runtime/phase1-contracts.xml
+          if-no-files-found: warn

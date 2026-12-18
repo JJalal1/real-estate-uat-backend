@@ -2,6 +2,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\PaymentEvent;
 use App\Models\Property;
 use App\Models\ServiceEntitlement;
@@ -24,13 +25,14 @@ class ServicePaymentController extends Controller
 
     public function catalog(): JsonResponse
     {
+        if (!config('digital_services.checkout_enabled')) return response()->json(['data'=>[]]);
         $rows=ServiceOffering::query()->where('is_active',true)->where('price_amount','>',0)->orderBy('sort_order')->orderBy('id')->get();
         return response()->json(['data'=>$rows->map(fn(ServiceOffering $offer)=>$this->offeringData($offer))->values()]);
     }
 
     public function propertyServices(Property $property): JsonResponse
     {
-        abort_unless($property->status==='published' && $property->review_status==='approved',404);
+        abort_unless($property->review_status==='approved' && $property->isPubliclyVisible(),404);
         $rows=ServiceEntitlement::query()->where('target_type','property')->where('target_id',$property->id)->where('status','active')
             ->where(function($q){$q->whereNull('ends_at')->orWhere('ends_at','>',now());})->orderBy('ends_at')->get();
         return response()->json(['data'=>$rows->map(fn(ServiceEntitlement $e)=>$this->entitlementData($e))->values()]);
@@ -60,6 +62,7 @@ class ServicePaymentController extends Controller
 
     public function createOrder(Request $request): JsonResponse
     {
+        $this->requireDigitalCheckout();
         /** @var User $user */ $user=$request->user();
         $data=$request->validate(['offering_id'=>['required','integer'],'target_id'=>['nullable','integer','min:1']]);
         $offering=ServiceOffering::query()->whereKey($data['offering_id'])->where('is_active',true)->firstOrFail();
@@ -158,6 +161,7 @@ class ServicePaymentController extends Controller
 
     public function settle(Request $request, ServiceOrder $order): JsonResponse
     {
+        $this->requireDigitalCheckout();
         /** @var User $actor */ $actor=$request->user();
         $data=$request->validate([
             'provider'=>['required','in:manual_admin,bank_transfer,external_gateway'],
@@ -216,6 +220,16 @@ class ServicePaymentController extends Controller
         return [$property->id,$property->title];
     }
 
+    private function requireDigitalCheckout(): void
+    {
+        if (config('digital_services.checkout_enabled')) return;
+
+        throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+            'code'=>'digital_checkout_disabled',
+            'message'=>'شراء الخدمات الرقمية غير متاح حاليًا.',
+        ], 409)->header('Cache-Control', 'no-store'));
+    }
+
     private function newReference(): string
     {
         do{$reference='S14'.now()->format('ymd').Str::upper(Str::random(10));}while(ServiceOrder::query()->where('reference',$reference)->exists());
@@ -245,9 +259,12 @@ class ServicePaymentController extends Controller
     {
         $entitlement=$order->relationLoaded('entitlement') ? $order->entitlement : null;
         $data=[
-            'id'=>$order->id,'reference'=>$order->reference,'user_id'=>$order->user_id,'user_name'=>$order->user_name_snapshot,
+            'id'=>$order->id,'reference'=>$order->reference,'user_id'=>$order->user_id,
+            'user_name'=>AuditLog::visibleNameSnapshot($order->user_id, $order->user_name_snapshot),
             'service_code'=>$order->service_code_snapshot,'service_name'=>$order->service_name_snapshot,
-            'target_type'=>$order->target_type,'target_id'=>$order->target_id,'target_title'=>$order->target_title_snapshot,
+            'target_type'=>$order->target_type,'target_id'=>$order->target_id,
+            'target_title'=>$order->target_type === 'account'
+                ? AuditLog::visibleNameSnapshot($order->target_id, $order->target_title_snapshot) : $order->target_title_snapshot,
             'duration_days'=>$order->duration_days_snapshot,'amount'=>$order->amount,'currency'=>$order->currency,'status'=>$order->status,
             'payment_provider'=>$order->payment_provider,'payment_reference'=>$order->payment_reference,
             'paid_at'=>$order->paid_at?->toISOString(),'cancelled_at'=>$order->cancelled_at?->toISOString(),'refunded_at'=>$order->refunded_at?->toISOString(),
@@ -258,7 +275,7 @@ class ServicePaymentController extends Controller
         ];
         if($includeEvents && $order->relationLoaded('events')){
             $data['events']=$order->events->map(fn(PaymentEvent $e)=>[
-                'id'=>$e->id,'event'=>$e->event,'actor_name'=>$e->actor_name_snapshot,'provider'=>$e->provider,
+                'id'=>$e->id,'event'=>$e->event,'actor_name'=>AuditLog::visibleNameSnapshot($e->actor_user_id, $e->actor_name_snapshot),'provider'=>$e->provider,
                 'provider_reference'=>$e->provider_reference,'amount'=>$e->amount,'currency'=>$e->currency,'metadata'=>$e->metadata,
                 'created_at'=>$e->created_at?->toISOString(),
             ])->values();
@@ -272,7 +289,9 @@ class ServicePaymentController extends Controller
         return [
             'id'=>$e->id,'service_order_id'=>$e->service_order_id,'service_code'=>$e->service_code,
             'service_name'=>$e->service_name_snapshot,'target_type'=>$e->target_type,'target_id'=>$e->target_id,
-            'target_title'=>$e->target_title_snapshot,'starts_at'=>$e->starts_at?->toISOString(),'ends_at'=>$e->ends_at?->toISOString(),
+            'target_title'=>$e->target_type === 'account'
+                ? AuditLog::visibleNameSnapshot($e->target_id, $e->target_title_snapshot) : $e->target_title_snapshot,
+            'starts_at'=>$e->starts_at?->toISOString(),'ends_at'=>$e->ends_at?->toISOString(),
             'status'=>$e->status,'is_active'=>$active,'granted_at'=>$e->granted_at?->toISOString(),'revoked_at'=>$e->revoked_at?->toISOString(),
         ];
     }

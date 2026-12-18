@@ -1,0 +1,45 @@
+platform :ios, '15.5'
+
+ENV['COCOAPODS_DISABLE_STATS'] = 'true'
+
+project 'Runner', {
+  'Debug' => :debug,
+  'Profile' => :release,
+  'Release' => :release,
+}
+
+def flutter_root
+  generated = File.expand_path('Flutter/Generated.xcconfig', __dir__)
+  raise 'Run flutter pub get before pod install' unless File.exist?(generated)
+  File.foreach(generated) do |line|
+    return line.split('=', 2).last.strip if line.start_with?('FLUTTER_ROOT=')
+  end
+  raise 'FLUTTER_ROOT is missing from Flutter/Generated.xcconfig'
+end
+
+require File.expand_path('packages/flutter_tools/bin/podhelper', flutter_root)
+flutter_ios_podfile_setup
+
+target 'Runner' do
+  use_frameworks! :linkage => :static
+  pod 'GoogleMLKit/ImageLabeling', '8.0.0'
+  pod 'FirebaseMessaging', '11.15.0'
+  flutter_install_all_ios_pods __dir__
+
+  target 'RunnerTests' do
+    inherit! :search_paths
+  end
+end
+
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    flutter_additional_ios_build_settings(target)
+    if target.name == 'geolocator_apple'
+      target.build_configurations.each do |configuration|
+        definitions = Array(configuration.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] || '$(inherited)')
+        configuration.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] =
+          definitions | ['BYPASS_PERMISSION_LOCATION_ALWAYS=1']
+      end
+    end
+  end
+end

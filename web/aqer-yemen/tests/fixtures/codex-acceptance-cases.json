@@ -1,0 +1,120 @@
+{
+  "kind": "synthetic-acceptance-fixtures-not-an-approved-api-change",
+  "reference_commit": "0120d7b26d44ab29ddd8fa06eb58439608a8c7ef",
+  "rental_owner_missing_fields": {
+    "response": {
+      "id": 42,
+      "type": "apartment",
+      "purpose": "rent",
+      "price": 360000,
+      "currency": "YER",
+      "title": "عينة إيجار قديم",
+      "rental_conditions": [
+        {
+          "kind": "advance",
+          "months": 12
+        }
+      ]
+    },
+    "expected": {
+      "financial_submit_enabled": false,
+      "infer_monthly_rent_from_price": false,
+      "text_patch_keeps_financial_fields_omitted": true
+    }
+  },
+  "rental_owner_explicit_fields": {
+    "response": {
+      "id": 42,
+      "listing_input_version": 9,
+      "type": "apartment",
+      "purpose": "rent",
+      "price": 360000,
+      "monthly_rent": 30000,
+      "currency": "YER",
+      "title": "عينة قبول مخولة",
+      "rental_conditions": [
+        {
+          "kind": "duration",
+          "months": 12
+        },
+        {
+          "kind": "advance",
+          "months": 3
+        }
+      ]
+    },
+    "expected": {
+      "monthly_rent_basis": "rent|YER|30000.00",
+      "text_patch_keeps_financial_fields_omitted": true
+    }
+  },
+  "current_bearer_only_reload": {
+    "expected": {
+      "account_restored_after_full_reload": false,
+      "requires_login": true,
+      "persistent_credential_writes": 0
+    }
+  },
+  "future_secure_web_session_acceptance": {
+    "status": "blocked-awaiting-codex-contract",
+    "transport_and_endpoint": null,
+    "expected": {
+      "credentials_readable_by_javascript": false,
+      "reload_restores_correct_account": true,
+      "logout_prevents_restore": true,
+      "cross_account_private_data_visible": false,
+      "unauthorized_origin_state_change_rejected": true
+    }
+  },
+  "cross_origin_retry": {
+    "status": "not-run-against-cloud",
+    "response_status": 429,
+    "response_headers": {
+      "Retry-After": "50"
+    },
+    "expected_browser_readable_header": "Retry-After"
+  },
+  "legacy_linked_draft": {
+    "response_cases": [
+      {
+        "type": "floor",
+        "listing_input_version": 1
+      },
+      {
+        "type": "apartment",
+        "floor_number": 8,
+        "listing_input_version": 1
+      }
+    ],
+    "expected": {
+      "ordinary_title_patch_keeps_legacy_fields": true,
+      "incompatible_draft_promotion_blocked_without_deleting_photos": true
+    },
+    "status": "awaiting-codex-legacy-draft-contract"
+  },
+  "saved_search_enum_roundtrip": {
+    "request": {
+      "name": "عينة أرض اصطناعية",
+      "filters": {
+        "type": "land",
+        "land_use": "residential"
+      },
+      "alert_frequency": "off"
+    },
+    "observed_source_risk": {
+      "land_use": 0
+    },
+    "expected": {
+      "land_use": "residential",
+      "reject_altered_receipt": true
+    },
+    "status": "frontend-guard-tested-backend-fix-required"
+  },
+  "smart_search_elevator": {
+    "text": "أريد شقة فيها مصعد",
+    "current_manual_search_filter": {
+      "has_section_elevator": true
+    },
+    "status": "codex-to-align-existing-ai-contract-with-schema"
+  }
+}

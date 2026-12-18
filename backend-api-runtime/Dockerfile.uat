@@ -19,7 +19,11 @@ RUN rm -rf /var/lib/apt/lists/* /var/cache/apt/* \
         libxml2-dev \
         libpq-dev \
         libzip-dev \
-    && docker-php-ext-install curl dom mbstring pdo_pgsql zip opcache \
+        libpng-dev \
+        libjpeg62-turbo-dev \
+        libwebp-dev \
+    && docker-php-ext-configure gd --with-jpeg --with-webp \
+    && docker-php-ext-install curl dom mbstring pdo_pgsql zip opcache gd exif \
     && a2enmod rewrite headers \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/*
 
@@ -27,6 +31,7 @@ COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 WORKDIR /var/www/html
 
 COPY docker/uat-apache.conf /etc/apache2/sites-available/000-default.conf
+COPY docker/uat-mpm-prefork.conf /etc/apache2/mods-available/mpm_prefork.conf
 COPY docker/uat-php.ini /usr/local/etc/php/conf.d/uat.ini
 COPY . /var/www/html
 

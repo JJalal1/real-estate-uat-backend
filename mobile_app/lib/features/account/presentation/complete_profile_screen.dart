@@ -1,19 +1,27 @@
 import 'package:flutter/material.dart';
+import 'actor_scoped_page.dart';
+import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
 import '../data/auth_controller.dart';
+import '../data/auth_return_intent.dart';
 
-class CompleteProfileScreen extends ConsumerStatefulWidget {
+class CompleteProfileScreen extends ConsumerWidget {
   const CompleteProfileScreen({super.key});
-
   @override
-  ConsumerState<CompleteProfileScreen> createState() =>
-      _CompleteProfileScreenState();
+  Widget build(BuildContext context, WidgetRef ref) => ActorBoundPage(
+    title: 'إكمال الحساب', builder: (_) => const _CompleteProfileScreenBody());
 }
 
-class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
+class _CompleteProfileScreenBody extends ConsumerStatefulWidget {
+  const _CompleteProfileScreenBody();
+  @override
+  ConsumerState<_CompleteProfileScreenBody> createState() => _CompleteProfileScreenState();
+}
+
+class _CompleteProfileScreenState extends ConsumerState<_CompleteProfileScreenBody> {
   final _name = TextEditingController();
   bool _busy = false;
 
@@ -37,11 +45,11 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
               style: Theme.of(context)
                   .textTheme
                   .headlineSmall
-                  ?.copyWith(fontWeight: FontWeight.w900),
+                  ?.copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             const Text(
-              'اكتب الاسم الرباعي كما هو في وثيقة الهوية. بعد ذلك يصبح حسابك حسابًا أساسيًا للتصفح والبحث والشراء، ويمكنك لاحقًا اختيار نوع حساب موثق من صفحة «حسابي».',
+              'أدخل اسمك الرباعي لإكمال حسابك ونشر إعلانك الأول.',
             ),
             const SizedBox(height: 20),
             TextField(
@@ -51,18 +59,18 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
               decoration: const InputDecoration(
                 labelText: 'الاسم الرباعي',
                 hintText: 'الاسم الأول الثاني الثالث الرابع',
-                border: OutlineInputBorder(),
+
               ),
             ),
             const SizedBox(height: 16),
-            FilledButton.icon(
+            EbrokerFilledButton.icon(
               onPressed: _busy ? null : _submit,
               icon: _busy
                   ? const SizedBox.square(
                       dimension: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.check_circle_outline),
+                  : const EbrokerIcon(Icons.check_circle_outline),
               label: const Text('حفظ ومتابعة'),
             ),
           ],
@@ -90,7 +98,7 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم إكمال الحساب بنجاح.')),
       );
-      context.go('/');
+      context.go(takeAuthReturnLocation(ref));
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)

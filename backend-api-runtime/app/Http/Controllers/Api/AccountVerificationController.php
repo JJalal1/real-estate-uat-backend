@@ -8,6 +8,8 @@ use App\Models\AccountVerificationProfile;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\CloudAssetStorageService;
+use App\Services\ContentModeration\ContentModerationWriteService;
+use App\Services\SupportTaskService;
 use App\Services\UserNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,13 +24,14 @@ class AccountVerificationController extends Controller
         private readonly AuditLogService $audit,
         private readonly CloudAssetStorageService $storage,
         private readonly UserNotificationService $notifications,
+        private readonly SupportTaskService $tasks,
     ) {}
 
     public function status(Request $request): JsonResponse
     {
         /** @var User $user */
         $user = $request->user();
-        return response()->json(['data' => $this->applicationData($user)]);
+        return response()->json(['data' => $this->applicationData($user, hideRetiredType: true)]);
     }
 
     public function submit(Request $request): JsonResponse
@@ -41,7 +44,6 @@ class AccountVerificationController extends Controller
 
         $base = $request->validate([
             'type' => ['required', Rule::in([
-                AccountVerificationProfile::TYPE_OWNER,
                 AccountVerificationProfile::TYPE_BROKER,
                 AccountVerificationProfile::TYPE_OFFICE,
             ])],
@@ -119,6 +121,10 @@ class AccountVerificationController extends Controller
             ]);
         }
 
+        // Only the fields reused by the public advertiser identity are scanned.
+        // Identity evidence and the remaining verification details stay private.
+        $details = $this->moderatePublicDetails($request, $user, $details);
+
         $allowedKinds = $this->allowedDocumentKinds($type);
         $stored = [];
         $uploaded = [];
@@ -186,6 +192,8 @@ class AccountVerificationController extends Controller
             throw $e;
         }
 
+        $this->tasks->projectAccountVerification((int) $user->id);
+
         return response()->json([
             'message' => 'تم استلام طلب التحقق بنجاح.',
             'data' => $this->applicationData($user->fresh()),
@@ -201,14 +209,15 @@ class AccountVerificationController extends Controller
         }
         $profile = $user->accountVerificationProfile()->firstOrFail();
         $document = $profile->documents()->where('kind', $kind)->firstOrFail();
-        abort_unless($this->storage->existsPrivate($document->path), 404);
+        $response = $this->storage->responsePrivateIfExists($document->path, $document->original_name, [
+            'Cache-Control' => 'private, no-store',
+        ]);
+        abort_if($response === null, 404);
         $this->audit->record($actor, 'account.verification_document_viewed', $document, [
             'target_user_id' => $user->id,
             'kind' => $kind,
         ], $request, $user->id);
-        return $this->storage->responsePrivate($document->path, $document->original_name, [
-            'Cache-Control' => 'private, no-store',
-        ]);
+        return $response;
     }
 
     public function adminIndex(Request $request): JsonResponse
@@ -226,16 +235,30 @@ class AccountVerificationController extends Controller
                 AccountVerificationProfile::TYPE_BROKER,
                 AccountVerificationProfile::TYPE_OFFICE,
             ])],
+            'user_id' => ['nullable', 'integer', 'min:1'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
         $status = $v['status'] ?? AccountVerificationProfile::STATUS_PENDING;
         $q = AccountVerificationProfile::query()
             ->with(['user', 'documents'])
             ->where('status', $status);
         if (! empty($v['type'])) $q->where('type', $v['type']);
-        $rows = $q->orderByDesc('submitted_at')->orderByDesc('id')->limit(100)->get()
+        if (isset($v['user_id'])) $q->where('user_id', (int) $v['user_id']);
+        $page = $q->orderByDesc('submitted_at')->orderByDesc('id')
+            ->paginate((int) ($v['per_page'] ?? 100), ['*'], 'page', (int) ($v['page'] ?? 1));
+        $rows = $page->getCollection()
             ->map(fn (AccountVerificationProfile $profile) => $this->profileData($profile->user, $profile))
             ->values();
-        return response()->json(['data' => $rows]);
+        return response()->json([
+            'data' => $rows,
+            'meta' => [
+                'current_page' => $page->currentPage(),
+                'last_page' => $page->lastPage(),
+                'per_page' => $page->perPage(),
+                'total' => $page->total(),
+            ],
+        ]);
     }
 
     public function approve(Request $request, User $user): JsonResponse
@@ -245,9 +268,19 @@ class AccountVerificationController extends Controller
         $profile = $user->accountVerificationProfile()->with('documents')->firstOrFail();
         $this->assertReadyForReview($profile);
         $v = $request->validate(['note' => ['nullable', 'string', 'max:2000']]);
+        $originalDetails = $profile->details ?? [];
+        $details = $this->moderatePublicDetails($request, $user, $originalDetails);
 
-        DB::transaction(function () use ($actor, $user, $profile, $request, $v): void {
+        DB::transaction(function () use ($actor, $user, $profile, $request, $v, $originalDetails, $details): void {
+            $current = AccountVerificationProfile::query()->with('documents')->lockForUpdate()->findOrFail($profile->id);
+            $this->assertReadyForReview($current);
+            if ($current->type !== $profile->type || ($current->details ?? []) !== $originalDetails) {
+                throw new ConflictHttpException('تغير طلب التحقق. أعد فتحه ومراجعة البيانات الحالية.');
+            }
+            // The content owner remains the owner of any moderation receipt;
+            // the authenticated verifier still makes the verification decision.
             $profile->forceFill([
+                'details' => $details,
                 'status' => AccountVerificationProfile::STATUS_APPROVED,
                 'reviewed_at' => now(),
                 'reviewed_by_user_id' => $actor->id,
@@ -259,15 +292,18 @@ class AccountVerificationController extends Controller
             ], $request, $user->id);
         });
 
-        $this->notifications->create(
-            $user->id,
-            'account_verification_approved',
-            'تم اعتماد نوع الحساب',
-            'اكتملت مراجعة طلب التحقق وتم اعتماد حسابك.',
-            'account_verification_profile',
-            $profile->id,
-            ['type' => $profile->type, 'status' => AccountVerificationProfile::STATUS_APPROVED],
-        );
+        $this->tasks->projectAccountVerification((int) $user->id);
+        if ($profile->type !== AccountVerificationProfile::TYPE_OWNER) {
+            $this->notifications->create(
+                $user->id,
+                'account_verification_approved',
+                'تم اعتماد نوع الحساب',
+                'اكتملت مراجعة طلب التحقق وتم اعتماد حسابك.',
+                'account_verification_profile',
+                $profile->id,
+                ['type' => $profile->type, 'status' => AccountVerificationProfile::STATUS_APPROVED],
+            );
+        }
 
         return response()->json([
             'message' => 'Account verification approved.',
@@ -280,6 +316,9 @@ class AccountVerificationController extends Controller
         /** @var User $actor */
         $actor = $request->user();
         $profile = $user->accountVerificationProfile()->firstOrFail();
+        if ($profile->type === AccountVerificationProfile::TYPE_OWNER) {
+            throw new ConflictHttpException('هذا الطلب مؤرشف ولا يتطلب مستندات إضافية.');
+        }
         $this->assertReviewStatusOpen($profile);
         $v = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:2000']]);
         $profile->forceFill([
@@ -291,6 +330,7 @@ class AccountVerificationController extends Controller
         $this->audit->record($actor, 'account.verification_more_info_requested', $profile, [
             'reason' => $v['reason'],
         ], $request, $user->id);
+        $this->tasks->projectAccountVerification((int) $user->id);
         $this->notifications->create(
             $user->id,
             'account_verification_more_info',
@@ -319,21 +359,26 @@ class AccountVerificationController extends Controller
         $this->audit->record($actor, 'account.verification_rejected', $profile, [
             'reason' => $v['reason'],
         ], $request, $user->id);
-        $this->notifications->create(
-            $user->id,
-            'account_verification_rejected',
-            'تم تحديث طلب التحقق',
-            $v['reason'],
-            'account_verification_profile',
-            $profile->id,
-            ['type' => $profile->type, 'status' => AccountVerificationProfile::STATUS_REJECTED],
-        );
+        $this->tasks->projectAccountVerification((int) $user->id);
+        if ($profile->type !== AccountVerificationProfile::TYPE_OWNER) {
+            $this->notifications->create(
+                $user->id,
+                'account_verification_rejected',
+                'تم تحديث طلب التحقق',
+                $v['reason'],
+                'account_verification_profile',
+                $profile->id,
+                ['type' => $profile->type, 'status' => AccountVerificationProfile::STATUS_REJECTED],
+            );
+        }
         return response()->json(['message' => 'Account verification rejected.', 'data' => $this->applicationData($user->fresh())]);
     }
 
-    private function applicationData(User $user): array
+    private function applicationData(User $user, bool $hideRetiredType = false): array
     {
-        $profile = $user->accountVerificationProfile()->with('documents')->first();
+        $profile = $user->accountVerificationProfile()
+            ->when($hideRetiredType, fn ($query) => $query->where('type', '!=', AccountVerificationProfile::TYPE_OWNER))
+            ->with('documents')->first();
         if (! $profile) {
             return [
                 'user_id' => (int) $user->id,
@@ -441,6 +486,18 @@ class AccountVerificationController extends Controller
             ],
             default => [],
         };
+    }
+
+    private function moderatePublicDetails(Request $request, User $owner, array $details): array
+    {
+        $moderation = app(ContentModerationWriteService::class);
+        $name = $moderation->guard($request, 'public_name',
+            array_intersect_key($details, ['office_name' => true]), $owner, actor: $owner);
+        $location = $moderation->guard($request, 'public_text',
+            array_intersect_key($details, ['governorate' => true]), $owner, actor: $owner,
+            fieldMap: ['text' => 'governorate']);
+
+        return array_replace($details, $name, $location);
     }
 
     private function assertReadyForReview(AccountVerificationProfile $profile): void

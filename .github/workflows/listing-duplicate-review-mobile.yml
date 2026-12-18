@@ -1,0 +1,67 @@
+name: Listing duplicate review Flutter checks
+
+on:
+  push:
+    branches: [work/listing-duplicate-review-app-20261120]
+  pull_request:
+    paths:
+      - 'mobile_app/lib/features/reviews/**'
+      - 'mobile_app/lib/features/support/presentation/support_tasks_screen.dart'
+      - 'mobile_app/lib/features/messages/**/notification*.dart'
+      - 'mobile_app/test/listing_review_pagination_test.dart'
+      - 'mobile_app/test/stage9_review_models_test.dart'
+      - 'mobile_app/test/uat_notification_actions_test.dart'
+      - '.github/workflows/listing-duplicate-review-mobile.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  review-and-notification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: mobile_app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check whether the accepted Flutter inputs changed
+        id: accepted-flutter
+        if: github.event.pull_request.number == 286
+        shell: bash
+        env:
+          ACCEPTED_HEAD: dd08a90f0960b1014123c17a312cbf4028ce0e90
+        run: |
+          set -euo pipefail
+          if git merge-base --is-ancestor "$ACCEPTED_HEAD" HEAD &&
+            git diff --quiet "$ACCEPTED_HEAD" HEAD -- mobile_app \
+              scripts/check_v3_analysis.py scripts/launch_readiness_flutter_infos.json; then
+            echo 'unchanged=true' >> "$GITHUB_OUTPUT"
+            echo "Reusing accepted Flutter results from $ACCEPTED_HEAD."
+          fi
+      - uses: subosito/flutter-action@v2
+        if: steps.accepted-flutter.outputs.unchanged != 'true'
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+      - name: Verify SDK and resolve the committed Pub lock
+        if: steps.accepted-flutter.outputs.unchanged != 'true'
+        run: |
+          set -euo pipefail
+          flutter --version --machine | python3 -c 'import json, sys; v = json.load(sys.stdin); sys.exit(0 if (v["frameworkVersion"], v["dartSdkVersion"]) == ("3.38.10", "3.10.9") else "Unexpected Flutter or Dart version")'
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
+      - name: Strict Flutter analysis
+        if: steps.accepted-flutter.outputs.unchanged != 'true'
+        run: python3 -B ../scripts/check_v3_analysis.py --info-baseline ../scripts/launch_readiness_flutter_infos.json
+      - name: Test the support review and notification changes
+        if: steps.accepted-flutter.outputs.unchanged != 'true'
+        run: >-
+          flutter test --no-pub --reporter expanded
+          test/listing_review_pagination_test.dart
+          test/stage9_review_models_test.dart
+          test/uat_notification_actions_test.dart

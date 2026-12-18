@@ -1,0 +1,167 @@
+name: Doha migration acceptance
+on:
+  push:
+    branches: [work/doha-cloud-pilot, work/doha-launch]
+permissions:
+  contents: read
+concurrency:
+  group: doha-migration-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  capacity:
+    name: Synthetic capacity on PostgreSQL 17
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_DB: aqer_capacity
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d aqer_capacity"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_DATABASE: aqer_capacity
+      DB_USERNAME: postgres
+      DB_SEARCH_PATH: public,extensions
+      AQER_CAPACITY_DISPOSABLE: '20261025'
+      CACHE_STORE: file
+      SESSION_DRIVER: file
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+      UAT_CLOUD_STORAGE_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bcmath, curl, dom, exif, fileinfo, gd, intl, mbstring, pdo_pgsql, pdo_sqlite
+          coverage: none
+      - name: Initialize isolated PostgreSQL fixture
+        working-directory: backend-api-runtime
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress
+          install -m 600 /dev/null .env
+          printf 'APP_KEY=\n' > .env
+          php artisan key:generate --force
+          psql -h 127.0.0.1 -U postgres -d aqer_capacity -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;'
+          php artisan migrate --force
+          php tests/Support/seed_disposable_capacity.php
+      - name: Rehearse restoring a PostgreSQL snapshot without touching the fixture
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+        run: |
+          dump_dir="$(mktemp -d)"
+          trap 'rm -rf "$dump_dir"' EXIT
+          docker run --rm -i --network host --user "$(id -u):$(id -g)" \
+            --env PGHOST --env PGPORT --env PGUSER \
+            --volume "$PWD/infra/google-cloud:/migration:ro" \
+            --volume "$dump_dir:/scratch" --entrypoint bash postgis/postgis:17-3.5 -se <<'SCRIPT'
+          createdb aqer_yemen
+          psql -X -v ON_ERROR_STOP=1 -d aqer_yemen -c "CREATE EXTENSION IF NOT EXISTS postgis"
+          bash /migration/postgres-snapshot.sh export aqer_capacity /scratch/aqer.dump
+          bash /migration/postgres-snapshot.sh restore aqer_yemen /scratch/aqer.dump
+          test "$(psql -X -At -d aqer_yemen -c 'SELECT count(*) FROM properties')" = 10000
+          test "$(psql -X -At -d aqer_yemen -c 'SELECT count(*) FROM property_images')" = 20000
+          test "$(psql -X -At -d aqer_yemen -c "SELECT count(*) FROM pg_class WHERE oid='public.users'::regclass AND relrowsecurity")" = 1
+          test "$(psql -X -At -d aqer_yemen -c "SELECT count(*) FROM pg_event_trigger WHERE evtname='enable_rls_on_public_table_create'")" = 1
+          if occupied="$(bash /migration/postgres-snapshot.sh restore aqer_yemen /scratch/aqer.dump 2>&1)"; then
+            echo 'Snapshot tool accepted a populated target.' >&2
+            exit 1
+          fi
+          grep -F 'target public schema is occupied' <<< "$occupied"
+
+          createdb aqer_restore_rehearsal
+          psql -X -v ON_ERROR_STOP=1 -d aqer_restore_rehearsal <<'SQL'
+          CREATE EXTENSION IF NOT EXISTS postgis;
+          CREATE FUNCTION public.restore_rehearsal_noop() RETURNS event_trigger
+              LANGUAGE plpgsql AS 'BEGIN RETURN; END;';
+          CREATE EVENT TRIGGER enable_rls_on_public_table_create
+              ON ddl_command_end WHEN TAG IN ('SELECT INTO') EXECUTE FUNCTION public.restore_rehearsal_noop();
+          SQL
+          if trigger_failure="$(bash /migration/postgres-snapshot.sh restore aqer_restore_rehearsal /scratch/aqer.dump 2>&1)"; then
+            echo 'Snapshot tool ignored a restore trigger conflict.' >&2
+            exit 1
+          fi
+          grep -F 'event trigger "enable_rls_on_public_table_create" already exists' <<< "$trigger_failure"
+          test "$(psql -X -At -d aqer_restore_rehearsal -c "SELECT to_regclass('public.properties') IS NULL")" = t
+          SCRIPT
+      - name: Verify the Cloud Run deployment script and storage wire contracts
+        shell: bash
+        run: |
+          bash -n infra/google-cloud/doha-pilot.sh
+          cd backend-api-runtime
+          bash tests/Integration/UatStartupProbeGates.sh
+          php artisan test --filter 'GoogleCloudStorageProtocolTest|VideoCloudStorageProtocolTest|UatStartupProbeGateTest|CloudAssetStorage'
+      - name: Check production configuration against PostgreSQL 17 and PostGIS
+        working-directory: backend-api-runtime
+        env:
+          APP_ENV: production
+          APP_URL: https://aqer-api.example.test
+          APP_DEBUG: 'false'
+          ASSET_STORAGE_ENABLED: 'true'
+          ASSET_STORAGE_PROVIDER: gcs
+          GCS_BUCKET: aqer-yemen-media-example
+          UAT_TEST_OTP_ENABLED: 'false'
+        run: |
+          php artisan cloud:check --production --skip-storage-probe
+          if refusal="$(UAT_TEST_OTP_ENABLED=true php artisan cloud:check --production --skip-storage-probe 2>&1)"; then
+            echo 'Production accepted a test-only OTP setting.' >&2
+            exit 1
+          fi
+          grep -F 'UAT_TEST_OTP_ENABLED must be false for production.' <<< "$refusal"
+      - name: Verify production Firebase identity and push lifecycle
+        working-directory: backend-api-runtime
+        env:
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ':memory:'
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+        run: php artisan test --filter 'PushDeliveryLifecycleTest|PushLaunchPrepTest'
+      - name: Build and start the production Cloud Run image
+        working-directory: backend-api-runtime
+        run: |
+          docker build --platform linux/amd64 --file Dockerfile.uat --tag aqer-doha-release-check .
+          docker image inspect --format 'Candidate image ID {{.Id}}' aqer-doha-release-check
+          container="$(docker run --detach --network host --env-file .env \
+            --env PORT=8099 --env K_SERVICE=aqer-api --env APP_ENV=production \
+            --env APP_DEBUG=false --env APP_URL=https://aqer-api.example.test \
+            --env DB_CONNECTION --env DB_HOST --env DB_PORT --env DB_DATABASE \
+            --env DB_USERNAME --env DB_SEARCH_PATH --env UAT_TEST_OTP_ENABLED=false \
+            --env ASSET_STORAGE_ENABLED=true --env ASSET_STORAGE_PROVIDER=gcs \
+            --env GCS_BUCKET=aqer-yemen-media-example aqer-doha-release-check)"
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          if ! health="$(curl --silent --show-error --fail --max-time 5 --retry 20 --retry-connrefused --retry-delay 2 http://127.0.0.1:8099/api/health)"; then
+            docker logs "$container"
+            exit 1
+          fi
+          python3 -c 'import json,sys; health=json.load(sys.stdin); assert health.get("database") is True and health.get("postgis") is True' <<< "$health"
+      - name: Measure virtual users on the isolated fixture
+        shell: bash
+        run: |
+          cd backend-api-runtime
+          PHP_CLI_SERVER_WORKERS=6 setsid php -S 127.0.0.1:8098 -t public public/index.php > /tmp/aqer-doha-capacity.log 2>&1 &
+          server_pid=$!
+          trap 'kill -- -"$server_pid" 2>/dev/null || true' EXIT
+          curl --silent --fail --max-time 2 --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8098/api/health >/dev/null
+          cd ..
+          python3 -B scripts/probe_doha_capacity.py --output doha-capacity.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: doha-capacity-evidence
+          path: |
+            capacity-fixture.json
+            doha-capacity.json
+          if-no-files-found: warn
+          retention-days: 14

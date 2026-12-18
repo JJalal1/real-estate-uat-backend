@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../../account/presentation/actor_scoped_page.dart';
+import '../../../core/widgets/app_components.dart';
+import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
@@ -9,17 +12,23 @@ import '../../../core/theme/app_theme.dart';
 import '../../account/data/auth_controller.dart';
 import '../data/region_repository.dart';
 import '../domain/region_models.dart';
+import 'governorate_picker.dart';
 
-class RegionsManagementScreen extends ConsumerStatefulWidget {
+class RegionsManagementScreen extends ConsumerWidget {
   const RegionsManagementScreen({super.key});
-
   @override
-  ConsumerState<RegionsManagementScreen> createState() =>
-      _RegionsManagementScreenState();
+  Widget build(BuildContext context, WidgetRef ref) => ActorBoundPage(
+    title: 'المحافظات والمربعات', builder: (_) => const _RegionsManagementScreenBody());
+}
+
+class _RegionsManagementScreenBody extends ConsumerStatefulWidget {
+  const _RegionsManagementScreenBody();
+  @override
+  ConsumerState<_RegionsManagementScreenBody> createState() => _RegionsManagementScreenState();
 }
 
 class _RegionsManagementScreenState
-    extends ConsumerState<RegionsManagementScreen> {
+    extends ConsumerState<_RegionsManagementScreenBody> {
   static const _style = 'https://tiles.openfreemap.org/styles/liberty';
   static const _fallback = LatLng(15.3694, 44.1910);
 
@@ -59,6 +68,7 @@ class _RegionsManagementScreenState
       final repo = ref.read(regionRepositoryProvider);
       final govs =
           _canRegions ? await repo.governorates() : <GovernorateModel>[];
+      if (!mounted) return;
       final selected =
           _selectedGovernorateId ?? (govs.isEmpty ? null : govs.first.id);
       final cells = _canRegions
@@ -232,8 +242,8 @@ class _RegionsManagementScreenState
     final code = TextEditingController();
     final nameAr = TextEditingController();
     final nameEn = TextEditingController();
-    final accepted = await showDialog<bool>(
-      context: context,
+    final accepted = await showActorDialog<bool>(
+      context: context, ref: ref,
       builder: (context) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
@@ -257,14 +267,14 @@ class _RegionsManagementScreenState
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('إلغاء')),
-            FilledButton(
+            EbrokerFilledButton(
                 onPressed: () => Navigator.pop(context, true),
                 child: const Text('حفظ')),
           ],
         ),
       ),
     );
-    if (accepted != true ||
+    if (!mounted || accepted != true ||
         code.text.trim().isEmpty ||
         nameAr.text.trim().isEmpty) {
       return null;
@@ -277,8 +287,8 @@ class _RegionsManagementScreenState
     final code = TextEditingController();
     final ar = TextEditingController();
     final en = TextEditingController();
-    final accepted = await showDialog<bool>(
-      context: context,
+    final accepted = await showActorDialog<bool>(
+      context: context, ref: ref,
       builder: (context) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
@@ -300,14 +310,14 @@ class _RegionsManagementScreenState
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('إلغاء')),
-            FilledButton(
+            EbrokerFilledButton(
                 onPressed: () => Navigator.pop(context, true),
                 child: const Text('إضافة')),
           ],
         ),
       ),
     );
-    if (accepted != true ||
+    if (!mounted || accepted != true ||
         code.text.trim().isEmpty ||
         ar.text.trim().isEmpty) {
       return;
@@ -350,8 +360,8 @@ class _RegionsManagementScreenState
         }
       }
       if (!mounted) return;
-      await showModalBottomSheet<void>(
-        context: context,
+      await showActorModalBottomSheet<void>(
+        context: context, ref: ref,
         isScrollControlled: true,
         builder: (context) => Directionality(
           textDirection: TextDirection.rtl,
@@ -361,12 +371,12 @@ class _RegionsManagementScreenState
               child: Column(children: [
                 ListTile(
                   title: Text('العقارات داخل ${cell.nameAr}',
-                      style: const TextStyle(fontWeight: FontWeight.w900)),
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
                   subtitle: Text(
                       '${properties.length} عقار • الأخضر على الخريطة يمثل موقع العقار'),
                   trailing: IconButton(
                       onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close)),
+                      icon: const EbrokerIcon(Icons.close)),
                 ),
                 const Divider(height: 1),
                 Expanded(
@@ -378,10 +388,10 @@ class _RegionsManagementScreenState
                           itemBuilder: (_, index) {
                             final property = properties[index];
                             return ListTile(
-                              leading: const Icon(Icons.home_work_outlined),
+                              leading: const EbrokerIcon(Icons.home_work_outlined),
                               title: Text(property.title,
                                   style: const TextStyle(
-                                      fontWeight: FontWeight.w800)),
+                                      fontWeight: FontWeight.w700)),
                               subtitle: Text(
                                   '${property.ownerName ?? 'مستخدم'} • ${property.status} • ${property.address}'),
                               trailing: Text(property.price.toStringAsFixed(0)),
@@ -407,29 +417,25 @@ class _RegionsManagementScreenState
         appBar: AppBar(
           title: const Text('المحافظات والمربعات'),
           actions: [
-            IconButton(onPressed: _load, icon: const Icon(Icons.refresh))
+            IconButton(onPressed: _load, icon: const EbrokerIcon(Icons.refresh))
           ],
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
-                ? Center(
-                    child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(_error!, textAlign: TextAlign.center)))
-                : Column(children: [
+                ? AppErrorState(message: _error!, onRetry: _load)
+                : CustomScrollView(slivers: [
+                    SliverToBoxAdapter(child: Column(children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
                       child: Row(children: [
                         Expanded(
-                          child: DropdownButtonFormField<int>(
+                          child: GovernorateField<int>(
                             value: _selectedGovernorateId,
-                            decoration:
-                                const InputDecoration(labelText: 'المحافظة'),
-                            items: _governorates
-                                .map((g) => DropdownMenuItem(
-                                    value: g.id, child: Text(g.nameAr)))
-                                .toList(),
+                            options: {
+                              for (final governorate in _governorates)
+                                governorate.id: governorate.nameAr,
+                            },
                             onChanged: (value) async {
                               setState(() => _selectedGovernorateId = value);
                               await _load();
@@ -440,16 +446,16 @@ class _RegionsManagementScreenState
                           const SizedBox(width: 8),
                           IconButton.filledTonal(
                               onPressed: _createGovernorate,
-                              icon: const Icon(Icons.add_location_alt_outlined),
+                              icon: const EbrokerIcon(Icons.add_location_alt_outlined),
                               tooltip: 'إضافة محافظة'),
                         ],
                       ]),
                     ),
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                       child: Text(
                         'هذه المناطق لإدارة البيانات الجغرافية والعناوين فقط، ولا يتم تعيين دلال لمنطقة أو مربع.',
-                        style: TextStyle(color: Colors.black54),
+                        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                       ),
                     ),
                     Padding(
@@ -460,10 +466,10 @@ class _RegionsManagementScreenState
                         onSubmitted: (_) => _load(),
                         decoration: InputDecoration(
                           labelText: 'بحث عن منطقة بالاسم أو الرمز',
-                          prefixIcon: const Icon(Icons.search),
+                          prefixIcon: const EbrokerIcon(Icons.search),
                           suffixIcon: IconButton(
                               onPressed: _load,
-                              icon: const Icon(Icons.arrow_forward)),
+                              icon: const EbrokerIcon(Icons.arrow_forward)),
                         ),
                       ),
                     ),
@@ -487,34 +493,35 @@ class _RegionsManagementScreenState
                         padding: const EdgeInsets.all(10),
                         child: _drawing
                             ? Wrap(spacing: 8, runSpacing: 8, children: [
-                                FilledButton.icon(
+                                EbrokerFilledButton.icon(
                                     onPressed: _saveDraft,
-                                    icon: const Icon(Icons.save_outlined),
+                                    icon: const EbrokerIcon(Icons.save_outlined),
                                     label: Text(_editingCell == null
                                         ? 'حفظ الخلية'
                                         : 'حفظ الحدود الجديدة')),
-                                OutlinedButton.icon(
+                                EbrokerOutlinedButton.icon(
                                     onPressed: _undoPoint,
-                                    icon: const Icon(Icons.undo),
+                                    icon: const EbrokerIcon(Icons.undo),
                                     label: const Text('تراجع نقطة')),
                                 TextButton.icon(
                                     onPressed: _cancelDrawing,
-                                    icon: const Icon(Icons.close),
+                                    icon: const EbrokerIcon(Icons.close),
                                     label: const Text('إلغاء الرسم')),
                                 Chip(label: Text('${_draft.length} نقطة')),
                               ])
-                            : FilledButton.icon(
+                            : EbrokerFilledButton.icon(
                                 onPressed: _startNewCell,
-                                icon: const Icon(Icons.draw_outlined),
+                                icon: const EbrokerIcon(Icons.draw_outlined),
                                 label:
                                     const Text('رسم خلية جديدة على الخريطة')),
                       ),
-                    Expanded(
-                      child: _cells.isEmpty
-                          ? const Center(
-                              child: Text('لا توجد خلايا في هذه المحافظة بعد.'))
-                          : ListView.builder(
-                              padding: const EdgeInsets.fromLTRB(10, 0, 10, 24),
+                    ])),
+                    if (_cells.isEmpty)
+                      const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(24),
+                        child: Text('لا توجد خلايا في هذه المحافظة بعد.')))
+                    else
+                      SliverPadding(padding: const EdgeInsets.fromLTRB(10, 0, 10, 24),
+                        sliver: SliverList.builder(
                               itemCount: _cells.length,
                               itemBuilder: (context, index) {
                                 final cell = _cells[index];
@@ -522,12 +529,12 @@ class _RegionsManagementScreenState
                                   child: ExpansionTile(
                                     leading: const CircleAvatar(
                                       backgroundColor: Color(0xFFE5E7EB),
-                                      child: Icon(Icons.grid_view_outlined,
+                                      child: EbrokerIcon(Icons.grid_view_outlined,
                                           color: AppTheme.brandStrong),
                                     ),
                                     title: Text(cell.nameAr,
                                         style: const TextStyle(
-                                            fontWeight: FontWeight.w900)),
+                                            fontWeight: FontWeight.w600)),
                                     subtitle: Text(
                                         '${cell.code} • ${cell.propertiesCount} عقار • ${cell.publishedPropertiesCount} منشور'),
                                     children: [
@@ -538,18 +545,18 @@ class _RegionsManagementScreenState
                                             spacing: 8,
                                             runSpacing: 8,
                                             children: [
-                                              OutlinedButton.icon(
+                                              EbrokerOutlinedButton.icon(
                                                   onPressed: () =>
                                                       _showProperties(cell),
-                                                  icon: const Icon(
+                                                  icon: const EbrokerIcon(
                                                       Icons.home_work_outlined),
                                                   label: const Text(
                                                       'العقارات داخل المنطقة')),
                                               if (_canRegions)
-                                                OutlinedButton.icon(
+                                                EbrokerOutlinedButton.icon(
                                                     onPressed: () =>
                                                         _startRedraw(cell),
-                                                    icon: const Icon(Icons
+                                                    icon: const EbrokerIcon(Icons
                                                         .edit_location_alt_outlined),
                                                     label: const Text(
                                                         'إعادة رسم الحدود')),
@@ -559,8 +566,7 @@ class _RegionsManagementScreenState
                                   ),
                                 );
                               },
-                            ),
-                    ),
+                            )),
                   ]),
       ),
     );

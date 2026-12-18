@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/widgets/app_components.dart';
 import '../../account/data/auth_controller.dart';
 import '../data/support_repository.dart';
 import '../domain/support_models.dart';
+import 'support_staff_messages.dart';
+import 'support_tasks_screen.dart';
 
-final _supportSummaryProvider = FutureProvider.autoDispose<SupportAdminSummary>(
-  (ref) => ref.watch(supportRepositoryProvider).adminSummary(),
+final _supportSummaryProvider = FutureProvider.autoDispose.family<SupportAdminSummary, int>(
+  (ref, actor) => ref.watch(supportRepositoryProvider).adminSummary(),
 );
 
 class SupportWorkspaceScreen extends ConsumerWidget {
@@ -17,33 +21,36 @@ class SupportWorkspaceScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider).asData?.value;
-    final state = ref.watch(_supportSummaryProvider);
-    final isManager = user?.isPlatformOwner == true ||
-        user?.hasPermission('support.view_team_metrics') == true;
+    if (user == null) return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
+    final provider = _supportSummaryProvider(user.id);
+    final state = ref.watch(provider);
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(isManager ? 'لوحة مدير الدعم' : 'لوحة موظف الدعم'),
+          title: const Text('مركز الدعم'),
           actions: [
             IconButton(
-                onPressed: () => ref.invalidate(_supportSummaryProvider),
-                icon: const Icon(Icons.refresh))
+                tooltip: 'تحديث لوحة الدعم',
+                onPressed: state.isLoading ? null : () => ref.invalidate(provider),
+                icon: const EbrokerIcon(Icons.refresh))
           ],
         ),
-        body: state.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, _) => Center(
-              child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(friendlyApiError(error),
-                      textAlign: TextAlign.center))),
+        body: Column(children: [
+          if (state.hasValue && (state.isRefreshing || (state.hasError && isTransientApiFailure(state.error!))))
+            AppRefreshStatus(loading: state.isLoading, error: state.hasError ? friendlyApiError(state.error!) : null,
+              onRetry: () => ref.invalidate(provider)),
+          Expanded(child: state.when(skipError: state.hasValue && state.hasError && isTransientApiFailure(state.error!),
+          skipLoadingOnReload: false,
+          loading: () => const AppLoadingState(label: 'جارٍ تحميل لوحة الدعم…'),
+          error: (error, _) => AppErrorState(message: friendlyApiError(error), onRetry: () => ref.invalidate(provider)),
           data: (summary) => RefreshIndicator(
             onRefresh: () async {
-              ref.invalidate(_supportSummaryProvider);
-              await ref.read(_supportSummaryProvider.future);
+              ref.invalidate(provider);
+              try { await ref.read(provider.future); } catch (_) { /* The state displays the failure and retry. */ }
             },
             child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
               children: [
                 _SupportMetrics(summary: summary),
@@ -53,9 +60,9 @@ class SupportWorkspaceScreen extends ConsumerWidget {
                   Card(
                     color: Theme.of(context).colorScheme.errorContainer,
                     child: ListTile(
-                      leading: const Icon(Icons.timer_outlined),
+                      leading: const EbrokerIcon(Icons.timer_outlined),
                       title: const Text('تنبيه مدة الاستجابة',
-                          style: TextStyle(fontWeight: FontWeight.w900)),
+                          style: TextStyle(fontWeight: FontWeight.w600)),
                       subtitle: Text(
                           'اقتربت ${summary.slaWarning} حالة من تجاوز SLA، ومتأخرة ${summary.overdueUnescalated} حالة.'),
                     ),
@@ -66,47 +73,46 @@ class SupportWorkspaceScreen extends ConsumerWidget {
                     style: Theme.of(context)
                         .textTheme
                         .titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w900)),
+                        ?.copyWith(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 Card(
                   clipBehavior: Clip.antiAlias,
                   child: Column(children: [
-                    _row(
-                        context,
-                        Icons.support_agent_outlined,
-                        'طلبات الدعم والتذاكر',
-                        'الرد، الحالة، الملاحظات الداخلية والإسناد حسب الصلاحية.',
-                        '/admin/support'),
-                    _row(
-                        context,
-                        Icons.report_outlined,
-                        'البلاغات',
-                        'بلاغات الإعلانات والتعليقات والتقييمات والتحويل لمسؤول أعلى.',
-                        '/admin/support?kind=report'),
-                    if (user?.hasPermission('users.view') == true ||
-                        user?.isPlatformOwner == true)
+                    ListTile(
+                      leading: const EbrokerIcon(Icons.assignment_outlined),
+                      title: const Text('المهام'),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => const SupportTasksScreen(initialScope: 'all'),
+                      )),
+                    ),
+                    ListTile(
+                      leading: const EbrokerIcon(Icons.forum_outlined),
+                      title: const Text('الرسائل'),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => const SupportMessagesScreen(),
+                      )),
+                    ),
+                    if (user.hasPermission('users.view') == true ||
+                        user.isPlatformOwner == true)
                       _row(
                           context,
                           Icons.person_search_outlined,
                           'المستخدمون',
                           'البحث بالاسم أو الهاتف أو البريد ومشاهدة سياق الدعم.',
                           '/support/users'),
-                    _row(
-                        context,
-                        Icons.privacy_tip_outlined,
-                        'المحادثات المبلغ عنها',
-                        'لا تظهر المحادثات الخاصة إلا عند وجود بلاغ، وفتح المحتوى يحتاج صلاحية مستقلة.',
-                        '/admin/message-reports'),
-                    if (user?.hasPermission('support.view_worklog') == true ||
-                        user?.isPlatformOwner == true)
+                    if (user.hasPermission('content.moderate'))
+                      _row(context, Icons.policy_outlined, 'الرقابة على المحتوى',
+                        'المراجعة البشرية وسياسات النصوص حسب الصلاحية.', '/admin/content-moderation'),
+                    if (user.hasPermission('support.view_worklog') == true ||
+                        user.isPlatformOwner == true)
                       _row(
                           context,
                           Icons.history_outlined,
                           'سجل العمل والمتابعة',
-                          'الإجراءات والتذاكر المحولة والمغلقة ووقت كل إجراء.',
+                          'الإجراءات والحالات المحوّلة والمغلقة ووقت كل إجراء.',
                           '/support/worklog'),
-                    if (user?.hasPermission('accounts.verify_profiles') == true ||
-                        user?.isPlatformOwner == true)
+                    if (user.hasPermission('accounts.verify_profiles') == true ||
+                        user.isPlatformOwner == true)
                       _row(
                           context,
                           Icons.verified_user_outlined,
@@ -116,21 +122,21 @@ class SupportWorkspaceScreen extends ConsumerWidget {
                           last: true),
                   ]),
                 ),
-                if (isManager && summary.team.isNotEmpty) ...[
+                if (summary.team.isNotEmpty) ...[
                   const SizedBox(height: 16),
-                  Text('متابعة فريق الدعم',
+                  Text('متابعة مركز الدعم',
                       style: Theme.of(context)
                           .textTheme
                           .titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w900)),
+                          ?.copyWith(fontWeight: FontWeight.w600)),
                   const SizedBox(height: 8),
                   ...summary.team.map((member) => Card(
                           child: ListTile(
                         leading: const CircleAvatar(
-                            child: Icon(Icons.support_agent)),
+                            child: EbrokerIcon(Icons.support_agent)),
                         title: Text(member.name,
                             style:
-                                const TextStyle(fontWeight: FontWeight.w800)),
+                                const TextStyle(fontWeight: FontWeight.w700)),
                         subtitle: Text(
                             'حالات نشطة مسندة: ${member.assignedActive} • إجراءات آخر 7 أيام: ${member.actions7d}'),
                       ))),
@@ -138,7 +144,8 @@ class SupportWorkspaceScreen extends ConsumerWidget {
               ],
             ),
           ),
-        ),
+        )),
+        ]),
       ),
     );
   }
@@ -148,11 +155,11 @@ class SupportWorkspaceScreen extends ConsumerWidget {
       {bool last = false}) {
     return Column(children: [
       ListTile(
-          leading: Icon(icon),
+          leading: EbrokerIcon(icon),
           title:
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(subtitle),
-          trailing: const Icon(Icons.chevron_left),
+          trailing: const EbrokerIcon(Icons.chevron_left),
           onTap: () => context.push(route)),
       if (!last) const Divider(height: 1),
     ]);
@@ -165,27 +172,22 @@ class _SupportMetrics extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rows = [
-      ('تذاكر جديدة', summary.newTickets, Icons.mark_email_unread_outlined),
+      ('محادثات دعم جديدة', summary.newTickets, Icons.mark_email_unread_outlined),
       ('مسندة لي', summary.assignedToMe, Icons.assignment_ind_outlined),
       ('مفتوحة', summary.open, Icons.inbox_outlined),
       ('متأخرة', summary.overdueUnescalated, Icons.schedule_outlined),
       ('بلاغات جديدة', summary.newReports, Icons.report_problem_outlined),
       ('قيد المعالجة', summary.inProgress, Icons.autorenew),
     ];
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          childAspectRatio: 1.9,
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 8),
-      itemCount: rows.length,
-      itemBuilder: (_, i) => Card(
+    return LayoutBuilder(builder: (context, constraints) {
+      final columns = MediaQuery.textScalerOf(context).scale(14) > 20 ? 1 : 2;
+      final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
+      return Wrap(spacing: 8, runSpacing: 8, children: [
+        for (var i = 0; i < rows.length; i++) SizedBox(width: width, child: Card(
           child: Padding(
               padding: const EdgeInsets.all(12),
               child: Row(children: [
-                Icon(rows[i].$3),
+                EbrokerIcon(rows[i].$3),
                 const SizedBox(width: 10),
                 Expanded(
                     child: Column(
@@ -194,10 +196,11 @@ class _SupportMetrics extends StatelessWidget {
                         children: [
                       Text('${rows[i].$2}',
                           style: const TextStyle(
-                              fontSize: 22, fontWeight: FontWeight.w900)),
+                              fontSize: 22, fontWeight: FontWeight.w600)),
                       Text(rows[i].$1)
                     ])),
-              ]))),
-    );
+              ])))),
+      ]);
+    });
   }
 }

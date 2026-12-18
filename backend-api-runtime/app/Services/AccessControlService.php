@@ -16,10 +16,17 @@ class AccessControlService
 
     public function __construct(private readonly AuditLogService $audit) {}
 
-    public function ensureRegisteredUser(User $user, ?User $actor=null): void
+    public function ensureRegisteredUser(User $user, ?User $actor = null): void
     {
-        $role=Role::query()->where('key',self::ROLE_REGISTERED_USER)->first();
-        if ($role) $user->roles()->syncWithoutDetaching([$role->id=>['assigned_by_user_id'=>$actor?->id,'created_at'=>now()]]);
+        $role = Role::query()->where('key', self::ROLE_REGISTERED_USER)->first();
+        if (!$role) return;
+
+        $user->roles()->newPivotStatement()->insertOrIgnore([
+            'user_id' => $user->id,
+            'role_id' => $role->id,
+            'assigned_by_user_id' => $actor?->id,
+            'created_at' => now(),
+        ]);
     }
 
     public function bootstrapPlatformOwner(User $user): void
@@ -38,6 +45,9 @@ class AccessControlService
     public function replaceRoles(User $actor, User $target, array $roleKeys, Request $request): User
     {
         $roleKeys=array_values(array_unique($roleKeys));
+        if (in_array('support_manager', $roleKeys, true)) {
+            throw ValidationException::withMessages(['role_keys' => ['هذا الدور ملغى من مركز الدعم.']]);
+        }
         $known=Role::query()->whereIn('key',$roleKeys)->get();
         if ($known->count() !== count($roleKeys)) throw ValidationException::withMessages(['role_keys'=>['One or more roles are unknown.']]);
         $targetHasSuperAdmin=$target->hasRole(self::ROLE_SUPER_ADMIN);
@@ -54,11 +64,15 @@ class AccessControlService
         if (! in_array(self::ROLE_REGISTERED_USER,$roleKeys,true)) $roleKeys[]=self::ROLE_REGISTERED_USER;
 
         return DB::transaction(function () use ($actor,$target,$roleKeys,$request): User {
+            $target = $this->lockExistingAccount($target);
             $roles=Role::query()->whereIn('key',$roleKeys)->get();
             $sync=[];
             foreach($roles as $role) $sync[$role->id]=['assigned_by_user_id'=>$actor->id,'created_at'=>now()];
             $before=$target->roles()->pluck('key')->sort()->values()->all();
             $target->roles()->sync($sync);
+            if (in_array('support_agent', $roleKeys, true)) {
+                app(SupportTeamRoutingService::class)->ensureSupportAgent($target->fresh());
+            }
 
             // Administrative roles/permissions are intentionally independent from
             // the public account verification type (owner/broker/office). Assigning
@@ -79,6 +93,7 @@ class AccessControlService
         }
 
         return DB::transaction(function () use ($actor,$target,$overrides,$request): User {
+            $target = $this->lockExistingAccount($target);
             $before=$target->permissionOverrides()->with('permission')->get()->map(fn($o)=>['key'=>$o->permission->key,'effect'=>$o->effect])->values()->all();
             $target->permissionOverrides()->delete();
             foreach($overrides as $item){
@@ -105,11 +120,17 @@ class AccessControlService
         }
 
         return DB::transaction(function () use ($actor,$target,$status,$request,$tokens): User {
+            $target = $this->lockExistingAccount($target);
             $before=$target->account_status;
             $target->forceFill(['account_status'=>$status])->save();
             if (in_array($status,[User::STATUS_SUSPENDED,User::STATUS_BANNED,User::STATUS_PENDING_VERIFICATION],true)) $tokens->revokeAll($target);
             $this->audit->record($actor,'account.status_changed',$target,['before'=>$before,'after'=>$status],$request,$target->id);
             return $target->fresh(['roles','permissionOverrides.permission']);
         });
+    }
+
+    private function lockExistingAccount(User $target): User
+    {
+        return User::query()->where('account_status', '<>', User::STATUS_DELETED)->lockForUpdate()->findOrFail($target->id);
     }
 }

@@ -1,0 +1,413 @@
+{
+  "date": "2026-12-10",
+  "timezone": "Asia/Aden",
+  "source_a_commit": "8039762210dfc7b7d901899941f688d575866a65",
+  "tested_component_trees": {
+    "backend-api-runtime": "8ecf6dce937d8d7798868949e859c02e95e1d179",
+    "mobile_app": "4471420bc47f8e5bdcd955d4d6efc2aebb0ae9c4",
+    "web/aqer-yemen": "6b1d18f4a3a96d3efa9495058384d7f359fa7057"
+  },
+  "preserved_against_source_a": {
+    "web/aqer-yemen": true,
+    ".github": true,
+    "infra": true,
+    "mobile_app/android": true,
+    "mobile_app/ios": true,
+    "mobile_app/assets": true,
+    "mobile_app/lib/core/theme": true,
+    "mobile_app/lib/features/financial": true,
+    "mobile_app/pubspec.yaml": true,
+    "mobile_app/pubspec.lock": true,
+    "backend-api-runtime/composer.json": true,
+    "backend-api-runtime/composer.lock": true,
+    "backend-api-runtime/database/migrations": true,
+    "backend-api-runtime/docker": true
+  },
+  "environment": {
+    "php": "8.4.27",
+    "phpunit": "12.5.33",
+    "postgresql": "17.12",
+    "postgis": "3.5.2",
+    "flutter": "3.38.10",
+    "dart": "3.10.9",
+    "flutter_tracked_lock_unchanged": true,
+    "flutter_local_resolved_lock_sha256": "e3ca81e3332e91abc4bcd221981a343c6e68c8f2ddb2fb28c353d65c44459e59",
+    "postgres_host": "127.0.0.1",
+    "postgres_database": "real_estate_audit",
+    "cloud_database_used": false
+  },
+  "php": {
+    "sqlite-full": {
+      "tests": 752,
+      "assertions": 13936,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 2,
+      "passed": 750,
+      "non_pass_cases": [
+        {
+          "class": "Tests\\Feature\\DohaPerformanceContractTest",
+          "test": "test_postgres_normalization_keeps_the_legacy_expression_results",
+          "status": "skipped"
+        },
+        {
+          "class": "Tests\\Feature\\Stage8RegionsBrokerApiTest",
+          "test": "test_postgis_rejects_interior_overlap_but_allows_touching_borders",
+          "status": "skipped"
+        }
+      ],
+      "skipped_cases_executed_successfully_on_postgresql": true
+    },
+    "pgsql-contracts": {
+      "tests": 234,
+      "assertions": 4428,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "passed": 234,
+      "non_pass_cases": []
+    },
+    "pgsql-security": {
+      "tests": 16,
+      "assertions": 390,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "passed": 16,
+      "non_pass_cases": []
+    }
+  },
+  "flutter": {
+    "final_done": {
+      "success": true,
+      "type": "done",
+      "time": 61231
+    },
+    "counts": {
+      "success": 372
+    },
+    "suite_count": 33,
+    "suites": [
+      {
+        "file": "test/adaptive_image_quality_test.dart",
+        "counts": {
+          "success": 10
+        }
+      },
+      {
+        "file": "test/api_retry_after_test.dart",
+        "counts": {
+          "success": 5
+        }
+      },
+      {
+        "file": "test/actor_overlay_session_test.dart",
+        "counts": {
+          "success": 8
+        }
+      },
+      {
+        "file": "test/category_listing_facts_test.dart",
+        "counts": {
+          "success": 2
+        }
+      },
+      {
+        "file": "test/listing_photo_check_test.dart",
+        "counts": {
+          "success": 3
+        }
+      },
+      {
+        "file": "test/listing_direct_resume_test.dart",
+        "counts": {
+          "success": 2
+        }
+      },
+      {
+        "file": "test/listing_validation_errors_test.dart",
+        "counts": {
+          "success": 5
+        }
+      },
+      {
+        "file": "test/my_listings_pagination_test.dart",
+        "counts": {
+          "success": 19
+        }
+      },
+      {
+        "file": "test/listing_photo_editor_test.dart",
+        "counts": {
+          "success": 1
+        }
+      },
+      {
+        "file": "test/offline_photo_and_draft_test.dart",
+        "counts": {
+          "success": 7
+        }
+      },
+      {
+        "file": "test/map_search_layout_1820_test.dart",
+        "counts": {
+          "success": 20
+        }
+      },
+      {
+        "file": "test/owner_auth_boundary_test.dart",
+        "counts": {
+          "success": 14
+        }
+      },
+      {
+        "file": "test/owner_active_screen_states_test.dart",
+        "counts": {
+          "success": 63
+        }
+      },
+      {
+        "file": "test/private_journey_actor_scope_test.dart",
+        "counts": {
+          "success": 24
+        }
+      },
+      {
+        "file": "test/phase23_draft_network_recovery_test.dart",
+        "counts": {
+          "success": 3
+        }
+      },
+      {
+        "file": "test/private_listing_card_photo_test.dart",
+        "counts": {
+          "success": 12
+        }
+      },
+      {
+        "file": "test/private_listing_documents_test.dart",
+        "counts": {
+          "success": 12
+        }
+      },
+      {
+        "file": "test/search_scope_lifecycle_1820_test.dart",
+        "counts": {
+          "success": 8
+        }
+      },
+      {
+        "file": "test/uat_change_phase1_error_messages_test.dart",
+        "counts": {
+          "success": 4
+        }
+      },
+      {
+        "file": "test/user_work_media_test.dart",
+        "counts": {
+          "success": 19
+        }
+      },
+      {
+        "file": "test/wave6_product_contract_test.dart",
+        "counts": {
+          "success": 7
+        }
+      },
+      {
+        "file": "test/wave2_home_search_test.dart",
+        "counts": {
+          "success": 16
+        }
+      },
+      {
+        "file": "test/viewport_media_test.dart",
+        "counts": {
+          "success": 4
+        }
+      },
+      {
+        "file": "test/smart_search_category_contract_test.dart",
+        "counts": {
+          "success": 9
+        }
+      },
+      {
+        "file": "test/wave6_product_ui_test.dart",
+        "counts": {
+          "success": 22
+        }
+      },
+      {
+        "file": "test/wave01_shared_filters_test.dart",
+        "counts": {
+          "success": 5
+        }
+      },
+      {
+        "file": "test/wave3_ai_session_test.dart",
+        "counts": {
+          "success": 6
+        }
+      },
+      {
+        "file": "test/search_query_wave_test.dart",
+        "counts": {
+          "success": 10
+        }
+      },
+      {
+        "file": "test/owner_ux_gallery_filters_test.dart",
+        "counts": {
+          "success": 10
+        }
+      },
+      {
+        "file": "test/wave3_ai_design_ui_test.dart",
+        "counts": {
+          "success": 5
+        }
+      },
+      {
+        "file": "test/map_dynamic_filters_1430_test.dart",
+        "counts": {
+          "success": 12
+        }
+      },
+      {
+        "file": "test/section_property_filters_test.dart",
+        "counts": {
+          "success": 11
+        }
+      },
+      {
+        "file": "test/legacy_listing_editor_acceptance_test.dart",
+        "counts": {
+          "success": 14
+        }
+      }
+    ],
+    "failures": []
+  },
+  "site": {
+    "node_contracts": {
+      "passed": 100,
+      "failed": 0
+    },
+    "browser_acceptance": {
+      "passed": 46,
+      "failed": 0
+    },
+    "live_bindings": {
+      "passed": 33,
+      "failed": 0
+    },
+    "listing_address": {
+      "passed": 8,
+      "failed": 0
+    },
+    "network": "local static server plus synthetic API interception; external calls blocked",
+    "new_laravel_end_to_end": false
+  },
+  "analysis": {
+    "scope": "8 changed Dart files",
+    "errors": 0,
+    "warnings": 0,
+    "infos": 6,
+    "info_type": "deprecated_member_use; retained value API while build SDK decision remains C04"
+  },
+  "not_executed": [
+    "Android native build/signing/install/physical device",
+    "iPhone native build/signing/install/physical device",
+    "Safari browser and final-origin cookie integration",
+    "Cloud Run/Cloud SQL/Cloud Storage execution or production traffic",
+    "tests/Integration/PropertyIdentityConcurrencyTest.php multi-process local acceptance"
+  ],
+  "coordination": {
+    "C02": "server candidate tested; disabled by default; exact origin/topology and Work client pending",
+    "C03": "code headers and opt-in CORS tested; deployed origin configuration remains Codex",
+    "C04": "Codex build recipe/identities/flags/SDK and device acceptance pending"
+  },
+  "receipts": [
+    {
+      "path": "sqlite-full.xml",
+      "size_bytes": 308219,
+      "sha256": "a4fe759f17615eed6f3a44373601aa3c1503e2751dfc12707325ed746adc0062"
+    },
+    {
+      "path": "sqlite-full.log",
+      "size_bytes": 670,
+      "sha256": "5f8bb4eb6df334ae2038b020247278bd61ae5d09b9a0cd0cca7ed2ca8c563025"
+    },
+    {
+      "path": "sqlite-full-receipt.json",
+      "size_bytes": 569,
+      "sha256": "a6f83403e41fd89c857f4fb830d08d31a9ce2812abee97275752b8370ced184f"
+    },
+    {
+      "path": "pgsql-contracts.xml",
+      "size_bytes": 92348,
+      "sha256": "94221c414e8fc1ca8d2732e3dabe4e7bfdb994a755d3eafcda26222008e5ffcc"
+    },
+    {
+      "path": "pgsql-contracts.log",
+      "size_bytes": 533,
+      "sha256": "8b50cd208932d29fb3f3164affd166ef99b576e86bf7ea8460d45b40707ffbb2"
+    },
+    {
+      "path": "pgsql-security.xml",
+      "size_bytes": 8590,
+      "sha256": "4314b6c050db4a7c44b56db8ef26e38d7147da595525db38f61d1952cfaff8c4"
+    },
+    {
+      "path": "pgsql-security.log",
+      "size_bytes": 95,
+      "sha256": "f16a5fbbfd9bfbe1ba0737aa6654593020289e2331eb2531af6c6cc6bba4d937"
+    },
+    {
+      "path": "pgsql-receipts.json",
+      "size_bytes": 2686,
+      "sha256": "c9a42eed34f1dab4542a3907bfcb229effc318d1546eb769aea140518683a065"
+    },
+    {
+      "path": "flutter-regression.log",
+      "size_bytes": 220450,
+      "sha256": "a5954261cc830a4d1893f3abec079b4c683b8ad62e70fd420864314905db077e"
+    },
+    {
+      "path": "flutter-regression-receipt.json",
+      "size_bytes": 1908,
+      "sha256": "efc7e4bbf3fe675ac326fccba81f19f6d5ae32bbe47b93f8080e71ddd648bca7"
+    },
+    {
+      "path": "flutter-summary.json",
+      "size_bytes": 3999,
+      "sha256": "988ae54a5ca91aa21631de5e17526d9b037080f41172744556239aebd9fda7e2"
+    },
+    {
+      "path": "dart-analysis.log",
+      "size_bytes": 2422,
+      "sha256": "d8c95e8914ccc6c3be98e27c76f05ee36a959816561f9845117fd5493bcc8e5a"
+    },
+    {
+      "path": "site/node-contracts.log",
+      "size_bytes": 10789,
+      "sha256": "185f1f51ee5a35bcc099181b1bd0079df5aa13a862dbd6bf573db8e8479c1444"
+    },
+    {
+      "path": "site/browser-acceptance.log",
+      "size_bytes": 2851,
+      "sha256": "ca47dcb922e40f3e1d81c417441b7772b37303506cd6fc791a5de6fcfa57c9ce"
+    },
+    {
+      "path": "site/live-bindings.log",
+      "size_bytes": 3983,
+      "sha256": "bee49925c190301ba308fa2fb8fc693a5fbe9006575b338c5b318a4abb96a2df"
+    },
+    {
+      "path": "site/listing-address.log",
+      "size_bytes": 648,
+      "sha256": "521e3cbcb5efe66ac2fe609d33ee517ce1c0a9229cc83fb95fa8c1255333dedf"
+    }
+  ]
+}

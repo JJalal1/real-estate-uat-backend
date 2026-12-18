@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/widgets/app_components.dart';
 import '../../account/data/auth_controller.dart';
 import '../data/admin_workspace_repository.dart';
 import '../domain/admin_workspace_models.dart';
 
 final _adminDashboardProvider =
-    FutureProvider.autoDispose<AdminDashboardSummary>((ref) {
+    FutureProvider.autoDispose.family<AdminDashboardSummary, int>((ref, actor) {
   return ref.watch(adminWorkspaceRepositoryProvider).dashboard();
 });
 
@@ -18,33 +20,33 @@ class AdminDashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider).asData?.value;
-    final state = ref.watch(_adminDashboardProvider);
+    if (user == null) return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
+    final provider = _adminDashboardProvider(user.id);
+    final state = ref.watch(provider);
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(user?.isPlatformOwner == true
+          title: Text(user.isPlatformOwner == true
               ? 'لوحة المدير العام / صاحب النظام'
               : 'لوحة إدارة النظام'),
           actions: [
             IconButton(
-                onPressed: () => ref.invalidate(_adminDashboardProvider),
-                icon: const Icon(Icons.refresh))
+                tooltip: 'تحديث لوحة الإدارة',
+                onPressed: state.isLoading ? null : () => ref.invalidate(provider),
+                icon: const EbrokerIcon(Icons.refresh))
           ],
         ),
         body: state.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, _) => Center(
-              child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(friendlyApiError(error),
-                      textAlign: TextAlign.center))),
+          loading: () => const AppLoadingState(label: 'جارٍ تحميل لوحة الإدارة…'),
+          error: (error, _) => AppErrorState(message: friendlyApiError(error), onRetry: () => ref.invalidate(provider)),
           data: (summary) => RefreshIndicator(
             onRefresh: () async {
-              ref.invalidate(_adminDashboardProvider);
-              await ref.read(_adminDashboardProvider.future);
+              ref.invalidate(provider);
+              try { await ref.read(provider.future); } catch (_) { /* The page renders failure and retry. */ }
             },
             child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
               children: [
                 _SummaryGrid(summary: summary, user: user),
@@ -55,13 +57,13 @@ class AdminDashboardScreen extends ConsumerWidget {
                   ...summary.alerts.map((item) => Card(
                         child: ListTile(
                           leading:
-                              const Icon(Icons.notification_important_outlined),
+                              const EbrokerIcon(Icons.notification_important_outlined),
                           title: Text(item.label,
                               style:
-                                  const TextStyle(fontWeight: FontWeight.w800)),
+                                  const TextStyle(fontWeight: FontWeight.w700)),
                           trailing: Badge(
                               label: Text('${item.count}'),
-                              child: const Icon(Icons.chevron_left)),
+                              child: const EbrokerIcon(Icons.chevron_left)),
                           onTap: item.route.isEmpty
                               ? null
                               : () => context.push(item.route),
@@ -105,7 +107,7 @@ class _SummaryGrid extends StatelessWidget {
         visible: _can('listings.moderate')
       ),
       (
-        label: 'طلبات دعم مفتوحة',
+        label: 'محادثات دعم مفتوحة',
         value: summary.supportTicketsOpen,
         icon: Icons.support_agent_outlined,
         visible: _can('support.handle_reports')
@@ -115,12 +117,6 @@ class _SummaryGrid extends StatelessWidget {
         value: summary.reportsOpen,
         icon: Icons.report_outlined,
         visible: _can('support.handle_reports')
-      ),
-      (
-        label: 'طلبات معاينة تنتظر الإجراء',
-        value: summary.bookingsRequested,
-        icon: Icons.event_available_outlined,
-        visible: _can('bookings.manage')
       ),
       (
         label: 'طلبات توثيق الحسابات',
@@ -135,20 +131,15 @@ class _SummaryGrid extends StatelessWidget {
         visible: _can('payments.manage')
       ),
     ].where((row) => row.visible).toList(growable: false);
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          childAspectRatio: 1.9,
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 8),
-      itemCount: rows.length,
-      itemBuilder: (_, i) => Card(
+    return LayoutBuilder(builder: (context, constraints) {
+      final columns = MediaQuery.textScalerOf(context).scale(14) > 20 ? 1 : 2;
+      final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
+      return Wrap(spacing: 8, runSpacing: 8, children: [
+        for (var i = 0; i < rows.length; i++) SizedBox(width: width, child: Card(
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(children: [
-            Icon(rows[i].icon),
+            EbrokerIcon(rows[i].icon),
             const SizedBox(width: 10),
             Expanded(
                 child: Column(
@@ -157,14 +148,14 @@ class _SummaryGrid extends StatelessWidget {
                     children: [
                   Text('${rows[i].value}',
                       style: const TextStyle(
-                          fontSize: 22, fontWeight: FontWeight.w900)),
-                  Text(rows[i].label,
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                          fontSize: 22, fontWeight: FontWeight.w600)),
+                  Text(rows[i].label),
                 ])),
           ]),
         ),
-      ),
-    );
+      )),
+      ]);
+    });
   }
 }
 
@@ -214,17 +205,17 @@ class _AdminMenu extends StatelessWidget {
       ),
       (
         title: 'الدعم والبلاغات',
-        subtitle: 'لوحة الدعم والتذاكر والبلاغات وفريق الدعم.',
+        subtitle: 'مهام مركز الدعم ومحادثات الدعم.',
         icon: Icons.support_agent_outlined,
         route: '/support/workspace',
         visible: _can('support.handle_reports')
       ),
       (
-        title: 'الحجوزات والمعاينات',
-        subtitle: 'متابعة طلبات المعاينة والتأكيد والرفض وإعادة الجدولة.',
-        icon: Icons.event_available_outlined,
-        route: '/bookings',
-        visible: _can('bookings.manage')
+        title: 'الرقابة على المحتوى',
+        subtitle: 'القاموس والسياسات والاستثناءات ومراجعة النصوص العامة.',
+        icon: Icons.policy_outlined,
+        route: '/admin/content-moderation',
+        visible: _can('content.moderate')
       ),
       (
         title: 'الخدمات والمدفوعات',
@@ -255,11 +246,11 @@ class _AdminMenu extends StatelessWidget {
       child: Column(children: [
         for (var i = 0; i < visible.length; i++) ...[
           ListTile(
-            leading: Icon(visible[i].icon),
+            leading: EbrokerIcon(visible[i].icon),
             title: Text(visible[i].title,
-                style: const TextStyle(fontWeight: FontWeight.w800)),
+                style: const TextStyle(fontWeight: FontWeight.w700)),
             subtitle: Text(visible[i].subtitle),
-            trailing: const Icon(Icons.chevron_left),
+            trailing: const EbrokerIcon(Icons.chevron_left),
             onTap: () => context.push(visible[i].route),
           ),
           if (i != visible.length - 1) const Divider(height: 1),
@@ -277,5 +268,5 @@ class _Title extends StatelessWidget {
       style: Theme.of(context)
           .textTheme
           .titleLarge
-          ?.copyWith(fontWeight: FontWeight.w900));
+          ?.copyWith(fontWeight: FontWeight.w600));
 }

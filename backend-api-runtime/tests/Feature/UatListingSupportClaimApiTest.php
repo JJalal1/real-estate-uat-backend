@@ -1,17 +1,23 @@
 <?php
 namespace Tests\Feature;
 
+use App\Models\ListingReview;
+use App\Models\Property;
 use App\Models\Role;
+use App\Models\SupportTask;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Concerns\ConfirmsListingImages;
 
 class UatListingSupportClaimApiTest extends TestCase
 {
     use RefreshDatabase;
+    use ConfirmsListingImages;
 
     protected function setUp(): void
     {
@@ -25,7 +31,7 @@ class UatListingSupportClaimApiTest extends TestCase
         [, $ownerHeaders] = $this->user('claim-owner@example.test', '+967711100001');
         [$agentA, $agentAHeaders] = $this->user('claim-a@example.test', '+967711100002', ['support_agent']);
         [, $agentBHeaders] = $this->user('claim-b@example.test', '+967711100003', ['support_agent']);
-        [, $managerHeaders] = $this->user('claim-manager@example.test', '+967711100004', ['support_manager']);
+        [, $managerHeaders] = $this->user('claim-manager@example.test', '+967711100004', ['platform_admin']);
 
         $id = $this->createReady($ownerHeaders, 'Support claim property');
         $this->withHeaders($ownerHeaders)
@@ -79,6 +85,7 @@ class UatListingSupportClaimApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('meta.total', 1);
 
+        $this->confirmListingImages($id, $agentAHeaders);
         $this->withHeaders($agentAHeaders)
             ->postJson("/api/admin/listing-review/listings/$id/approve", [
                 'reason' => 'Support agent completed the claimed investigation.',
@@ -87,34 +94,141 @@ class UatListingSupportClaimApiTest extends TestCase
             ->assertJsonPath('data.review_status', 'approved');
     }
 
-    public function test_return_for_correction_releases_claim_for_next_submission(): void
+    public function test_return_for_correction_retains_reviewer_and_conversation_on_resubmission(): void
     {
         [, $ownerHeaders] = $this->user('claim-return-owner@example.test', '+967711100011');
-        [, $agentAHeaders] = $this->user('claim-return-a@example.test', '+967711100012', ['support_agent']);
+        [$reviewer, $agentAHeaders] = $this->user('claim-return-a@example.test', '+967711100012', ['support_agent']);
         [, $agentBHeaders] = $this->user('claim-return-b@example.test', '+967711100013', ['support_agent']);
 
         $id = $this->createReady($ownerHeaders, 'Claim return property');
         $this->withHeaders($ownerHeaders)->postJson("/api/properties/$id/submit")->assertOk();
         $this->withHeaders($agentAHeaders)->postJson("/api/admin/listing-review/listings/$id/start")->assertOk();
-        $this->withHeaders($agentAHeaders)->postJson("/api/admin/listing-review/listings/$id/return", [
-            'reason' => 'Please correct the listing details before another investigation.',
-        ])->assertOk()->assertJsonPath('data.review_status', 'returned_for_correction');
+        $reason = 'Please correct the listing details before another investigation.';
+        $submissionId = ListingReview::query()->where('listing_id', $id)->where('action', 'submitted')->sole()->id;
+        $returnUrl = "/api/admin/listing-review/listings/$id/return";
+        $decision = [
+            'reason' => $reason,
+            'submission_review_id' => $submissionId,
+        ];
+        $this->withHeaders($agentAHeaders)->postJson($returnUrl, $decision)
+            ->assertOk()->assertJsonPath('data.review_status', 'returned_for_correction');
+        $this->withHeaders($agentAHeaders)->postJson($returnUrl, $decision)
+            ->assertOk()->assertJsonPath('data.review_status', 'returned_for_correction');
+        $this->withHeaders($agentBHeaders)->postJson($returnUrl, $decision)->assertConflict();
+        $this->withHeaders($agentAHeaders)->postJson($returnUrl, ['reason' => 'A different reason'] + $decision)->assertConflict();
+        $this->assertSame(1, ListingReview::query()->where('listing_id', $id)->where('action', 'returned_for_correction')->count());
 
         $this->assertDatabaseHas('properties', [
             'id' => $id,
-            'review_assigned_to_user_id' => null,
+            'review_assigned_to_user_id' => $reviewer->id,
         ]);
+        $returned = Property::query()->findOrFail($id);
 
+        $task = SupportTask::where('source_type','listing_review')->where('source_id',$id)->sole();
+        $this->assertSame('waiting_user',$task->status);
+        $this->assertNull($task->sla_due_at);
+        $firstMessage = ['body' => 'أحتاج توضيحًا لملاحظة المراجع.', 'client_key' => (string) Str::uuid()];
+        $case = $this->withHeaders($ownerHeaders)->postJson("/api/support/listing-decisions/$id/review", $firstMessage)
+            ->assertOk()->json('data.id');
+        $this->assertDatabaseHas('support_cases',['id'=>$case, 'review_task_id'=>$task->id]);
+        $this->assertDatabaseMissing('support_tasks',['source_type'=>'support_ticket','source_id'=>$case]);
+        $message = ['body'=>'وضّحت بيانات الإعلان','client_key'=>'correction-1'];
+        $this->withHeaders($ownerHeaders)->postJson("/api/support/cases/$case/messages",$message)->assertOk();
+        $this->withHeaders($ownerHeaders)->postJson("/api/support/cases/$case/messages",$message)->assertOk();
+        $this->assertSame(1,\App\Models\SupportCaseMessage::where('support_case_id',$case)->where('client_key','correction-1')->count());
+        $this->withHeaders($agentAHeaders)->postJson("/api/admin/support/cases/$case/reply",['body'=>'وصل توضيحك','client_key'=>'staff-1'])->assertOk();
+        $this->withHeaders($agentAHeaders)->postJson("/api/admin/support/cases/$case/reply",['body'=>'وصل توضيحك','client_key'=>'staff-1'])->assertOk();
+        $this->withHeaders($agentAHeaders)->postJson("/api/admin/support/cases/$case/note",['body'=>'ملاحظة موظف خاصة'])->assertOk();
+        $this->withHeaders($ownerHeaders)->getJson('/api/support/cases/mine')->assertOk()
+            ->assertJsonPath('data.0.last_message_preview','وصل توضيحك')->assertJsonPath('data.0.unread_count',1)->assertJsonPath('meta.unread_count',1);
+        $this->withHeaders($ownerHeaders)->getJson("/api/support/cases/$case")->assertOk()->assertJsonMissing(['body'=>'ملاحظة موظف خاصة']);
+        $this->withHeaders($ownerHeaders)->getJson('/api/support/cases/mine')->assertJsonPath('data.0.unread_count',0)->assertJsonPath('meta.unread_count',0);
         $this->withHeaders($ownerHeaders)->postJson("/api/properties/$id", [
             'address' => 'Corrected claim test address',
-        ])->assertOk();
-        $this->withHeaders($ownerHeaders)->postJson("/api/properties/$id/submit")->assertOk();
+        ])->assertOk()->assertJsonPath('data.id', $id)
+            ->assertJsonPath('data.review_status', 'returned_for_correction')
+            ->assertJsonPath('data.last_review_reason', $reason);
+        $afterSave = $returned->fresh();
+        $this->assertEquals($returned->submitted_at, $afterSave->submitted_at);
+        $this->assertEquals($returned->reviewed_at, $afterSave->reviewed_at);
+        $this->assertEquals($returned->review_assigned_at, $afterSave->review_assigned_at);
+        $this->assertSame($reviewer->id, $afterSave->review_assigned_to_user_id);
+        $this->assertSame('waiting_user', $task->fresh()->status);
 
-        $this->withHeaders($agentBHeaders)
+        $this->withHeaders($ownerHeaders)->putJson("/api/properties/$id/sai", ['sai_payer' => 'buyer'])->assertOk();
+        $submit = ['publish_now' => true];
+        $this->withHeaders($ownerHeaders)->postJson("/api/properties/$id/submit", $submit)
+            ->assertOk()->assertJsonPath('data.review_status', 'submitted');
+        $this->withHeaders($ownerHeaders)->postJson("/api/properties/$id/submit", $submit)
+            ->assertOk()->assertJsonPath('data.id', $id);
+        $this->withHeaders($agentAHeaders)->postJson($returnUrl, $decision)->assertConflict();
+
+        $task->refresh();
+        $this->assertSame('needs_followup', $task->status);
+        $this->assertSame($reviewer->id, $task->assigned_to_user_id);
+        $this->assertEquals($returned->review_assigned_at, $returned->fresh()->review_assigned_at);
+        $this->assertEquals($returned->fresh()->submitted_at->addHours(24), $task->sla_due_at);
+        $this->assertDatabaseHas('support_cases', ['id' => $case, 'review_task_id' => $task->id]);
+        $this->assertSame(2, ListingReview::query()->where('listing_id', $id)->where('action', 'submitted')->count());
+        $this->assertDatabaseHas('listing_reviews', [
+            'listing_id' => $id,
+            'action' => 'submitted',
+            'from_review_status' => 'returned_for_correction',
+        ]);
+
+        $this->withHeaders($agentBHeaders)->getJson('/api/admin/listing-review/queue')->assertOk()->assertJsonPath('meta.total', 0);
+        $this->withHeaders($agentAHeaders)
             ->getJson('/api/admin/listing-review/queue')
             ->assertOk()
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.id', $id);
+    }
+
+    public function test_reassigning_and_releasing_a_returned_listing_preserve_the_correction(): void
+    {
+        [, $ownerHeaders] = $this->user('claim-correction-owner@example.test', '+967711100021');
+        [, $reviewerHeaders] = $this->user('claim-correction-reviewer@example.test', '+967711100022', ['support_agent']);
+        [$nextReviewer, $nextHeaders] = $this->user('claim-correction-next@example.test', '+967711100023', ['support_agent']);
+        [, $managerHeaders] = $this->user('claim-correction-manager@example.test', '+967711100024', ['platform_admin']);
+
+        $id = $this->createReady($ownerHeaders, 'Reassigned correction');
+        $reviewUrl = "/api/admin/listing-review/listings/$id";
+        $this->withHeaders($ownerHeaders)->postJson("/api/properties/$id/submit")->assertOk();
+        $this->withHeaders($reviewerHeaders)->postJson("$reviewUrl/start")->assertOk();
+        $reason = 'Please update the listing address.';
+        $this->withHeaders($reviewerHeaders)->postJson("$reviewUrl/return", ['reason' => $reason])->assertOk();
+        $task = SupportTask::where('source_type', 'listing_review')->where('source_id', $id)->sole();
+        $taskUrl = "/api/admin/workspace/tasks/{$task->id}";
+
+        $this->withHeaders($nextHeaders)->getJson('/api/admin/workspace/tasks')->assertOk();
+        $this->withHeaders($managerHeaders)->putJson("$taskUrl/assign", ['user_id' => $nextReviewer->id])
+            ->assertOk()->assertJsonPath('data.status', 'waiting_user');
+        $this->withHeaders($nextHeaders)->getJson('/api/admin/workspace/tasks?scope=assigned')->assertOk()
+            ->assertJsonPath('data.0.id', $task->id)
+            ->assertJsonPath('data.0.can_claim', true)
+            ->assertJsonPath('data.0.pickup_due_at', null);
+        $this->withHeaders($nextHeaders)->postJson("$taskUrl/claim")
+            ->assertOk()->assertJsonPath('data.status', 'waiting_user')->assertJsonPath('data.can_claim', false);
+        $this->withHeaders($ownerHeaders)->getJson("/api/support/listing-decisions/$id")->assertOk()
+            ->assertJsonPath('data.status', 'returned_for_correction')->assertJsonPath('data.reason', $reason);
+        $this->assertDatabaseHas('properties', [
+            'id' => $id, 'review_status' => 'returned_for_correction', 'review_assigned_to_user_id' => $nextReviewer->id,
+        ]);
+
+        $this->withHeaders($managerHeaders)->postJson("$taskUrl/release")
+            ->assertOk()->assertJsonPath('data.status', 'waiting_user');
+        $this->assertDatabaseHas('properties', [
+            'id' => $id, 'review_status' => 'returned_for_correction', 'review_assigned_to_user_id' => null,
+        ]);
+        $this->withHeaders($nextHeaders)->postJson("$taskUrl/claim")->assertConflict();
+        $this->withHeaders($ownerHeaders)->postJson("/api/properties/$id/submit")
+            ->assertOk()->assertJsonPath('data.review_status', 'submitted');
+
+        $task->refresh();
+        $this->assertSame('needs_followup', $task->status);
+        $this->assertNull($task->assigned_to_user_id);
+        $this->withHeaders($nextHeaders)->postJson("$taskUrl/claim")
+            ->assertOk()->assertJsonPath('data.assigned_to_user_id', $nextReviewer->id);
     }
 
     private function createReady(array $headers, string $title): int
