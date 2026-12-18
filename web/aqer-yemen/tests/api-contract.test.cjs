@@ -9,7 +9,7 @@ const json = (payload, status = 200, headers = {}) => new Response(JSON.stringif
   status, headers: { 'Content-Type': 'application/json', ...headers },
 });
 const flush = () => new Promise(resolve => setImmediate(resolve));
-function environment({ base = 'http://127.0.0.1:8765/api', hostname = '127.0.0.1', fetch, privateOrigin } = {}) {
+function environment({ base = 'http://127.0.0.1:8765/api', hostname = '127.0.0.1', fetch, privateOrigin, meta, legacyMedia } = {}) {
   const target = { dataset: { liveContent: 'list' }, isConnected: true, innerHTML: '',
     closest: () => null, removeAttribute() {} };
   const ui = { view: () => 'login', refresh() {}, authNavigation() {},
@@ -17,10 +17,11 @@ function environment({ base = 'http://127.0.0.1:8765/api', hostname = '127.0.0.1
     esc: value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char])),
     select: () => '', catalogAddress() {} };
   const storage = new Map();
-  const document = { querySelector: selector => selector === '[data-live-content]' ? target : null,
+  const document = { querySelector: selector => selector === '[data-live-content]' ? target
+    : selector === 'meta[name="aqer-api-base"]' && meta != null ? {content:meta} : null,
     getElementById: () => null, addEventListener() {} };
   const window = { AQER_API_BASE: base, location: { hostname, origin: 'https://' + hostname }, aqUI: ui,
-    AQARI_PRIVATE_IAP_ORIGIN: privateOrigin,
+    AQARI_PRIVATE_IAP_ORIGIN: privateOrigin, AQER_LEGACY_MEDIA_ORIGINS: legacyMedia,
     AqerWeb: { notice: value => `<p>${ui.esc(value)}</p>`, anchor: () => '', page: value => value },
     AqerExplore: { mountMap() {} } };
   const context = vm.createContext({ window, document, console, URL, URLSearchParams, Intl, Date, AbortController, crypto: webcrypto,
@@ -139,14 +140,26 @@ test('deployment URL is shared and loopback HTTP is restricted to local previews
   assert.throws(() => environment({ hostname: 'site.example' }), /Invalid Aqer API/);
 });
 
-test('public policy links stay on an approved origin when the API uses a retired host', () => {
+test('public release binds API and policy links to Doha and rejects stale deployment overrides', () => {
+  const canonical = 'https://aqariye.com';
+  const official = environment({base:null, hostname:'aqariye.com'}).window.AqerApi;
+  assert.equal(official.baseUrl, canonical + '/api');
+  assert.equal(official.publicPolicyUrl('/legal/reports#appeal'), canonical + '/legal/reports#appeal');
+  assert.equal(official.publicPolicyUrl('/account-deletion'), canonical + '/account-deletion');
+  assert.equal(environment({base:null, hostname:'www.aqariye.com'}).window.AqerApi.baseUrl, canonical + '/api');
+  for (const base of ['https://retired.onrender.com/api','https://retired.supabase.co/api','https://preview.example.test/api']) {
+    assert.throws(() => environment({base, hostname:'aqariye.com'}), /Invalid Aqer API/);
+    assert.throws(() => environment({base:null, meta:base, hostname:'aqariye.com'}), /Invalid Aqer API/);
+  }
   for (const base of ['https://retired.onrender.com/api','https://retired.supabase.co/api']) {
-    const official = environment({base, hostname:'aqariye.com'});
-    assert.equal(official.window.AqerApi.publicPolicyUrl('/legal/reports#appeal'), 'https://aqariye.com/legal/reports#appeal');
-    assert.equal(official.window.AqerApi.publicPolicyUrl('/account-deletion'), 'https://aqariye.com/account-deletion');
     const preview = environment({base, hostname:'preview.example.test'});
     assert.equal(preview.window.AqerApi.publicPolicyUrl('/legal'), '');
   }
+  const legacy = 'https://retired.onrender.com';
+  assert.equal(environment({base:null, hostname:'aqariye.com', legacyMedia:[legacy]})
+    .window.AqerApi.mediaUrl(legacy + '/property.jpg'), '');
+  assert.equal(environment({base:null, hostname:'preview.example.test', legacyMedia:[legacy]})
+    .window.AqerApi.mediaUrl(legacy + '/property.jpg'), legacy + '/property.jpg');
 });
 
 test('canonical property shares require a public official site and API, with IAP remaining private', () => {
@@ -154,7 +167,6 @@ test('canonical property shares require a public official site and API, with IAP
   assert.equal(official.publicListingUrl(42), 'https://aqariye.com/l/properties/42');
   assert.equal(official.publicListingUrl('42?redirect=anywhere'), '');
   assert.equal(environment({base:null,hostname:'preview.example.test'}).window.AqerApi.publicListingUrl(42), '');
-  assert.equal(environment({base:'https://legacy.example.test/api',hostname:'aqariye.com'}).window.AqerApi.publicListingUrl(42), '');
   assert.equal(environment({base:null, hostname:'aqariye.com', privateOrigin:'https://aqariye.com'}).window.AqerApi.publicListingUrl(42), '');
 });
 

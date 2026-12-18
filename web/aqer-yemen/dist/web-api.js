@@ -1,15 +1,21 @@
 (() => {
   'use strict';
 
+  const officialOrigin = 'https://aqariye.com';
+  const publicSite = window.location.origin === officialOrigin
+    || window.location.origin === 'https://www.aqariye.com';
+  const retiredHost = /(?:^|\.)(?:onrender\.com|supabase\.co)\.?$/;
+
   // Deployment configuration only. Never place IAM or user credentials here.
   // A local test harness may set AQER_API_BASE before this script loads.
   const requested = window.AQER_API_BASE ?? document.querySelector('meta[name="aqer-api-base"]')?.content
-    ?? new URL('/api', window.location.origin).href;
+    ?? new URL('/api', publicSite ? officialOrigin : window.location.origin).href;
   const endpoint = new URL(requested);
   const loopback = host => ['localhost', '127.0.0.1', '[::1]'].includes(host);
   const localHttp = endpoint.protocol === 'http:' && loopback(endpoint.hostname) && loopback(window.location.hostname);
   if ((endpoint.protocol !== 'https:' && !localHttp) || endpoint.username || endpoint.password
-      || endpoint.search || endpoint.hash || endpoint.pathname.replace(/\/$/, '') !== '/api') {
+      || endpoint.search || endpoint.hash || endpoint.pathname.replace(/\/$/, '') !== '/api'
+      || (publicSite && endpoint.href.replace(/\/$/, '') !== officialOrigin + '/api')) {
     throw new Error('Invalid Aqer API configuration');
   }
   const baseUrl = endpoint.href.replace(/\/$/, '');
@@ -45,12 +51,14 @@
   const legacyMediaOrigins = new Set((Array.isArray(window.AQER_LEGACY_MEDIA_ORIGINS) ? window.AQER_LEGACY_MEDIA_ORIGINS : [])
     .filter(value => typeof value === 'string' && /^https:\/\/[a-zA-Z0-9.-]+(?::[0-9]+)?$/.test(value))
     .flatMap(value => {
-      try { return [new URL(value).origin]; } catch { return []; }
+      try {
+        const url = new URL(value);
+        return publicSite && retiredHost.test(url.hostname) ? [] : [url.origin];
+      } catch { return []; }
     }));
 
   function publicPolicyUrl(path) {
     const policy = /^\/legal(?:\/(?:privacy|terms|ugc|reports|intellectual-property|deletion|support|financial|ai|about)(?:\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,79})?)?(?:\?locale=en)?(?:#[a-z][a-z0-9-]{0,63})?$/;
-    const retiredHost = /(?:^|\.)(?:onrender\.com|supabase\.co)\.?$/;
     const siteOrigin = window.location.origin;
     const origin = retiredHost.test(endpoint.hostname)
       ? (/^https:\/\/(?:www\.)?aqariye\.com$/.test(siteOrigin) ? siteOrigin : null)

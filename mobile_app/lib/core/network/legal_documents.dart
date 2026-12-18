@@ -16,7 +16,10 @@ String _legalLocale(String? value) =>
     value == 'en' || value?.startsWith('en-') == true ? 'en' : 'ar';
 
 Uri publicLegalOrigin() {
-  const configured = String.fromEnvironment('APP_SHARE_BASE_URL');
+  if (ApiEnvironmentConfig.isProduction) {
+    return ApiEnvironmentConfig.resolveProductionShareOrigin();
+  }
+  const configured = ApiEnvironmentConfig.configuredShareBaseUrl;
   final api = Uri.parse(ApiEnvironmentConfig.resolveBaseUrl());
   final share = configured.isEmpty ? api : Uri.tryParse(configured);
   if (share != null &&

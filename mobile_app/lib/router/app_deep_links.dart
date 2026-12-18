@@ -3,17 +3,18 @@ import '../core/network/legal_documents.dart';
 
 const String appDeepLinkScheme = 'realestate';
 const String appDeepLinkHost = 'app';
-const String _configuredShareBaseUrl = String.fromEnvironment(
-  'APP_SHARE_BASE_URL',
-);
 const _trustedLegacyShareOrigins =
     String.fromEnvironment('APP_LEGACY_SHARE_ORIGINS');
 
 Uri _shareBase() {
-  if (_configuredShareBaseUrl.isEmpty) {
+  if (ApiEnvironmentConfig.isProduction) {
+    return ApiEnvironmentConfig.resolveProductionShareOrigin();
+  }
+  const shareBase = ApiEnvironmentConfig.configuredShareBaseUrl;
+  if (shareBase.isEmpty) {
     return Uri.parse(ApiEnvironmentConfig.resolveBaseUrl());
   }
-  final configured = Uri.parse(_configuredShareBaseUrl);
+  final configured = Uri.parse(shareBase);
   final loopback = ApiEnvironmentConfig.environment == 'local' &&
       {'127.0.0.1', 'localhost', '10.0.2.2', '::1'}.contains(configured.host);
   if (configured.host.isEmpty ||

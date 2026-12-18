@@ -25,8 +25,14 @@ class ApiEnvironmentConfig {
     'API_BASE_URL',
     defaultValue: 'http://127.0.0.1:8000/api',
   );
+  static const configuredShareBaseUrl = String.fromEnvironment(
+    'APP_SHARE_BASE_URL',
+  );
+  static const _productionOrigin = 'https://aqariye.com';
 
   static bool get isUat => environment.trim().toLowerCase() == 'uat';
+  static bool get isProduction =>
+      environment.trim().toLowerCase() == 'production';
 
   static String resolveBaseUrl({
     String? environmentOverride,
@@ -42,6 +48,13 @@ class ApiEnvironmentConfig {
       throw StateError('API_BASE_URL is not a valid absolute URL.');
     }
 
+    if (env == 'production') {
+      if (uri.origin != _productionOrigin) {
+        throw StateError('Aqari production requires https://aqariye.com/api.');
+      }
+      return '$_productionOrigin/api';
+    }
+
     if (env != 'local') {
       final host = uri.host.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
       final isLoopback = host == '127.0.0.1' ||
@@ -53,14 +66,28 @@ class ApiEnvironmentConfig {
           'API_BASE_URL must be a non-loopback HTTPS URL for a remote build.',
         );
       }
-      if (env == 'production' &&
-          (host == 'onrender.com' || host.endsWith('.onrender.com') ||
-           host == 'supabase.co' || host.endsWith('.supabase.co'))) {
-        throw StateError('Aqari production requires its approved HTTPS API host.');
-      }
     }
 
     return raw.endsWith('/') ? raw.substring(0, raw.length - 1) : raw;
+  }
+
+  static Uri resolveProductionShareOrigin([String? shareBaseUrlOverride]) {
+    final origin = Uri.parse(_productionOrigin);
+    final raw = (shareBaseUrlOverride ?? configuredShareBaseUrl).trim();
+    if (raw.isEmpty) return origin;
+
+    final uri = Uri.tryParse(raw);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.origin != _productionOrigin ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        !{'', '/'}.contains(uri.path)) {
+      throw StateError('APP_SHARE_BASE_URL must be https://aqariye.com.');
+    }
+    return origin;
   }
 
   static Duration connectTimeoutFor([String? environmentOverride]) {

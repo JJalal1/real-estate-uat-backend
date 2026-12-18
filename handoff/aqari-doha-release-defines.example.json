@@ -1,0 +1,5 @@
+{
+  "APP_ENVIRONMENT": "production",
+  "API_BASE_URL": "https://aqariye.com/api",
+  "APP_SHARE_BASE_URL": "https://aqariye.com"
+}
