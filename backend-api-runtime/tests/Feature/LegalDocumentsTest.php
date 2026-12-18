@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Services\UgcPolicy;
+use Illuminate\Support\Env;
 use Tests\TestCase;
 
 class LegalDocumentsTest extends TestCase
@@ -39,6 +40,53 @@ class LegalDocumentsTest extends TestCase
         $this->assertSame(hash('sha256', 'القواعد'), $before['rules_sha256']);
         config(['legal_documents.catalog' => [$this->document('terms', 'v1', 'الشروط')]]);
         $this->getJson('/api/ugc-policy')->assertServiceUnavailable();
+    }
+
+    public function test_configured_catalog_file_preserves_versions_and_failure_does_not_expose_the_inline_catalog(): void
+    {
+        $env = Env::getRepository();
+        $inline = 'AQARI_LEGAL_CATALOG';
+        $source = 'AQARI_LEGAL_CATALOG_FILE';
+        $previous = [$inline => $env->get($inline), $source => $env->get($source)];
+        $file = tempnam(storage_path('framework'), 'aqari-legal-');
+        $origin = 'https://example.test';
+        $archived = $this->document('terms', 'v1', 'الإصدار السابق');
+        $current = $this->document('terms', 'v2', str_repeat('الإصدار الحالي. ', 2300));
+        $privacy = $this->document('privacy', 'v2', 'سياسة الخصوصية');
+        $configure = static function () use ($origin): void {
+            config(['legal_documents' => ['origin' => $origin, 'registration_required' => true]
+                + require config_path('legal_documents.php')]);
+        };
+
+        try {
+            $env->set($inline, json_encode([$archived], JSON_THROW_ON_ERROR));
+            $env->clear($source);
+            $configure();
+            $this->get('/legal/terms')->assertOk()->assertSee('v1');
+
+            $this->assertGreaterThan(32768, file_put_contents($file, json_encode(
+                [$archived, $current, $privacy], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR,
+            )));
+            $env->set($source, $file);
+            $configure();
+            $this->getJson('/api/legal-documents')->assertOk()->assertJsonCount(3, 'archive');
+            $this->get('/legal/terms/v1')->assertOk()->assertSee('الإصدار السابق');
+            $this->getJson('/api/auth/registration-terms')->assertOk()->assertJsonPath('data.sha256', $current['sha256']);
+
+            $env->set($source, $file.'.missing');
+            $configure();
+            $this->get('/legal/terms')->assertNotFound();
+            $this->getJson('/api/auth/registration-terms')->assertServiceUnavailable();
+        } finally {
+            unlink($file);
+            foreach ($previous as $name => $value) {
+                if ($value === null) {
+                    $env->clear($name);
+                } else {
+                    $env->set($name, $value);
+                }
+            }
+        }
     }
 
     public function test_retired_hosts_are_never_emitted_as_public_policy_links(): void
