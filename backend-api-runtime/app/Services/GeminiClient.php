@@ -4,6 +4,7 @@ namespace App\Services;
 
 use Closure;
 use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Http\Client\Response;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Cache;
 use Psr\Http\Message\StreamInterface;
@@ -17,6 +18,7 @@ class GeminiClient
     ];
 
     private string $probeFailure = 'not_attempted';
+    private array $probeFailureContext = [];
     private string $task = 'general';
     private ?array $dataSubjects = null;
 
@@ -44,6 +46,8 @@ class GeminiClient
     }
 
     public function probeFailure(): string { return $this->probeFailure; }
+
+    public function probeFailureContext(): array { return $this->probeFailureContext; }
 
     public function available(): bool
     {
@@ -98,6 +102,7 @@ class GeminiClient
     ): array
     {
         $this->probeFailure = 'configuration';
+        $this->probeFailureContext = [];
         if (! $this->available()) $this->unavailable();
         $model = (string) config('gemini.model');
         if ($support) {
@@ -172,10 +177,14 @@ class GeminiClient
                 $started = null;
                 usleep(250000 + random_int(0, 150000));
             }
-            // Probe diagnostics use a status code only, never provider text.
             $this->probeFailure = 'provider_http_'.$response->status();
             $this->checkProviderLimit($response->status(), (string) $response->header('Retry-After'));
-            if (! $response->successful()) $this->unavailable();
+            if (! $response->successful()) {
+                if ($this->task === 'search' && $response->status() === 400) {
+                    $this->probeFailureContext = $this->searchRejectionContext($response, $generationConfig);
+                }
+                $this->unavailable();
+            }
             $this->probeFailure = 'invalid_json_output';
             if ($stream) {
                 [$text, $finish] = $this->readStream($response->toPsrResponse()->getBody(), $deadline, $started, $first, $usage);
@@ -204,6 +213,70 @@ class GeminiClient
             if (isset($response) && $stream) $response->toPsrResponse()->getBody()->close();
             $this->release($lease);
         }
+    }
+
+    private function searchRejectionContext(Response $response, array $generationConfig): array
+    {
+        $context = ['provider_http_status' => 400, 'provider_category' => 'unclassified'];
+        try {
+            $body = $response->toPsrResponse()->getBody()->read(16001);
+        } catch (\RuntimeException) {
+            return $context;
+        }
+        $error = strlen($body) <= 16000 ? (json_decode($body, true, 16)['error'] ?? null) : null;
+        if (! is_array($error)) return $context;
+
+        $status = $error['status'] ?? null;
+        if (in_array($status, ['INVALID_ARGUMENT', 'FAILED_PRECONDITION', 'OUT_OF_RANGE'], true)) {
+            $context['provider_status'] = $status;
+            $context['provider_category'] = strtolower($status);
+        }
+        $message = is_string($error['message'] ?? null) ? $error['message'] : '';
+        if ($status === 'INVALID_ARGUMENT') {
+            $context['provider_category'] = match (true) {
+                preg_match('/too many states for serving|exceeds the maximum allowed nesting depth/i', $message) === 1 => 'schema_complexity',
+                str_starts_with($message, 'Invalid JSON payload received. Unknown name ') => 'unknown_field',
+                default => 'invalid_argument',
+            };
+        }
+
+        // Only field names from the emitted request shape may leave this method.
+        $shape = ['generationConfig' => $generationConfig, 'model' => null,
+            'systemInstruction' => ['parts' => [['text' => null]]],
+            'contents' => [['role' => null, 'parts' => [['text' => null]]]]];
+        foreach (is_array($error['details'] ?? null) ? $error['details'] : [] as $detail) {
+            if (($detail['@type'] ?? null) !== 'type.googleapis.com/google.rpc.BadRequest'
+                || ! is_array($detail['fieldViolations'] ?? null)) continue;
+            foreach ($detail['fieldViolations'] as $violation) {
+                $path = $this->knownRequestField($violation['field'] ?? null, $shape);
+                if ($path !== null) return $context + ['provider_field' => $path];
+            }
+        }
+        if (preg_match('/^[ \t]*\*?[ \t]*(GenerateContentRequest\.[a-zA-Z0-9_.\[\]]{1,220}):/m', $message, $match) === 1) {
+            $path = $this->knownRequestField($match[1], $shape);
+            if ($path !== null) $context['provider_field'] = $path;
+        }
+
+        return $context;
+    }
+
+    private function knownRequestField(mixed $field, array $shape): ?string
+    {
+        if (! is_string($field) || strlen($field) > 240) return null;
+
+        $path = preg_replace('/\AGenerateContentRequest\./', '', $field);
+        $path = preg_replace('/\[([a-zA-Z0-9_]+)\]/', '.$1', $path);
+        $keys = [];
+        foreach (explode('.', $path) as $segment) {
+            if (! is_array($shape)) return null;
+            $key = array_key_exists($segment, $shape) ? $segment
+                : preg_replace_callback('/_([a-z])/', static fn (array $match): string => strtoupper($match[1]), $segment);
+            if (! array_key_exists($key, $shape)) return null;
+            $keys[] = $key;
+            $shape = $shape[$key];
+        }
+
+        return implode('.', $keys);
     }
 
     private function candidateText(array $data): string
