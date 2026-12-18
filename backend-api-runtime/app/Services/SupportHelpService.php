@@ -11,6 +11,7 @@ use App\Models\SupportTask;
 use App\Models\User;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class SupportHelpService
@@ -509,7 +510,7 @@ PATTERN;
         while ($input['conversation'] !== [] && strlen(json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) > 15000) {
             array_shift($input['conversation']);
         }
-        $schema = ['type' => 'object', 'properties' => [
+        $schema = ['type' => 'object', 'additionalProperties' => false, 'properties' => [
             'state' => ['type' => 'string', 'enum' => ['answer', 'clarify', 'unresolved']],
             'body' => ['type' => 'string'],
             'topic' => ['type' => 'string', 'enum' => [...array_keys(self::FAQ), 'none']],
@@ -519,23 +520,49 @@ You provide concise Arabic customer support for Aqari. Understand Yemeni Arabic 
 Infer which screen, object, and step the requester means from what they wrote or show. Take completed troubleshooting steps into account. Give the next actionable step using the app's Arabic labels when known. If two plausible meanings would change the answer, ask one question that distinguishes them. Treat reported symptoms as evidence of what the user saw, not proof of an account or listing decision.
 Use the supplied knowledge and current Sai policy as your only sources for app facts. A platform share is a percentage of the custom Sai fee, not of the sale price or rent. For a quote, label assumptions and distinguish the total Sai, the platform share and the advertiser's remainder. Actual terms and settlement cannot be verified by this model. A zero selection activates the documented fallback.
 If a screenshot is attached, read visible app labels or error text and use it to identify the user's step. Do not quote personal information or verification codes.
-Answer how to carry out the step when the verified facts suffice. Ask only for a specific missing detail that is needed, taking earlier requester messages into account. Mark unresolved for unknown procedures, failed troubleshooting, disputes, requests for support staff, or actions requiring account access.
+Answer how to carry out the step when the verified facts suffice. Use state clarify when a specific missing detail could identify the screen, object, step, or symptom and help you give the next actionable answer. Ask one focused question in Arabic, taking earlier requester messages into account. For example, a reported visual symptom without an identified screen calls for clarify: ask which screen and what action preceded it; do not guess the cause. Missing context alone is not unresolved. Use state unresolved when no useful clarification remains, the identified procedure is unknown, troubleshooting has failed, a dispute or staff request needs human help, or an action requires account access.
 Do not guess rules, deadlines, costs, fees, or account state, promise decisions, or include URLs. Choose an applicable knowledge topic for navigation, or none.
 INSTRUCTION;
         try {
             $result = $this->gemini->forSubjects([(int) $user->id],
                 fn () => $this->gemini->supportObject($instruction, $input, $schema, $jpeg));
         } catch (HttpResponseException) {
+            $this->recordModelResult($jpeg !== null, 'provider_failure');
             return null;
         }
         $state = $result['state'] ?? null;
         $body = is_string($result['body'] ?? null) ? trim($result['body']) : '';
         $topic = $result['topic'] ?? 'none';
-        if (!in_array($state, ['answer', 'clarify', 'unresolved'], true)
-            || $body === '' || mb_strlen($body) > 1900 || !is_string($topic)
-            || ($topic !== 'none' && !array_key_exists($topic, self::FAQ))) return null;
+        $rejection = match (true) {
+            array_diff(array_keys($result), ['state', 'body', 'topic']) !== [] => 'unexpected_fields',
+            !in_array($state, ['answer', 'clarify', 'unresolved'], true) => 'invalid_state',
+            $body === '' || mb_strlen($body) > 1900 => 'invalid_body',
+            AiInputPrivacy::containsSecrets($body) => 'body_privacy',
+            !is_string($topic) || ($topic !== 'none' && !array_key_exists($topic, self::FAQ)) => 'invalid_topic',
+            default => null,
+        };
+        if ($rejection !== null) {
+            $this->recordModelResult($jpeg !== null, $rejection);
+            return null;
+        }
 
+        $this->recordModelResult($jpeg !== null, 'accepted_'.$state);
         return ['state' => $state, 'body' => $body, 'topic' => $topic];
+    }
+
+    private function recordModelResult(bool $attached, string $outcome): void
+    {
+        if (! config('gemini.measure_usage')) return;
+
+        // Only fixed classifications. Never include user identifiers, input, output or provider errors.
+        try {
+            Log::info('aqari_support_model_result', [
+                'channel' => $attached ? 'image' : 'text',
+                'outcome' => $outcome,
+            ]);
+        } catch (\Throwable) {
+            // A diagnostic sink must not change the support reply or receipt.
+        }
     }
 
     public function handoff(SupportCase $case, User $user, int $offerMessageId, bool $accepted): SupportCase

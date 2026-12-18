@@ -44,7 +44,7 @@ class ListingAiService
         $r['units_per_floor']=['nullable','array','max:50'];
         $r['units_per_floor.*']=['integer','between:1,100'];
         $r['shop_openings']=['nullable','integer','between:1,100'];
-        return $r;
+        return $r + CategoryListingFeatures::listingRules();
     }
 
     public function facts(array $input): array
@@ -83,10 +83,16 @@ class ListingAiService
 
     public function extract(string $message, array $current, ?array $literal = null, int $version = 1): array
     {
+        $providerMessage = AiInputPrivacy::publicText($message, 5000);
+        if ($providerMessage === '') $this->gemini->unavailable();
+
+        // Field definitions guide extraction in the prompt. Laravel enforces
+        // them without asking Gemini to compile the optional fields and lists.
         $properties = [];
-        foreach (array_keys($this->rules()) as $key) if (!str_contains($key,'.') && $key !== 'has_elevator') $properties[$key] = ['type' => 'string'];
+        $extractable = array_diff_key($this->rules(), CategoryListingFeatures::listingRules());
+        foreach (array_keys($extractable) as $key) if (!str_contains($key,'.') && $key !== 'has_elevator') $properties[$key] = ['type' => 'string'];
         foreach (['price','monthly_rent','area_value','broker_sai_rate_percent','fixed_sai_amount'] as $key) $properties[$key] = ['type'=>'number'];
-        foreach (['bedrooms','bathrooms','floors_count','shop_openings'] as $key) $properties[$key] = ['type'=>'integer', 'minimum'=>1, 'maximum'=>50];
+        foreach (['bedrooms','bathrooms','floors_count','shop_openings'] as $key) $properties[$key] = ['type'=>'integer', 'minimum'=>1, 'maximum'=>$key === 'shop_openings' ? 100 : 50];
         $properties['units_per_floor']=['type'=>'array','items'=>['type'=>'integer','minimum'=>1,'maximum'=>100],'maxItems'=>50];
         foreach (['has_parking','unit_occupies_entire_floor'] as $key) $properties[$key] = ['type'=>'boolean'];
         foreach (['type'=>array_keys(self::TYPES), 'purpose'=>['sale','rent'], 'currency'=>PropertySaiService::SALE_CURRENCIES,
@@ -98,8 +104,8 @@ class ListingAiService
             'broker_sai_rate_percent'=>'Explicit نسبة السعي percentage only, e.g. 100% is 100.'] as $key=>$description) $properties[$key]['description']=$description;
         $properties['rental_conditions']=['type'=>'array','maxItems'=>8,'items'=>['type'=>'object','additionalProperties'=>false,'properties'=>['kind'=>['type'=>'string','enum'=>RentalConditionService::KINDS],'months'=>['type'=>'integer','minimum'=>1,'maximum'=>24],'text'=>['type'=>'string','maxLength'=>300]],'required'=>['kind']]];
         $schema = ['type' => 'object', 'additionalProperties' => false, 'properties' => [
-            'fields' => ['type' => 'object', 'additionalProperties' => false, 'properties' => $properties]], 'required' => ['fields']];
-        $result = $this->gemini->forTask('listing_extract', fn () => $this->gemini->object(
+            'fields' => ['type' => 'object', 'additionalProperties' => true]], 'required' => ['fields']];
+        $result = $this->gemini->listingFields(
             'Read the ENTIRE Arabic listing brief and extract EVERY explicitly supplied fact, not just the property type. '
             .'Use current_facts only for resolving references. Do not repeat unmentioned values. Never invent specifications, identity, ownership, coordinates or approvals. '
             .'Do not add description. Commission fields may contain ONLY explicitly stated percentage or fixed amount, never calculate fees, splits, payer, financial terms or acceptance. Extract rental_conditions only when explicitly stated: advance/duration need months, guarantor/deposit have kind only, special has exact text. A whole floor is apartment + unit_occupies_entire_floor true. '
@@ -110,18 +116,17 @@ class ListingAiService
             .'Walk through purpose, location components, rooms, bathrooms, amenities, rent/sale amount, currency, rental requirements and explicit commission before returning. '
             .'Arabic number words are amounts: ثلاث غرف = bedrooms 3; اثنين حمامات = bathrooms 2; السعر مئة ألف ريال with rent = monthly_rent 100000 and currency YER. '
             .'مقدم ثلاثة أشهر = rental_conditions advance months 3; ضمانة تجارية = guarantor. Do not turn advance rent into the monthly amount. '
-            .'String fields contain text, numeric fields actual JSON numbers, boolean fields actual JSON booleans. Omit only unmentioned or unclear facts.',
-            ['message' => $message, 'current_facts' => (object) $current,
+            .'String fields contain text, numeric fields actual JSON numbers, boolean fields actual JSON booleans. Omit only unmentioned or unclear facts. '
+            .'Field reference: '.json_encode($properties, JSON_THROW_ON_ERROR).'.',
+            ['message' => $providerMessage, 'current_facts' => (object) $this->providerText($current),
                 ...(config('gemini.efficient_prompts') ? [] : ['property_schema' => app(DynamicPropertySchema::class)->definition()])], $schema,
-        ));
+        );
         try {
-            Validator::make($result, ['fields' => ['present', 'array:'.implode(',', array_keys($this->rules()))]])->validate();
-            if (array_diff(array_keys($result), ['fields']) !== []) $this->gemini->unavailable();
+            $proposed = $this->modelFields($result, $properties);
             $explicit = app(ExplicitListingFacts::class);
             $literal ??= $explicit->extract($message, $current['currency'] ?? 'YER');
             $money = array_intersect_key($literal, array_flip(['purpose', 'price', 'monthly_rent', 'currency',
                 'sai_amount_type', 'fixed_sai_amount', 'broker_sai_rate_percent']));
-            $proposed = $result['fields'];
             if ($version === 2) {
                 // Free-text suggestions can only populate money explicitly parsed from this brief.
                 $proposed = array_diff_key($proposed, array_flip(['price','monthly_rent','currency','sai_amount_type','fixed_sai_amount','broker_sai_rate_percent']));
@@ -148,6 +153,47 @@ class ListingAiService
             'message' => 'راجع المواصفات المقترحة قبل استخدامها. لم نحفظ أو ننشر أي إعلان.'];
     }
 
+    private function modelFields(array $result, array $definitions): array
+    {
+        if (array_keys($result) !== ['fields'] || ! $result['fields'] instanceof \stdClass) $this->gemini->unavailable();
+        $fields = get_object_vars($result['fields']);
+        foreach ($fields as $key => $value) {
+            $valid = match ($definitions[$key]['type'] ?? null) {
+                'string' => is_string($value) && trim($value) !== '',
+                'number' => is_int($value) || (is_float($value) && is_finite($value)),
+                'integer' => is_int($value),
+                'boolean' => is_bool($value),
+                'array' => is_array($value) && array_is_list($value),
+                default => false,
+            };
+            if (! $valid) $this->gemini->unavailable();
+        }
+        if (isset($fields['rental_conditions'])) {
+            $fields['rental_conditions'] = array_map(function ($condition): array {
+                if (! $condition instanceof \stdClass || ! is_string($condition->kind ?? null)
+                    || (property_exists($condition, 'months') && ! is_int($condition->months))
+                    || (property_exists($condition, 'text') && ! is_string($condition->text))) {
+                    $this->gemini->unavailable();
+                }
+                return get_object_vars($condition);
+            }, $fields['rental_conditions']);
+            app(RentalConditionService::class)->normalize($fields['rental_conditions']);
+        }
+        if (isset($fields['units_per_floor'])
+            && array_filter($fields['units_per_floor'], is_int(...)) !== $fields['units_per_floor']) $this->gemini->unavailable();
+
+        return Validator::make($fields, $this->rules())->validate();
+    }
+
+    private function providerText(array $values): array
+    {
+        return array_map(fn ($value) => match (true) {
+            is_array($value) => $this->providerText($value),
+            is_string($value) => AiInputPrivacy::publicText($value, 5000),
+            default => $value,
+        }, $values);
+    }
+
     public function description(array $facts, string $sourceDescription = ''): array
     {
         if (trim($sourceDescription) !== '') return $this->improveDescription($sourceDescription);
@@ -164,14 +210,15 @@ class ListingAiService
             .'Return fact_order with each useful fact key once, beginning with title/type/purpose/address as available. '
             .'The server writes one natural Arabic paragraph of up to four connected sentences, never field labels or repeated type/purpose. '
             .'Do not produce new text, specifications, assurances or investment promises. Select direct or invitation for the introductory tone.',
-            ['verified_facts' => $sentences], ['type' => 'object', 'additionalProperties' => false, 'properties' => [
-                'fact_order' => ['type' => 'array', 'minItems' => 1, 'maxItems' => count($sentences), 'items' => ['type' => 'string', 'enum' => array_keys($sentences)]],
+            ['verified_facts' => $this->providerText($sentences)], ['type' => 'object', 'additionalProperties' => false, 'properties' => [
+                'fact_order' => ['type' => 'array', 'items' => ['type' => 'string']],
                 'tone' => ['type' => 'string', 'enum' => ['direct', 'invitation']],
             ], 'required' => ['fact_order', 'tone']],
         ));
         try {
-            Validator::make($result, ['fact_order' => ['required', 'array', 'min:1', 'max:'.count($sentences)],
-                'fact_order.*' => [Rule::in(array_keys($sentences)), 'distinct'], 'tone' => ['required', Rule::in(['direct', 'invitation'])]])->validate();
+            Validator::make($result, ['fact_order' => ['required', 'array', 'list', 'min:1', 'max:'.count($sentences)],
+                'fact_order.*' => ['bail', 'required', 'string', Rule::in(array_keys($sentences)), 'distinct'],
+                'tone' => ['bail', 'required', 'string', Rule::in(['direct', 'invitation'])]])->validate();
             if (array_diff(array_keys($result), ['fact_order', 'tone']) !== []) $this->gemini->unavailable();
         } catch (ValidationException) { $this->gemini->unavailable(); }
         return app(ListingDescriptionComposer::class)->compose($facts, $result['tone'] === 'invitation');
@@ -179,6 +226,7 @@ class ListingAiService
 
     private function improveDescription(string $source): array
     {
+        if (AiInputPrivacy::containsSecrets($source)) $this->gemini->unavailable();
         $parts = preg_split('/(?:[\r\n]+|(?<=[.!؟؛،])\s+)/u', trim($source));
         $details = []; $seen = [];
         foreach ($parts as $part) {
@@ -192,9 +240,8 @@ class ListingAiService
             'Order these user-written Arabic property details into a natural, attractive paragraph. '
             .'Return EVERY detail index exactly once, leading with the most useful actual feature. '
             .'The server preserves the literal details and removes exact repetition. Do not invent or rewrite text, facts, amenities or assurances.',
-            ['user_details'=>$details], ['type'=>'object','additionalProperties'=>false,'properties'=>[
-                'detail_order'=>['type'=>'array','minItems'=>count($details),'maxItems'=>count($details),
-                    'items'=>['type'=>'integer','minimum'=>0,'maximum'=>count($details)-1]]], 'required'=>['detail_order']]));
+            ['user_details'=>$this->providerText($details)], ['type'=>'object','additionalProperties'=>false,'properties'=>[
+                'detail_order'=>['type'=>'array','items'=>['type'=>'integer']]], 'required'=>['detail_order']]));
         $order = $result['detail_order'] ?? null;
         if (array_keys($result) !== ['detail_order'] || !is_array($order) || !array_is_list($order)) $this->gemini->unavailable();
         $sorted = $order; sort($sorted);
@@ -213,19 +260,21 @@ class ListingAiService
         $sentences = $this->sentences($facts);
         $description = AiInputPrivacy::publicText((string) $property->description, 5000);
         $question = AiInputPrivacy::publicText($question, 800);
+        if ($question === '') $this->gemini->unavailable();
         $result = $this->gemini->forTask('property_question', fn () => $this->gemini->object(
             'Select the supplied property fact keys that answer the Arabic question. Never answer from world knowledge. '
             .'If a needed fact is absent, return no keys. Optionally extract an EXACT, contiguous quote from listing_description (up to 400 characters) only when it directly answers the question. '
             .'Do not make guesses, calculate fees or payments, give legal advice or claim anything absent from the listing. '
             .'Return keys and quote only. The server will compose the answer from original data.',
-            ['question' => $question, 'available_facts' => $sentences, 'listing_description' => mb_substr($description, 0, 5000)],
+            ['question' => $question, 'available_facts' => $this->providerText($sentences), 'listing_description' => $description],
             ['type' => 'object', 'additionalProperties' => false, 'properties' => [
-                'keys' => ['type' => 'array', 'maxItems' => 5, 'items' => ['type' => 'string', 'enum' => array_keys(self::LABELS)]],
-                'quote' => ['type' => 'string', 'maxLength' => 400],
+                'keys' => ['type' => 'array', 'items' => ['type' => 'string']],
+                'quote' => ['type' => 'string'],
             ], 'required' => ['keys', 'quote']],
         ));
         try {
-            Validator::make($result, ['keys' => ['present', 'array', 'max:5'], 'keys.*' => [Rule::in(array_keys(self::LABELS)), 'distinct'],
+            Validator::make($result, ['keys' => ['present', 'array', 'list', 'max:5'],
+                'keys.*' => ['bail', 'required', 'string', Rule::in(array_keys(self::LABELS)), 'distinct'],
                 'quote' => ['present', 'string', 'max:400']])->validate();
             if (array_diff(array_keys($result), ['keys', 'quote']) !== []) $this->gemini->unavailable();
         } catch (ValidationException) { $this->gemini->unavailable(); }

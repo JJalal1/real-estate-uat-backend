@@ -6,13 +6,19 @@ use App\Models\Property;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\AccessControlService;
+use App\Services\ApiTokenService;
 use App\Services\PropertyIdentityService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\ConfirmsListingImages;
+use Tests\Support\GeminiWebsiteFixture as Fixture;
 use Tests\TestCase;
 
 /** A full HTTP-kernel journey with synthetic users, media and database only. */
@@ -26,6 +32,68 @@ class BrokerSupportHttpJourneyTest extends TestCase
         parent::setUp();
         Storage::fake('public');
         Storage::fake('local');
+    }
+
+    public static function supportModelResults(): array
+    {
+        return [
+            'clarify' => [['state' => 'clarify', 'body' => 'في أي شاشة ظهر اللون، وماذا فعلت قبله؟', 'topic' => 'none'], 'accepted_clarify', true],
+            'answer' => [['state' => 'answer', 'body' => 'راجع إعدادات التطبيق من صفحة حسابي.', 'topic' => 'none'], 'accepted_answer', true],
+            'unresolved' => [['state' => 'unresolved', 'body' => 'يلزم تحقق إضافي.', 'topic' => 'none'], 'accepted_unresolved', false],
+            'unexpected field' => [['state' => 'clarify', 'body' => 'أي شاشة؟', 'topic' => 'none', 'extra' => 'synthetic'], 'unexpected_fields', false],
+            'invalid state' => [['state' => 'other', 'body' => 'أي شاشة؟', 'topic' => 'none'], 'invalid_state', false],
+            'invalid body' => [['state' => 'clarify', 'body' => '  ', 'topic' => 'none'], 'invalid_body', false],
+            'private body' => [['state' => 'clarify', 'body' => 'رمز التحقق 123456', 'topic' => 'none'], 'body_privacy', false],
+            'invalid topic' => [['state' => 'clarify', 'body' => 'أي شاشة؟', 'topic' => ['none']], 'invalid_topic', false],
+            'invalid JSON' => ['invalid', 'provider_failure', false],
+        ];
+    }
+
+    #[DataProvider('supportModelResults')]
+    public function test_text_support_receipt_requires_a_valid_displayed_model_reply(array|string $provider, string $outcome, bool $receipt): void
+    {
+        Fixture::configure('https://gemini-fixture.example.invalid');
+        Fixture::fake(fn () => $provider);
+        Log::spy();
+        $user = Fixture::account(1);
+        $token = app(ApiTokenService::class)->issue($user, request())['plain_text_token'];
+        $this->withToken($token)->putJson('/api/ai/privacy/support_text', [
+            'decision' => 'accepted', 'version' => Fixture::VERSION, 'sha256' => Fixture::document('ai')['sha256'],
+        ])->assertOk();
+
+        $opened = $this->postJson('/api/support/interactions', [
+            'channel' => 'assistant', 'body' => 'بعد ترتيب الشاشة ظهر لون بنفسجي ولا أعرف سبب المشكلة في هذه الواجهة.',
+            'client_key' => (string) Str::uuid(), 'defer_assistant' => true,
+        ])->assertCreated()->assertJsonCount(1, 'data.messages');
+        Http::assertNothingSent();
+
+        $caseId = $opened->json('data.id');
+        $messageId = $opened->json('data.messages.0.id');
+        $reply = $this->postJson("/api/support/cases/{$caseId}/assistant-reply", ['message_id' => $messageId])
+            ->assertOk()->assertJsonCount(2, 'data.messages')
+            ->assertJsonPath('data.messages.1.actor_role', 'assistant')
+            ->assertJsonPath('data.messages.1.body', $receipt ? $provider['body'] : 'وضّح لي الخطوة التي تحاول إكمالها وما الذي ظهر لك، حتى أقدر أساعدك.');
+        $this->assertDatabaseCount('ai_answer_receipts', $receipt ? 1 : 0);
+        if ($receipt) {
+            $reference = $reply->json('data.messages.1.ai_receipt');
+            $this->assertTrue(is_string($reference) && Str::isUuid($reference));
+            $this->assertDatabaseHas('ai_answer_receipts', [
+                'reference' => $reference, 'user_id' => $user->id, 'surface' => 'support',
+                'support_case_message_id' => $reply->json('data.messages.1.id'),
+            ]);
+        } else {
+            $reply->assertJsonMissingPath('data.messages.1.ai_receipt');
+        }
+        Http::assertSentCount(1);
+        Http::assertSent(fn (\Illuminate\Http\Client\Request $request) =>
+            str_contains($request->data()['systemInstruction']['parts'][0]['text'], 'Missing context alone is not unresolved.'));
+        Log::shouldHaveReceived('info')->with('aqari_support_model_result', ['channel' => 'text', 'outcome' => $outcome])->once();
+
+        // Retrying the same deferred message must not call the provider or mint another receipt.
+        $this->postJson("/api/support/cases/{$caseId}/assistant-reply", ['message_id' => $messageId])
+            ->assertOk()->assertJsonCount(2, 'data.messages');
+        Http::assertSentCount(1);
+        $this->assertDatabaseCount('ai_answer_receipts', $receipt ? 1 : 0);
     }
 
     public function test_authenticated_broker_submission_survives_screening_failure_and_support_correction(): void

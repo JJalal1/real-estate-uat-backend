@@ -56,25 +56,25 @@ Route::get('/health', function () {
 });
 
 Route::get('/release', [ReleaseController::class, 'show']);
-Route::get('/ugc-policy', [UgcPolicyController::class, 'show'])->middleware('throttle:60,1');
-Route::get('/legal-documents', [\App\Http\Controllers\LegalDocumentsController::class, 'links'])->middleware('throttle:60,1');
+Route::get('/ugc-policy', [UgcPolicyController::class, 'show'])->middleware('throttle:60,1,ugc-policy-public');
+Route::get('/legal-documents', [\App\Http\Controllers\LegalDocumentsController::class, 'links'])->middleware('throttle:60,1,legal-documents');
 Route::get('/legal-documents/{key}/{version}', [\App\Http\Controllers\LegalDocumentsController::class, 'read'])
-    ->where(['key' => '[a-z-]+', 'version' => '[A-Za-z0-9][A-Za-z0-9._-]{0,79}'])->middleware('throttle:60,1');
+    ->where(['key' => '[a-z-]+', 'version' => '[A-Za-z0-9][A-Za-z0-9._-]{0,79}'])->middleware('throttle:60,1,legal-documents');
 Route::get('/content-moderation/submissions/{event}', [\App\Http\Controllers\Api\ContentModerationSubmissionController::class, 'show'])
     ->whereNumber('event')->middleware(['auth.api', 'throttle:60,1']);
 
 Route::prefix('auth')->group(function () {
     Route::get('/registration-terms', [AuthController::class, 'registrationTerms'])->middleware('throttle:60,1,registration-terms');
     Route::post('/web-session', [\App\Http\Controllers\Api\WebSessionController::class, 'store'])
-        ->middleware('throttle:12,1')->name('auth.web-session');
-    Route::post('/whatsapp/start', [AuthController::class, 'startWhatsApp'])->middleware('throttle:6,1');
-    Route::post('/whatsapp/verify', [AuthController::class, 'verifyWhatsApp'])->middleware('throttle:12,1');
-    Route::post('/email/start', [AuthController::class, 'startEmail'])->middleware('throttle:6,1');
-    Route::post('/email/login', [AuthController::class, 'verifyEmailLogin'])->middleware('throttle:12,1');
-    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:8,1');
-    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:12,1');
-    Route::post('/password/forgot', [AuthController::class, 'forgotPassword'])->middleware('throttle:6,1');
-    Route::post('/password/reset', [AuthController::class, 'resetPassword'])->middleware('throttle:8,1');
+        ->middleware('throttle:12,1,web-session')->name('auth.web-session');
+    Route::post('/whatsapp/start', [AuthController::class, 'startWhatsApp'])->middleware('throttle:6,1,whatsapp-start');
+    Route::post('/whatsapp/verify', [AuthController::class, 'verifyWhatsApp'])->middleware('throttle:12,1,whatsapp-verify');
+    Route::post('/email/start', [AuthController::class, 'startEmail'])->middleware('throttle:6,1,email-start');
+    Route::post('/email/login', [AuthController::class, 'verifyEmailLogin'])->middleware('throttle:12,1,email-login');
+    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:8,1,register');
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:12,1,password-login');
+    Route::post('/password/forgot', [AuthController::class, 'forgotPassword'])->middleware('throttle:6,1,password-forgot');
+    Route::post('/password/reset', [AuthController::class, 'resetPassword'])->middleware('throttle:8,1,password-reset');
 
     Route::prefix('android-restore')->controller(AndroidRestoreController::class)->group(function () {
         Route::post('/verification/options', 'verificationOptions')->middleware('throttle:24,1,android-restore-options');
@@ -90,11 +90,11 @@ Route::prefix('auth')->group(function () {
         Route::get('/me', [AuthController::class, 'me'])->name('auth.me');
         Route::post('/logout', [AuthController::class, 'logout'])->name('auth.logout');
         Route::patch('/profile', [AuthController::class, 'updateProfile']);
-        Route::post('/phone/request', [AuthController::class, 'requestPhoneVerification'])->middleware('throttle:6,1');
-        Route::post('/phone/verify', [AuthController::class, 'verifyPhone'])->middleware('throttle:12,1');
-        Route::post('/email/request', [AuthController::class, 'requestEmailVerification'])->middleware('throttle:6,1');
-        Route::post('/email/verify', [AuthController::class, 'verifyEmail'])->middleware('throttle:12,1');
-        Route::post('/legacy/claim', [AuthController::class, 'claimLegacyOwnership'])->middleware('throttle:6,1');
+        Route::post('/phone/request', [AuthController::class, 'requestPhoneVerification'])->middleware('throttle:6,1,phone-request');
+        Route::post('/phone/verify', [AuthController::class, 'verifyPhone'])->middleware('throttle:12,1,phone-verify');
+        Route::post('/email/request', [AuthController::class, 'requestEmailVerification'])->middleware('throttle:6,1,email-request');
+        Route::post('/email/verify', [AuthController::class, 'verifyEmail'])->middleware('throttle:12,1,email-verify');
+        Route::post('/legacy/claim', [AuthController::class, 'claimLegacyOwnership'])->middleware('throttle:6,1,legacy-claim');
     });
 });
 
@@ -105,11 +105,13 @@ Route::get('/marketplace/locations', [PropertyController::class, 'marketplaceLoc
 Route::get('/marketplace/location-context', [PropertyController::class, 'marketplaceLocationContext'])->middleware('throttle:60,1');
 Route::post('/marketplace/address-search', [PropertyController::class, 'marketplaceAddressSearch'])->middleware('throttle:12,1,marketplace-address-search');
 Route::get('/ai/capabilities', [AiAssistantController::class, 'capabilities']);
-Route::get('/ai/privacy', [\App\Http\Controllers\Api\AiPrivacyController::class, 'show'])->middleware('throttle:60,1');
-Route::post('/ai/transcribe', [AiAssistantController::class, 'transcribe'])->middleware('throttle:6,1');
-Route::post('/ai/search', [AiAssistantController::class, 'search'])->middleware('throttle:12,1');
-Route::post('/ai/property-matches', \App\Http\Controllers\Api\PropertySemanticSearchController::class)->middleware('throttle:10,1,semantic-search');
-Route::post('/properties/{property}/ask', [AiAssistantController::class, 'question'])->middleware('throttle:12,1');
+Route::middleware('auth.api:optional')->group(function (): void {
+    Route::get('/ai/privacy', [\App\Http\Controllers\Api\AiPrivacyController::class, 'show'])->middleware('throttle:60,1,ai-privacy-read');
+    Route::post('/ai/transcribe', [AiAssistantController::class, 'transcribe'])->middleware('throttle:6,1,voice-transcription');
+    Route::post('/ai/search', [AiAssistantController::class, 'search'])->middleware('throttle:12,1,smart-search');
+    Route::post('/ai/property-matches', \App\Http\Controllers\Api\PropertySemanticSearchController::class)->middleware('throttle:10,1,semantic-search');
+    Route::post('/properties/{property}/ask', [AiAssistantController::class, 'question'])->middleware('throttle:12,1,property-question');
+});
 Route::get('/properties/nearby', [PropertyController::class, 'nearby']);
 Route::get('/properties/visible', [PropertyController::class, 'visible'])->middleware('throttle:60,1,public-property-visibility');
 Route::get('/properties/{property}/comments', [CommunityController::class, 'comments']);
@@ -140,9 +142,9 @@ Route::middleware('auth.api')->group(function (): void {
 });
 
 Route::middleware(['auth.api', 'account.active'])->group(function () {
-    Route::put('/ai/privacy/{purpose}', [\App\Http\Controllers\Api\AiPrivacyController::class, 'decide'])->middleware('throttle:24,1');
+    Route::put('/ai/privacy/{purpose}', [\App\Http\Controllers\Api\AiPrivacyController::class, 'decide'])->middleware('throttle:24,1,ai-privacy-decision');
     Route::post('/ai/feedback/{receipt}', [\App\Services\AiAnswerFeedback::class, 'report'])
-        ->whereUuid('receipt')->middleware('throttle:10,1');
+        ->whereUuid('receipt')->middleware('throttle:10,1,ai-feedback');
     Route::get('/account/ugc-policy', [UgcPolicyController::class, 'status'])->middleware('throttle:120,1,ugc-policy-status');
     Route::post('/account/ugc-policy/accept', [UgcPolicyController::class, 'accept'])->middleware('throttle:20,1,ugc-policy-accept');
     Route::get('/account/blocked-users',[\App\Http\Controllers\Api\AccountSafetyController::class,'blocked']);
@@ -176,9 +178,9 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::delete('/listing-editor-drafts/{key}/images/{imageKey}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'removeImage']);
 
     Route::get('/properties/{property}/contact', \App\Http\Controllers\Api\PropertyContactController::class)->middleware('throttle:12,1');
-    Route::post('/ai/listing-fields', [AiAssistantController::class, 'extract'])->middleware('throttle:8,1');
-    Route::post('/ai/listing-draft', [AiAssistantController::class, 'draft'])->middleware('throttle:8,1');
-    Route::post('/ai/rental-conditions', [AiAssistantController::class, 'rentalConditions'])->middleware('throttle:8,1');
+    Route::post('/ai/listing-fields', [AiAssistantController::class, 'extract'])->middleware('throttle:8,1,listing-assistant');
+    Route::post('/ai/listing-draft', [AiAssistantController::class, 'draft'])->middleware('throttle:8,1,listing-assistant');
+    Route::post('/ai/rental-conditions', [AiAssistantController::class, 'rentalConditions'])->middleware('throttle:8,1,rental-conditions');
     Route::post('/ai/listing-description', [AiAssistantController::class, 'description'])->middleware('throttle:8,1,listing-description');
     Route::get('/listing-access', [PropertyController::class, 'listingAccess']);
     Route::get('/listing-sai-policy', [PropertySaiController::class, 'policy']);

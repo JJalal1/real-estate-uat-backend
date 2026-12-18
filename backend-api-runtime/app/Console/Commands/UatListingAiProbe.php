@@ -24,15 +24,16 @@ class UatListingAiProbe extends Command
             public array $validationFields = [];
             public string $shape = 'not_received';
 
-            public function object(string $instruction, array $input, array $schema, ?array $audio = null): array
+            public function listingFields(string $instruction, array $input, array $schema): array
             {
-                $result = parent::object($instruction, $input, $schema, $audio);
-                $this->shape = isset($result['fields']) && is_array($result['fields'])
+                $result = parent::listingFields($instruction, $input, $schema);
+                $this->shape = ($result['fields'] ?? null) instanceof \stdClass
                     ? 'fields_array' : 'fields_missing_or_invalid';
                 if ($this->shape === 'fields_array') {
                     $listing = new ListingAiService($this);
                     try {
-                        $listing->facts($result['fields']);
+                        $facts = json_decode(json_encode($result['fields'], JSON_THROW_ON_ERROR), true, 16, JSON_THROW_ON_ERROR);
+                        $listing->facts($facts);
                     } catch (ValidationException $error) {
                         $allowed = array_keys($listing->rules());
                         foreach (array_keys($error->errors()) as $name) {
