@@ -158,7 +158,7 @@ class SmartSearchService
         $providerMessage = AiInputPrivacy::publicText($message, 5000);
         if ($explicit === null && $providerMessage === '') $this->gemini->unavailable();
         try {
-            $patch = $explicit ?? $this->gemini->forTask('search', fn () => $this->gemini->object(
+            $patch = $explicit ?? $this->gemini->searchPatch(
                 'Interpret an Arabic Yemen real-estate search follow-up as a PATCH to current_filters. Return only set and remove. '
                 .'Set ONLY explicitly requested changes and remove ONLY explicitly withdrawn criteria. Preserve every unmentioned filter. '
                 .'Changing type does not reset location, budget or purpose. Extract every explicitly stated criterion in the follow_up, including للبيع=sale and للإيجار=rent. '
@@ -179,8 +179,7 @@ class SmartSearchService
                 .'Filter reference: '.json_encode($filterDefinitions, JSON_THROW_ON_ERROR).'.',
                 ['current_filters' => $providerContext, 'follow_up' => $providerMessage,
                     ...($efficient ? [] : ['property_schema' => app(DynamicPropertySchema::class)->definition()])], self::PROVIDER_PATCH_SCHEMA,
-                preserveNestedObjects: true,
-            ));
+            );
         } catch (HttpResponseException $error) {
             if ($error->getResponse()->getStatusCode() === 503) {
                 Log::notice('Smart search model unavailable', ['reason' => $this->gemini->probeFailure()]

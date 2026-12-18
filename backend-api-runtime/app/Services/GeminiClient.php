@@ -54,10 +54,15 @@ class GeminiClient
         return (bool) config('gemini.enabled') && trim((string) config('gemini.key')) !== '';
     }
 
-    public function object(string $instruction, array $input, array $schema, ?array $audio = null, bool $preserveNestedObjects = false): array
+    public function object(string $instruction, array $input, array $schema, ?array $audio = null): array
     {
-        return $this->generateObject($instruction, $input, $schema, $audio === null ? [] : [$audio], $audio !== null,
-            preserveNestedObjects: $preserveNestedObjects);
+        return $this->generateObject($instruction, $input, $schema, $audio === null ? [] : [$audio], $audio !== null);
+    }
+
+    public function searchPatch(string $instruction, array $input, array $schema): array
+    {
+        return $this->forTask('search', fn () =>
+            $this->generateObject($instruction, $input, $schema, [], preserveNestedObjects: true));
     }
 
     public function objectWithImage(string $instruction, array $input, array $schema, string $jpeg): array
