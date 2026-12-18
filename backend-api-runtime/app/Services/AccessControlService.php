@@ -16,10 +16,17 @@ class AccessControlService
 
     public function __construct(private readonly AuditLogService $audit) {}
 
-    public function ensureRegisteredUser(User $user, ?User $actor=null): void
+    public function ensureRegisteredUser(User $user, ?User $actor = null): void
     {
-        $role=Role::query()->where('key',self::ROLE_REGISTERED_USER)->first();
-        if ($role) $user->roles()->syncWithoutDetaching([$role->id=>['assigned_by_user_id'=>$actor?->id,'created_at'=>now()]]);
+        $role = Role::query()->where('key', self::ROLE_REGISTERED_USER)->first();
+        if (!$role) return;
+
+        $user->roles()->newPivotStatement()->insertOrIgnore([
+            'user_id' => $user->id,
+            'role_id' => $role->id,
+            'assigned_by_user_id' => $actor?->id,
+            'created_at' => now(),
+        ]);
     }
 
     public function bootstrapPlatformOwner(User $user): void
