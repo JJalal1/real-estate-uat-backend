@@ -54,9 +54,10 @@ class GeminiClient
         return (bool) config('gemini.enabled') && trim((string) config('gemini.key')) !== '';
     }
 
-    public function object(string $instruction, array $input, array $schema, ?array $audio = null): array
+    public function object(string $instruction, array $input, array $schema, ?array $audio = null, bool $preserveNestedObjects = false): array
     {
-        return $this->generateObject($instruction, $input, $schema, $audio === null ? [] : [$audio], $audio !== null);
+        return $this->generateObject($instruction, $input, $schema, $audio === null ? [] : [$audio], $audio !== null,
+            preserveNestedObjects: $preserveNestedObjects);
     }
 
     public function objectWithImage(string $instruction, array $input, array $schema, string $jpeg): array
@@ -99,6 +100,7 @@ class GeminiClient
         array $attachments,
         bool $transcription = false,
         bool $support = false,
+        bool $preserveNestedObjects = false,
     ): array
     {
         $this->probeFailure = 'configuration';
@@ -196,8 +198,12 @@ class GeminiClient
                 $text = $this->candidateText($data);
             }
             if (($stream || $attachments !== [] || $finish !== null) && $finish !== 'STOP') $this->unavailable();
-            $value = json_decode($text, true, 16, JSON_THROW_ON_ERROR);
-            if (! is_array($value) || ($value !== [] && array_is_list($value))) $this->unavailable();
+            $value = json_decode($text, ! $preserveNestedObjects, 16, JSON_THROW_ON_ERROR);
+            if ($value instanceof \stdClass) {
+                $value = get_object_vars($value);
+            } elseif ($preserveNestedObjects || ! is_array($value) || ($value !== [] && array_is_list($value))) {
+                $this->unavailable();
+            }
             $this->probeFailure = 'none';
             $this->markRecent($recent);
             request()->attributes->set('aqari_ai_answer_generated', true);

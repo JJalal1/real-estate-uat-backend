@@ -24,6 +24,16 @@ class SmartSearchService
 
     public const CONTEXT_FIELDS = ['governorate_code', 'governorate', 'advertiser_id', 'spotlight', 'area_polygon', 'latitude', 'longitude', 'radius_km', 'south', 'west', 'north', 'east'];
 
+    private const PROVIDER_PATCH_SCHEMA = [
+        'type' => 'object',
+        'additionalProperties' => false,
+        'properties' => [
+            'set' => ['type' => 'object', 'additionalProperties' => true],
+            'remove' => ['type' => 'array', 'items' => ['type' => 'string']],
+        ],
+        'required' => ['set', 'remove'],
+    ];
+
     public function __construct(private readonly GeminiClient $gemini) {}
 
     public function validate(array $filters): array
@@ -132,10 +142,7 @@ class SmartSearchService
             throw ValidationException::withMessages(['message' => ['اكتب مواصفات البحث واحذف رموز الدخول والبيانات الخاصة.']]);
         }
         $efficient = (bool) config('gemini.efficient_prompts');
-        $schema = ['type' => 'object', 'additionalProperties' => false, 'properties' => [
-            'set' => ['type' => 'object', 'additionalProperties' => false, 'properties' => $this->modelProperties()],
-            'remove' => ['type' => 'array', 'maxItems' => count(self::FIELDS), 'items' => ['type' => 'string', 'enum' => self::FIELDS]],
-        ], 'required' => ['set', 'remove']];
+        $filterDefinitions = $this->modelFilterDefinitions();
         $explicit = $this->explicitSearchPatch($message);
         if ($explicit === null && $efficient) {
             $details = app(ExplicitSearchAmendments::class)->completeDetails($message);
@@ -164,12 +171,15 @@ class SmartSearchService
                 .'Resolve references against current_filters. Use search for the explicitly requested place. '
                 .'Example: "شقة للإيجار في ذمار" => {"set":{"types":["apartment"],"purpose":"rent","search":"ذمار"},"remove":[]}. '
                 .'Prices mean MONTHLY rent when the effective purpose is rent; they never mean advance payment or commission. '
-                .'Numbers such as 50 ألف mean 50000. Rooms map to min_bedrooms. A whole floor is type apartment and unit_occupies_entire_floor true. '
+                .'Numbers such as 50 ألف mean 50000. Rooms map to min_bedrooms. A whole floor sets types to ["apartment"] and unit_occupies_entire_floor to true. '
                 .'Elevator availability uses has_section_elevator: true for present, false for explicitly absent. Never emit the retired has_elevator field. '
                 .'Never invent unavailable fields, listings, results or locations. If the request is unclear or outside property search, return empty set and remove. '
-                .'A reset is handled by the app button, not by dropping all filters. Schema names are the only supported filters.',
+                .'A reset is handled by the app button, not by dropping all filters. Use remove to clear a filter. '
+                .'Use the filter reference for set. Limit search to 120 characters and floor_number to 32. '
+                .'Filter reference: '.json_encode($filterDefinitions, JSON_THROW_ON_ERROR).'.',
                 ['current_filters' => $providerContext, 'follow_up' => $providerMessage,
-                    ...($efficient ? [] : ['property_schema' => app(DynamicPropertySchema::class)->definition()])], $schema,
+                    ...($efficient ? [] : ['property_schema' => app(DynamicPropertySchema::class)->definition()])], self::PROVIDER_PATCH_SCHEMA,
+                preserveNestedObjects: true,
             ));
         } catch (HttpResponseException $error) {
             if ($error->getResponse()->getStatusCode() === 503) {
@@ -183,8 +193,17 @@ class SmartSearchService
             if (array_diff(array_keys($patch), ['set', 'remove']) !== []) {
                 throw ValidationException::withMessages(['patch' => ['Unsupported patch members.']]);
             }
+            if ($explicit === null) {
+                // JSON objects and lists must be distinct, even when empty.
+                if (! (($patch['set'] ?? null) instanceof \stdClass)) {
+                    throw ValidationException::withMessages(['set' => ['Expected a JSON object.']]);
+                }
+                $patch['set'] = get_object_vars($patch['set']);
+            }
             Validator::make($patch, ['set' => ['present', 'array:'.implode(',', self::FIELDS)],
-                'remove' => ['present', 'array', 'max:'.count(self::FIELDS)], 'remove.*' => [Rule::in(self::FIELDS)]])->validate();
+                'remove' => ['bail', 'present', 'array', 'list', 'max:'.count(self::FIELDS)],
+                'remove.*' => ['bail', 'required', 'string', Rule::in(self::FIELDS)]])->validate();
+            if ($explicit === null) $this->validateModelValues($patch['set'], $filterDefinitions);
             $next = $current;
             if (isset($patch['set']['type'], $patch['set']['types'])) {
                 if ($patch['set']['types'] !== [$patch['set']['type']]) {
@@ -247,9 +266,28 @@ class SmartSearchService
         return array_values(array_filter($keys,fn($key)=>!array_key_exists($key,$filters) && array_key_exists($key,$allowed)));
     }
 
-    private function modelProperties(): array
+    private function validateModelValues(array $values, array $filterDefinitions): void
     {
-        // Laravel validates string lengths because Gemini's JSON schema ignores maxLength.
+        foreach ($values as $key => $value) {
+            // Accept the existing legacy key while guiding Gemini to use types.
+            $type = $key === 'type' ? 'string' : ($filterDefinitions[$key]['type'] ?? null);
+            $valid = match ($type) {
+                'string' => is_string($value) && trim($value) !== '',
+                'number' => is_int($value) || (is_float($value) && is_finite($value)),
+                'integer' => is_int($value) || (is_float($value) && is_finite($value) && floor($value) === $value),
+                'boolean' => is_bool($value),
+                'array' => is_array($value) && array_is_list($value) && array_filter($value, is_string(...)) === $value,
+                default => false,
+            };
+            if (! $valid) {
+                throw ValidationException::withMessages(['set.'.$key => ['Invalid search filter value.']]);
+            }
+        }
+    }
+
+    private function modelFilterDefinitions(): array
+    {
+        // These hints go in the instruction. The provider compiles only the patch envelope.
         $result = ['types' => ['type' => 'array', 'maxItems' => count(self::TYPES), 'items' => ['type' => 'string', 'enum' => self::TYPES]],
             'purpose' => ['type' => 'string', 'enum' => ['sale', 'rent']],
             'search' => ['type' => 'string'],
