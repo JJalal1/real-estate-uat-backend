@@ -114,17 +114,33 @@ jobs:
             DIFF_BASE="$REVIEWED_RELEASE"
           fi
           git diff --check "$DIFF_BASE" HEAD --
+      - name: Check whether the accepted Flutter inputs changed
+        id: accepted-flutter
+        if: github.event.pull_request.number == 286
+        shell: bash
+        env:
+          ACCEPTED_HEAD: dd08a90f0960b1014123c17a312cbf4028ce0e90
+        run: |
+          set -euo pipefail
+          if git merge-base --is-ancestor "$ACCEPTED_HEAD" HEAD &&
+            git diff --quiet "$ACCEPTED_HEAD" HEAD -- mobile_app \
+              scripts/check_v3_analysis.py scripts/launch_readiness_flutter_infos.json; then
+            echo 'unchanged=true' >> "$GITHUB_OUTPUT"
+            echo "Reusing accepted Flutter results from $ACCEPTED_HEAD."
+          fi
       - uses: actions/setup-java@v4
         if: github.event.pull_request.number != 286
         with:
           distribution: temurin
           java-version: '17'
       - uses: subosito/flutter-action@v2
+        if: steps.accepted-flutter.outputs.unchanged != 'true'
         with:
           flutter-version: '3.38.10'
           channel: stable
           cache: true
       - name: Verify SDK and resolve the committed Pub lock
+        if: steps.accepted-flutter.outputs.unchanged != 'true'
         working-directory: mobile_app
         run: |
           set -euo pipefail
@@ -132,9 +148,11 @@ jobs:
           flutter pub get --enforce-lockfile
           git diff --exit-code -- pubspec.lock
       - name: Strict Flutter analysis
+        if: steps.accepted-flutter.outputs.unchanged != 'true'
         working-directory: mobile_app
         run: python3 -B ../scripts/check_v3_analysis.py --info-baseline ../scripts/launch_readiness_flutter_infos.json
       - name: Run launch readiness tests
+        if: steps.accepted-flutter.outputs.unchanged != 'true'
         working-directory: mobile_app
         run: >-
           flutter test --no-pub

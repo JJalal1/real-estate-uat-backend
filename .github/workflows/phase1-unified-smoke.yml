@@ -9,10 +9,39 @@ on:
     paths:
       - 'backend-api-runtime/**'
       - 'web/aqer-yemen/**'
+      - 'handoff/legal/**'
       - '.github/workflows/phase1-unified-smoke.yml'
 permissions:
   contents: read
 jobs:
+  approved-legal-catalog:
+    name: Approved legal catalog and acceptance
+    if: github.event.pull_request.number == 286
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend-api-runtime
+    env:
+      GEMINI_ENABLED: 'false'
+      GEMINI_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bcmath, curl, dom, exif, fileinfo, gd, intl, mbstring, pdo_sqlite, sqlite3
+          coverage: none
+      - name: Install locked PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Verify archive, effective versions and acceptance on SQLite
+        run: |
+          set -euo pipefail
+          key="$(php -r 'echo base64_encode(random_bytes(32));')"
+          APP_KEY="base64:$key" vendor/bin/phpunit --display-warnings --fail-on-warning --fail-on-risky \
+            ../handoff/legal/ApprovedLegalCatalogTest.php
   backend-scoped:
     name: Laravel AI and support acceptance regression
     runs-on: ubuntu-latest
