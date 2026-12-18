@@ -509,7 +509,7 @@ PATTERN;
         while ($input['conversation'] !== [] && strlen(json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) > 15000) {
             array_shift($input['conversation']);
         }
-        $schema = ['type' => 'object', 'properties' => [
+        $schema = ['type' => 'object', 'additionalProperties' => false, 'properties' => [
             'state' => ['type' => 'string', 'enum' => ['answer', 'clarify', 'unresolved']],
             'body' => ['type' => 'string'],
             'topic' => ['type' => 'string', 'enum' => [...array_keys(self::FAQ), 'none']],
@@ -531,8 +531,9 @@ INSTRUCTION;
         $state = $result['state'] ?? null;
         $body = is_string($result['body'] ?? null) ? trim($result['body']) : '';
         $topic = $result['topic'] ?? 'none';
-        if (!in_array($state, ['answer', 'clarify', 'unresolved'], true)
-            || $body === '' || mb_strlen($body) > 1900 || !is_string($topic)
+        if (array_diff(array_keys($result), ['state', 'body', 'topic']) !== []
+            || !in_array($state, ['answer', 'clarify', 'unresolved'], true)
+            || $body === '' || mb_strlen($body) > 1900 || AiInputPrivacy::containsSecrets($body) || !is_string($topic)
             || ($topic !== 'none' && !array_key_exists($topic, self::FAQ))) return null;
 
         return ['state' => $state, 'body' => $body, 'topic' => $topic];

@@ -315,7 +315,7 @@
     if (signal?.aborted) abort();
     signal?.addEventListener('abort', abort, { once: true });
     if (scoped) requests.add(controller);
-    const ai = method === 'POST' && /^\/(?:ai\/(?:search|listing-draft|listing-description|transcribe)|properties\/[1-9]\d{0,13}\/ask|support\/cases\/[1-9]\d{0,11}\/assistant-reply)$/.test(path);
+    const ai = method === 'POST' && /^\/(?:ai\/(?:search|property-matches|listing-draft|listing-fields|listing-description|transcribe)|properties\/[1-9]\d{0,13}\/ask|support\/cases\/[1-9]\d{0,11}\/assistant-reply)$/.test(path);
     const timeout = setTimeout(() => controller.abort(), ai ? 45000 : 20000);
     try {
       const multipart = body instanceof FormData;

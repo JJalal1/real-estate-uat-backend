@@ -86,7 +86,7 @@ class ListingDuplicateAssessment
                 $this->photo($previous->images->first()),
             ));
             $reason = $result['signal'] ?? null;
-            if (is_string($reason) && isset(self::PHOTO_SIGNALS[$reason])) {
+            if (array_keys($result) === ['signal'] && is_string($reason) && isset(self::PHOTO_SIGNALS[$reason])) {
                 $signal = $reason === 'matching_property_features'
                     && ($listing->propertyAsset?->identity_kind === 'unit' || $previous->propertyAsset?->identity_kind === 'unit'
                         || in_array($listing->type, ['apartment', 'office', 'shop', 'floor'], true))

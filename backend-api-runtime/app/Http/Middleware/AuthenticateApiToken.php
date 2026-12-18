@@ -12,9 +12,9 @@ use Symfony\Component\HttpFoundation\Response;
 class AuthenticateApiToken implements AuthenticatesRequests
 {
     public function __construct(private readonly ApiTokenService $tokens) {}
-    public function handle(Request $request, Closure $next): Response
+    public function handle(Request $request, Closure $next, string $mode = 'required'): Response
     {
-        $this->tokens->authenticate($request, true);
+        $this->tokens->authenticate($request, $mode !== 'optional');
         return $next($request);
     }
 }
