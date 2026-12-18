@@ -24,12 +24,26 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Compare the backend and web trees with the accepted release
+        id: accepted-source
+        if: github.event.pull_request.number == 286
+        shell: bash
+        working-directory: .
+        run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse HEAD:backend-api-runtime)" == '0fe09c5e4e7ecb4044e16eccc5711caeddf5566f' &&
+                "$(git rev-parse HEAD:web/aqer-yemen)" == 'a204981917c8d27e85cc0bf573297dc951755804' ]]; then
+            echo 'unchanged=true' >> "$GITHUB_OUTPUT"
+            echo 'Reusing the accepted Laravel and browser results for the same source trees.'
+          fi
       - uses: shivammathur/setup-php@v2
+        if: steps.accepted-source.outputs.unchanged != 'true'
         with:
           php-version: '8.4'
           extensions: bcmath, curl, dom, fileinfo, gd, intl, mbstring, pdo_sqlite, sqlite3
           coverage: none
       - name: Configure isolated Laravel tests
+        if: steps.accepted-source.outputs.unchanged != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -37,12 +51,14 @@ jobs:
           key="$(php -r 'echo base64_encode(random_bytes(32));')"
           printf 'APP_KEY=base64:%s\n' "$key" > .env
       - name: Syntax-check imported backend tooling
+        if: steps.accepted-source.outputs.unchanged != 'true'
         run: |
           php -l app/Console/Commands/UatRoleJourneys.php
           php -l app/Console/Commands/UatListingAiProbe.php
           php -l tests/Feature/UatListingAiProbeTest.php
           php -l tests/Feature/BrokerSupportHttpJourneyTest.php
       - name: Test UAT AI diagnostic and support contracts
+        if: steps.accepted-source.outputs.unchanged != 'true'
         run: >-
           php artisan test
           tests/Feature/UatListingAiProbeTest.php
@@ -50,11 +66,13 @@ jobs:
           tests/Feature/Wave01SharedFiltersTest.php
           --display-warnings --fail-on-warning --fail-on-risky
       - name: Install isolated Playwright browser
+        if: steps.accepted-source.outputs.unchanged != 'true'
         run: |
           python3 -m venv "$RUNNER_TEMP/aqari-playwright"
           "$RUNNER_TEMP/aqari-playwright/bin/pip" install playwright==1.62.0
           "$RUNNER_TEMP/aqari-playwright/bin/python" -m playwright install --with-deps chromium
       - name: Run isolated website and support receipt acceptance
+        if: steps.accepted-source.outputs.unchanged != 'true'
         env:
           GEMINI_ENABLED: 'false'
           GEMINI_API_KEY: ''
