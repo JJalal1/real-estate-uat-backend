@@ -2,6 +2,7 @@
 
 return [
     'public_indexing' => filter_var(env('AQARI_PUBLIC_INDEXING_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+    'beta_password_login' => filter_var(env('AQARI_BETA_PASSWORD_LOGIN_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
     'android' => [
         'minimum_supported_build' => (int) env('ANDROID_MIN_SUPPORTED_BUILD', 1),
         'latest_build' => (int) env('ANDROID_LATEST_BUILD', 1124),
