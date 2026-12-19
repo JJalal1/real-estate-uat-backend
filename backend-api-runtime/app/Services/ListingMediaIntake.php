@@ -225,6 +225,9 @@ class ListingMediaIntake
             }
             $this->images->writeUpload($prepared);
             $current[$row->image_key]=$prepared['path'];
+            // The worker reads an invoker projection without updated_at. Write
+            // through the base table using the same role, column grants and RLS.
+            if ($draft->getConnection()->getDriverName() === 'pgsql') $draft->setTable('public.listing_editor_drafts');
             $draft->update(['images'=>$current,'revision'=>$draft->revision+1]);
             $row->update(['state'=>'ready']);
             $this->outbox->record('media.cleanup',$row->id,['upload_id'=>$row->id]);
