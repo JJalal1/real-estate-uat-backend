@@ -52,7 +52,7 @@ class PropertySemanticIndex
         if (! config('ai_semantic.enabled')) return false;
 
         return DB::transaction(function () use ($propertyId, $retry): bool {
-            if (! Property::withoutGlobalScopes()->lockForUpdate()->find($propertyId, ['id'])) return false;
+            if (! $this->lockProperty($propertyId)) return false;
             $listing = $this->candidate($propertyId);
             $document = $listing ? $this->text($listing) : '';
             $row = DB::table('property_search_embeddings')->where('property_id', $propertyId);
@@ -85,6 +85,15 @@ class PropertySemanticIndex
             ->whereIn('state', ['pending', 'running'])->exists();
     }
 
+    private function lockProperty(int $propertyId): bool
+    {
+        // Keep projection reads restricted. The existing base-table lock grant
+        // and RLS apply to this ID-only lock without granting UPDATE on the view.
+        $table = DB::getDriverName() === 'pgsql' ? 'public.properties' : 'properties';
+
+        return DB::table($table)->where('id', $propertyId)->lockForUpdate()->first(['id']) !== null;
+    }
+
     public function refresh(CloudTaskEvent $event): void
     {
         if (! config('ai_semantic.enabled')) return;
@@ -113,7 +122,7 @@ class PropertySemanticIndex
             return;
         }
         DB::transaction(function () use ($row, $propertyId, $entry, $vector): void {
-            if (! Property::withoutGlobalScopes()->lockForUpdate()->find($propertyId, ['id'])) return;
+            if (! $this->lockProperty($propertyId)) return;
             $latest = $this->candidate($propertyId);
             if (! $this->hasCurrentSource($latest, $latest ? $this->text($latest) : '', $entry)) {
                 $this->queue($propertyId);

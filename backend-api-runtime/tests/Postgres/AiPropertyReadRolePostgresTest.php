@@ -60,13 +60,14 @@ class AiPropertyReadRolePostgresTest extends IsolatedAiPostgresTestCase
             ['id','user_id','purpose','decision','version','document_sha256','decided_at']);
         $worker = $this->roles['worker'];
         $this->grantMetrics('worker');
-        $this->admin->unprepared("GRANT UPDATE (id) ON public.properties, $worker.properties TO $worker");
+        $this->admin->unprepared("GRANT UPDATE (id) ON public.properties TO $worker");
         $this->admin->unprepared("CREATE POLICY {$worker}_lock ON public.properties FOR UPDATE TO $worker USING (true) WITH CHECK (false)");
         $this->admin->unprepared("GRANT SELECT, DELETE, UPDATE (embedding,updated_at) ON public.property_search_embeddings TO $worker");
         $this->admin->unprepared("CREATE POLICY {$worker}_embedding ON public.property_search_embeddings TO $worker USING (true) WITH CHECK (true)");
         $this->admin->unprepared("GRANT SELECT ON public.cloud_task_events TO $worker");
         $this->admin->unprepared("GRANT UPDATE (state,last_failure,lease_until,run_token,finished_at,updated_at) ON public.cloud_task_events TO $worker");
         $this->admin->unprepared("CREATE POLICY {$worker}_events ON public.cloud_task_events TO $worker USING (kind LIKE 'semantic.%') WITH CHECK (kind LIKE 'semantic.%')");
+        $this->admin->unprepared("GRANT INSERT ON public.property_search_embeddings, public.cloud_task_events TO $worker");
         $video = $this->roles['video'];
         $this->admin->unprepared("GRANT SELECT ON public.listing_videos TO $video");
         $this->admin->unprepared("GRANT UPDATE (state,attempt,work_token,work_until,renditions,duration_ms,session_uri,cleaned_at,updated_at)
@@ -101,6 +102,34 @@ class AiPropertyReadRolePostgresTest extends IsolatedAiPostgresTestCase
         $this->asRole('worker', fn () => app(PropertySemanticIndex::class)->refresh($event));
         Http::assertNothingSent();
         $this->assertFalse($this->admin->table('public.property_search_embeddings')->where('property_id', $property)->exists());
+    }
+
+    public function test_read_only_projection_reconciles_indexes_once_and_forgets_revoked_consent(): void
+    {
+        $property = $this->property();
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
+            'embedding' => ['values' => array_fill(0, 768, 1)],
+        ])]);
+        $this->asRole('worker', function ($connection) use ($property): void {
+            $this->assertFalse((bool) $connection->scalar("SELECT has_any_column_privilege(current_user,'properties','UPDATE')"));
+            $this->denied(fn () => $connection->table('properties')->where('id', $property)->lockForUpdate()->first(['id']));
+            $index = app(PropertySemanticIndex::class);
+            $event = (new CloudTaskEvent)->forceFill(['payload' => ['property_id' => $property]]);
+            $index->reconcileVisibility($event);
+            $index->reconcileVisibility($event);
+            $refresh = CloudTaskEvent::query()->where('kind', PropertySemanticIndex::REFRESH)->sole();
+            $index->refresh($refresh);
+            $index->refresh($refresh);
+            $this->assertSame(1, $connection->table('property_search_embeddings')->where('property_id', $property)->count());
+            $this->denied(fn () => $connection->table('public.properties')->where('id', $property)->update(['id' => $property]));
+        });
+        Http::assertSentCount(1);
+        $this->admin->table('public.ai_transfer_decisions')->where('id', $this->consent)->update(['decision' => 'rejected']);
+        $this->asRole('worker', function () use ($property): void {
+            $this->assertFalse(app(PropertySemanticIndex::class)->queue($property));
+            $this->assertFalse(DB::table('property_search_embeddings')->where('property_id', $property)->exists());
+        });
+        Http::assertSentCount(1);
     }
 
     public function test_video_claim_reaches_storage_through_its_real_restricted_property_read(): void
@@ -209,7 +238,11 @@ class AiPropertyReadRolePostgresTest extends IsolatedAiPostgresTestCase
 
     protected function tearDown(): void
     {
-        if (isset($this->owner)) $this->admin->table('public.ai_review_eligibilities')->where('user_id', $this->owner)->delete();
+        if (isset($this->owner)) {
+            $properties = $this->admin->table('public.properties')->where('user_id', $this->owner)->pluck('id');
+            $this->admin->table('public.cloud_task_events')->whereIn('payload->property_id', $properties->map(fn ($id) => (string) $id)->all())->delete();
+            $this->admin->table('public.ai_review_eligibilities')->where('user_id', $this->owner)->delete();
+        }
         parent::tearDown();
     }
 }
