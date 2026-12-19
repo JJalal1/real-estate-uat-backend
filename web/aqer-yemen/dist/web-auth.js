@@ -2,6 +2,8 @@
   'use strict';
 
   const {webSession:cookieEnabled} = window.AqerApi;
+  const betaCandidate = cookieEnabled && window.AqerApi.privateAcceptance &&
+    window.location.origin === 'https://aqariye.com';
   const views = { login: 'تسجيل الدخول', register: 'إنشاء حساب', 'recover-account': 'استعادة الحساب' };
   const channels = {
     whatsapp: { label: 'واتساب', field: 'phone', start: '/whatsapp/start', verify: '/whatsapp/verify' },
@@ -16,6 +18,7 @@
   let recovery = '', recoveryMessage = '', registrationName = '';
   let registrationTerms, termsLoad, termsUnavailable = false;
   let busy = false;
+  let betaPassword, betaCapability;
   let epoch = 0, refreshing = null, boot = null, logoutPending = false;
   const listeners = new Set(), expiryListeners = new Set(), requests = new Set();
   const logoutKey = 'aqer.web.logout-pending';
@@ -122,7 +125,7 @@
 
   function accountCard() {
     if (!signedIn()) return `<div class="web-actions">${web.anchor('login', 'تسجيل الدخول إلى عقاري', 'primary account-entry')}
-      ${web.anchor('register', 'إنشاء حساب', 'secondary')}</div>`;
+      ${betaPassword === true ? '' : web.anchor('register', 'إنشاء حساب', 'secondary')}</div>`;
     return `<div class="auth-account-status"><span>حساب المشروع: <strong>${esc(session.user.name)}</strong></span>
       ${web.anchor('login','إدارة جلسة الدخول','secondary')}</div>`;
   }
@@ -148,14 +151,32 @@
       </section>`);
     }
 
-    const channel = channels[method];
     const registering = ui().view() === 'register';
-    if (registering && registrationTerms === undefined && !termsLoad && !termsUnavailable) void loadRegistrationTerms();
     const disabled = busy ? ' disabled' : '';
     const feedback = `<p class="auth-feedback web-status" role="status" aria-live="polite">${esc(message)}</p>`;
     if (cookieEnabled && pendingLogout()) return web.page(`<section class="web-surface auth-card"><h2>تأكيد تسجيل الخروج</h2>
       <p>أُخفيت بيانات الحساب. أكّد إنهاء جلسة هذا المتصفح على الخادم عند عودة الاتصال.</p>${feedback}
       <button type="button" class="secondary" data-web-action="auth-finish-logout"${disabled}>أكمل تسجيل الخروج</button></section>`);
+    if (betaCandidate && betaPassword !== false) {
+      if (!betaCapability) void checkBetaPassword();
+      if (betaPassword !== true) return web.page(`<section class="web-surface auth-card">
+        <h2>تسجيل الدخول</h2>${feedback}
+        <button type="button" class="secondary" data-web-action="auth-beta-retry">تحقّق من إتاحة الدخول</button>
+      </section>`);
+      if (registering) return web.page(`<section class="web-surface auth-card">
+        <h2>نسخة المختبرين</h2><p>الدخول متاح للحسابات المخصصة مسبقًا.</p>
+        ${web.anchor('login', 'تسجيل الدخول', 'primary')}</section>`);
+      return web.page(`<section class="web-surface auth-card">
+        <h2>الدخول بحساب الاختبار</h2><p>أدخل بيانات حساب عقاري المخصص لك.</p>${feedback}
+        <form class="form-stack" method="post" data-web-form="auth-beta-password" aria-busy="${busy}">
+          <label>اسم الدخول<input name="login" dir="ltr" autocomplete="username" maxlength="190" required${disabled}></label>
+          <label>كلمة المرور<input name="password" type="password" autocomplete="current-password" maxlength="128" required${disabled}></label>
+          <button type="submit" class="primary"${disabled}>${busy ? 'جارٍ تسجيل الدخول…' : 'تسجيل الدخول'}</button>
+        </form></section>`);
+    }
+
+    const channel = channels[method];
+    if (registering && registrationTerms === undefined && !termsLoad && !termsUnavailable) void loadRegistrationTerms();
     const heading = registering ? '<h2>أنشئ حسابك في عقاري</h2><p class="web-meta">يُتحقّق من البريد أو رقم واتساب برمز لمرة واحدة.</p>'
       : '<h2>الدخول بحساب المشروع</h2><p class="web-meta">استخدم رقم واتساب أو البريد المرتبط بحسابك.</p>';
     const other = '<div class="web-actions">' + (registering ? web.anchor('login','عندي حساب','web-link')
@@ -470,6 +491,41 @@
     });
   }
 
+  function checkBetaPassword(force = false) {
+    if (!betaCandidate) return Promise.resolve(false);
+    if (force) betaCapability = null;
+    betaCapability ??= apiRequest('/auth/beta-password', null, {cookie:true}, 'GET')
+      .then(result => { betaPassword = result?.data?.enabled === true; })
+      .catch(error => {
+        if (error.status === 404) betaPassword = false;
+        else message = errorMessage(error,'restore');
+      })
+      .then(() => { if (!signedIn()) update(); return betaPassword === true; });
+    return betaCapability;
+  }
+
+  async function betaLogin(values) {
+    if (!betaCandidate || betaPassword !== true || busy || ui().view() !== 'login') return;
+    busy = true;
+    message = '';
+    update();
+    try {
+      await ready();
+      if (signedIn() || pendingLogout()) return;
+      const captured = epoch;
+      const response = await apiRequest('/auth/beta-password', {
+        login: plainDigits(values.login).trim(), password: values.password,
+      }, {});
+      await finishSignIn(response, captured);
+      message = '';
+    } catch (error) {
+      message = error.status === 422 ? 'بيانات الدخول غير صحيحة.' : errorMessage(error, 'restore');
+    } finally {
+      busy = false;
+      update();
+    }
+  }
+
   function ready() {
     if (!cookieEnabled) return Promise.resolve();
     boot ??= restoreCookie().catch(error => {
@@ -580,6 +636,27 @@
     }
   }
 
+  async function finishSignIn(result, captured) {
+    const response = result?.data;
+    if (typeof response?.token !== 'string' || !response.token.trim() || !response.user || typeof response.user !== 'object') {
+      throw new Error('Invalid authentication response');
+    }
+    if (!(Number(response.user.id) > 0) || captured !== epoch) throw sessionChanged();
+    pending = null;
+    const bearer = {token:response.token,expires:Date.parse(response.token_expires_at) || null,user:safeAccount(response.user)};
+    if (cookieEnabled) {
+      await cookieLock(async () => {
+        if (captured !== epoch || pendingLogout()) throw sessionChanged();
+        const revision=advanceCookieRevision();
+        const linked = await apiRequest('/auth/web-session',null,{token:bearer.token,cookie:true});
+        checkedCookie(linked,bearer.user.id);
+        const verified = checkedCookie(await apiRequest('/auth/me',null,{cookie:true},'GET'),bearer.user.id);
+        if (captured !== epoch || pendingLogout()) throw sessionChanged();
+        changeSession({...verified,revision},'signed-in');
+      });
+    } else changeSession(bearer,'signed-in');
+  }
+
   async function verify(value) {
     if (busy || !pending || pending.registering !== (ui().view() === 'register')) return;
     const code = plainDigits(value).trim();
@@ -597,24 +674,7 @@
       const result = await apiRequest('/auth' + channel.verify, {
         [channel.field]: attempt.address, code, ...(attempt.registering ? { name: attempt.name, ...attempt.decision } : {}),
       }, {});
-      const response = result?.data;
-      if (typeof response?.token !== 'string' || !response.token.trim() || !response.user || typeof response.user !== 'object') {
-        throw new Error('Invalid authentication response');
-      }
-      if (!(Number(response.user.id) > 0) || captured !== epoch) throw sessionChanged();
-      pending = null;
-      const bearer = {token:response.token,expires:Date.parse(response.token_expires_at) || null,user:safeAccount(response.user)};
-      if (cookieEnabled) {
-        await cookieLock(async () => {
-          if (captured !== epoch || pendingLogout()) throw sessionChanged();
-          const revision=advanceCookieRevision();
-          const linked = await apiRequest('/auth/web-session',null,{token:bearer.token,cookie:true});
-          checkedCookie(linked,bearer.user.id);
-          const verified = checkedCookie(await apiRequest('/auth/me',null,{cookie:true},'GET'),bearer.user.id);
-          if (captured !== epoch || pendingLogout()) throw sessionChanged();
-          changeSession({...verified,revision},'signed-in');
-        });
-      } else changeSession(bearer,'signed-in');
+      await finishSignIn(result,captured);
       message = window.AqerApi.maskedNotice(result);
       contact = '';
       registrationName = '';
@@ -710,6 +770,11 @@
   }
 
   function recoverView() {
+    if (betaCandidate && betaPassword !== false) {
+      if (!betaCapability) void checkBetaPassword();
+      return web.page(`<section class="web-surface auth-card"><h2>استعادة الحساب</h2>
+        <p>اطلب بيانات حساب الاختبار من المسؤول.</p>${web.anchor('login', 'العودة لتسجيل الدخول', 'primary')}</section>`);
+    }
     const disabled = busy ? ' disabled' : '';
     return web.page(`<section class="web-surface auth-card">
       <h2>استعادة حساب عقاري</h2>
@@ -755,6 +820,8 @@
   }
 
   function submit(action, values) {
+    if (action === 'auth-beta-password') { void betaLogin(values); return 'handled'; }
+    if (betaCandidate && betaPassword !== false && ['auth-start','auth-verify','auth-recover-start','auth-recover-finish'].includes(action)) return 'handled';
     if (action === 'auth-start') { void start(values.contact, false, values.name, values); return 'handled'; }
     if (action === 'auth-verify') { void verify(values.code); return 'handled'; }
     if (action === 'auth-recover-start' || action === 'auth-recover-finish') {
@@ -768,6 +835,8 @@
     if (busy) return 'handled';
 
     if (name === 'auth-logout') void logout();
+    else if (name === 'auth-beta-retry') void checkBetaPassword(true);
+    else if (betaCandidate && betaPassword !== false && ['auth-resend','auth-change'].includes(name)) return 'handled';
     else if (name === 'auth-terms-retry') void loadRegistrationTerms();
     else if (['auth-finish-logout','auth-restore','auth-revalidate'].includes(name)) void cookieAction(name);
     else if (name === 'auth-resend' && pending?.registering === (ui().view() === 'register')) void start(pending.address, true);

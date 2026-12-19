@@ -64,6 +64,10 @@ Route::get('/content-moderation/submissions/{event}', [\App\Http\Controllers\Api
     ->whereNumber('event')->middleware(['auth.api', 'throttle:60,1']);
 
 Route::prefix('auth')->group(function () {
+    Route::get('/beta-password', [\App\Http\Controllers\Api\BetaPasswordController::class, 'status'])
+        ->middleware('throttle:60,1,beta-password-status');
+    Route::post('/beta-password', [\App\Http\Controllers\Api\BetaPasswordController::class, 'login'])
+        ->middleware('throttle:12,1,password-login');
     Route::get('/registration-terms', [AuthController::class, 'registrationTerms'])->middleware('throttle:60,1,registration-terms');
     Route::post('/web-session', [\App\Http\Controllers\Api\WebSessionController::class, 'store'])
         ->middleware('throttle:12,1,web-session')->name('auth.web-session');
