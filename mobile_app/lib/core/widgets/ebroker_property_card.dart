@@ -10,7 +10,7 @@ class EbrokerPropertyHorizontalCard extends StatelessWidget {
     required this.onTap, this.imageUrl, this.location, this.purposeLabel, this.categoryLabel = 'عقار',
     this.facts = const [], this.trailing, this.action, this.unavailable = false, this.embedded = false, this.imageFirst = false, this.preview = false, this.compactPreview = false,
     this.imageUrls = const [], this.isSpotlight = false, this.authenticatedImages = false, this.propertyType, this.supportingText = const [], this.priceSuffix, this.publicationAge,
-    this.homeRail = false, this.locationDetail, super.key});
+    this.homeRail = false, this.locationDetail, this.previousPrice, super.key});
   final String title, price, currency, categoryLabel;
   final VoidCallback onTap;
   final String? imageUrl, location, purposeLabel, propertyType, priceSuffix, publicationAge, locationDetail;
@@ -19,6 +19,7 @@ class EbrokerPropertyHorizontalCard extends StatelessWidget {
   final Widget? trailing, action;
   final bool unavailable, embedded, imageFirst, preview, isSpotlight, authenticatedImages;
   final bool compactPreview, homeRail;
+  final double? previousPrice;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, constraints) {
@@ -38,7 +39,7 @@ class EbrokerPropertyHorizontalCard extends StatelessWidget {
     final factStyle = inline
       ? secondaryStyle.copyWith(fontSize: 11, height: 1.25)
       : (preview ? secondaryStyle : theme.textTheme.bodySmall?.copyWith(fontSize: 10, color: scheme.onSurfaceVariant));
-    final money = AppPropertyPrice(price: price, currency: currency, suffix: priceSuffix);
+    final money = AppPropertyPrice(price: price, currency: currency, suffix: priceSuffix, previousPrice: previousPrice);
     Widget factItem(AppPropertyFact fact) => Row(mainAxisSize: MainAxisSize.min, children: [
       Icon(fact.icon, size: inline ? 12 : 14, color: scheme.onSurfaceVariant),
       const SizedBox(width: 3),
@@ -61,7 +62,7 @@ class EbrokerPropertyHorizontalCard extends StatelessWidget {
         );
       }
       return Row(
-        textDirection: TextDirection.rtl,
+
         mainAxisSize: fillWidth ? MainAxisSize.max : MainAxisSize.min,
         children: [
           Flexible(fit: fillWidth ? FlexFit.tight : FlexFit.loose, child: money),

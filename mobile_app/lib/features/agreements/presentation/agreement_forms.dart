@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../account/presentation/actor_scoped_page.dart';
@@ -106,7 +107,7 @@ class _AgreementTermsFormState extends State<_AgreementTermsForm> {
     if (!_formKey.currentState!.validate()) return;
     if (_start != null && _end != null && !_end!.isAfter(_start!)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تاريخ نهاية الإيجار يجب أن يكون بعد البداية.')),
+        const SnackBar(content: AppText('تاريخ نهاية الإيجار يجب أن يكون بعد البداية.')),
       );
       return;
     }
@@ -125,8 +126,8 @@ class _AgreementTermsFormState extends State<_AgreementTermsForm> {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           20,
@@ -140,26 +141,26 @@ class _AgreementTermsFormState extends State<_AgreementTermsForm> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
+                AppText(
                   widget.current == null ? 'بدء اتفاق داخل التطبيق' : 'نسخة جديدة من الاتفاق',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                const AppText(
                   'الاتفاق سجل داخل التطبيق بين الطرفين. أي تعديل جوهري ينشئ نسخة جديدة ويلغي أثر القبول السابق على النسخة الحالية.',
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _amount,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'المبلغ المتفق عليه'),
+                  decoration: const InputDecoration(label: AppText('المبلغ المتفق عليه')),
                   validator: _positiveNumber,
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _currency,
                   textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(labelText: 'العملة (مثال YER)'),
+                  decoration: const InputDecoration(label: AppText('العملة (مثال YER)')),
                   validator: (value) {
                     final text = value?.trim() ?? '';
                     return RegExp(r'^[A-Za-z]{3,8}$').hasMatch(text)
@@ -168,16 +169,16 @@ class _AgreementTermsFormState extends State<_AgreementTermsForm> {
                   },
                 ),
                 const SizedBox(height: 16),
-                const Text('حقول الإيجار التالية تُستخدم فقط إذا كان العقار للإيجار.'),
+                const AppText('حقول الإيجار التالية تُستخدم فقط إذا كان العقار للإيجار.'),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   value: _cadence,
-                  decoration: const InputDecoration(labelText: 'دورية الإيجار'),
+                  decoration: const InputDecoration(label: AppText('دورية الإيجار')),
                   items: const [
-                    DropdownMenuItem(value: 'monthly', child: Text('شهري')),
-                    DropdownMenuItem(value: 'quarterly', child: Text('كل 3 أشهر')),
-                    DropdownMenuItem(value: 'semiannual', child: Text('كل 6 أشهر')),
-                    DropdownMenuItem(value: 'annual', child: Text('سنوي')),
+                    DropdownMenuItem(value: 'monthly', child: AppText('شهري')),
+                    DropdownMenuItem(value: 'quarterly', child: AppText('كل 3 أشهر')),
+                    DropdownMenuItem(value: 'semiannual', child: AppText('كل 6 أشهر')),
+                    DropdownMenuItem(value: 'annual', child: AppText('سنوي')),
                   ],
                   onChanged: (value) {
                     if (mounted && value != null) setState(() => _cadence = value);
@@ -188,7 +189,7 @@ class _AgreementTermsFormState extends State<_AgreementTermsForm> {
                   controller: _deposit,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
-                    labelText: 'التأمين/الضمان المسجل (اختياري)',
+                    label: AppText('التأمين/الضمان المسجل (اختياري)'),
                     helperText: 'تسجيل بند فقط — لا يتم تحصيل أو تحويل أي مبلغ.',
                   ),
                   validator: _optionalNonNegativeNumber,
@@ -213,13 +214,13 @@ class _AgreementTermsFormState extends State<_AgreementTermsForm> {
                   minLines: 3,
                   maxLines: 7,
                   maxLength: 5000,
-                  decoration: const InputDecoration(labelText: 'شروط أو ملاحظات إضافية'),
+                  decoration: const InputDecoration(label: AppText('شروط أو ملاحظات إضافية')),
                 ),
                 const SizedBox(height: 16),
                 EbrokerFilledButton.icon(
                   onPressed: _submit,
                   icon: const EbrokerIcon(Icons.description_outlined),
-                  label: Text(widget.current == null ? 'إنشاء المسودة' : 'إنشاء النسخة الجديدة'),
+                  label: AppText(widget.current == null ? 'إنشاء المسودة' : 'إنشاء النسخة الجديدة'),
                 ),
               ],
             ),
@@ -302,13 +303,13 @@ class _RentalContractTermsFormState extends State<_RentalContractTermsForm> {
     if (!_formKey.currentState!.validate()) return;
     if (_start == null || _end == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('حدد تاريخ بداية ونهاية الإيجار.')),
+        const SnackBar(content: AppText('حدد تاريخ بداية ونهاية الإيجار.')),
       );
       return;
     }
     if (!_end!.isAfter(_start!)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تاريخ النهاية يجب أن يكون بعد البداية.')),
+        const SnackBar(content: AppText('تاريخ النهاية يجب أن يكون بعد البداية.')),
       );
       return;
     }
@@ -328,8 +329,8 @@ class _RentalContractTermsFormState extends State<_RentalContractTermsForm> {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Padding(
         padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
         child: SingleChildScrollView(
@@ -338,25 +339,25 @@ class _RentalContractTermsFormState extends State<_RentalContractTermsForm> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
+                AppText(
                   widget.current == null ? 'مسودة عقد إيجار داخل التطبيق' : 'نسخة جديدة من عقد الإيجار',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                const AppText(
                   'هذا سجل اتفاق داخل التطبيق ولا يمثل توثيقاً حكومياً أو تسجيلاً رسمياً أو استشارة قانونية.',
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _amount,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'قيمة الإيجار'),
+                  decoration: const InputDecoration(label: AppText('قيمة الإيجار')),
                   validator: _positiveNumber,
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _currency,
-                  decoration: const InputDecoration(labelText: 'العملة'),
+                  decoration: const InputDecoration(label: AppText('العملة')),
                   validator: (value) => RegExp(r'^[A-Za-z]{3,8}$').hasMatch(value?.trim() ?? '')
                       ? null
                       : 'اكتب رمز عملة صحيحاً.',
@@ -364,12 +365,12 @@ class _RentalContractTermsFormState extends State<_RentalContractTermsForm> {
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   value: _cadence,
-                  decoration: const InputDecoration(labelText: 'دورية الإيجار'),
+                  decoration: const InputDecoration(label: AppText('دورية الإيجار')),
                   items: const [
-                    DropdownMenuItem(value: 'monthly', child: Text('شهري')),
-                    DropdownMenuItem(value: 'quarterly', child: Text('كل 3 أشهر')),
-                    DropdownMenuItem(value: 'semiannual', child: Text('كل 6 أشهر')),
-                    DropdownMenuItem(value: 'annual', child: Text('سنوي')),
+                    DropdownMenuItem(value: 'monthly', child: AppText('شهري')),
+                    DropdownMenuItem(value: 'quarterly', child: AppText('كل 3 أشهر')),
+                    DropdownMenuItem(value: 'semiannual', child: AppText('كل 6 أشهر')),
+                    DropdownMenuItem(value: 'annual', child: AppText('سنوي')),
                   ],
                   onChanged: (value) {
                     if (mounted && value != null) setState(() => _cadence = value);
@@ -384,7 +385,7 @@ class _RentalContractTermsFormState extends State<_RentalContractTermsForm> {
                   controller: _deposit,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
-                    labelText: 'التأمين/الضمان المسجل (اختياري)',
+                    label: AppText('التأمين/الضمان المسجل (اختياري)'),
                     helperText: 'لا يتم تحصيل أو تحويل الأموال داخل هذه المرحلة.',
                   ),
                   validator: _optionalNonNegativeNumber,
@@ -393,7 +394,7 @@ class _RentalContractTermsFormState extends State<_RentalContractTermsForm> {
                 TextFormField(
                   controller: _dueDay,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'يوم الاستحقاق من الشهر (1–28، اختياري)'),
+                  decoration: const InputDecoration(label: AppText('يوم الاستحقاق من الشهر (1–28، اختياري)')),
                   validator: (value) {
                     if (value == null || value.trim().isEmpty) return null;
                     final day = int.tryParse(value.trim());
@@ -406,13 +407,13 @@ class _RentalContractTermsFormState extends State<_RentalContractTermsForm> {
                   minLines: 3,
                   maxLines: 8,
                   maxLength: 8000,
-                  decoration: const InputDecoration(labelText: 'بنود إضافية'),
+                  decoration: const InputDecoration(label: AppText('بنود إضافية')),
                 ),
                 const SizedBox(height: 16),
                 EbrokerFilledButton.icon(
                   onPressed: _submit,
                   icon: const EbrokerIcon(Icons.home_work_outlined),
-                  label: Text(widget.current == null ? 'إنشاء مسودة العقد' : 'إنشاء النسخة الجديدة'),
+                  label: AppText(widget.current == null ? 'إنشاء مسودة العقد' : 'إنشاء النسخة الجديدة'),
                 ),
               ],
             ),

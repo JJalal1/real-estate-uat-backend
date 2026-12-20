@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -67,7 +68,7 @@ class _BrokerDirectoryScreenState extends ConsumerState<BrokerDirectoryScreen> {
   @override
   Widget build(BuildContext context) => BrokerScaffold(appBar: const AppAppBar(title: 'تعرّف على الدلالين'), body: RefreshIndicator(
     onRefresh: () => _load(), child: ListView(padding: const EdgeInsets.all(16), physics: const AlwaysScrollableScrollPhysics(), children: [
-      const Text('اسم الدلال أو المكتب'), const SizedBox(height: 8),
+      const AppText('اسم الدلال أو المكتب'), const SizedBox(height: 8),
       TextField(key: const ValueKey('broker-directory-search'), controller: _search, textInputAction: TextInputAction.search, maxLength: 120,
         decoration: const InputDecoration(hintText: 'ابحث بالاسم', prefixIcon: Icon(Icons.search), counterText: ''), onSubmitted: (_) => _load()),
       const SizedBox(height: 12), BrokerGovernorateFilter(onChanged: () => _load()), const SizedBox(height: 12),
@@ -75,11 +76,11 @@ class _BrokerDirectoryScreenState extends ConsumerState<BrokerDirectoryScreen> {
         FilterChip(label: Text(item.$1), selected: _accountType == item.$2, onSelected: (_) { setState(() => _accountType = item.$2); _load(); })]),
       const SizedBox(height: 12),
       DropdownButtonFormField<double>(key: const ValueKey('broker-directory-rating'), value: _minRating, isExpanded: true,
-          decoration: const InputDecoration(labelText: 'تقييم العملاء المؤكد'), items: const [DropdownMenuItem(value: null, child: Text('مع التقييم أو بدونه')),
-            DropdownMenuItem(value: 4, child: Text('4 نجوم فأكثر')), DropdownMenuItem(value: 3, child: Text('3 نجوم فأكثر'))],
+          decoration: const InputDecoration(label: AppText('تقييم العملاء المؤكد')), items: const [DropdownMenuItem(value: null, child: AppText('مع التقييم أو بدونه')),
+            DropdownMenuItem(value: 4, child: AppText('4 نجوم فأكثر')), DropdownMenuItem(value: 3, child: AppText('3 نجوم فأكثر'))],
           onChanged: (value) { setState(() => _minRating = value); _load(); }),
       const SizedBox(height: 12),
-      Align(alignment: AlignmentDirectional.centerStart, child: TextButton.icon(key: const ValueKey('broker-directory-apply'), onPressed: () => _load(), icon: const Icon(Icons.search), label: const Text('بحث في الدليل'))),
+      Align(alignment: AlignmentDirectional.centerStart, child: TextButton.icon(key: const ValueKey('broker-directory-apply'), onPressed: () => _load(), icon: const Icon(Icons.search), label: const AppText('بحث في الدليل'))),
       const SizedBox(height: 14),
       for (final profile in _items) Padding(padding: const EdgeInsets.only(bottom: 14), child: EbrokerAdvertiserCard(
         name: profile.name, identity: [
@@ -90,7 +91,7 @@ class _BrokerDirectoryScreenState extends ConsumerState<BrokerDirectoryScreen> {
         completedDeals: profile.completedDeals, activeListings: profile.activeListings, action: const ['broker','office'].contains(profile.type) ? BrokerContactButton(brokerId:profile.id) : null, onTap: () async { await context.push('/advertisers/${profile.id}'); if (mounted) _load(); })),
       if (_loading) const AppLoadingState(),
       if (_error != null) AppErrorState(message: _error!, onRetry: () => _load()),
-      if (!_loading && _error == null && _items.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('لا توجد نتائج مطابقة.')),
+      if (!_loading && _error == null && _items.isEmpty) const Padding(padding: EdgeInsets.all(24), child: AppText('لا توجد نتائج مطابقة.')),
       if (_more && !_loading) AppButton(label: 'عرض المزيد', onPressed: () => _load(next: true)),
     ]),
   ));
@@ -178,7 +179,7 @@ class _BrokerPublicProfileScreenState extends ConsumerState<BrokerPublicProfileS
               tooltip: 'خيارات الملف العام',
               onSelected: (_) => _report(profile),
               itemBuilder: (_) => const [
-                PopupMenuItem(value: 'report', child: Text('إبلاغ عن المعلن')),
+                PopupMenuItem(value: 'report', child: AppText('إبلاغ عن المعلن')),
               ],
             ),
         ],
@@ -202,18 +203,18 @@ class _BrokerPublicProfileScreenState extends ConsumerState<BrokerPublicProfileS
             : null,
       ),
       BrokerPublicProfileActions(profile: profile),
-      const SizedBox(height: 20), Text('العقارات النشطة', style: Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height: 20), AppText('العقارات النشطة', style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 8),
       Wrap(spacing: 8, children: [for (final item in const [('الكل', null), ('للبيع', 'sale'), ('للإيجار', 'rent')])
         AppFilterChip(label: item.$1, selected: _purpose == item.$2, onSelected: (_) { setState(() => _purpose = item.$2); _loadProperties(); })]),
-      const SizedBox(height: 8), const Text('اختر عقارًا للتواصل ومناقشة المعاينة داخل المحادثة.'), const SizedBox(height: 12),
+      const SizedBox(height: 8), const AppText('اختر عقارًا للتواصل ومناقشة المعاينة داخل المحادثة.'), const SizedBox(height: 12),
       for (final property in _properties) Padding(padding: const EdgeInsets.only(bottom: 12), child: EbrokerPropertyHorizontalCard(
         title: property.title, price: property.price.toStringAsFixed(0), currency: property.currency, imageUrl: property.mainImage, imageUrls: property.imageUrls, isSpotlight: property.isSpotlight,
         location: property.address, categoryLabel: ebrokerPropertyTypeLabel(property.type), purposeLabel: property.purpose == 'rent' ? 'للإيجار' : 'للبيع',
         onTap: () => context.push('/properties/${property.id}'))),
       if (_loading) const AppLoadingState(),
       if (_error != null) AppErrorState(message: _error!, onRetry: () => _loadProperties()),
-      if (!_loading && _error == null && _properties.isEmpty) const Text('لا توجد عقارات متاحة لهذا المعلن حاليًا.'),
+      if (!_loading && _error == null && _properties.isEmpty) const AppText('لا توجد عقارات متاحة لهذا المعلن حاليًا.'),
       if (_more && !_loading) AppButton(label: 'عرض المزيد من العقارات', onPressed: () => _loadProperties(next: true)),
   ]);
 }

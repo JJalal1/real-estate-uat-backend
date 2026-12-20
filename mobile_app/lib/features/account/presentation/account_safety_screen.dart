@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,12 +9,21 @@ import '../../../core/widgets/app_components.dart';
 import '../data/account_safety_repository.dart';
 import '../data/auth_controller.dart';
 
+// A success page requires this in-memory receipt from a verified deletion;
+// it cannot be reconstructed from a URL or retained across a new login.
+final accountErasureReceiptProvider = StateProvider<int?>((ref) {
+  ref.listen(authControllerProvider, (_, next) {
+    if (next.asData?.value != null) ref.invalidateSelf();
+  });
+  return null;
+});
+
 class AccountSafetyScreen extends ConsumerWidget {
   const AccountSafetyScreen({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final actor = ref.watch(authControllerProvider).asData?.value?.id;
-    return actor == null ? const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')))
+    return actor == null ? const Scaffold(body: Center(child: AppText('سجّل الدخول للمتابعة.')))
       : ActorBoundPage(title: 'الأمان والخصوصية', builder: (_) =>
           _AccountSafetyBody(key: ValueKey((actor, Stage6SecureSessionStore.instance.sessionEpoch)), actorId: actor));
   }
@@ -61,7 +71,7 @@ class _AccountSafetyBodyState extends ConsumerState<_AccountSafetyBody> {
     setState(() => _confirming = true);
     try { return await showActorDialog<bool>(context: context, ref: ref, builder: (dialog) => AlertDialog(
       scrollable: true, title: Text(title), content: Text(message), actions: [
-        TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('إلغاء')),
+        TextButton(onPressed: () => Navigator.pop(dialog, false), child: const AppText('إلغاء')),
         FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(action)),
       ])) ?? false; } finally { if (_valid) setState(() => _confirming = false); }
   }
@@ -98,13 +108,21 @@ class _AccountSafetyBodyState extends ConsumerState<_AccountSafetyBody> {
     setState(() => _busy = true);
     try {
       await ref.read(accountSafetyRepositoryProvider).eraseAccount();
-      if (!_valid) return;
-      await ref.read(authControllerProvider.notifier).logout();
-      if (!mounted) return;
-      context.go('/');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم حذف الحساب ومسح بيانات الهوية الشخصية.')),
-      );
+      if (!mounted || !_valid) return;
+      // Capture the app-level objects before logout withdraws this actor's
+      // private page. A failed server logout cannot undo a verified erasure.
+      final container = ProviderScope.containerOf(context, listen: false);
+      final router = GoRouter.of(context);
+      try {
+        await ref.read(authControllerProvider.notifier).logout();
+      } catch (_) {
+        if (container.read(authControllerProvider).asData?.value != null) rethrow;
+      }
+      // Never replace a newer account's route with an old erasure receipt.
+      if (container.read(authControllerProvider).asData?.value == null) {
+        container.read(accountErasureReceiptProvider.notifier).state = widget.actorId;
+        router.go('/account-deleted');
+      }
     } catch (error) {
       if (mounted && _valid) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -116,24 +134,24 @@ class _AccountSafetyBodyState extends ConsumerState<_AccountSafetyBody> {
     }
   }
   @override
-  Widget build(BuildContext context) => Directionality(textDirection: TextDirection.rtl, child: Scaffold(
-    appBar: AppBar(title: const Text('الأمان والخصوصية'), actions: [IconButton(tooltip: 'تحديث', onPressed: _loading || _busy || _confirming ? null : _load, icon: const Icon(Icons.refresh))]),
+  Widget build(BuildContext context) => AppDirectionality( child: Scaffold(
+    appBar: AppBar(title: const AppText('الأمان والخصوصية'), actions: [IconButton(tooltip: 'تحديث', onPressed: _loading || _busy || _confirming ? null : _load, icon: const Icon(Icons.refresh))]),
     body: _loading ? const AppLoadingState() : ListView(padding: const EdgeInsets.all(16), children: [
       if (_error != null) ...[AppErrorState(message: _error!, onRetry: _load), const SizedBox(height: 16)],
       AppSurface(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('الحسابات المحظورة', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8), const Text('الحظر يوقف الرسائل الجديدة بينكما. تبقى المحادثات السابقة وإمكانية البلاغ محفوظة.'),
-        if (_blocked.isEmpty && _error == null) const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('لا توجد حسابات محظورة.')),
+        AppText('الحسابات المحظورة', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8), const AppText('الحظر يوقف الرسائل الجديدة بينكما. تبقى المحادثات السابقة وإمكانية البلاغ محفوظة.'),
+        if (_blocked.isEmpty && _error == null) const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: AppText('لا توجد حسابات محظورة.')),
         for (final account in _blocked) Padding(padding: const EdgeInsets.only(top: 12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(account.name), Align(alignment: AlignmentDirectional.centerEnd, child: TextButton(onPressed: _busy || _confirming ? null : () => _unblock(account), child: const Text('إلغاء الحظر'))),
+          Text(account.name), Align(alignment: AlignmentDirectional.centerEnd, child: TextButton(onPressed: _busy || _confirming ? null : () => _unblock(account), child: const AppText('إلغاء الحظر'))),
         ])),
-        if (_more) TextButton(onPressed: _busy || _confirming ? null : () => _load(more: true), child: const Text('عرض المزيد')),
+        if (_more) TextButton(onPressed: _busy || _confirming ? null : () => _load(more: true), child: const AppText('عرض المزيد')),
       ])),
       const SizedBox(height: 16),
       AppSurface(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('حذف الحساب', style: Theme.of(context).textTheme.titleMedium),
+        AppText('حذف الحساب', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
-        const Text(
+        const AppText(
           'الحذف نهائي: تُلغى الجلسات، تُمسح بيانات الهوية ووثائق التحقق، وتُؤرشف الإعلانات. '
           'السجلات المالية والعقود وسجل التدقيق والرسائل المشتركة تبقى فقط بالقدر اللازم لحماية حقوق الأطراف.',
         ),
@@ -142,20 +160,20 @@ class _AccountSafetyBodyState extends ConsumerState<_AccountSafetyBody> {
           key: const ValueKey('delete-account-forever'),
           onPressed: _busy || _confirming ? null : _eraseAccount,
           icon: const Icon(Icons.delete_forever_outlined),
-          label: const Text('حذف الحساب نهائيًا'),
+          label: const AppText('حذف الحساب نهائيًا'),
         ),
         const SizedBox(height: 8),
         TextButton(
           key: const ValueKey('request-account-deletion'),
           onPressed: _busy || _confirming ? null : _requestDeletion,
-          child: const Text('أحتاج مراجعة الدعم قبل الحذف'),
+          child: const AppText('أحتاج مراجعة الدعم قبل الحذف'),
         ),
         if (_deletion?.hasRequest == true) ...[
           const SizedBox(height: 8),
           Semantics(liveRegion: true, child: Text('${_deletion!.label} — ${_deletion!.reference}')),
           TextButton(
             onPressed: () => context.push('/support?case=${_deletion!.caseId}'),
-            child: const Text('متابعة الطلب في الدعم'),
+            child: const AppText('متابعة الطلب في الدعم'),
           ),
         ],
       ])),
@@ -163,30 +181,74 @@ class _AccountSafetyBodyState extends ConsumerState<_AccountSafetyBody> {
     ])));
 }
 
-class _ErasureConfirmationDialog extends StatefulWidget {
+class _ErasureConfirmationDialog extends StatelessWidget {
   const _ErasureConfirmationDialog();
+
   @override
-  State<_ErasureConfirmationDialog> createState() => _ErasureConfirmationDialogState();
+  Widget build(BuildContext context) => AppDirectionality(
+
+    child: AlertDialog(
+      scrollable: true,
+      title: const AppText('حذف الحساب نهائيًا'),
+      content: const AppText(
+        'سيلغى دخولك وتزال بيانات هويتك ووثائق التحقق وتؤرشف إعلاناتك. '
+        'تبقى فقط السجلات المالية والعقود وسجل التدقيق والرسائل المشتركة '
+        'اللازمة لسلامة حقوق الأطراف، تحت هوية محذوفة.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const AppText('إلغاء')),
+        FilledButton(
+          key: const ValueKey('erase-account-forever'),
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.error,
+            foregroundColor: Theme.of(context).colorScheme.onError,
+          ),
+          onPressed: () => Navigator.pop(context, true),
+          child: const AppText('تأكيد حذف الحساب'),
+        ),
+      ],
+    ),
+  );
 }
-class _ErasureConfirmationDialogState extends State<_ErasureConfirmationDialog> {
-  final _controller = TextEditingController();
+
+class AccountDeletedScreen extends ConsumerWidget {
+  const AccountDeletedScreen({super.key});
+
   @override
-  void dispose() { _controller.dispose(); super.dispose(); }
-  @override
-  Widget build(BuildContext context) => Directionality(textDirection: TextDirection.rtl,
-    child: AlertDialog(scrollable: true, title: const Text('حذف الحساب نهائيًا'),
-      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('سيُلغى دخولك وتُزال بيانات هويتك ووثائق التحقق وتُؤرشف إعلاناتك. '
-            'تبقى فقط السجلات المالية والعقود وسجل التدقيق والرسائل المشتركة اللازمة لسلامة حقوق الأطراف، تحت هوية محذوفة.'),
-          const SizedBox(height: 16), const Text('للتأكيد اكتب: حذف حسابي نهائيًا'),
-          const SizedBox(height: 8), TextField(key: const ValueKey('account-erasure-confirmation'),
-            controller: _controller, autofocus: true,
-            decoration: const InputDecoration(hintText: 'حذف حسابي نهائيًا')),
-        ]),
-      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-        FilledButton(key: const ValueKey('erase-account-forever'),
-          onPressed: () => Navigator.pop(context, _controller.text.trim() == 'حذف حسابي نهائيًا'),
-          child: const Text('حذف الحساب'))],
-    ));
+  Widget build(BuildContext context, WidgetRef ref) {
+    final receipt = ref.watch(accountErasureReceiptProvider);
+    final guest = ref.watch(authControllerProvider).asData?.value == null;
+    void home() {
+      ref.read(accountErasureReceiptProvider.notifier).state = null;
+      context.go('/');
+    }
+    if (receipt == null || !guest) {
+      return Scaffold(body: Center(child: TextButton(onPressed: home,
+        child: const AppText('العودة للرئيسية'))));
+    }
+    return AppDirectionality(
+
+    child: Scaffold(
+      appBar: AppBar(title: const AppText('عقار اليمن'), automaticallyImplyLeading: false),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: AppSurface(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.check_circle_outline, color: Theme.of(context).colorScheme.primary, size: 36),
+              const SizedBox(height: 16),
+              AppText('تم حذف حسابك نهائيًا', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const ValueKey('account-deleted-home'),
+                onPressed: home,
+                child: const AppText('العودة للرئيسية'),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    ),
+  );
+  }
 }

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -28,9 +29,9 @@ final propertyCompareSelectionProvider = StateNotifierProvider<PropertyCompareSe
 void togglePropertyComparison(BuildContext context, WidgetRef ref, int propertyId) {
   final selected = ref.read(propertyCompareSelectionProvider).contains(propertyId);
   if (!ref.read(propertyCompareSelectionProvider.notifier).toggle(propertyId)) {
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('المقارنة بين عقارين فقط. أزل أحدهما أو استبدله لإضافة آخر.')));
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('المقارنة بين عقارين فقط. أزل أحدهما أو استبدله لإضافة آخر.')));
   } else if (ref.read(propertyCompareSelectionProvider).length == 1 && !selected) {
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اختر عقارًا آخر لإكمال المقارنة.')));
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('اختر عقارًا آخر لإكمال المقارنة.')));
   }
 }
 
@@ -74,11 +75,10 @@ class PropertyCompareTray extends ConsumerWidget {
           style: TextButton.styleFrom(foregroundColor: Colors.white, disabledForegroundColor: Colors.white70),
           onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
             builder: (_) => PropertyCompareScreen(propertyIds: ids.toList(growable: false)))),
-          icon: const Icon(Icons.compare_arrows, size: 20), label: Text(ids.length == 1 ? 'اختر العقار الثاني (١/٢)' : 'قارن العقارين (٢/٢)')),
+          icon: const Icon(Icons.compare_arrows, size: 20), label: AppText(ids.length == 1 ? 'اختر العقار الثاني (١/٢)' : 'قارن العقارين (٢/٢)')),
         IconButton(key: const ValueKey('clear-property-comparison'), onPressed: () => ref.read(propertyCompareSelectionProvider.notifier).clear(),
           tooltip: 'مسح اختيارات المقارنة', icon: const Icon(Icons.close, size: 18, color: Colors.white70)),
       ])),
     );
   }
 }
-

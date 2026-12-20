@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,10 +11,10 @@ class DevelopmentDetailsScreen extends ConsumerWidget {
   final int developmentId;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
-        appBar: AppBar(title: const Text('تفاصيل المشروع')),
+        appBar: AppBar(title: const AppText('تفاصيل المشروع')),
         body: FutureBuilder<DevelopmentDetails>(
           future: ref
               .read(developmentRepositoryProvider)
@@ -24,7 +25,7 @@ class DevelopmentDetailsScreen extends ConsumerWidget {
             }
             if (snapshot.hasError || snapshot.data == null) {
               return const Center(
-                  child: Text('تعذر فتح المشروع أو أنه غير منشور.'));
+                  child: AppText('تعذر فتح المشروع أو أنه غير منشور.'));
             }
             final details = snapshot.data!;
             final p = details.summary;
@@ -49,7 +50,7 @@ class DevelopmentDetailsScreen extends ConsumerWidget {
               ],
               if (p.description != null) ...[
                 const SizedBox(height: 12),
-                Text('عن المشروع',
+                AppText('عن المشروع',
                     style: Theme.of(context)
                         .textTheme
                         .titleLarge
@@ -58,7 +59,7 @@ class DevelopmentDetailsScreen extends ConsumerWidget {
                 Text(p.description!, style: const TextStyle(height: 1.6))
               ],
               const SizedBox(height: 18),
-              Text('الوحدات',
+              AppText('الوحدات',
                   style: Theme.of(context)
                       .textTheme
                       .titleLarge
@@ -68,7 +69,7 @@ class DevelopmentDetailsScreen extends ConsumerWidget {
                 const Card(
                     child: Padding(
                         padding: EdgeInsets.all(16),
-                        child: Text('لا توجد وحدات معروضة حالياً.')))
+                        child: AppText('لا توجد وحدات معروضة حالياً.')))
               else
                 ...details.units.map((unit) => _UnitCard(unit: unit)),
             ]);
@@ -99,9 +100,9 @@ class _UnitCard extends StatelessWidget {
                 Chip(label: Text(_status(unit.status)))
               ]),
               const SizedBox(height: 6),
-              Text('${unit.areaM2.toStringAsFixed(1)} م² • $price'),
+              AppText('${unit.areaM2.toStringAsFixed(1)} م² • $price'),
               if (unit.bedrooms != null || unit.bathrooms != null)
-                Text(
+                AppText(
                     'غرف: ${unit.bedrooms ?? '-'} • حمامات: ${unit.bathrooms?.toStringAsFixed(1) ?? '-'}'),
               if (unit.description != null) ...[
                 const SizedBox(height: 6),

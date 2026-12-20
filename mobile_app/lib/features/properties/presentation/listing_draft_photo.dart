@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -352,7 +353,7 @@ class _ListingDraftPhotoState extends ConsumerState<_VisibleListingDraftPhoto> {
     if (!widget.authenticated) unawaited(ref.read(publicPhotoDiskCacheProvider).forget(widget.url));
     _bytes=_beginLoad();
     });
-  }, child: const Text('إعادة تحميل الصورة',textAlign:TextAlign.center)));
+  }, child: const AppText('إعادة تحميل الصورة',textAlign:TextAlign.center)));
   @override
   Widget build(BuildContext context) => FutureBuilder<Uint8List>(future: _bytes, builder: (_, snapshot) {
     if (snapshot.connectionState==ConnectionState.done && snapshot.hasData) { _displayBytes = snapshot.data; }

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -85,8 +86,8 @@ class _AccountsBodyState extends ConsumerState<_AccountsBody> {
   Widget build(BuildContext context) {
     final filter = (_query, _type, _status, _page);
     final result = ref.watch(_accounts(filter));
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         backgroundColor: administrationBackground(context),
         appBar: AppAppBar(
@@ -215,8 +216,8 @@ class _ManageAccountState extends ConsumerState<_ManageAccount> {
   Widget build(BuildContext context) {
     final provider = _account(widget.userId);
     final loaded = ref.watch(provider);
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         backgroundColor: administrationBackground(context),
         appBar: AppAppBar(
@@ -350,19 +351,19 @@ class _ManageAccountState extends ConsumerState<_ManageAccount> {
         context: context,
         ref: ref,
         builder: (dialog) => AlertDialog(
-          title: const Text('بيانات التواصل'),
+          title: const AppText('بيانات التواصل'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('الهاتف'),
+              const AppText('الهاتف'),
               SelectableText(
                   user.phone?.trim().isNotEmpty == true
                       ? user.phone!
                       : 'غير مسجل',
                   textDirection: TextDirection.ltr),
               const SizedBox(height: 12),
-              const Text('البريد الإلكتروني'),
+              const AppText('البريد الإلكتروني'),
               SelectableText(user.email.isNotEmpty ? user.email : 'غير مسجل',
                   textDirection: TextDirection.ltr),
             ],
@@ -370,7 +371,7 @@ class _ManageAccountState extends ConsumerState<_ManageAccount> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(dialog),
-                child: const Text('إغلاق'))
+                child: const AppText('إغلاق'))
           ],
         ),
       );
@@ -384,7 +385,7 @@ class _ManageAccountState extends ConsumerState<_ManageAccount> {
       ref: ref,
       builder: (_) => StatefulBuilder(
           builder: (dialog, setLocal) => AlertDialog(
-                title: const Text('الدور الإداري'),
+                title: const AppText('الدور الإداري'),
                 content: SizedBox(
                   width: 360,
                   child: ListView(
@@ -436,7 +437,7 @@ class _ManageAccountState extends ConsumerState<_ManageAccount> {
       ref: ref,
       builder: (_) => StatefulBuilder(
           builder: (dialog, setLocal) => AlertDialog(
-                title: const Text('الصلاحيات المباشرة'),
+                title: const AppText('الصلاحيات المباشرة'),
                 content: SizedBox(
                   width: 390,
                   height: 440,
@@ -480,10 +481,10 @@ class _ManageAccountState extends ConsumerState<_ManageAccount> {
   List<Widget> _editActions(BuildContext dialog) => [
         TextButton(
             onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('إلغاء')),
+            child: const AppText('إلغاء')),
         FilledButton(
             onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('حفظ')),
+            child: const AppText('حفظ')),
       ];
 
   Future<AccessCatalog?> _loadCatalog() async {

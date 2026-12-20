@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -109,7 +110,7 @@ class _MapAddressSearchSheetState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('انتقل إلى مكان على الخريطة', style: textTheme.titleLarge),
+              AppText('انتقل إلى مكان على الخريطة', style: textTheme.titleLarge),
               const SizedBox(height: 12),
               TextField(
                 key: const ValueKey('map-address-input'),
@@ -132,12 +133,12 @@ class _MapAddressSearchSheetState
                 onPressed: query.length < 2 || _request != null
                     ? null
                     : () => _search(catalog),
-                child: const Text('بحث'),
+                child: const AppText('بحث'),
               ),
               if (_request != null || places.isLoading)
                 const LinearProgressIndicator(),
               if (places.hasError && query.isEmpty)
-                const Text('تعذّر تحميل المحافظات.'),
+                const AppText('تعذّر تحميل المحافظات.'),
               for (final place in governorates)
                 ListTile(
                   leading: const Icon(Icons.location_on_outlined),
@@ -164,18 +165,18 @@ class _MapAddressSearchSheetState
                     leading: const Icon(Icons.location_on_outlined),
                     title: Text(match.label),
                     subtitle:
-                        match.partial ? const Text('مطابقة تقريبية') : null,
+                        match.partial ? const AppText('مطابقة تقريبية') : null,
                     onTap: () => pick(match),
                   ),
               ],
               if (_addressSearchUnavailable)
-                const Text(
+                const AppText(
                     'تعذّر البحث عن العناوين الآن. يمكنك تحديد المكان على الخريطة.'),
               if (!_addressSearchUnavailable &&
                   governorates.isEmpty &&
                   _addressMatches.isEmpty &&
                   _searched)
-                const Text('لم نجد مكانًا بهذا الاسم.'),
+                const AppText('لم نجد مكانًا بهذا الاسم.'),
             ]),
       ),
     );

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/app_components.dart';
 import '../domain/smart_search_filters.dart';
@@ -100,7 +101,7 @@ class SmartSearchFilterEditorState extends State<SmartSearchFilterEditor> {
   }
   Widget _boolean(String key, String label) => !_visible(key) ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(top: 12), child: DropdownButtonFormField<bool>(
     value: _values[key] as bool?, isExpanded: true, isDense: false, itemHeight: null, decoration: InputDecoration(labelText: label),
-    items: const [DropdownMenuItem(value: null, child: Text('لا يشترط')), DropdownMenuItem(value: true, child: Text('نعم')), DropdownMenuItem(value: false, child: Text('لا'))],
+    items: const [DropdownMenuItem(value: null, child: AppText('لا يشترط')), DropdownMenuItem(value: true, child: AppText('نعم')), DropdownMenuItem(value: false, child: AppText('لا'))],
     onChanged: (value) => setState(() { if (value == null) { _values.remove(key); } else { _values[key] = value; } })));
 
   Widget _choices(String key, String label, Map<String, String> options) {
@@ -137,7 +138,7 @@ class SmartSearchFilterEditorState extends State<SmartSearchFilterEditor> {
         Text(label, style: Theme.of(context).textTheme.labelLarge),
         const SizedBox(height: 6),
         Wrap(spacing: 8, runSpacing: 6, children: [
-          ChoiceChip(key: ValueKey('filter-$key-all'), label: const Text('لا يشترط'),
+          ChoiceChip(key: ValueKey('filter-$key-all'), label: const AppText('لا يشترط'),
             selected: _text[key]!.text.isEmpty, showCheckmark: true,
             onSelected: (_) => setState(() => _text[key]!.clear())),
           for (final value in options)
@@ -159,9 +160,9 @@ class SmartSearchFilterEditorState extends State<SmartSearchFilterEditor> {
         _field('max_price', rent ? 'حتى إيجار شهري' : 'أعلى سعر'),
       ],
       const SizedBox(height: 12),
-      if (_visible('currency')) DropdownButtonFormField<String>(key: const ValueKey('filter-currency'), value: _values['currency'] as String?, isExpanded: true, isDense: false, itemHeight: null, decoration: const InputDecoration(labelText: 'العملة'),
-        items: const [DropdownMenuItem(value: null, child: Text('ريال يمني للميزانية')), DropdownMenuItem(value: 'YER', child: Text('ريال يمني')),
-          DropdownMenuItem(value: 'USD', child: Text('دولار')), DropdownMenuItem(value: 'SAR', child: Text('ريال سعودي'))],
+      if (_visible('currency')) DropdownButtonFormField<String>(key: const ValueKey('filter-currency'), value: _values['currency'] as String?, isExpanded: true, isDense: false, itemHeight: null, decoration: const InputDecoration(label: AppText('العملة')),
+        items: const [DropdownMenuItem(value: null, child: AppText('ريال يمني للميزانية')), DropdownMenuItem(value: 'YER', child: AppText('ريال يمني')),
+          DropdownMenuItem(value: 'USD', child: AppText('دولار')), DropdownMenuItem(value: 'SAR', child: AppText('ريال سعودي'))],
         onChanged: (value) => setState(() { if (value == null) { _values.remove('currency'); } else { _values['currency'] = value; } })),
     ];
     final advanced = <Widget>[
@@ -169,24 +170,24 @@ class SmartSearchFilterEditorState extends State<SmartSearchFilterEditor> {
           _field('min_area_m2', 'أقل مساحة بالمتر المربع'), _field('max_area_m2', 'أقصى مساحة بالمتر المربع'),
         ],
         if (_visible('floor_number')) Padding(padding:const EdgeInsets.only(top:12),child:DropdownButtonFormField<String>(key:const ValueKey('filter-floor_number'),
-          value:_text['floor_number']!.text.isEmpty ? null : _text['floor_number']!.text,isExpanded:true,isDense:false,itemHeight:null,decoration:const InputDecoration(labelText:'الدور'),
-          items:[const DropdownMenuItem(value:null,child:Text('أي دور')),for(final e in DynamicPropertySchema.floorOptions.entries) DropdownMenuItem(value:e.key,child:Text(e.value)),
+          value:_text['floor_number']!.text.isEmpty ? null : _text['floor_number']!.text,isExpanded:true,isDense:false,itemHeight:null,decoration:const InputDecoration(label: AppText('الدور')),
+          items:[const DropdownMenuItem(value:null,child:AppText('أي دور')),for(final e in DynamicPropertySchema.floorOptions.entries) DropdownMenuItem(value:e.key,child:Text(e.value)),
             if(_text['floor_number']!.text.isNotEmpty && !DynamicPropertySchema.floorOptions.containsKey(_text['floor_number']!.text)) DropdownMenuItem(value:_text['floor_number']!.text,child:Text(_text['floor_number']!.text))],
           onChanged:(v)=>setState(()=>_text['floor_number']!.text=v??''))),
         if (_visible('unit_occupies_entire_floor')) _boolean('unit_occupies_entire_floor', 'الوحدة تشغل الدور كاملًا'),
         if (_visible('has_elevator')) _boolean('has_elevator', 'مصعد'),
-        if (type == 'land' && _visible('building_facade')) DropdownButtonFormField<String>(value: _values['building_facade'] as String?, isExpanded: true, isDense: false, itemHeight: null, decoration: const InputDecoration(labelText: 'واجهة الأرض'),
-          items: [const DropdownMenuItem(value: null, child: Text('كل الواجهات')), for (final entry in SmartSearchFilters.facades.entries) DropdownMenuItem(value: entry.key, child: Text(entry.value))],
+        if (type == 'land' && _visible('building_facade')) DropdownButtonFormField<String>(value: _values['building_facade'] as String?, isExpanded: true, isDense: false, itemHeight: null, decoration: const InputDecoration(label: AppText('واجهة الأرض')),
+          items: [const DropdownMenuItem(value: null, child: AppText('كل الواجهات')), for (final entry in SmartSearchFilters.facades.entries) DropdownMenuItem(value: entry.key, child: Text(entry.value))],
           onChanged: (value) => setState(() { if (value == null) { _values.remove('building_facade'); } else { _values['building_facade'] = value; } })),
         if (_visible('has_parking')) ...[_boolean('has_parking', 'موقف'), const SizedBox(height: 12),
-          if (_visible('building_facade')) DropdownButtonFormField<String>(value: _values['building_facade'] as String?, isExpanded: true, isDense: false, itemHeight: null, decoration: const InputDecoration(labelText: 'الواجهة'),
-            items: [const DropdownMenuItem(value: null, child: Text('كل الواجهات')), for (final entry in SmartSearchFilters.facades.entries) DropdownMenuItem(value: entry.key, child: Text(entry.value))],
+          if (_visible('building_facade')) DropdownButtonFormField<String>(value: _values['building_facade'] as String?, isExpanded: true, isDense: false, itemHeight: null, decoration: const InputDecoration(label: AppText('الواجهة')),
+            items: [const DropdownMenuItem(value: null, child: AppText('كل الواجهات')), for (final entry in SmartSearchFilters.facades.entries) DropdownMenuItem(value: entry.key, child: Text(entry.value))],
             onChanged: (value) => setState(() { if (value == null) { _values.remove('building_facade'); } else { _values['building_facade'] = value; } }))],
     ];
-    return Directionality(textDirection: TextDirection.rtl, child: Padding(
+    return AppDirectionality( child: Padding(
       padding: EdgeInsets.fromLTRB(18, 18, 18, MediaQuery.viewInsetsOf(context).bottom + 24),
       child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('شروط البحث', style: Theme.of(context).textTheme.titleLarge),
+        AppText('شروط البحث', style: Theme.of(context).textTheme.titleLarge),
         if (widget.extraActions != null) widget.extraActions!,
         const SizedBox(height: 18),
         if (rangesFirst) ...budget,
@@ -200,7 +201,7 @@ class SmartSearchFilterEditorState extends State<SmartSearchFilterEditor> {
           _minimumChoices('min_bathrooms', 'دورات المياه على الأقل', 5),
         ],
         if (widget.focus == null) ExpansionTile(key: const ValueKey('filter-more'),
-          tilePadding: EdgeInsets.zero, title: const Text('المزيد من الخيارات'),
+          tilePadding: EdgeInsets.zero, title: const AppText('المزيد من الخيارات'),
           initiallyExpanded: const ['min_area_m2','max_area_m2','floor_number','unit_occupies_entire_floor','has_parking','building_facade']
             .any((key) => _values.containsKey(key)), children: advanced) else ...advanced,
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true,

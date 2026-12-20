@@ -571,3 +571,8 @@ Real-device subjective visual acceptance remains a manual/Beta gate when an actu
 ## Update rule
 
 Whenever accepted behavior, roadmap, architecture, or product direction changes, update this file and the relevant workflow/decision/changelog docs. Current Git/code and explicit newer product-owner decisions outrank stale historical documentation.
+# Android UAT 1869
+
+The Android changes start from the signed 1868 source at `16e13f4406780c88290284095e3cb8d5bce42d80`. The owner workspace uses four achievement cards, a completed-property collection, and review-state actions. The home cards rotate every five seconds. The deletion dialog confirms the current account-erasure action. Notification history filters settled platform-dues reminders using the confirmed receivable state. The account language setting applies Arabic or English immediately and stores the choice on the device.
+
+The 1869 API runs on the existing 1868 database schema. The owner quotes the reduction and submits the same prior price and saved Sai term identifier. Laravel rechecks ownership, listing state, price and approved commission limits under locks. A successful reduction preserves publication and historical deals, uses the new price to calculate the displayed commission estimate, and records both prices in the existing audit log in the same transaction. A later manual price edit ends the previous comparison. Property cards still receive `previous_price` through the 1869 API contract.

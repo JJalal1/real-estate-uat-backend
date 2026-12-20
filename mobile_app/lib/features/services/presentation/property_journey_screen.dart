@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,8 +42,8 @@ class PropertyJourneyScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(propertyJourneyProvider);
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: const AppAppBar(title: 'رحلتي العقارية'),
         body: state.when(
@@ -91,7 +92,7 @@ class _JourneyContent extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('الخطوة التالية', style: Theme.of(context).textTheme.labelLarge),
+                    AppText('الخطوة التالية', style: Theme.of(context).textTheme.labelLarge),
                     const SizedBox(height: AppSpacing.s4),
                     Text(next.title, style: Theme.of(context).textTheme.titleLarge),
                     const SizedBox(height: AppSpacing.s4),

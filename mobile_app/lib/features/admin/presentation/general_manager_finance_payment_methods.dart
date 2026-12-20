@@ -52,7 +52,7 @@ class _GeneralManagerPaymentMethodsScreenState
         context, 'إعداد ${method.name}', _PaymentMethodSettings(method));
     if (!mounted || !_scope.isCurrent || saved != true) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تم تحديث طريقة الدفع.')),
+      const SnackBar(content: AppText('تم تحديث طريقة الدفع.')),
     );
     await _load();
   }
@@ -63,7 +63,7 @@ class _GeneralManagerPaymentMethodsScreenState
     return _FinanceScaffold(
       title: 'طرق الدفع',
       body: !_scope.isCurrent
-          ? const Center(child: Text('أعد فتح الصفحة من حسابك الحالي.'))
+          ? const Center(child: AppText('أعد فتح الصفحة من حسابك الحالي.'))
           : _loading
               ? const Center(child: CircularProgressIndicator())
               : _error != null
@@ -254,7 +254,7 @@ class _PaymentMethodSettingsState
     if (!_scope.isCurrent) {
       return _FinanceScaffold(
           title: 'إعداد ${method.name}',
-          body: const Center(child: Text('أعد فتح الصفحة من حسابك الحالي.')));
+          body: const Center(child: AppText('أعد فتح الصفحة من حسابك الحالي.')));
     }
     return _FinanceScaffold(
       title: 'إعداد ${method.name}',
@@ -295,7 +295,7 @@ class _PaymentMethodSettingsState
                     ExpansionTile(
                       tilePadding: EdgeInsets.zero,
                       maintainState: true,
-                      title: const Text('بيانات العرض'),
+                      title: const AppText('بيانات العرض'),
                       children: [
                         _field(_name, 'اسم طريقة الدفع',
                             limit: 80, required: true),
@@ -325,7 +325,7 @@ class _PaymentMethodSettingsState
                   const SizedBox(height: 8),
                   ExpansionTile(
                     tilePadding: EdgeInsets.zero,
-                    title: const Text('تعليمات التحويل'),
+                    title: const AppText('تعليمات التحويل'),
                     children: [
                       _field(_instructions, 'التعليمات', limit: 2000, lines: 3),
                       const SizedBox(height: 8),
@@ -363,7 +363,7 @@ class _PaymentMethodSettingsState
                   ),
                 EbrokerFilledButton(
                   onPressed: _saving ? null : _save,
-                  child: Text(_saving ? 'جارٍ الحفظ…' : 'حفظ التغييرات'),
+                  child: AppText(_saving ? 'جارٍ الحفظ…' : 'حفظ التغييرات'),
                 ),
               ]),
         ),
@@ -387,7 +387,7 @@ class _PaymentMethodSettingsState
     return DropdownButtonFormField<String>(
       value: _selectedCurrency,
       isExpanded: true,
-      decoration: const InputDecoration(labelText: 'العملة'),
+      decoration: const InputDecoration(label: AppText('العملة')),
       items: [
         for (final entry in choices.entries)
           DropdownMenuItem(value: entry.key, child: Text(entry.value)),

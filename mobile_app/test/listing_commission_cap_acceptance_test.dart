@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/sai_menu.dart';
 import 'package:real_estate_mobile/features/properties/domain/listing_account_draft.dart';
 import 'package:real_estate_mobile/features/properties/domain/property_details.dart';
+import 'package:real_estate_mobile/features/properties/presentation/add_property_wizard_screen.dart';
 import 'package:real_estate_mobile/features/properties/presentation/listing_editor_screen.dart';
 import 'package:real_estate_mobile/features/properties/presentation/my_listings_screen.dart';
 
@@ -68,7 +69,7 @@ void main() {
   });
 
   testWidgets(
-      'My Listings asks for monthly rent before resubmitting a three-month advance with no monthly amount',
+      'a correctable rental can only be edited or deleted from the listing menu',
       (tester) async {
     final listing = PropertyDetails.fromJson({
       'id': 44,
@@ -83,17 +84,19 @@ void main() {
       'status': 'draft',
       'can_submit': true,
       'can_edit': true,
+      'can_delete': true,
     });
     await pumpWave6(tester, const MyListingsScreen(),
         properties: _RentalWorkspace(listing));
     await tester.tap(find.byTooltip('خيارات البطاقة'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('إعادة الإرسال'));
+    expect(find.text('إعادة الإرسال'), findsNothing);
+    expect(find.text('حذف'), findsOneWidget);
+    await tester.tap(find.text('تعديل'));
     await tester.pumpAndSettle();
-    expect(find.text('أكمل الإيجار الشهري في الإعلان قبل تأكيد السعي.'),
-        findsOneWidget);
-    expect(find.text('إعادة إرسال الإعلان؟'), findsNothing);
-    expect(find.widgetWithText(SnackBarAction, 'تعديل'), findsOneWidget);
+    final editor = tester.widget<AddPropertyWizardScreen>(find.byType(AddPropertyWizardScreen));
+    expect(editor.existingProperty?.id, listing.id);
+    expect(editor.existingProperty?.saiCalculationBasis, isNull);
     await finishWave6(tester);
   });
 

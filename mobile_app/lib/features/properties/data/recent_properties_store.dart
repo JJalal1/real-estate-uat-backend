@@ -125,6 +125,7 @@ class RecentPropertiesStore {
         'type': p.type,
         if (p.tenureType != null) 'tenure_type': p.tenureType,
         'price': p.price,
+        'previous_price': p.previousPrice,
         if (p.basePrice != null) 'base_price': p.basePrice,
         if (p.monthlyRent != null) 'monthly_rent': p.monthlyRent,
         if (p.advanceMonths != null) 'advance_months': p.advanceMonths,

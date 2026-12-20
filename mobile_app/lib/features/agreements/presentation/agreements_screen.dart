@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -60,11 +61,11 @@ class _AgreementsPageState extends ConsumerState<_AgreementsScreenForActor> {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('اتفاقاتي وعقودي'),
+          title: const AppText('اتفاقاتي وعقودي'),
           actions: [
             IconButton(onPressed: _loading ? null : _load, icon: const EbrokerIcon(Icons.refresh), tooltip: 'تحديث'),
           ],
@@ -82,14 +83,14 @@ class _AgreementsPageState extends ConsumerState<_AgreementsScreenForActor> {
                         AppRefreshStatus(loading: _loading, error: _error, onRetry: _load),
                         const _InfoBanner(),
                         const SizedBox(height: 18),
-                        Text('الاتفاقات', style: Theme.of(context).textTheme.titleLarge),
+                        AppText('الاتفاقات', style: Theme.of(context).textTheme.titleLarge),
                         const SizedBox(height: 8),
                         if (_agreements.isEmpty)
                           const _EmptyCard(text: 'لا توجد اتفاقات بعد. يبدأ الاتفاق من محادثة عقار محدد.')
                         else
                           ..._agreements.map(_agreementCard),
                         const SizedBox(height: 22),
-                        Text('عقود الإيجار داخل التطبيق', style: Theme.of(context).textTheme.titleLarge),
+                        AppText('عقود الإيجار داخل التطبيق', style: Theme.of(context).textTheme.titleLarge),
                         const SizedBox(height: 8),
                         if (_contracts.isEmpty)
                           const _EmptyCard(text: 'لا توجد سجلات عقود إيجار بعد.')
@@ -113,7 +114,7 @@ class _AgreementsPageState extends ConsumerState<_AgreementsScreenForActor> {
         },
         leading: EbrokerIcon(item.isRental ? Icons.key_outlined : Icons.handshake_outlined),
         title: Text('${item.transactionLabel} • ${moneyLabel(r.agreedAmount, r.currency)}'),
-        subtitle: Text('${item.statusLabel}\nمرجع: ${item.reference} • نسخة ${r.revisionNumber}'),
+        subtitle: AppText('${item.statusLabel}\nمرجع: ${item.reference} • نسخة ${r.revisionNumber}', english: '${item.statusLabel} Repertory: ${item.reference} • copy ${r.revisionNumber}'),
         isThreeLine: true,
         trailing: const EbrokerIcon(Icons.chevron_left),
       ),
@@ -151,7 +152,7 @@ class _InfoBanner extends StatelessWidget {
           const EbrokerIcon(Icons.info_outline),
           const SizedBox(width: 10),
           const Expanded(
-            child: Text(
+            child: AppText(
               'هذه سجلات اتفاق داخل التطبيق. لا تمثل توثيقاً حكومياً أو تسجيل ملكية أو استشارة قانونية، ولا يتم فيها تحصيل أو تحويل أموال.',
             ),
           ),

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,9 +42,9 @@ class PropertyMarketContextCard extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('مؤشر السوق', style: Theme.of(context).textTheme.titleMedium),
+                  AppText('مؤشر السوق', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: AppSpacing.s4),
-                  Text(
+                  AppText(
                     'تعذر تحميل مؤشر السوق الآن. باقي تفاصيل العقار متاحة بشكل طبيعي.',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -55,7 +56,7 @@ class PropertyMarketContextCard extends ConsumerWidget {
                       propertyMarketContextProvider(propertyId),
                     ),
                     icon: const EbrokerIcon(Icons.refresh_rounded),
-                    label: const Text('إعادة المحاولة'),
+                    label: const AppText('إعادة المحاولة'),
                   ),
                 ],
               ),
@@ -97,9 +98,9 @@ class _MarketDataCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('مؤشر السوق', style: Theme.of(context).textTheme.titleMedium),
+                  AppText('مؤشر السوق', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: AppSpacing.s4),
-                  Text(
+                  AppText(
                     market.message ??
                         'البيانات الحالية غير كافية لتقديم مؤشر سعري موثوق لهذا العقار.',
                     style: Theme.of(context).textTheme.bodyMedium,
@@ -146,7 +147,7 @@ class _MarketDataCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('مؤشر السوق', style: Theme.of(context).textTheme.titleMedium),
+                    AppText('مؤشر السوق', style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: AppSpacing.s4),
                     Text(
                       market.positionLabel,

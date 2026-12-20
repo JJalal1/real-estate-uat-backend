@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -183,13 +184,13 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
     final note = await showActorDialog<String>(
       ref: ref, context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('ملاحظة داخلية'),
+        title: const AppText('ملاحظة داخلية'),
         content: TextField(minLines: 2, maxLines: 5, onChanged: (value) => draft = value),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const AppText('إلغاء')),
           FilledButton(onPressed: () {
             if (draft.trim().length >= 2) Navigator.pop(dialog, draft.trim());
-          }, child: const Text('حفظ')),
+          }, child: const AppText('حفظ')),
         ],
       ),
     );
@@ -203,10 +204,10 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
       final confirmed = await showActorDialog<bool>(
         context: context, ref: ref,
         builder: (dialog) => AlertDialog(
-          title: const Text('إغلاق المحادثة؟'),
+          title: const AppText('إغلاق المحادثة؟'),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('إلغاء')),
-            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('إغلاق')),
+            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const AppText('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const AppText('إغلاق')),
           ],
         ),
       );
@@ -219,22 +220,22 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
     var reason = '';
     final confirmed = await showActorDialog<bool>(context: context, ref: ref, builder: (dialog) => AlertDialog(
       scrollable: true,
-      title: const Text('رفع إيقاف النشر'),
+      title: const AppText('رفع إيقاف النشر'),
       content: TextField(maxLength: 2000, maxLines: 3,
-        decoration: const InputDecoration(labelText: 'السبب الذي سيصل لصاحب الحساب'),
+        decoration: const InputDecoration(label: AppText('السبب الذي سيصل لصاحب الحساب')),
         onChanged: (value) => reason = value.trim()),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+        TextButton(onPressed: () => Navigator.pop(dialog), child: const AppText('إلغاء')),
         FilledButton(onPressed: () {
           if (reason.length >= 3) Navigator.pop(dialog, true);
-        }, child: const Text('رفع الإيقاف')),
+        }, child: const AppText('رفع الإيقاف')),
       ],
     ));
     if (confirmed != true || !_current) return;
     try {
       await ref.read(supportRepositoryProvider).restorePublication(widget.caseId, reason);
       if (mounted && _current) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم رفع إيقاف النشر.')));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('تم رفع إيقاف النشر.')));
       }
     } catch (error) {
       if (_current) _reportError(error);
@@ -252,11 +253,11 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
         final replace = await showActorDialog<bool>(
           context: context, ref: ref,
           builder: (dialog) => AlertDialog(
-            title: const Text('استبدال نص الرد؟'),
+            title: const AppText('استبدال نص الرد؟'),
             content: Text(reply),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('إلغاء')),
-              FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('استخدام الرد')),
+              TextButton(onPressed: () => Navigator.pop(dialog, false), child: const AppText('إلغاء')),
+              FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const AppText('استخدام الرد')),
             ],
           ),
         );
@@ -283,8 +284,8 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
     final listingId = details?.summary.targetType == 'listing'
         ? details?.summary.targetId : null;
     final linkedCollection = details?.summary.targetType == 'receivable_followup';
-    return MessagingSystemNavigation(child: Directionality(
-      textDirection: TextDirection.rtl,
+    return MessagingSystemNavigation(child: AppDirectionality(
+
       child: Scaffold(
         backgroundColor: colors.surfaceContainerLow,
         appBar: AppBar(
@@ -292,7 +293,7 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
           title: linkedCollection ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(name, style: Theme.of(context).textTheme.titleSmall,
               maxLines: 1, overflow: TextOverflow.ellipsis),
-            Text('محادثة الدعم', style: Theme.of(context).textTheme.bodySmall),
+            AppText('محادثة الدعم', style: Theme.of(context).textTheme.bodySmall),
           ]) : Row(children: [
             MessageParticipantAvatar(userId: details?.requesterId ?? widget.caseId, radius: 17),
             const SizedBox(width: 8),
@@ -313,15 +314,15 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
                 }
               },
               itemBuilder: (_) => [
-                const PopupMenuItem(value: 'refresh', child: Text('تحديث المحادثة')),
+                const PopupMenuItem(value: 'refresh', child: AppText('تحديث المحادثة')),
                 if (details.summary.targetType == 'publication_hold' &&
                     ref.read(authControllerProvider).asData?.value?.hasPermission('users.manage_status') == true)
-                  const PopupMenuItem(value: 'restore_publication', child: Text('رفع إيقاف النشر')),
+                  const PopupMenuItem(value: 'restore_publication', child: AppText('رفع إيقاف النشر')),
                 if (canReply) ...[
-                  const PopupMenuItem(value: 'suggest', child: Text('اقتراح رد')),
-                  const PopupMenuItem(value: 'note', child: Text('ملاحظة داخلية')),
-                  const PopupMenuItem(value: 'waiting_requester', child: Text('بانتظار المستخدم')),
-                  const PopupMenuItem(value: 'resolved', child: Text('إغلاق المحادثة')),
+                  const PopupMenuItem(value: 'suggest', child: AppText('اقتراح رد')),
+                  const PopupMenuItem(value: 'note', child: AppText('ملاحظة داخلية')),
+                  const PopupMenuItem(value: 'waiting_requester', child: AppText('بانتظار المستخدم')),
+                  const PopupMenuItem(value: 'resolved', child: AppText('إغلاق المحادثة')),
                 ],
               ],
             ),
@@ -336,7 +337,7 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
                   AppRefreshStatus(loading: _refreshing, error: error, onRetry: _refresh),
                 if (listingId != null)
                   ListTile(dense: true, leading: const Icon(Icons.home_outlined),
-                    title: Text(details.targetPreview?['title']?.toString() ?? 'إعلان رقم $listingId')),
+                    title: AppText(details.targetPreview?['title']?.toString() ?? 'إعلان رقم $listingId')),
                 if (linkedCollection)
                   if (details.targetPreview case final preview?)
                     _LinkedReceivableBanner(preview: preview),
@@ -350,7 +351,7 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
                       return Card(
                         key: ValueKey(message.id),
                         color: colors.secondaryContainer,
-                        child: ListTile(dense: true, title: const Text('ملاحظة داخلية'),
+                        child: ListTile(dense: true, title: const AppText('ملاحظة داخلية'),
                           subtitle: Text(message.body)),
                       );
                     }
@@ -381,7 +382,7 @@ class _SupportCustomerChatState extends ConsumerState<SupportCustomerChatScreen>
                     onSend: _send,
                   )
                 else
-                  const SafeArea(top: false, child: ListTile(title: Text('المحادثة مغلقة'))),
+                  const SafeArea(top: false, child: ListTile(title: AppText('المحادثة مغلقة'))),
               ]),
       ),
     ));
@@ -411,7 +412,7 @@ class _LinkedReceivableBanner extends StatelessWidget {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const AppStatusBadge(label: 'متابعة مستحق', tone: AppStatusTone.info),
           const SizedBox(height: 5),
-          Text(preview['title']?.toString() ?? 'مستحق المنصة',
+          AppText(preview['title']?.toString() ?? 'مستحق المنصة',
             style: const TextStyle(fontWeight: FontWeight.w700)),
           if (amount != null && currency is String)
             Text(moneyLabel(amount, currency), style: TextStyle(color: colors.onSurfaceVariant)),
@@ -419,7 +420,7 @@ class _LinkedReceivableBanner extends StatelessWidget {
         if (taskId is int && taskId > 0)
           TextButton(
             onPressed: () => context.push('/support/workspace/tasks/$taskId'),
-            child: const Text('فتح المهمة'),
+            child: const AppText('فتح المهمة'),
           ),
       ]),
     );

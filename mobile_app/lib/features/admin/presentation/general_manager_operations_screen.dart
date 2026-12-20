@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -65,8 +66,8 @@ class _GeneralManagerOperationsScreenState
       GeneralManagerSection.journey => 'رحلة العقار',
     };
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         backgroundColor: home && Theme.of(context).brightness == Brightness.light
             ? const Color(0xFFF0F2F9)
@@ -155,7 +156,7 @@ class _GeneralManagerOperationsScreenState
                   color: light ? const Color(0xFFDEEFEF) : scheme.primaryContainer,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                    child: Text('يحتاج قرارك',
+                    child: AppText('يحتاج قرارك',
                         style: theme.textTheme.titleLarge?.copyWith(
                             fontSize: 22, fontWeight: FontWeight.w800)),
                   ),
@@ -190,7 +191,7 @@ class _GeneralManagerOperationsScreenState
             ),
           ),
           const SizedBox(height: 20),
-          Text('ملخص العمل',
+          AppText('ملخص العمل',
               style: theme.textTheme.titleLarge?.copyWith(
                   fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
@@ -230,8 +231,8 @@ class _GeneralManagerOperationsScreenState
             child: ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               leading: Icon(Icons.receipt_long_outlined, color: scheme.primary, size: 26),
-              title: const Text('المستحق القائم الآن', style: TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: Text(data.outstandingAmounts.isEmpty
+              title: const AppText('المستحق القائم الآن', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: AppText(data.outstandingAmounts.isEmpty
                   ? 'لا توجد مستحقات قائمة'
                   : data.outstandingAmounts.entries
                       .where((amount) => amount.value != null)
@@ -268,7 +269,7 @@ class _GeneralManagerOperationsScreenState
               Card(
                 child: ListTile(
                   title: Text(province['name'].toString()),
-                  subtitle: Text(
+                  subtitle: AppText(
                     'محادثات ${_reportCount(province, 'conversations')} · '
                     'بيع ${_reportCount(province, 'sale')} · '
                     'إيجار ${_reportCount(province, 'rent')}',
@@ -277,11 +278,11 @@ class _GeneralManagerOperationsScreenState
               ),
           if (data.regionalReport.every((row) =>
               ['conversations', 'sale', 'rent'].every((key) => _reportCount(row, key) == 0)))
-            const ListTile(title: Text('لا توجد حركة سوق في الفترة المحددة.')),
+            const ListTile(title: AppText('لا توجد حركة سوق في الفترة المحددة.')),
           Card(
             child: ListTile(
               leading: const Icon(Icons.account_balance_wallet_outlined),
-              title: const Text('المالية'),
+              title: const AppText('المالية'),
               trailing: const Icon(Icons.chevron_left),
               onTap: _openFinance,
             ),
@@ -454,7 +455,7 @@ class _UnassignedReceivables extends StatelessWidget {
                 padding: const EdgeInsets.all(16),
                 children: [
                   if (data.unassignedReceivables.isEmpty)
-                    const ListTile(title: Text('لا توجد مستحقات تنتظر الإسناد.')),
+                    const ListTile(title: AppText('لا توجد مستحقات تنتظر الإسناد.')),
                   for (final item in data.unassignedReceivables)
                     if (item['id'] is num)
                       Padding(
@@ -502,7 +503,7 @@ class _UnassignedDueCard extends StatelessWidget {
           Icon(Icons.home_outlined, size: 27, color: scheme.primary),
           const SizedBox(width: 8),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${item['property_title'] ?? item['reference'] ?? 'مستحق المنصة'}',
+            AppText('${item['property_title'] ?? item['reference'] ?? 'مستحق المنصة'}',
                 style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
             if (item['governorate_name'] != null)
               Text('${item['governorate_name']}',
@@ -522,13 +523,13 @@ class _UnassignedDueCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(9),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('المبلغ المتبقي'),
+            const AppText('المبلغ المتبقي'),
             if (item['remaining_amount'] != null && item['currency'] != null)
               Text(moneyLabel(item['remaining_amount'], '${item['currency']}'),
                   style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
             Chip(
               avatar: Icon(underReview ? Icons.hourglass_empty : Icons.schedule, size: 16),
-              label: Text(underReview ? 'دفعة بانتظار الاعتماد' : 'بانتظار السداد'),
+              label: AppText(underReview ? 'دفعة بانتظار الاعتماد' : 'بانتظار السداد'),
               backgroundColor: theme.brightness == Brightness.light
                   ? const Color(0xFFFFEDD5)
                   : scheme.surfaceContainer,
@@ -552,7 +553,7 @@ class _UnassignedDueCard extends StatelessWidget {
                 side: BorderSide(color: scheme.onSurface),
               ),
               onPressed: () => onOpen(false),
-              child: const Text('عرض التفاصيل'),
+              child: const AppText('عرض التفاصيل'),
             )),
           ]);
         }),
@@ -603,13 +604,13 @@ class _ExecutiveDecisionListState
               final data = snapshot.data!;
               return ListView(padding: const EdgeInsets.all(16), children: [
                 if (data.items.isEmpty)
-                  const ListTile(title: Text('لا توجد حالات بانتظار قرارك.')),
+                  const ListTile(title: AppText('لا توجد حالات بانتظار قرارك.')),
                 for (final task in data.items)
                   Card(
                       child: ListTile(
                     leading: const Icon(Icons.flag_outlined),
                     title: Text(task.subject),
-                    subtitle: Text(
+                    subtitle: AppText(
                         [
                           task.governorateName ?? 'مركز الدعم',
                           if (task.escalationReason != null)
@@ -630,7 +631,7 @@ class _ExecutiveDecisionListState
                         icon: const Icon(Icons.chevron_right),
                         onPressed:
                             _page > 1 ? () => _selectPage(_page - 1) : null),
-                    Text('صفحة $_page من ${data.lastPage}'),
+                    AppText('صفحة $_page من ${data.lastPage}', english: 'Page $_page from ${data.lastPage}'),
                     IconButton(
                         tooltip: 'الصفحة التالية',
                         icon: const Icon(Icons.chevron_left),
@@ -691,7 +692,7 @@ class _DecisionDetailsState extends ConsumerState<_DecisionDetails> {
     final note = _note.text.trim();
     if (note.length < 3) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('اكتب توجيهًا لمركز الدعم.')));
+          const SnackBar(content: AppText('اكتب توجيهًا لمركز الدعم.')));
       return;
     }
     final scope = ref.read(accountRequestScopeProvider);
@@ -703,7 +704,7 @@ class _DecisionDetailsState extends ConsumerState<_DecisionDetails> {
       if (!mounted || !scope.isCurrent) return;
       ref.invalidate(_operations);
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('أُرسل القرار إلى مركز الدعم.')));
+          const SnackBar(content: AppText('أُرسل القرار إلى مركز الدعم.')));
       Navigator.of(context).pop();
     } catch (error) {
       if (mounted && scope.isCurrent) _showFailure(context, error);
@@ -747,16 +748,16 @@ class _DecisionDetailsState extends ConsumerState<_DecisionDetails> {
             return ListView(padding: const EdgeInsets.all(16), children: [
               Wrap(spacing: 8, children: [
                 if (task.awaitingExecutiveDecision)
-                  const Chip(label: Text('بانتظار قرارك')),
-                Chip(label: Text('حالة ${task.sourceReference ?? task.id}')),
+                  const Chip(label: AppText('بانتظار قرارك')),
+                Chip(label: AppText('حالة ${task.sourceReference ?? task.id}')),
               ]),
               Text(task.subject, style: Theme.of(context).textTheme.titleLarge),
-              Text(task.governorateName ?? 'مركز الدعم'),
+              AppText(task.governorateName ?? 'مركز الدعم'),
               const SizedBox(height: 12),
               Card(
                   child: ListTile(
-                      title: const Text('سبب التصعيد'),
-                      subtitle: Text(task.escalationReason ?? 'غير مسجّل'))),
+                      title: const AppText('سبب التصعيد'),
+                      subtitle: AppText(task.escalationReason ?? 'غير مسجّل'))),
               const SizedBox(height: 12),
               const AppSectionHeader(title: 'سجل الحالة'),
               for (final event in events)
@@ -774,7 +775,7 @@ class _DecisionDetailsState extends ConsumerState<_DecisionDetails> {
                 ),
               if (task.awaitingExecutiveDecision) ...[
                 const Divider(),
-                const Text('إعادة إلى مركز الدعم مع التوجيه'),
+                const AppText('إعادة إلى مركز الدعم مع التوجيه'),
                 const SizedBox(height: 8),
                 TextField(
                     controller: _note,
@@ -782,11 +783,11 @@ class _DecisionDetailsState extends ConsumerState<_DecisionDetails> {
                     maxLines: 5,
                     maxLength: 1200,
                     decoration:
-                        const InputDecoration(labelText: 'توجيهك لمركز الدعم')),
+                        const InputDecoration(label: AppText('توجيهك لمركز الدعم'))),
                 FilledButton.icon(
                     onPressed: _saving ? null : _resolve,
                     icon: const Icon(Icons.send_outlined),
-                    label: const Text('إرسال القرار إلى الدعم')),
+                    label: const AppText('إرسال القرار إلى الدعم')),
               ],
             ]);
           },
@@ -805,7 +806,7 @@ class _ProvincePicker extends StatelessWidget {
   Widget build(BuildContext context) {
     return ActionChip(
       avatar: const Icon(Icons.place_outlined, size: 18),
-      label: Text(names[selected] ?? 'كل المحافظات'),
+      label: AppText(names[selected] ?? 'كل المحافظات'),
       onPressed: () async {
         final choice = await showGovernoratePicker<int>(
           context,
@@ -882,10 +883,10 @@ class _ExecutiveRecordsState extends ConsumerState<_ExecutiveRecords> {
         final rows = (page['data'] as List).whereType<Map>();
         final meta = page['meta'] as Map;
         return ListView(padding: const EdgeInsets.all(16), children: [
-          if (rows.isEmpty) const ListTile(title: Text('لا توجد سجلات تطابق هذا الاختيار.')),
+          if (rows.isEmpty) const ListTile(title: AppText('لا توجد سجلات تطابق هذا الاختيار.')),
           for (final row in rows) ListTile(
             title: Text(row['title']?.toString() ?? widget.title),
-            subtitle: Text([ 'رقم السجل ${row['id']}', if (_states[row['state']] case final state?) state,
+            subtitle: AppText([ 'رقم السجل ${row['id']}', if (_states[row['state']] case final state?) state,
               if (row['day_in_yemen'] != null) row['day_in_yemen'].toString() ].join(' · ')),
             onTap: widget.metric == 'market_properties' ? () => context.push('/properties/${row['id']}') : null,
           ),

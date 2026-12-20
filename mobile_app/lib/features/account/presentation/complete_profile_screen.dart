@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'actor_scoped_page.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
@@ -33,14 +34,14 @@ class _CompleteProfileScreenState extends ConsumerState<_CompleteProfileScreenBo
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
-        appBar: AppBar(title: const Text('إكمال الحساب')),
+        appBar: AppBar(title: const AppText('إكمال الحساب')),
         body: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            Text(
+            AppText(
               'أدخل اسمك الرباعي',
               style: Theme.of(context)
                   .textTheme
@@ -48,7 +49,7 @@ class _CompleteProfileScreenState extends ConsumerState<_CompleteProfileScreenBo
                   ?.copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
-            const Text(
+            const AppText(
               'أدخل اسمك الرباعي لإكمال حسابك ونشر إعلانك الأول.',
             ),
             const SizedBox(height: 20),
@@ -57,7 +58,7 @@ class _CompleteProfileScreenState extends ConsumerState<_CompleteProfileScreenBo
               textInputAction: TextInputAction.done,
               onSubmitted: _busy ? null : (_) => _submit(),
               decoration: const InputDecoration(
-                labelText: 'الاسم الرباعي',
+                label: AppText('الاسم الرباعي'),
                 hintText: 'الاسم الأول الثاني الثالث الرابع',
 
               ),
@@ -71,7 +72,7 @@ class _CompleteProfileScreenState extends ConsumerState<_CompleteProfileScreenBo
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const EbrokerIcon(Icons.check_circle_outline),
-              label: const Text('حفظ ومتابعة'),
+              label: const AppText('حفظ ومتابعة'),
             ),
           ],
         ),
@@ -87,7 +88,7 @@ class _CompleteProfileScreenState extends ConsumerState<_CompleteProfileScreenBo
         .toList(growable: false);
     if (parts.length != 4) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('أدخل الاسم الرباعي كاملًا.')),
+        const SnackBar(content: AppText('أدخل الاسم الرباعي كاملًا.')),
       );
       return;
     }
@@ -96,7 +97,7 @@ class _CompleteProfileScreenState extends ConsumerState<_CompleteProfileScreenBo
       await ref.read(authControllerProvider.notifier).completeProfile(_name.text);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم إكمال الحساب بنجاح.')),
+        const SnackBar(content: AppText('تم إكمال الحساب بنجاح.')),
       );
       context.go(takeAuthReturnLocation(ref));
     } catch (error) {

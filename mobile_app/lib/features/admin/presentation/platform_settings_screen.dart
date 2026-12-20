@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -103,7 +104,7 @@ class _PlatformSettingsScreenState
         return;
       }
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('تم حفظ الإعدادات.')));
+          .showSnackBar(const SnackBar(content: AppText('تم حفظ الإعدادات.')));
       await _load();
     } catch (error) {
       if (mounted) {
@@ -123,10 +124,10 @@ class _PlatformSettingsScreenState
     final user = ref.watch(authControllerProvider).asData?.value;
     final canManage = user?.isPlatformOwner == true ||
         user?.hasPermission('settings.manage') == true;
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
-        appBar: AppBar(title: const Text('إعدادات المنصة'), actions: [
+        appBar: AppBar(title: const AppText('إعدادات المنصة'), actions: [
           IconButton(
               tooltip: 'تحديث إعدادات المنصة',
               onPressed: _loading || _saving ? null : _load,
@@ -147,8 +148,8 @@ class _PlatformSettingsScreenState
                       const Card(
                           child: ListTile(
                               leading: EbrokerIcon(Icons.security_outlined),
-                              title: Text('إعدادات آمنة فقط'),
-                              subtitle: Text(
+                              title: AppText('إعدادات آمنة فقط'),
+                              subtitle: AppText(
                                   'لا تعرض هذه الصفحة كلمات المرور أو مفاتيح API أو بيانات البطاقات الحساسة.'))),
                       const SizedBox(height: 10),
                       for (final group in const [
@@ -206,7 +207,7 @@ class _PlatformSettingsScreenState
                         EbrokerFilledButton.icon(
                             onPressed: _saving || _loading ? null : _save,
                             icon: const EbrokerIcon(Icons.save_outlined),
-                            label: Text(
+                            label: AppText(
                                 _saving ? 'جارٍ الحفظ...' : 'حفظ الإعدادات')),
                       ],
                     ],

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter/services.dart';
@@ -124,14 +125,14 @@ class _ReceivablePaymentScreenState
   }
 
   @override
-  Widget build(BuildContext context) => Directionality(
-        textDirection: TextDirection.rtl,
+  Widget build(BuildContext context) => AppDirectionality(
+
         child: Scaffold(
           backgroundColor: Theme.of(context).brightness == Brightness.light
               ? const Color(0xFFF0F3F9)
               : null,
           appBar: AppBar(
-            title: const Text('سداد مستحق المنصة'),
+            title: const AppText('سداد مستحق المنصة'),
             automaticallyImplyLeading: !_paymentOnly,
             actions: [
               if (_paymentOnly)
@@ -158,7 +159,7 @@ class _ReceivablePaymentScreenState
                         padding: const EdgeInsets.all(24),
                         child: Column(mainAxisSize: MainAxisSize.min, children: [
                           Text(_error!, textAlign: TextAlign.center),
-                          TextButton(onPressed: _load, child: const Text('إعادة المحاولة')),
+                          TextButton(onPressed: _load, child: const AppText('إعادة المحاولة')),
                         ]),
                       ),
                     )
@@ -168,8 +169,8 @@ class _ReceivablePaymentScreenState
                         if (_paymentOnly)
                           ListTile(
                             leading: const Icon(Icons.lock_clock_outlined),
-                            title: const Text('الوصول مخصص للسداد'),
-                            subtitle: Text(ref.watch(authControllerProvider).asData?.value
+                            title: const AppText('الوصول مخصص للسداد'),
+                            subtitle: AppText(ref.watch(authControllerProvider).asData?.value
                                     ?.paymentOnlyReason ??
                                 'تابع سداد المستحق من هذه الصفحة.'),
                             trailing: IconButton(
@@ -190,14 +191,14 @@ class _ReceivablePaymentScreenState
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Text(widget.propertyTitle ??
+                              AppText(widget.propertyTitle ??
                                   _deal?.propertyTitle ??
                                   'العقار',
                                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                                       fontWeight: FontWeight.w800)),
                               const SizedBox(height: 9),
                               Row(children: [
-                                const Expanded(child: Text('المبلغ المطلوب')),
+                                const Expanded(child: AppText('المبلغ المطلوب')),
                                 Expanded(child: Text(
                                   moneyLabel(_remainingAmount, _currency),
                                   textAlign: TextAlign.end,
@@ -208,7 +209,7 @@ class _ReceivablePaymentScreenState
                               if (_dueAt != null) ...[
                                 const Divider(),
                                 Row(children: [
-                                  const Expanded(child: Text('موعد السداد')),
+                                  const Expanded(child: AppText('موعد السداد')),
                                   Expanded(child: Text(
                                     MaterialLocalizations.of(context)
                                         .formatCompactDate(_dueAt!.toUtc().add(const Duration(hours: 3))),
@@ -221,11 +222,11 @@ class _ReceivablePaymentScreenState
                         ),
                         const SizedBox(height: 16),
                         if (_underReview)
-                          const Text('إثبات السداد قيد التحقق')
+                          const AppText('إثبات السداد قيد التحقق')
                         else if (_remainingAmount <= 0)
-                          const Text('تم سداد مستحق المنصة')
+                          const AppText('تم سداد مستحق المنصة')
                         else ...[
-                          Text('وسيلة الدفع',
+                          AppText('وسيلة الدفع',
                               style: Theme.of(context)
                                   .textTheme
                                   .titleMedium
@@ -243,7 +244,7 @@ class _ReceivablePaymentScreenState
                                 title: Text(method.name),
                                 subtitle: enabled
                                     ? null
-                                    : Text(method.unavailableReason ??
+                                    : AppText(method.unavailableReason ??
                                         'غير متاحة لسداد مستحق المنصة.'),
                                 trailing: const Icon(Icons.arrow_back,
                                     textDirection: TextDirection.ltr),
@@ -289,8 +290,8 @@ class _ReceivablePaymentScreenState
       context: context,
       ref: ref,
       barrierDismissible: false,
-      builder: (dialogContext) => Directionality(
-        textDirection: TextDirection.rtl,
+      builder: (dialogContext) => AppDirectionality(
+
         child: AlertDialog(
           title: Row(children: [
             _logo(method, size: 42),
@@ -308,7 +309,7 @@ class _ReceivablePaymentScreenState
                     color: Theme.of(context).colorScheme.errorContainer,
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Text(
+                  child: AppText(
                     'أنت على وشك تحويل ${_money(payment.amount, payment.currency == 'YER' ? 'ريال' : payment.currency)} لهذه الصفقة. لا تحول إلى أي رقم آخر يرسله لك شخص عبر المحادثات. بيانات الدفع المعتمدة تظهر في هذه الصفحة فقط.',
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
@@ -319,7 +320,7 @@ class _ReceivablePaymentScreenState
                     'نسخ الرقم'),
                 _copy('المبلغ', _amount(payment.amount), 'نسخ المبلغ'),
                 const SizedBox(height: 10),
-                Text(method.instructions ??
+                AppText(method.instructions ??
                     'حوّل المبلغ المطلوب فقط، ثم ارفع صورة واضحة لإثبات العملية للتحقق.'),
               ],
             ),
@@ -327,10 +328,10 @@ class _ReceivablePaymentScreenState
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('إلغاء')),
+                child: const AppText('إلغاء')),
             EbrokerFilledButton(
                 onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('لقد أتممت التحويل')),
+                child: const AppText('لقد أتممت التحويل')),
           ],
         ),
       ),
@@ -362,19 +363,19 @@ class _ReceivablePaymentScreenState
         barrierDismissible: false,
         builder: (_) => StatefulBuilder(builder: (dialogContext, setLocal) {
           final theme = Theme.of(dialogContext);
-          return Directionality(
-            textDirection: TextDirection.rtl,
+          return AppDirectionality(
+
             child: PopScope(
               canPop: !picking && !sending,
               child: AlertDialog(
-                title: const Text('إرسال إثبات السداد'),
+                title: const AppText('إرسال إثبات السداد'),
                 content: SingleChildScrollView(
                     child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     InputDecorator(
-                      decoration: const InputDecoration(labelText: 'المبلغ'),
+                      decoration: const InputDecoration(label: AppText('المبلغ')),
                       child: Text(_money(payment.amount, payment.currency),
                           style: const TextStyle(fontWeight: FontWeight.w600)),
                     ),
@@ -416,9 +417,9 @@ class _ReceivablePaymentScreenState
                       icon: EbrokerIcon(proof == null
                           ? Icons.add_photo_alternate_outlined
                           : Icons.check_circle_outline),
-                      label: const Text('رفع صورة الاثبات(الايصال)'),
+                      label: const AppText('رفع صورة الاثبات(الايصال)'),
                     ),
-                    if (proof != null) const Text('تم اختيار صورة الإثبات'),
+                    if (proof != null) const AppText('تم اختيار صورة الإثبات'),
                     if (errorMessage != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
@@ -432,7 +433,7 @@ class _ReceivablePaymentScreenState
                     onPressed: picking || sending
                         ? null
                         : () => Navigator.pop(dialogContext, false),
-                    child: const Text('لاحقًا'),
+                    child: const AppText('لاحقًا'),
                   ),
                   EbrokerFilledButton(
                     onPressed: proof == null || picking || sending
@@ -467,7 +468,7 @@ class _ReceivablePaymentScreenState
                               }
                             }
                           },
-                    child: Text(sending ? 'جارٍ الإرسال…' : 'إرسال للتحقق'),
+                    child: AppText(sending ? 'جارٍ الإرسال…' : 'إرسال للتحقق'),
                   ),
                 ],
               ),

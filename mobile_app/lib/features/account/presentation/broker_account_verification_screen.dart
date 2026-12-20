@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'actor_scoped_page.dart';
 import '../../../core/widgets/app_components.dart';
@@ -52,11 +53,11 @@ class _BrokerAccountVerificationScreenState
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authControllerProvider).asData?.value;
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('توثيق حساب الدلال'),
+          title: const AppText('توثيق حساب الدلال'),
           actions: [
             IconButton(
               onPressed: _busy ? null : _reload,
@@ -66,7 +67,7 @@ class _BrokerAccountVerificationScreenState
           ],
         ),
         body: user == null || !user.isBroker
-            ? const Center(child: Text('هذه الصفحة مخصصة لحساب الدلال.'))
+            ? const Center(child: AppText('هذه الصفحة مخصصة لحساب الدلال.'))
             : FutureBuilder<BrokerVerificationApplication>(
                 future: _future,
                 builder: (context, snapshot) {
@@ -83,7 +84,7 @@ class _BrokerAccountVerificationScreenState
                       _StatusCard(application: application),
                       if (!application.approved) ...[
                         const SizedBox(height: 16),
-                        const Text(
+                        const AppText(
                           'أرسل الصور الثلاث التالية إلى مركز الدعم. تبقى خاصة ولا تظهر في الإعلان.',
                           style: TextStyle(fontWeight: FontWeight.w700),
                         ),
@@ -115,7 +116,7 @@ class _BrokerAccountVerificationScreenState
                                   child:
                                       CircularProgressIndicator(strokeWidth: 2))
                               : const EbrokerIcon(Icons.verified_user_outlined),
-                          label: Text(application.pending
+                          label: AppText(application.pending
                               ? 'إعادة إرسال طلب التوثيق'
                               : 'إرسال طلب التوثيق'),
                         ),
@@ -245,7 +246,7 @@ class _PickTile extends StatelessWidget {
           title:
               Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle:
-              Text(value == null ? 'اضغط لاختيار الصورة' : 'تم اختيار الصورة'),
+              AppText(value == null ? 'اضغط لاختيار الصورة' : 'تم اختيار الصورة'),
           trailing: const EbrokerIcon(Icons.chevron_left),
           onTap: onTap,
         ),

@@ -20,7 +20,7 @@ PropertyDetails _listing({int images = 1, String origin = _origin, String status
       'id': 97, 'title': 'إعلان اختبار الصورة الخاصة', 'type': 'apartment',
       'purpose': 'rent', 'status': status,
       'review_status': reviewStatus ?? (status == 'published' ? 'approved' : 'submitted'),
-      'last_review_reason': reviewReason, 'can_submit': canSubmit, 'can_edit': canEdit,
+      'last_review_reason': reviewReason, 'can_submit': canSubmit, 'can_edit': canEdit, 'can_delete': canEdit,
       'price': 50000, 'monthly_rent': 50000, 'currency': 'YER', 'address': 'عنوان اختبار',
       'bedrooms': 3, 'bathrooms': 2,
       'images': [for (var index = 0; index < images; index++) {
@@ -146,7 +146,7 @@ void main() {
     await closeUx(tester);
   });
 
-  testWidgets('returned owner card exposes review note, edit and authorized resubmission', (tester) async {
+  testWidgets('correctable rejection opens only edit and delete, with explicit delete cancellation', (tester) async {
     const reason = 'صحح بيانات الإعلان التجريبي قبل إعادة الإرسال.';
     final listing = _listing(images: 0, status: 'draft', canSubmit: true,
       canEdit: true, reviewStatus: 'returned_for_correction', reviewReason: reason);
@@ -155,17 +155,18 @@ void main() {
     ]);
     await pumpUx(tester, scope, const MyListingsScreen());
     expect(find.text(listing.title).hitTestable(), findsOneWidget);
-    expect(find.text('ملاحظة المراجعة: $reason').hitTestable(), findsOneWidget);
-    expect(find.text('تعديل الإعلان').hitTestable(), findsOneWidget);
+    expect(find.text('سبب الرفض: $reason').hitTestable(), findsOneWidget);
+    expect(find.text('تعديل الإعلان'), findsNothing);
     expect(find.text('إعادة الإرسال'), findsNothing);
     await tester.tap(find.byTooltip('خيارات البطاقة'));
     await uxFrames(tester);
-    expect(find.text('إعادة الإرسال').hitTestable(), findsOneWidget);
+    expect(find.text('إعادة الإرسال'), findsNothing);
+    expect(find.text('تعديل').hitTestable(), findsOneWidget);
     expect(find.text('حذف').hitTestable(), findsOneWidget);
     expect(find.text('عرض'), findsNothing);
-    await tester.tap(find.text('إعادة الإرسال'));
+    await tester.tap(find.text('حذف'));
     await uxFrames(tester);
-    expect(find.text('إعادة إرسال الإعلان؟'), findsOneWidget);
+    expect(find.text('حذف الإعلان؟'), findsOneWidget);
     await tester.tap(find.text('إلغاء'));
     await uxFrames(tester);
     expect(tester.takeException(), isNull);
@@ -180,7 +181,7 @@ void main() {
       ])),
     ]);
     await pumpUx(tester, scope, const MyListingsScreen());
-    expect(find.text('تعديل الإعلان').hitTestable(), findsOneWidget);
+    expect(find.text('تعديل الإعلان'), findsNothing);
     await tester.tap(find.byTooltip('خيارات البطاقة'));
     await uxFrames(tester);
     expect(find.text('نشر الإعلان'), findsNothing);

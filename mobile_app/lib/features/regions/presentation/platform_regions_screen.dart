@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
@@ -172,11 +173,11 @@ class _PlatformRegionsScreenState
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('المناطق والخريطة'),
+          title: const AppText('المناطق والخريطة'),
           actions: [
             IconButton(
               tooltip: 'تحديث',
@@ -200,7 +201,7 @@ class _PlatformRegionsScreenState
                         GovernorateField<int>(
                           value: _governorateId,
                           decoration: const InputDecoration(
-                            labelText: 'المحافظة',
+                            label: AppText('المحافظة'),
                             prefixIcon: EbrokerIcon(Icons.location_city_outlined),
                           ),
                           options: {
@@ -214,7 +215,7 @@ class _PlatformRegionsScreenState
                         const SizedBox(height: 10),
                         TextField(
                           decoration: const InputDecoration(
-                            labelText: 'البحث في المناطق',
+                            label: AppText('البحث في المناطق'),
                             prefixIcon: EbrokerIcon(Icons.search),
                           ),
                           onChanged: (value) {
@@ -245,7 +246,7 @@ class _PlatformRegionsScreenState
                         Row(
                           children: [
                             const Expanded(
-                              child: Text(
+                              child: AppText(
                                 'المناطق',
                                 style: TextStyle(
                                   fontSize: 18,
@@ -253,7 +254,7 @@ class _PlatformRegionsScreenState
                                 ),
                               ),
                             ),
-                            Chip(label: Text('${_visibleCells.length} منطقة')),
+                            Chip(label: AppText('${_visibleCells.length} منطقة', english: '${_visibleCells.length} Region')),
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -261,7 +262,7 @@ class _PlatformRegionsScreenState
                           const Card(
                             child: Padding(
                               padding: EdgeInsets.all(18),
-                              child: Text('لا توجد مناطق مطابقة.'),
+                              child: AppText('لا توجد مناطق مطابقة.'),
                             ),
                           )
                         else
@@ -283,7 +284,7 @@ class _PlatformRegionsScreenState
                                   cell.nameAr,
                                   style: const TextStyle(fontWeight: FontWeight.w700),
                                 ),
-                                subtitle: Text(
+                                subtitle: AppText(
                                   '${cell.governorateName} • ${cell.code} • ${cell.isActive ? 'نشطة' : 'متوقفة'}',
                                 ),
                                 trailing: Switch(
@@ -314,7 +315,7 @@ class _PlatformRegionsScreenState
             EbrokerIcon(Icons.map_outlined, color: AppTheme.brandStrong),
             SizedBox(width: 10),
             Expanded(
-              child: Text(
+              child: AppText(
                 'إدارة جغرافية محايدة للمحافظات والمناطق. لا توجد حصرية أو تسلسل هرمي للدلالين حسب المنطقة.',
                 style: TextStyle(height: 1.45, fontWeight: FontWeight.w700),
               ),
@@ -335,7 +336,7 @@ class _PlatformRegionsScreenState
           EbrokerFilledButton.icon(
             onPressed: _load,
             icon: const EbrokerIcon(Icons.refresh),
-            label: const Text('إعادة المحاولة'),
+            label: const AppText('إعادة المحاولة'),
           ),
         ],
       );

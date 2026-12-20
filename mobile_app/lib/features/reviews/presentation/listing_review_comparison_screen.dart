@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -37,8 +38,8 @@ class ListingReviewComparisonScreen extends StatelessWidget {
         : ReviewMediaItem(id: imageId, url: imageUrl);
     final colors = Theme.of(context).colorScheme;
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppAppBar(
           title: 'مقارنة الإعلانين',
@@ -50,7 +51,7 @@ class ListingReviewComparisonScreen extends StatelessWidget {
                 itemBuilder: (_) => const [
                   PopupMenuItem(
                     value: ListingComparisonAction.link,
-                    child: Text('ربط الإعلان بهوية العقار المشابه'),
+                    child: AppText('ربط الإعلان بهوية العقار المشابه'),
                   ),
                 ],
               ),
@@ -152,7 +153,7 @@ class ListingReviewComparisonScreen extends StatelessWidget {
   Widget _photo(ReviewMediaItem? photo) => Padding(
     padding: const EdgeInsets.all(8),
     child: photo == null
-        ? const SizedBox(height: 142, child: Center(child: Text('الصورة غير متاحة')))
+        ? const SizedBox(height: 142, child: Center(child: AppText('الصورة غير متاحة')))
         : ReviewPhotoPreview(photo: photo, height: 142, onOpen: () => onPhoto(photo)),
   );
 

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,7 +53,7 @@ class _Stage6AuthGateState extends ConsumerState<Stage6AuthGate> {
                 onPressed: () =>
                     ref.read(authControllerProvider.notifier).refresh(),
                 icon: const EbrokerIcon(Icons.refresh),
-                label: const Text('إعادة المحاولة'),
+                label: const AppText('إعادة المحاولة'),
               ),
             ),
           ),
@@ -145,8 +146,8 @@ class _GateMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(),
         body: Center(

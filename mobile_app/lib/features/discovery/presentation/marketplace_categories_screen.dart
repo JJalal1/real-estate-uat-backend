@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
@@ -81,8 +82,8 @@ class _MarketplaceCategoriesScreenState
     final resultsTitle =
         '${_categoryLabels[_type] ?? 'عقارات'} ${_purposeLabels[_purpose]}';
     final scaledLabelSize = MediaQuery.textScalerOf(context).scale(13);
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: const AppAppBar(title: 'الأقسام'),
         body: SafeArea(
@@ -182,7 +183,7 @@ class _MarketplaceCategoriesScreenState
                         ),
                       ),
                       icon: const Icon(Icons.tune_rounded, size: 14),
-                      label: const Text('تصفية'),
+                      label: const AppText('تصفية'),
                     ),
                   ],
                 ),

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -118,8 +119,8 @@ class _SavedSearchBuilderScreenState
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppAppBar(
           title: _editing ? 'تعديل البحث المحفوظ' : 'حفظ بحث جديد',
@@ -136,12 +137,12 @@ class _SavedSearchBuilderScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
+                  AppText(
                     _editing ? 'عدّل شروط البحث' : 'خلّ التطبيق يتابع لك',
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: AppSpacing.s4),
-                  Text(
+                  AppText(
                     'نحفظ شروط البحث في حسابك ونرسل تنبيهًا عند نشر عقار جديد يطابقها.',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -156,7 +157,7 @@ class _SavedSearchBuilderScreenState
               controller: _name,
               maxLength: 120,
               decoration: const InputDecoration(
-                labelText: 'اسم البحث',
+                label: AppText('اسم البحث'),
                 hintText: 'مثال: شقة غرفتين في صنعاء',
                 prefixIcon: EbrokerIcon(Icons.bookmark_add_outlined),
               ),
@@ -167,18 +168,18 @@ class _SavedSearchBuilderScreenState
                 for (final chip in SmartSearchFilters.fromApiFilters(_baseFilters).chips) Chip(label: Text(chip.$2)),
               ]),
               const SizedBox(height: 8),
-              const Text('سيُحفظ البحث بهذه الشروط نفسها. يمكنك تعديلها من شاشة البحث قبل الحفظ.'),
+              const AppText('سيُحفظ البحث بهذه الشروط نفسها. يمكنك تعديلها من شاشة البحث قبل الحفظ.'),
             ] else ...[
             EbrokerSegmentedButton<String>(
               segments: const [
                 ButtonSegment(
                   value: 'sale',
-                  label: Text('بيع'),
+                  label: AppText('بيع'),
                   icon: EbrokerIcon(Icons.sell_outlined),
                 ),
                 ButtonSegment(
                   value: 'rent',
-                  label: Text('إيجار'),
+                  label: AppText('إيجار'),
                   icon: EbrokerIcon(Icons.key_outlined),
                 ),
               ],
@@ -188,7 +189,7 @@ class _SavedSearchBuilderScreenState
                   setState(() { _purpose = value.isEmpty ? null : value.first; _monthlyBudget = _purpose == 'rent'; _clearIrrelevant(); }),
             ),
             const SizedBox(height: AppSpacing.s12),
-            Text('نوع العقار', style: Theme.of(context).textTheme.labelLarge),
+            AppText('نوع العقار', style: Theme.of(context).textTheme.labelLarge),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 8, children: [for (final type in SmartSearchFilters.types.entries)
               EbrokerChoiceChip(key: ValueKey('saved-filter-type-${type.key}'), label: Text(type.value),
@@ -202,15 +203,15 @@ class _SavedSearchBuilderScreenState
               enabled: !_saving,
               controller: _keywords,
               decoration: const InputDecoration(
-                labelText: 'كلمات البحث (اختياري)',
+                label: AppText('كلمات البحث (اختياري)'),
                 hintText: 'حي، شارع، وصف...',
                 prefixIcon: EbrokerIcon(Icons.search_rounded),
               ),
             ),
             const SizedBox(height: AppSpacing.s20),
-            DropdownButtonFormField<String>(value: _currency, isExpanded: true, decoration: const InputDecoration(labelText: 'العملة'),
-              items: const [DropdownMenuItem(value: null, child: Text('كل العملات')), DropdownMenuItem(value: 'YER', child: Text('ريال يمني')),
-                DropdownMenuItem(value: 'USD', child: Text('دولار')), DropdownMenuItem(value: 'SAR', child: Text('ريال سعودي'))],
+            DropdownButtonFormField<String>(value: _currency, isExpanded: true, decoration: const InputDecoration(label: AppText('العملة')),
+              items: const [DropdownMenuItem(value: null, child: AppText('كل العملات')), DropdownMenuItem(value: 'YER', child: AppText('ريال يمني')),
+                DropdownMenuItem(value: 'USD', child: AppText('دولار')), DropdownMenuItem(value: 'SAR', child: AppText('ريال سعودي'))],
               onChanged: _saving ? null : (value) => setState(() => _currency = value)),
             const SizedBox(height: 12),
             const AppSectionHeader(
@@ -254,7 +255,7 @@ class _SavedSearchBuilderScreenState
                     controller: _minBedrooms,
                     keyboardType: TextInputType.number,
                     decoration:
-                        const InputDecoration(labelText: 'أقل عدد غرف'),
+                        const InputDecoration(label: AppText('أقل عدد غرف')),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.s8),
@@ -264,7 +265,7 @@ class _SavedSearchBuilderScreenState
                     controller: _minBathrooms,
                     keyboardType: TextInputType.number,
                     decoration:
-                        const InputDecoration(labelText: 'أقل عدد حمامات'),
+                        const InputDecoration(label: AppText('أقل عدد حمامات')),
                   ),
                 ),
               ],
@@ -278,7 +279,7 @@ class _SavedSearchBuilderScreenState
                     controller: _minArea,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
-                      labelText: 'أقل مساحة',
+                      label: AppText('أقل مساحة'),
                       suffixText: 'م²',
                     ),
                   ),
@@ -290,7 +291,7 @@ class _SavedSearchBuilderScreenState
                     controller: _maxArea,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
-                      labelText: 'أعلى مساحة',
+                      label: AppText('أعلى مساحة'),
                       suffixText: 'م²',
                     ),
                   ),
@@ -322,7 +323,7 @@ class _SavedSearchBuilderScreenState
                           TextButton.icon(
                             onPressed: _saving ? null : _removeLocationFilter,
                             icon: const EbrokerIcon(Icons.location_off_outlined),
-                            label: const Text('إزالة قيد الموقع'),
+                            label: const AppText('إزالة قيد الموقع'),
                           ),
                         ],
                       ),
@@ -342,15 +343,15 @@ class _SavedSearchBuilderScreenState
             RadioListTile<String>(
               value: 'instant',
               groupValue: _frequency,
-              title: const Text('تنبيه فوري'),
-              subtitle: const Text('عند نشر عقار جديد يطابق البحث.'),
+              title: const AppText('تنبيه فوري'),
+              subtitle: const AppText('عند نشر عقار جديد يطابق البحث.'),
               onChanged: _saving ? null : (value) =>
                   setState(() => _frequency = value ?? 'instant'),
             ),
             RadioListTile<String>(
               value: 'off',
               groupValue: _frequency,
-              title: const Text('حفظ بدون تنبيهات'),
+              title: const AppText('حفظ بدون تنبيهات'),
               onChanged: _saving ? null : (value) =>
                   setState(() => _frequency = value ?? 'off'),
             ),
@@ -358,8 +359,8 @@ class _SavedSearchBuilderScreenState
               const RadioListTile<String>(
                 value: 'daily',
                 groupValue: 'daily',
-                title: Text('ملخص يومي محفوظ سابقًا'),
-                subtitle: Text(
+                title: AppText('ملخص يومي محفوظ سابقًا'),
+                subtitle: AppText(
                   'يمكنك التحويل إلى التنبيه الفوري أو إيقاف التنبيهات.',
                 ),
                 onChanged: null,

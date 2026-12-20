@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -80,11 +81,11 @@ class _DevelopmentAdminScreenState
     final canPublish = user?.isPlatformOwner == true ||
         user?.hasPermission('developments.publish') == true;
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('إدارة المطورين والمشاريع'),
+          title: const AppText('إدارة المطورين والمشاريع'),
           actions: [
             IconButton(tooltip: 'تحديث المطورين والمشاريع', onPressed: _loading ? null : _load, icon: const EbrokerIcon(Icons.refresh)),
           ],
@@ -93,7 +94,7 @@ class _DevelopmentAdminScreenState
             ? EbrokerButton(
                 onPressed: _createMenu,
                 icon: const EbrokerIcon(Icons.add),
-                child: const Text('إضافة'),
+                child: const AppText('إضافة'),
               )
             : null,
         body: _body(canManage: canManage, canPublish: canPublish),
@@ -120,7 +121,7 @@ class _DevelopmentAdminScreenState
       padding: const EdgeInsets.all(12),
       children: [
         AppRefreshStatus(loading: _loading, error: _error, onRetry: _load),
-        Text(
+        AppText(
           'المطورون (${_developers.length})',
           style: Theme.of(context)
               .textTheme
@@ -133,14 +134,14 @@ class _DevelopmentAdminScreenState
             child: ListTile(
               leading: const EbrokerIcon(Icons.business_outlined),
               title: Text(developer.name),
-              subtitle: Text(
-                  '${developer.status} • ${developer.projectsCount} مشروع'),
+              subtitle: AppText(
+                  '${developer.status} • ${developer.projectsCount} مشروع', english: '${developer.status} • ${developer.projectsCount} Project'),
             ),
           ),
         ),
         const SizedBox(height: 16),
-        Text(
-          'المشاريع (${_projects.length})',
+        AppText(
+          'المشاريع (${_projects.length})', english: 'Projects (${_projects.length}',
           style: Theme.of(context)
               .textTheme
               .titleLarge
@@ -152,7 +153,7 @@ class _DevelopmentAdminScreenState
             child: ExpansionTile(
               leading: const EbrokerIcon(Icons.apartment_outlined),
               title: Text(project.name),
-              subtitle: Text('${project.status} • ${project.unitsCount} وحدة'),
+              subtitle: AppText('${project.status} • ${project.unitsCount} وحدة', english: '${project.status} • ${project.unitsCount} Unit'),
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
@@ -164,19 +165,19 @@ class _DevelopmentAdminScreenState
                         EbrokerOutlinedButton.icon(
                           onPressed: () => _addUnit(project),
                           icon: const EbrokerIcon(Icons.add_home_work_outlined),
-                          label: const Text('إضافة وحدة'),
+                          label: const AppText('إضافة وحدة'),
                         ),
                       if (canPublish && project.status != 'published')
                         EbrokerFilledButton.tonalIcon(
                           onPressed: () => _publish(project, true),
                           icon: const EbrokerIcon(Icons.public),
-                          label: const Text('نشر'),
+                          label: const AppText('نشر'),
                         ),
                       if (canPublish && project.status == 'published')
                         EbrokerOutlinedButton.icon(
                           onPressed: () => _publish(project, false),
                           icon: const EbrokerIcon(Icons.public_off),
-                          label: const Text('إلغاء النشر'),
+                          label: const AppText('إلغاء النشر'),
                         ),
                     ],
                   ),
@@ -198,12 +199,12 @@ class _DevelopmentAdminScreenState
           children: [
             ListTile(
               leading: const EbrokerIcon(Icons.business),
-              title: const Text('إضافة مطور'),
+              title: const AppText('إضافة مطور'),
               onTap: () => Navigator.pop(sheetContext, 'developer'),
             ),
             ListTile(
               leading: const EbrokerIcon(Icons.apartment),
-              title: const Text('إضافة مشروع'),
+              title: const AppText('إضافة مشروع'),
               onTap: () => Navigator.pop(sheetContext, 'project'),
             ),
           ],
@@ -226,28 +227,28 @@ class _DevelopmentAdminScreenState
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('مطور جديد'),
+        title: const AppText('مطور جديد'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: name,
-              decoration: const InputDecoration(labelText: 'الاسم'),
+              decoration: const InputDecoration(label: AppText('الاسم')),
             ),
             TextField(
               controller: slug,
-              decoration: const InputDecoration(labelText: 'slug بالإنجليزية'),
+              decoration: const InputDecoration(label: AppText('slug بالإنجليزية')),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('إلغاء'),
+            child: const AppText('إلغاء'),
           ),
           EbrokerFilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('حفظ'),
+            child: const AppText('حفظ'),
           ),
         ],
       ),
@@ -269,7 +270,7 @@ class _DevelopmentAdminScreenState
         return;
       }
       messenger.showSnackBar(
-        const SnackBar(content: Text('تمت إضافة المطور')),
+        const SnackBar(content: AppText('تمت إضافة المطور')),
       );
       await _load();
     } catch (error) {
@@ -285,7 +286,7 @@ class _DevelopmentAdminScreenState
   Future<void> _createProject() async {
     if (_developers.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('أضف مطوراً أولاً')),
+        const SnackBar(content: AppText('أضف مطوراً أولاً')),
       );
       return;
     }
@@ -296,7 +297,7 @@ class _DevelopmentAdminScreenState
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setLocal) => AlertDialog(
-          title: const Text('مشروع جديد'),
+          title: const AppText('مشروع جديد'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -315,27 +316,27 @@ class _DevelopmentAdminScreenState
                     setLocal(() => developerId = value);
                   }
                 },
-                decoration: const InputDecoration(labelText: 'المطور'),
+                decoration: const InputDecoration(label: AppText('المطور')),
               ),
               TextField(
                 controller: name,
-                decoration: const InputDecoration(labelText: 'اسم المشروع'),
+                decoration: const InputDecoration(label: AppText('اسم المشروع')),
               ),
               TextField(
                 controller: slug,
                 decoration:
-                    const InputDecoration(labelText: 'slug بالإنجليزية'),
+                    const InputDecoration(label: AppText('slug بالإنجليزية')),
               ),
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('إلغاء'),
+              child: const AppText('إلغاء'),
             ),
             EbrokerFilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('حفظ'),
+              child: const AppText('حفظ'),
             ),
           ],
         ),
@@ -359,7 +360,7 @@ class _DevelopmentAdminScreenState
         return;
       }
       messenger.showSnackBar(
-        const SnackBar(content: Text('تم إنشاء المشروع كمسودة')),
+        const SnackBar(content: AppText('تم إنشاء المشروع كمسودة')),
       );
       await _load();
     } catch (error) {
@@ -379,33 +380,33 @@ class _DevelopmentAdminScreenState
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('وحدة في ${project.name}'),
+        title: AppText('وحدة في ${project.name}', english: 'Unit in ${project.name}'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: code,
-              decoration: const InputDecoration(labelText: 'رمز الوحدة'),
+              decoration: const InputDecoration(label: AppText('رمز الوحدة')),
             ),
             TextField(
               controller: title,
-              decoration: const InputDecoration(labelText: 'العنوان'),
+              decoration: const InputDecoration(label: AppText('العنوان')),
             ),
             TextField(
               controller: area,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'المساحة م²'),
+              decoration: const InputDecoration(label: AppText('المساحة م²')),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('إلغاء'),
+            child: const AppText('إلغاء'),
           ),
           EbrokerFilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('إضافة'),
+            child: const AppText('إضافة'),
           ),
         ],
       ),
@@ -434,7 +435,7 @@ class _DevelopmentAdminScreenState
         return;
       }
       messenger.showSnackBar(
-        const SnackBar(content: Text('تمت إضافة الوحدة')),
+        const SnackBar(content: AppText('تمت إضافة الوحدة')),
       );
       await _load();
     } catch (error) {
@@ -460,7 +461,7 @@ class _DevelopmentAdminScreenState
         return;
       }
       messenger.showSnackBar(
-        SnackBar(content: Text(publish ? 'تم نشر المشروع' : 'تم إلغاء النشر')),
+        SnackBar(content: AppText(publish ? 'تم نشر المشروع' : 'تم إلغاء النشر')),
       );
       await _load();
     } catch (error) {

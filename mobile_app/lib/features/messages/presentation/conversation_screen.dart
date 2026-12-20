@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 import 'package:dio/dio.dart';
 import '../../../core/offline/offline_connection.dart';
@@ -72,7 +73,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     final current = _controller.text.trim();
     final candidate = current.isEmpty ? text : '$current\n$text';
     if (candidate.length > 2000) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اختصر الرسالة الحالية قبل إضافة الرد السريع.'))); return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('اختصر الرسالة الحالية قبل إضافة الرد السريع.'))); return;
     }
     _controller.value = TextEditingValue(text: candidate, selection: TextSelection.collapsed(offset: candidate.length));
   }
@@ -283,7 +284,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
       _controller.clear();
     } catch (error) {
       if (mounted && _scope.isCurrent) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(
+            content: AppText(
                 'تعذر حفظ الرسالة على الجهاز. النص باقٍ؛ أعد المحاولة.'))); }
         } finally {
       if (mounted && _scope.isCurrent) setState(() => _sending = false);
@@ -305,7 +306,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
           await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!launched && mounted && _scope.isCurrent) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذر فتح تطبيق الهاتف على هذا الجهاز.')),
+          const SnackBar(content: AppText('تعذر فتح تطبيق الهاتف على هذا الجهاز.')),
         );
       }
       if (mounted && _scope.isCurrent) await _load();
@@ -326,10 +327,10 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
     final repo = ref.read(accountSafetyRepositoryProvider);
     final block = !thread.blockedByMe;
     final confirmed = await showActorDialog<bool>(context: context, ref: ref, builder: (dialog) => AlertDialog(
-      scrollable: true, title: Text(block ? 'حظر هذا الحساب؟' : 'إلغاء الحظر؟'),
-      content: Text(block ? 'ستتوقف الرسائل الجديدة بينكما. تبقى المحادثة السابقة وإمكانية البلاغ محفوظة.' : 'يمكن استئناف الرسائل الجديدة إذا كانت متاحة لدى الطرف الآخر.'),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(block ? 'حظر' : 'إلغاء الحظر'))]));
+      scrollable: true, title: AppText(block ? 'حظر هذا الحساب؟' : 'إلغاء الحظر؟'),
+      content: AppText(block ? 'ستتوقف الرسائل الجديدة بينكما. تبقى المحادثة السابقة وإمكانية البلاغ محفوظة.' : 'يمكن استئناف الرسائل الجديدة إذا كانت متاحة لدى الطرف الآخر.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialog, false), child: const AppText('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(dialog, true), child: AppText(block ? 'حظر' : 'إلغاء الحظر'))]));
     if (confirmed != true || !mounted || !_scope.isCurrent) return;
     setState(() => _blocking = true);
     try {
@@ -363,7 +364,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
           child: Row(children: [
             Icon(Icons.copy_outlined, size: 18),
             SizedBox(width: 8),
-            Flexible(child: Text('نسخ')),
+            Flexible(child: AppText('نسخ')),
           ]),
         ),
       ],
@@ -383,11 +384,11 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
         MessageParticipantAvatar(userId: thread.otherUserId, imageUrl: thread.otherUserAvatarUrl, radius: 17),
         const SizedBox(width: 6),
       ],
-      Flexible(child: Text(thread?.otherUserName ?? 'محادثة', maxLines: 1,
+      Flexible(child: AppText(thread?.otherUserName ?? 'محادثة', maxLines: 1,
         overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall)),
     ]);
-    final page = Directionality(
-      textDirection: TextDirection.rtl,
+    final page = AppDirectionality(
+
       child: Scaffold(
         backgroundColor: scheme.surfaceContainerLow,
         appBar: AppBar(
@@ -416,8 +417,8 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                   icon: const Icon(Icons.shield_outlined),
                   itemBuilder: (_) => [
                     if (thread.otherUserId > 0) PopupMenuItem(value: 'block',
-                      child: Text(thread.blockedByMe ? 'إلغاء الحظر' : 'حظر الحساب')),
-                    const PopupMenuItem(value: 'refresh', child: Text('تحديث')),
+                      child: AppText(thread.blockedByMe ? 'إلغاء الحظر' : 'حظر الحساب')),
+                    const PopupMenuItem(value: 'refresh', child: AppText('تحديث')),
                   ],
                   onSelected: (action) {
                     if (!_scope.isCurrent) return;
@@ -431,7 +432,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
             ]),
         body: Column(children: [
           if (_details != null && (_loading || _error != null)) AppRefreshStatus(loading: _loading, error: _error, onRetry: _load),
-          if (!_loading && thread?.canSend == false) Padding(padding: const EdgeInsets.all(12), child: Text(thread!.blockedByMe
+          if (!_loading && thread?.canSend == false) Padding(padding: const EdgeInsets.all(12), child: AppText(thread!.blockedByMe
             ? 'هذا الحساب محظور لديك. تبقى المحادثة السابقة محفوظة.' : 'الرسائل الجديدة غير متاحة حاليًا. تبقى المحادثة السابقة محفوظة.')),
           if (_blocking) const LinearProgressIndicator(),
           Expanded(
@@ -456,10 +457,10 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                       icon: const EbrokerIcon(Icons.quickreply_outlined, size: 22),
                       onSelected: _chooseQuickReply,
                       itemBuilder: (_) => [
-                        if (thread?.canManageCustomer == true && thread?.isPropertyUnavailable != true) const PopupMenuItem(value: 'العقار متاح حاليًا. هل يناسبك تحديد موعد للمعاينة؟', child: Text('العقار متاح')),
-                        const PopupMenuItem(value: 'متى يناسبك موعد المعاينة؟', child: Text('تنسيق زيارة العقار')),
-                        const PopupMenuItem(value: 'شكرًا لتواصلك. سأراجع التفاصيل وأرد عليك.', child: Text('سأرد عليك')),
-                        const PopupMenuItem(value: 'شكرًا لك. هل ما زلت مهتمًا بهذا العقار؟', child: Text('متابعة الاهتمام')),
+                        if (thread?.canManageCustomer == true && thread?.isPropertyUnavailable != true) const PopupMenuItem(value: 'العقار متاح حاليًا. هل يناسبك تحديد موعد للمعاينة؟', child: AppText('العقار متاح')),
+                        const PopupMenuItem(value: 'متى يناسبك موعد المعاينة؟', child: AppText('تنسيق زيارة العقار')),
+                        const PopupMenuItem(value: 'شكرًا لتواصلك. سأراجع التفاصيل وأرد عليك.', child: AppText('سأرد عليك')),
+                        const PopupMenuItem(value: 'شكرًا لك. هل ما زلت مهتمًا بهذا العقار؟', child: AppText('متابعة الاهتمام')),
                       ]),
           ),
         ]),
@@ -486,7 +487,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
             .toList()
             .reversed
             .toList();
-    if (messages.isEmpty&& pending.isEmpty) return const Center(child: Text('ابدأ المحادثة برسالة محترمة وواضحة.'));
+    if (messages.isEmpty&& pending.isEmpty) return const Center(child: AppText('ابدأ المحادثة برسالة محترمة وواضحة.'));
     final hasOlder = details?.hasMore == true;
     return ListView.builder(
       reverse: true,
@@ -506,7 +507,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2))
                   : const EbrokerIcon(Icons.history),
-              label: const Text('تحميل رسائل أقدم'),
+              label: const AppText('تحميل رسائل أقدم'),
             ),
           );
         }
@@ -537,7 +538,7 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                   const EbrokerIcon(Icons.phone_in_talk_outlined, size: 20),
                   const SizedBox(width: 8),
                   Flexible(
-                    child: Text(
+                    child: AppText(
                       item.isMine
                           ? 'بدأت اتصالاً بالمعلن'
                           : 'بدأ الطرف الآخر اتصالاً هاتفياً',
@@ -603,7 +604,7 @@ class _ConversationListingPreview extends StatelessWidget {
               if (listing.excerpt case final excerpt?) Text(excerpt, maxLines: 2,
                 overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(height: 4),
-              Text('عرض الإعلان', style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              AppText('عرض الإعلان', style: Theme.of(context).textTheme.labelMedium?.copyWith(
                 color: color.primary, decoration: TextDecoration.underline,
               )),
             ])),

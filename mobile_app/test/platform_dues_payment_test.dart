@@ -6,6 +6,8 @@ import 'package:real_estate_mobile/features/broker/domain/broker_models.dart';
 import 'package:real_estate_mobile/features/broker/presentation/broker_activity.dart';
 import 'package:real_estate_mobile/features/financial/data/financial_repository.dart';
 import 'package:real_estate_mobile/features/financial/domain/financial_models.dart';
+import 'package:real_estate_mobile/features/financial/presentation/receivable_payment_screen.dart';
+import 'package:real_estate_mobile/core/formatters/money.dart';
 
 import 'broker_experience_ui_test.dart' show BrokerTestRepository;
 import 'support/owner_ux_fixtures.dart';
@@ -142,7 +144,7 @@ class _Payments implements FinancialRepository {
         payments: const [],
         receivable: {
           'status': dues.status,
-          'remaining_amount': dues.amount,
+          'remaining_amount': dues.status == 'paid' ? 0 : dues.amount,
           'currency': 'YER'
         },
       );
@@ -193,6 +195,21 @@ class _Payments implements FinancialRepository {
 
 void main() {
   setUpAll(loadUxFixtures);
+
+  testWidgets('reopened support-confirmed receivable replaces its old amount with zero and hides payment controls', (tester) async {
+    final dues = _Dues('sale')..status = 'paid';
+    final scope = uxContainer(user: uxUser(type: 'broker'), extra: [
+      financialRepositoryProvider.overrideWithValue(_Payments(dues)),
+    ]);
+    await pumpUx(tester, scope, ReceivablePaymentScreen(receivableId: 8, remainingAmount: dues.amount));
+    await tester.pumpAndSettle();
+    expect(find.text(moneyLabel(0, 'YER')), findsOneWidget);
+    expect(find.text('تم سداد مستحق المنصة'), findsOneWidget);
+    expect(find.text(moneyLabel(dues.amount, 'YER')), findsNothing);
+    expect(find.byKey(const ValueKey('receivable-method-jeeb')), findsNothing);
+    expect(find.text('إثبات السداد قيد التحقق'), findsNothing);
+    await closeUx(tester);
+  });
 
   testWidgets('activity confirms a settled deal exactly once on the next read',
       (tester) async {

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/app_components.dart';
@@ -69,7 +70,7 @@ class ListingSaiSection extends StatelessWidget {
     final zeroText = fixed ? '0' : '0%';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Divider(height: 32),
-      Text('السعي', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+      AppText('السعي', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
       const SizedBox(height: 6),
       const SizedBox(height: 14),
       if (current == null)
@@ -77,30 +78,30 @@ class ListingSaiSection extends StatelessWidget {
           : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(error!, style: TextStyle(color: theme.colorScheme.error)),
               TextButton(onPressed: enabled ? onRetry : null,
-                  child: const Text('إعادة تحميل سياسة السعي')),
+                  child: const AppText('إعادة تحميل سياسة السعي')),
             ])
       else ...[
         if (preserved) ...[
-          Text(historicalFixed ? 'النسبة الثابتة المسجّلة $fixedRateText%' : fixed && enteredAmount != null
+          AppText(historicalFixed ? 'النسبة الثابتة المسجّلة $fixedRateText%' : fixed && enteredAmount != null
               ? 'السعي المسجّل ${amount(enteredAmount)}' : 'نسبة السعي المسجّلة ${rate == null ? '—' : percent(rate)}%'),
           if (onEditHistoricalTerms != null)
             TextButton(key: const ValueKey('listing-sai-edit-historical'),
               onPressed: enabled ? onEditHistoricalTerms : null,
-              child: const Text('تغيير السعي')),
+              child: const AppText('تغيير السعي')),
         ] else ...[
           Wrap(spacing: 8, runSpacing: 6, children: [
             ChoiceChip(key: const ValueKey('listing-sai-percentage'),
-              label: const Text('نسبة مئوية %'), selected: !fixed,
+              label: const AppText('نسبة مئوية %'), selected: !fixed,
               onSelected: !enabled ? null : (_) => onAmountTypeChanged?.call('percentage')),
             ChoiceChip(key: const ValueKey('listing-sai-fixed'),
-              label: const Text('مبلغ ثابت'), selected: fixed,
+              label: const AppText('مبلغ ثابت'), selected: fixed,
               onSelected: !enabled ? null : (_) => onAmountTypeChanged?.call('fixed')),
           ]),
           const SizedBox(height: 12),
           DropdownButtonFormField<double>(
             key: ValueKey(fixed ? 'listing-sai-amount' : 'listing-sai-rate'),
             value: hasChoice && choices.contains(selected) ? selected : null,
-            hint: const Text('اختر السعي'),
+            hint: const AppText('اختر السعي'),
             isExpanded: true,
             decoration: InputDecoration(labelText: fixed ? 'مبلغ السعي' : 'نسبة السعي'),
             items: [for (final value in choices)
@@ -113,13 +114,13 @@ class ListingSaiSection extends StatelessWidget {
           ),
         ],
         if (!historicalFixed && !currentZeroPolicy) Padding(padding: const EdgeInsets.only(top: 8),
-          child: Text('حصة المنصة تحسب على ناشر الإعلان',
+          child: AppText('حصة المنصة تحسب على ناشر الإعلان',
             style: theme.textTheme.bodySmall)),
         if (quote != null) ...[
           const SizedBox(height: 12),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Icon(Icons.info_outline, size: 16, color: theme.colorScheme.primary), const SizedBox(width: 6),
-            Expanded(child: Text(currentZeroPolicy
+            Expanded(child: AppText(currentZeroPolicy
               ? 'مستحق المنصة ${amount(quote.platform)} على $customer'
               : 'حصة المنصة ${percent(quote.platformPercent)}% وهي ${amount(quote.platform)} من سعي المعلن الذي هو ${amount(quote.total)}',
               key: const ValueKey('listing-sai-total'), style: theme.textTheme.bodySmall)),
@@ -127,7 +128,7 @@ class ListingSaiSection extends StatelessWidget {
         ],
         if (zeroSelection) ...[
           const SizedBox(height: 8),
-          Text('عند اختيار $zeroText تحتسب المنصة $fixedRateText% من ${purpose == 'rent' ? 'إيجار الشهر الأول' : 'سعر البيع'}، وتستحق المبلغ كاملًا.',
+          AppText('عند اختيار $zeroText تحتسب المنصة $fixedRateText% من ${purpose == 'rent' ? 'إيجار الشهر الأول' : 'سعر البيع'}، وتستحق المبلغ كاملًا.',
               style: theme.textTheme.bodySmall),
         ],
       ],

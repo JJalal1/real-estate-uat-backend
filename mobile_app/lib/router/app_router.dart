@@ -24,6 +24,7 @@ import '../features/agreements/presentation/agreement_detail_screen.dart';
 import '../features/agreements/presentation/rental_contract_detail_screen.dart';
 import '../features/app_shell/presentation/app_shell_screen.dart';
 import '../features/broker/presentation/broker_workspaces.dart';
+import '../features/broker/presentation/broker_achievement_details_screen.dart';
 import '../features/broker/presentation/broker_activity.dart';
 import '../features/broker/presentation/broker_directory.dart';
 import '../features/messages/presentation/conversation_screen.dart';
@@ -38,6 +39,7 @@ import '../features/financial/presentation/receivable_payment_screen.dart';
 import '../features/properties/presentation/add_property_wizard_screen.dart';
 import '../features/properties/presentation/favorites_screen.dart';
 import '../features/properties/presentation/my_listings_screen.dart';
+import '../features/properties/presentation/completed_properties_screen.dart';
 import '../features/properties/presentation/property_details_sheet.dart';
 import '../features/properties/presentation/recent_properties_screen.dart';
 import '../features/regions/presentation/regions_management_screen.dart';
@@ -103,6 +105,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
         return id > 0 ? BrokerPublicProfileScreen(id: id) : const _RouteErrorScreen();
       }),
+      GoRoute(path: '/broker/achievements/first-deal', builder: (_, __) => const Stage6AuthGate(
+        requireListingManagement: true, requireProfessional: true, child: BrokerFirstDealScreen())),
+      GoRoute(path: '/broker/achievements/ratings', builder: (_, __) => const Stage6AuthGate(
+        requireListingManagement: true, requireProfessional: true, child: BrokerAchievementRatingsScreen())),
+      GoRoute(path: '/broker/achievements/inquiries', builder: (_, state) => Stage6AuthGate(
+        requireListingManagement: true, requireProfessional: true,
+        child: BrokerAchievementInquiriesScreen(month: state.uri.queryParameters['month']))),
+      GoRoute(path: '/completed-properties', builder: (_, __) => const Stage6AuthGate(child: CompletedPropertiesScreen())),
       GoRoute(path: '/broker/workspace', builder: (context, state) => const Stage6AuthGate(requireListingManagement: true, requireProfessional: true, child: BrokerDashboardScreen())),
       GoRoute(path: '/broker/customers', builder: (context, state) => Stage6AuthGate(requireListingManagement: true, requireProfessional: true,
         child: BrokerCustomersScreen(propertyId: int.tryParse(state.uri.queryParameters['property'] ?? ''), initialFilter: state.uri.queryParameters['filter'] ?? 'all'))),
@@ -146,6 +156,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/forgot-password',
         builder: (context, state) => const ForgotPasswordScreen(),
       ),
+      GoRoute(path: '/account-deleted',
+        redirect: (_, __) => ref.read(accountErasureReceiptProvider) == null ||
+            ref.read(authControllerProvider).asData?.value != null ? '/' : null,
+        builder: (_, __) => const AccountDeletedScreen()),
       GoRoute(path: '/account-safety', builder: (context, state) => const Stage6AuthGate(child: AccountSafetyScreen())),
       GoRoute(
         path: '/profile',

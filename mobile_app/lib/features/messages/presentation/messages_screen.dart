@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import '../../../core/offline/offline_connection.dart';
 import '../data/message_outbox.dart';
 import 'pending_message_card.dart';
@@ -28,7 +29,7 @@ class MessagesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider).asData?.value;
     final actor = user?.id;
-    if (actor == null) return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
+    if (actor == null) return const Scaffold(body: Center(child: AppText('سجّل الدخول للمتابعة.')));
     final identity = ValueKey((actor, Stage6SecureSessionStore.instance.sessionEpoch));
     if (user!.hasMarketplaceProfessionalProfile) {
       return BrokerConnectionsScreen(key: identity, embedded: embedded);
@@ -236,8 +237,8 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
         ? <PendingMessage>[]
         : ref.watch(messageOutboxProvider(_actor!)).where((message) =>
             message.status != 'sent' || (!_unreadOnly && !_items.any((thread) => thread.id == message.threadId))).toList();
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: widget.embedded ? null : const AppAppBar(title: 'الرسائل'),
         body: InboxActivityListener(onRefresh: _refreshLive, child: RefreshIndicator(
@@ -253,7 +254,7 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
                         child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              const Text('رسائل هذا الجهاز',
+                              const AppText('رسائل هذا الجهاز',
                                   style:
                                       TextStyle(fontWeight: FontWeight.bold)),
                               for (final message in pending)
@@ -356,7 +357,7 @@ class _MessagesScreenState extends ConsumerState<_MessagesBody> {
                             : OutlinedButton(
                                 key: const ValueKey('message-threads-more'),
                                 onPressed: _loadMore,
-                                child: const Text('تحميل المزيد'),
+                                child: const AppText('تحميل المزيد'),
                               )),
                   ),
                 ),

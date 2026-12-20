@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_error_message.dart';
@@ -23,7 +24,7 @@ class ActorScopedPage extends ConsumerWidget {
         onRetry: () => ref.invalidate(authControllerProvider)));
     }
     final actor = auth.asData?.value;
-    if (actor == null) return _state(const Center(child: Text('سجّل الدخول للمتابعة.')));
+    if (actor == null) return _state(const Center(child: AppText('سجّل الدخول للمتابعة.')));
     return KeyedSubtree(key: ValueKey((actor.id, actor.isActive, actor.roles.toString(), actor.permissions.toString())),
       child: Builder(builder: builder));
   }
@@ -142,9 +143,9 @@ Future<T?> showActorDialog<T>({required BuildContext context, required WidgetRef
   required WidgetBuilder builder, bool barrierDismissible = true}) =>
     _showAccountOverlay<T>(context, ref, (actor, epoch) => showDialog<T>(context: context,
       barrierDismissible: barrierDismissible, builder: (_) => _accountOverlay(actor: actor, epoch: epoch,
-        builder: builder, changed: (dialog) => AlertDialog(title: const Text('تغيّر الحساب'),
-          content: const Text('أغلق النافذة وأعد فتح العملية من حسابك الحالي.'),
-          actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إغلاق'))]))));
+        builder: builder, changed: (dialog) => AlertDialog(title: const AppText('تغيّر الحساب'),
+          content: const AppText('أغلق النافذة وأعد فتح العملية من حسابك الحالي.'),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const AppText('إغلاق'))]))));
 
 Future<T?> showActorModalBottomSheet<T>({required BuildContext context, required WidgetRef ref,
   required WidgetBuilder builder, bool isScrollControlled = false, bool useSafeArea = false,
@@ -155,8 +156,8 @@ Future<T?> showActorModalBottomSheet<T>({required BuildContext context, required
       builder: (_) => _accountOverlay(actor: actor, epoch: epoch, builder: builder,
         changed: (sheet) => SafeArea(child: Padding(padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('تغيّر الحساب'), const SizedBox(height: 12),
-            TextButton(onPressed: () => Navigator.pop(sheet), child: const Text('إغلاق')),
+            const AppText('تغيّر الحساب'), const SizedBox(height: 12),
+            TextButton(onPressed: () => Navigator.pop(sheet), child: const AppText('إغلاق')),
           ]))))));
 
 /// Root Navigator popups outlive their launching page. Withdraw them after an

@@ -78,6 +78,7 @@ class ListingWorkflowService
             $locked = Property::query()->whereKey($listing->id)->lockForUpdate()->firstOrFail();
             abort_unless((int) $actor->id === (int) $locked->user_id && $actor->canManageExistingListings()
                 && $actor->support_publication_hold_case_id === null, 403);
+            abort_if($locked->isCompleted(), 409, 'لا يمكن إعادة إرسال إعلان مكتمل للبيع أو التأجير.');
             // A repeated submit after an interrupted mobile response returns the committed listing.
             if ($marketplaceSubmit && ($locked->status === 'published' || in_array($locked->review_status, ['submitted', 'under_review'], true))) {
                 return $locked;

@@ -129,6 +129,8 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::get('/properties/mine/list', [PropertyController::class, 'mine']);
     Route::post('/properties', [PropertyController::class, 'store']);
     Route::post('/properties/{property}', [PropertyController::class, 'update']);
+    Route::post('/properties/{property}/price-reduction/quote', [PropertyController::class, 'reducePrice']);
+    Route::patch('/properties/{property}/price-reduction', [PropertyController::class, 'reducePrice']);
     Route::delete('/properties/{property}', [PropertyController::class, 'destroy']);
     Route::post('/properties/{property}/submit', [PropertyController::class, 'submit']);
     Route::post('/properties/{property}/identity/check', [PropertyIdentityController::class, 'check']);

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import '../../account/data/auth_controller.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -196,10 +197,10 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
         extraActions: mapActions == null ? null : Wrap(spacing: 8, children: [
           TextButton.icon(key: const ValueKey('map-filter-draw-area'),
             onPressed: () => Navigator.of(sheetContext).pop(mapActions.onDrawArea),
-            icon: const Icon(Icons.gesture_rounded), label: const Text('رسم منطقة')),
+            icon: const Icon(Icons.gesture_rounded), label: const AppText('رسم منطقة')),
           if (mapActions.hasDrawnArea) TextButton(
             onPressed: () => Navigator.of(sheetContext).pop(mapActions.onClearArea),
-            child: const Text('إزالة المنطقة المرسومة')),
+            child: const AppText('إزالة المنطقة المرسومة')),
         ]),
       ));
     if (!mounted || _journeyEnded || journey != _journey || !owner.isCurrentJourney(journey) ||
@@ -343,7 +344,7 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
     if (_showingMap) {
       final mapOwner = _journeySession, mapJourney = _journey;
       final mapActor = _visibleActor, mapEpoch = _visibleEpoch;
-      return Directionality(textDirection:TextDirection.rtl,child:Scaffold(
+      return AppDirectionality(child:Scaffold(
       body:SafeArea(bottom: false, child: MapScreen(key: ValueKey(('assisted-search-map', mapActor, mapEpoch, mapJourney)),
         sharedSearchJourney:true, toolbarAboveMap:true, collapseResults: true,
         searchSessionProvider: _sessionProvider, allowListingCreation: widget.allowListingCreation,
@@ -356,7 +357,7 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
           _journey == mapJourney && mapOwner.isCurrentJourney(mapJourney) && _visibleActor == mapActor && _visibleEpoch == mapEpoch &&
           identical(mapOwner, _journeySession) && identical(mapOwner, ref.read(_sessionProvider.notifier)))))); }
     final controller = ref.read(_sessionProvider.notifier);
-    return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
+    return AppDirectionality( child: Scaffold(
       appBar: AppAppBar(title: 'البحث الذكي', actions: [
         IconButton(key: const ValueKey('smart-search-reset'), tooltip: 'بدء بحث جديد', onPressed: () {
           _cancelVoice(); _capture.clearError(); _description.clear(); controller.reset(useLocation: true);
@@ -367,9 +368,9 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
         onLoadMore: state.hasRankedResults && state.canLoadMore ? () => controller.loadNextPage(state) : null,
         child: ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(18, 12, 18, 110), children: [
         if (!state.started) ...[
-          Text('مكان يناسبك', style: theme.textTheme.headlineSmall),
+          AppText('مكان يناسبك', style: theme.textTheme.headlineSmall),
           const SizedBox(height: 6),
-          const Text('صف ما تبحث عنه، ثم أكمل طلبك أو عدّل أي شرط.'),
+          const AppText('صف ما تبحث عنه، ثم أكمل طلبك أو عدّل أي شرط.'),
           const SizedBox(height: 18),
         ],
         AppSurface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -377,7 +378,7 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
             Align(alignment: AlignmentDirectional.centerEnd, child: TextButton.icon(
               key: const ValueKey('smart-search-map'),
               onPressed: _capture.active || state.interpreting ? null : _openMap,
-              icon: const Icon(Icons.map_outlined, size: 18), label: const Text('الخريطة'),
+              icon: const Icon(Icons.map_outlined, size: 18), label: const AppText('الخريطة'),
             )),
             const SizedBox(height: 6),
           ],
@@ -388,7 +389,7 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
                hintText: _capture.active ? null : state.started ? 'أكمل بحثك…' : _initialHint, counterText: '')),
           const SizedBox(height: 8),
           if (!state.started) const Padding(padding: EdgeInsets.only(bottom: 8),
-            child: Text('اكتب طلبك ثم اضغط البحث، أو أمْلِه ليبدأ البحث بعد اكتمال الإملاء.')),
+            child: AppText('اكتب طلبك ثم اضغط البحث، أو أمْلِه ليبدأ البحث بعد اكتمال الإملاء.')),
           Row(children: [
             Expanded(child: AppButton(key: const ValueKey('smart-search-send'), label: 'ابحث لي',
               loading: state.interpreting,
@@ -401,7 +402,7 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
             key: const ValueKey('smart-search-query-pending'),
             padding: const EdgeInsets.only(top: 8),
             child: Semantics(liveRegion: true,
-              child: Text('نحدّد معايير بحثك…', style: theme.textTheme.bodySmall)),
+              child: AppText('نحدّد معايير بحثك…', style: theme.textTheme.bodySmall)),
           ),
           if (_capture.error != null || state.aiError != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Text(_capture.error ?? state.aiError!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error))),
@@ -410,7 +411,7 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
         ])),
         if (state.started) ...[
           const SizedBox(height: 28),
-          Row(children: [Expanded(child: Text('عقارات تناسب بحثك', style: theme.textTheme.titleMedium)),
+          Row(children: [Expanded(child: AppText('عقارات تناسب بحثك', style: theme.textTheme.titleMedium)),
             if (state.loading) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))]),
           const SizedBox(height: 12),
           // Keep successful pages visible during a temporary refresh/load-more
@@ -440,7 +441,7 @@ class _AssistedSearchState extends ConsumerState<AssistedSearchScreen> {
             AppRefreshStatus(loading: state.loading, error: state.resultsError,
               onRetry: controller.retryResults),
           if (state.more && state.resultsError == null) TextButton(onPressed: state.canLoadMore ? () => controller.loadNextPage(state) : null,
-            child: const Text('المزيد من العقارات')),
+            child: const AppText('المزيد من العقارات')),
         ],
       ]))),
     ));
@@ -480,12 +481,12 @@ class _SmartSearchEmptyState extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          AppText(
             'لا توجد عقارات بهذه الشروط',
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 6),
-          const Text(
+          const AppText(
             'لن نغيّر بحثك تلقائيًا. اختر تعديلًا واضحًا أدناه أو افتح جميع الشروط.',
           ),
           if (actions.isNotEmpty) ...[
@@ -508,7 +509,7 @@ class _SmartSearchEmptyState extends StatelessWidget {
             key: const ValueKey('zero-results-edit-all'),
             onPressed: onEdit,
             icon: const Icon(Icons.tune, size: 18),
-            label: const Text('تعديل جميع الشروط'),
+            label: const AppText('تعديل جميع الشروط'),
           ),
         ],
       ),

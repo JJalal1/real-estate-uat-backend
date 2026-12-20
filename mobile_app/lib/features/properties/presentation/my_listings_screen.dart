@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,7 @@ import '../data/my_listings_pages.dart';
 import '../data/property_repository.dart';
 import '../domain/property_details.dart';
 import 'add_property_wizard_screen.dart';
+import 'listing_price_reduction_sheet.dart';
 import 'property_sai_configuration_sheet.dart';
 import 'publish_listing.dart';
 import 'property_summary_card.dart';
@@ -57,24 +59,43 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
 
   Future<void> _share(PropertyDetails item) async {
     await Clipboard.setData(ClipboardData(text: '${item.title}\n${propertyAppDeepLink(item.id)}'));
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ رابط العقار للمشاركة.')));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('تم نسخ رابط العقار للمشاركة.')));
+  }
+
+  Future<void> _reducePrice(PropertyDetails item) async {
+    final saved = await AppBottomSheet.show<bool>(
+      context,
+      isScrollControlled: true,
+      builder: (_) => ListingPriceReductionSheet(listing: item),
+    );
+    if (saved != true || !mounted) return;
+    ref.read(propertyDataRevisionProvider.notifier).state++;
+    _reloadListings(ref);
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('تم تخفيض السعر')));
   }
 
   @override
   Widget build(BuildContext context) {
     final listings = ref.watch(myListingsPagesProvider);
     final controller = ref.read(myListingsPagesProvider.notifier);
-    final items = listings.items.where((item) => item.reviewStatus != 'draft')
+    final items = listings.items.where((item) => item.reviewStatus != 'draft' && !item.isCompleted)
         .toList(growable: false);
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
-        appBar: const AppAppBar(title: 'عقاراتي'),
+        appBar: AppAppBar(title: 'عقاراتي', actions: [
+          IconButton(
+            key: const ValueKey('my-completed-properties'),
+            tooltip: 'العقارات المكتملة',
+            onPressed: () => context.push('/completed-properties'),
+            icon: const Icon(Icons.task_alt_rounded),
+          ),
+        ]),
         floatingActionButton: items.isNotEmpty ? EbrokerButton(
           onPressed: () => _create(context, ref),
           icon: const EbrokerIcon(Icons.add_home_work_outlined),
-          child: const Text('إضافة عقار'),
+          child: const AppText('إضافة عقار'),
         ) : null,
         body: Column(children: [
           _LifecycleFilterBar(
@@ -157,10 +178,13 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
                     onEdit: item.canEdit
                         ? () => _edit(context, ref, item)
                         : null,
+                    onReducePrice: item.canEdit && _published(item)
+                        ? () => _reducePrice(item)
+                        : null,
                     onSubmit: item.canSubmit
                         ? () => _submit(context, ref, item)
                         : null,
-                    onDelete: item.canEdit
+                    onDelete: item.canDelete
                         ? () => _delete(context, ref, item)
                         : null,
                     onAttest: item.saiAttestationRequired
@@ -240,8 +264,9 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
     final basis = item.saiCalculationBasis;
     if (basis == null || basis <= 0) {
       final priceLabel = item.purpose == 'rent' ? 'الإيجار الشهري' : 'سعر البيع';
+      final englishPrice = item.purpose == 'rent' ? 'monthly rent' : 'sale price';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('أكمل $priceLabel في الإعلان قبل تأكيد السعي.'),
+        content: AppText('أكمل $priceLabel في الإعلان قبل تأكيد السعي.', english: 'Enter the $englishPrice before confirming the commission.'),
         action: item.canEdit ? SnackBarAction(
           label: 'تعديل', onPressed: () => _edit(context, ref, item),
         ) : null,
@@ -253,7 +278,7 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
           title: item.reviewStatus == 'returned_for_correction'
               ? 'إعادة إرسال الإعلان؟'
               : 'نشر الإعلان؟',
-          content: Text(
+          content: AppText(
             item.reviewStatus == 'returned_for_correction'
                 ? 'تأكد أنك عالجت ملاحظة مركز الدعم. قبل إعادة الإرسال ستؤكد شروط السعي الإلزامية.'
                 : 'راجع شروط السعي والطرف الذي يتحمله قبل نشر الإعلان.',
@@ -261,11 +286,11 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('إلغاء'),
+              child: const AppText('إلغاء'),
             ),
             EbrokerFilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('متابعة'),
+              child: const AppText('متابعة'),
             ),
           ],
         ) ??
@@ -286,7 +311,7 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
       if (!saiReady) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
+            content: AppText(
               'لم يتم إرسال الإعلان. يجب تأكيد شروط السعي المطلوبة أولاً.',
             ),
           ),
@@ -330,10 +355,10 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('ليس الآن')),
+                child: const AppText('ليس الآن')),
             EbrokerFilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('أوافق على الإقرار')),
+                child: const AppText('أوافق على الإقرار')),
           ],
         ) ??
         false;
@@ -344,7 +369,7 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
       _reloadListings(ref);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('تم تسجيل إقرار السعي لهذا الإعلان.')));
+            content: AppText('تم تسجيل إقرار السعي لهذا الإعلان.')));
       }
     } catch (error) {
       if (context.mounted) {
@@ -362,17 +387,17 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
     final confirmed = await AppDialog.show<bool>(
           context,
           title: 'حذف الإعلان؟',
-          content: const Text(
+          content: const AppText(
             'سيتم حذف الإعلان وملفاته. لا يمكن حذف إعلان أثناء المراجعة أو بعد رفض نهائي محظور.',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('إلغاء'),
+              child: const AppText('إلغاء'),
             ),
             EbrokerFilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('حذف'),
+              child: const AppText('حذف'),
             ),
           ],
         ) ??
@@ -508,7 +533,7 @@ class _ListingFilterChip extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(label,
+                      Text(context.uiText(label),
                           style: theme.textTheme.labelMedium?.copyWith(
                             color: foreground,
                             fontSize: 12,
@@ -535,6 +560,7 @@ class _ListingCard extends StatelessWidget {
     required this.showStatus,
     required this.onOpen,
     required this.onEdit,
+    this.onReducePrice,
     required this.onSubmit,
     required this.onDelete,
     required this.onAttest,
@@ -546,10 +572,23 @@ class _ListingCard extends StatelessWidget {
   final PropertyDetails property;
   final bool showStatus;
   final VoidCallback onOpen;
-  final VoidCallback? onEdit, onSubmit, onDelete, onAttest;
+  final VoidCallback? onEdit, onReducePrice, onSubmit, onDelete, onAttest;
   final VoidCallback? onUpdate, onShare;
 
-  List<EbrokerCardAction> _actions({required bool inlineEdit}) {
+  List<EbrokerCardAction> _actions() {
+    if (_inReview(property)) return const [];
+    if (_needsCorrection(property) || _rejected(property)) {
+      // Laravel capabilities and review state remain authoritative. A confirmed
+      // duplicate/final rejection is not converted into a correction flow.
+      if (!_needsCorrection(property) &&
+          !const {'legacy_rejected', 'rejected'}.contains(property.reviewStatus)) {
+        return const [];
+      }
+      return [
+        if (onEdit != null) EbrokerCardAction('تعديل', onEdit, icon: Icons.edit_outlined),
+        if (onDelete != null) EbrokerCardAction('حذف', onDelete, icon: Icons.delete_outline),
+      ];
+    }
     final published = property.status == 'published';
     final availability = property.availabilityStatus;
     return [
@@ -566,8 +605,10 @@ class _ListingCard extends StatelessWidget {
         EbrokerCardAction('تحديث حالة الإعلان', onUpdate, icon: Icons.update_rounded),
       if (published && availability == 'available')
         EbrokerCardAction('مشاركة', onShare, icon: Icons.share_outlined),
-      if (onEdit != null && !inlineEdit)
+      if (onEdit != null)
         EbrokerCardAction('تعديل', onEdit, icon: Icons.edit_outlined),
+      if (onReducePrice != null)
+        EbrokerCardAction('تخفيض السعر', onReducePrice, icon: Icons.price_change_outlined),
       if (onDelete != null)
         EbrokerCardAction('حذف', onDelete, icon: Icons.delete_outline),
     ];
@@ -576,15 +617,15 @@ class _ListingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final correction = _needsCorrection(property);
-    final state = showStatus || correction ? _listingState(property) : null;
+    final state = showStatus || correction || _rejected(property) || _inReview(property)
+        ? _listingState(property) : null;
     final reviewIssue = correction || _rejected(property);
-    final inlineEdit = reviewIssue && onEdit != null;
     final reason = reviewIssue ? property.lastReviewReason?.trim() : null;
-    final actions = _actions(inlineEdit: inlineEdit);
+    final actions = _actions();
     void openDecision() => context.push('/support/listing-decision/${property.id}');
     return ListingPropertyCard(
       property: property.toSummary(),
-      price: property.price.toString(),
+      price: (property.monthlyRent ?? property.price).toString(),
       onTap: correction ? openDecision : onOpen,
       authenticatedImages: property.status != 'published',
       actionsMenu: actions.isEmpty ? null : ListingCardActionsMenu(actions: actions),
@@ -592,8 +633,6 @@ class _ListingCard extends StatelessWidget {
       footer: reviewIssue
           ? _ListingReviewRow(
               reason: reason,
-              correction: correction,
-              onEdit: inlineEdit ? onEdit : null,
               onReviewDecision: openDecision,
             )
           : null,
@@ -604,14 +643,10 @@ class _ListingCard extends StatelessWidget {
 class _ListingReviewRow extends StatelessWidget {
   const _ListingReviewRow({
     required this.reason,
-    required this.correction,
-    required this.onEdit,
     required this.onReviewDecision,
   });
 
   final String? reason;
-  final bool correction;
-  final VoidCallback? onEdit;
   final VoidCallback onReviewDecision;
 
   @override
@@ -619,7 +654,7 @@ class _ListingReviewRow extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final reviewText = reason?.isNotEmpty == true
-        ? '${correction ? 'ملاحظة المراجعة' : 'سبب الرفض'}: $reason'
+        ? 'سبب الرفض: $reason'
         : null;
     return Padding(
       padding: const EdgeInsets.only(top: 6),
@@ -628,7 +663,7 @@ class _ListingReviewRow extends StatelessWidget {
         children: [
           Expanded(
             child: reviewText == null
-                ? TextButton(onPressed: onReviewDecision, child: const Text('قرار المراجعة'))
+                ? TextButton(onPressed: onReviewDecision, child: const AppText('قرار المراجعة'))
                 : InkWell(
                     onTap: onReviewDecision,
                     borderRadius: BorderRadius.circular(8),
@@ -665,24 +700,6 @@ class _ListingReviewRow extends StatelessWidget {
                     ),
                   )),
           ),
-          if (onEdit != null) ...[
-            const SizedBox(width: 6),
-            Flexible(
-              child: OutlinedButton.icon(
-                onPressed: onEdit,
-                icon: const Icon(Icons.edit_outlined, size: 15),
-                label: const Text('تعديل الإعلان'),
-                style: OutlinedButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  minimumSize: const Size(0, 34),
-                  textStyle:
-                      theme.textTheme.labelMedium?.copyWith(fontSize: 11),
-                  side: BorderSide(color: scheme.primary),
-                ),
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -728,7 +745,7 @@ bool _published(PropertyDetails item) =>
     item.availabilityStatus == 'available';
 
 (String, AppStatusTone)? _listingState(PropertyDetails property) {
-  if (_needsCorrection(property)) return ('أُعيد للتصحيح', AppStatusTone.warning);
+  if (_needsCorrection(property)) return ('مرفوض', AppStatusTone.error);
   if (_rejected(property)) return ('مرفوض', AppStatusTone.error);
   if (_inReview(property)) return ('قيد المراجعة', AppStatusTone.info);
   return listingStatus(property.status, property.availabilityStatus, published: _published(property));

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -22,7 +23,7 @@ class PropertyLocationPreview extends ConsumerWidget {
     ClipRRect(borderRadius: BorderRadius.circular(12), child: SizedBox(height: 210,
       child: ref.watch(propertyMapPreviewBuilderProvider)(context, latitude, longitude))),
     const SizedBox(height: 8),
-    TextButton.icon(key: const ValueKey('property-open-map'), onPressed: onOpen, icon: const Icon(Icons.map_outlined), label: const Text('فتح الموقع على الخريطة')),
+    TextButton.icon(key: const ValueKey('property-open-map'), onPressed: onOpen, icon: const Icon(Icons.map_outlined), label: const AppText('فتح الموقع على الخريطة')),
   ]);
 }
 
@@ -39,7 +40,7 @@ class PropertyLocationScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(listingTitle ?? 'موقع العقار', maxLines: 1, overflow: TextOverflow.ellipsis)),
+    appBar: AppBar(title: AppText(listingTitle ?? 'موقع العقار', maxLines: 1, overflow: TextOverflow.ellipsis)),
     body: _PublicPropertyMap(
       latitude: latitude,
       longitude: longitude,
@@ -168,8 +169,8 @@ class _PublicPropertyMapState extends State<_PublicPropertyMap> {
     if (_failed) ColoredBox(color: Theme.of(context).colorScheme.surface,
       child: Center(child: Padding(padding: const EdgeInsets.all(12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('تعذّر عرض الخريطة الآن.', textAlign: TextAlign.center),
-          TextButton(onPressed: () => _retry(), child: const Text('إعادة تحميل الخريطة')),
+          const AppText('تعذّر عرض الخريطة الآن.', textAlign: TextAlign.center),
+          TextButton(onPressed: () => _retry(), child: const AppText('إعادة تحميل الخريطة')),
         ])))),
     if (!_ready && !_failed) IgnorePointer(child: Center(child: _isReview
       ? Card(child: Padding(
@@ -177,7 +178,7 @@ class _PublicPropertyMapState extends State<_PublicPropertyMap> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const CircularProgressIndicator(),
             const SizedBox(height: 12),
-            Text(_slow ? 'تأخر تحميل الخريطة…' : 'جارٍ تحميل موقع العقار…'),
+            AppText(_slow ? 'تأخر تحميل الخريطة…' : 'جارٍ تحميل موقع العقار…'),
           ]),
         ))
       : const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2)))),
@@ -199,13 +200,13 @@ class _PublicPropertyMapState extends State<_PublicPropertyMap> {
         child: SafeArea(bottom: false, child: Wrap(spacing: 8, children: [
           ActionChip(
             avatar: const Icon(Icons.layers_outlined, size: 18),
-            label: Text(_alternate ? 'خرائط Google' : 'خريطة بديلة'),
+            label: AppText(_alternate ? 'خرائط Google' : 'خريطة بديلة'),
             onPressed: () => _retry(changeRenderer: true),
           ),
           if (_ready)
             ActionChip(
               avatar: const Icon(Icons.refresh, size: 18),
-              label: const Text('إعادة التحميل'),
+              label: const AppText('إعادة التحميل'),
               onPressed: () => _retry(),
             ),
         ]))),

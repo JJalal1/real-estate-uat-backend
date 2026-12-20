@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -26,7 +27,7 @@ class GovernorateField<T extends Object> extends StatelessWidget {
     required this.value,
     required this.options,
     required this.onChanged,
-    this.decoration = const InputDecoration(labelText: 'المحافظة'),
+    this.decoration = const InputDecoration(label: AppText('المحافظة')),
     super.key,
   });
 
@@ -60,7 +61,7 @@ class GovernorateField<T extends Object> extends StatelessWidget {
           isEmpty: false,
           child: Row(children: [
             Expanded(
-              child: Text(options[value] ?? 'اختر المحافظة',
+              child: AppText(options[value] ?? 'اختر المحافظة',
                   maxLines: 2, overflow: TextOverflow.ellipsis),
             ),
             const Icon(Icons.keyboard_arrow_down_rounded),
@@ -125,8 +126,8 @@ class _GovernoratePickerSheetState<T extends Object>
             _query.isEmpty ||
             normalizeDiscoveryText(entry.value).contains(_query))
         .toList();
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: SafeArea(
         top: false,
         child: Padding(
@@ -188,7 +189,7 @@ class _GovernoratePickerSheetState<T extends Object>
                             SliverFillRemaining(
                               child: widget.unavailable ??
                                   const Center(
-                                      child: Text('لا توجد محافظات مطابقة.')),
+                                      child: AppText('لا توجد محافظات مطابقة.')),
                             )
                           else
                             SliverList.builder(
@@ -224,7 +225,7 @@ class _GovernoratePickerSheetState<T extends Object>
                       onPressed: widget.options.containsKey(_selected)
                           ? () => widget.onApply(_selected)
                           : null,
-                      child: const Text('تطبيق الاختيار'),
+                      child: const AppText('تطبيق الاختيار'),
                     ),
                   ],
                 ),

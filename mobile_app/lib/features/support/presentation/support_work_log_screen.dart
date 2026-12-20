@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -69,10 +70,10 @@ class _SupportWorkLogScreenState extends ConsumerState<_SupportWorkLogBody> {
   }
 
   @override
-  Widget build(BuildContext context) => Directionality(
-        textDirection: TextDirection.rtl,
+  Widget build(BuildContext context) => AppDirectionality(
+
         child: Scaffold(
-          appBar: AppBar(title: const Text('سجل عمل الدعم'), actions: [
+          appBar: AppBar(title: const AppText('سجل عمل الدعم'), actions: [
             IconButton(
                 onPressed: _loading ? null : _load,
                 icon: const EbrokerIcon(Icons.refresh))
@@ -83,13 +84,13 @@ class _SupportWorkLogScreenState extends ConsumerState<_SupportWorkLogBody> {
                   padding: const EdgeInsets.all(12),
                   child: DropdownButtonFormField<int?>(
                     value: _userId,
-                    decoration: const InputDecoration(labelText: 'الموظف'),
+                    decoration: const InputDecoration(label: AppText('الموظف')),
                     items: [
                       const DropdownMenuItem<int?>(
-                          value: null, child: Text('سجلي أنا')),
+                          value: null, child: AppText('سجلي أنا')),
                       ..._agents.map((a) => DropdownMenuItem<int?>(
                           value: a.id,
-                          child: Text('${a.name} (${a.activeCases} نشطة)')))
+                          child: AppText('${a.name} (${a.activeCases} نشطة)')))
                     ],
                     onChanged: (value) {
                       setState(() => _userId = value);

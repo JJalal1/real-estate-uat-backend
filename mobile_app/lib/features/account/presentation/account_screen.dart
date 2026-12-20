@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/localization/app_language.dart';
+import '../../../core/localization/app_localizations.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../../core/widgets/app_components.dart';
@@ -22,8 +26,7 @@ class AccountScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authControllerProvider);
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
       child: Scaffold(
         body: auth.when(
           loading: () => const AqerAccountLoading(),
@@ -51,6 +54,16 @@ class AccountScreen extends ConsumerWidget {
               ),
               subtitle: _themeModeLabel(ref.watch(appThemeModeProvider)),
             );
+            final language = _AccountRow(
+              'اللغة',
+              Icons.language,
+              () => showModalBottomSheet<void>(
+                context: context,
+                builder: (_) => const _LanguageSheet(),
+              ),
+              key: const ValueKey('app-language-preference'),
+              subtitle: ref.watch(appLanguageProvider).label,
+            );
             return SafeArea(bottom: false, child: CustomScrollView(slivers: [
               SliverPersistentHeader(pinned: true, delegate: _AccountHeaderDelegate(user: user, scale: MediaQuery.textScalerOf(context).scale(14) / 14)),
               SliverPadding(padding: const EdgeInsetsDirectional.fromSTEB(AppLayout.compactPageGutter, 12, AppLayout.compactPageGutter, AppSpacing.s32),
@@ -75,7 +88,7 @@ class AccountScreen extends ConsumerWidget {
                     }),
                   _AccountRow('شوهد مؤخرًا', Icons.history_outlined,
                     () => context.push('/recent'), subtitle: 'سجل محلي على هذا الجهاز فقط'),
-                  if (user == null) appearance,
+                  if (user == null) ...[appearance, language],
                 ]),
                 const SizedBox(height: AppSpacing.s12),
                 ],
@@ -96,7 +109,7 @@ class AccountScreen extends ConsumerWidget {
                     ),
                     TextButton(
                       onPressed: () => context.push('/notifications'),
-                      child: const Text('عرض إشعار الإيقاف'),
+                      child: const AppText('عرض إشعار الإيقاف'),
                     ),
                     const SizedBox(height: AppSpacing.s12),
                   ] else if (!user.isActive) ...[
@@ -141,6 +154,7 @@ class AccountScreen extends ConsumerWidget {
                         ),
                       ),
                       appearance,
+                      language,
                       if (supportWorkspace)
                         _AccountRow('إشعارات العمل', Icons.notifications_outlined,
                           () => context.push('/notifications?work=1'))
@@ -287,13 +301,13 @@ class _ProfileHeader extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                AppText(
                   name.isEmpty || name == 'مستخدم جديد' ? 'مرحباً بك' : name,
                   maxLines: 2, overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: AppSpacing.s4),
-                Text(
+                AppText(
                   account == null
                       ? 'تصفح العقارات بحرية وسجّل الدخول عند الحاجة.'
                       : contact,
@@ -350,7 +364,7 @@ class _AccountHeaderDelegate extends SliverPersistentHeaderDelegate {
     final banner = (176 - shrinkOffset).clamp(0.0, 176.0).toDouble();
     return ColoredBox(color: Theme.of(context).scaffoldBackgroundColor, child: Stack(children: [
       if (banner > 0) Positioned(top: 0, left: 0, right: 0, height: banner, child: ColoredBox(color: Theme.of(context).colorScheme.primary,
-        child: const Padding(padding: EdgeInsets.all(20), child: Align(alignment: Alignment.topRight, child: Text('حسابي', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)))))),
+        child: const Padding(padding: EdgeInsets.all(20), child: Align(alignment: Alignment.topRight, child: AppText('حسابي', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)))))),
       Positioned(top: top, left: 16, right: 16, height: cardHeight - 16, child: _ProfileHeader(user: user)),
     ]));
   }
@@ -404,14 +418,14 @@ class _ThemeModeSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final selected = ref.watch(appThemeModeProvider);
     return SafeArea(
-      child: Directionality(
-        textDirection: TextDirection.rtl,
+      child: AppDirectionality(
+
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('مظهر التطبيق', style: Theme.of(context).textTheme.titleMedium),
+              AppText('مظهر التطبيق', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 8),
               for (final entry in const [
                 (ThemeMode.system, 'حسب إعداد الجهاز', Icons.brightness_auto_outlined),
@@ -431,6 +445,37 @@ class _ThemeModeSheet extends ConsumerWidget {
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LanguageSheet extends ConsumerWidget {
+  const _LanguageSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selected = ref.watch(appLanguageProvider);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppText('لغة التطبيق', style: Theme.of(context).textTheme.titleMedium),
+            for (final language in AppLanguage.values)
+              ListTile(
+                key: ValueKey('app-language-${language.code}'),
+                title: Text(language.label),
+                selected: language == selected,
+                trailing: language == selected ? const Icon(Icons.check_circle) : null,
+                onTap: () {
+                  unawaited(ref.read(appLanguageProvider.notifier).select(language));
+                  Navigator.pop(context);
+                },
+              ),
+          ],
         ),
       ),
     );

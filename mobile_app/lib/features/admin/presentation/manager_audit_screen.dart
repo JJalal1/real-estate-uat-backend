@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -107,8 +108,8 @@ class _AuditBodyState extends ConsumerState<_AuditBody> {
   Widget build(BuildContext context) {
     final filter = (_period, _action, widget.userId, _page);
     final result = ref.watch(_audit(filter));
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         backgroundColor: administrationBackground(context),
         appBar: AppAppBar(

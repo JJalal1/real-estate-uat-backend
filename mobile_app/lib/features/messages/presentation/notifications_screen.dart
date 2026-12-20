@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -23,7 +24,7 @@ class NotificationsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final actor = ref.watch(authControllerProvider).asData?.value?.id;
-    return actor == null ? const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')))
+    return actor == null ? const Scaffold(body: Center(child: AppText('سجّل الدخول للمتابعة.')))
       : _NotificationsBody(workOnly: workOnly,
           key: ValueKey((actor, Stage6SecureSessionStore.instance.sessionEpoch, workOnly)));
   }
@@ -356,7 +357,7 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
     } else if (_sameSession(actor, epoch)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('تمت قراءة الإشعار ولا توجد صفحة مرتبطة به.'),
+          content: AppText('تمت قراءة الإشعار ولا توجد صفحة مرتبطة به.'),
         ),
       );
     }
@@ -389,8 +390,8 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
     final unread = _serverUnread ?? _items.where((item) => !item.isRead).length;
     final canReadAll = !_actionPending && !_loading && !_loadingMore && unread > 0;
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppAppBar(
           title: widget.workOnly ? 'إشعارات العمل' : 'الإشعارات',
@@ -405,7 +406,7 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
                 onPressed: canReadAll ? _readAll : null)
             else if (!_suspended)
               TextButton(onPressed: canReadAll ? _readAll : null,
-                child: const Text('قراءة الكل')),
+                child: const AppText('قراءة الكل')),
           ],
         ),
         body: RefreshIndicator(
@@ -423,7 +424,7 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
                     AppSpacing.s12,
                   ),
                   child: _suspended ? Row(children: [
-                    const Flexible(child: Text('إشعارات الحساب', style: TextStyle(fontWeight: FontWeight.w700))),
+                    const Flexible(child: AppText('إشعارات الحساب', style: TextStyle(fontWeight: FontWeight.w700))),
                     if (unread > 0) ...[
                       const SizedBox(width: AppSpacing.s8),
                       Badge(label: Text(arabicDigits('$unread'))),
@@ -511,7 +512,7 @@ class _NotificationsScreenState extends ConsumerState<_NotificationsBody> {
                             : OutlinedButton(
                                 key: const ValueKey('notifications-more'),
                                 onPressed: _loadMore,
-                                child: const Text('تحميل المزيد'),
+                                child: const AppText('تحميل المزيد'),
                               )),
                   ),
                 ),
@@ -544,7 +545,7 @@ class _SuspensionNoticeCard extends StatelessWidget {
         ),
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: TextButton(onPressed: onOpen, child: const Text('عرض التفاصيل')),
+          child: TextButton(onPressed: onOpen, child: const AppText('عرض التفاصيل')),
         ),
       ],
     ));
@@ -664,7 +665,7 @@ class _NotificationCard extends StatelessWidget {
               style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800))),
         ]),
         Row(children: [
-          Expanded(child: Text(
+          Expanded(child: AppText(
             sender == null || sender.isEmpty ? 'مركز الدعم' : '$sender • مركز الدعم',
             style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           )),
@@ -681,7 +682,7 @@ class _NotificationCard extends StatelessWidget {
             ),
             padding: const EdgeInsets.all(10),
             child: Row(children: [
-              const Expanded(child: Text('المبلغ المستحق')),
+              const Expanded(child: AppText('المبلغ المستحق')),
               Expanded(child: Text(moneyLabel(amount, currency.toString()),
                   textAlign: TextAlign.end,
                   style: const TextStyle(fontWeight: FontWeight.w800))),
@@ -736,10 +737,10 @@ class _NotificationCard extends StatelessWidget {
                   Wrap(children: [
                     if (onOpenPrevious != null)
                       TextButton(onPressed: pending ? null : onOpenPrevious,
-                        child: const Text('عرض الإعلان المشابه')),
+                        child: const AppText('عرض الإعلان المشابه')),
                     if (onOpenDecision != null)
                       TextButton(onPressed: pending ? null : onOpenDecision,
-                        child: const Text('عرض القرار')),
+                        child: const AppText('عرض القرار')),
                   ]),
                 if (largeText && time != null) Align(alignment: AlignmentDirectional.centerEnd, child: time),
               ])),

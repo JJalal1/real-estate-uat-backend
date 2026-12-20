@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'actor_scoped_page.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
@@ -85,11 +86,11 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
   @override
   Widget build(BuildContext context) {
     final current = ref.watch(authControllerProvider).asData?.value;
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('الأدوار والصلاحيات'),
+          title: const AppText('الأدوار والصلاحيات'),
           actions: [
             IconButton(
                 onPressed: _loading ? null : _load,
@@ -111,7 +112,7 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
                           const SizedBox(height: 12),
                           EbrokerFilledButton(
                               onPressed: _load,
-                              child: const Text('إعادة المحاولة')),
+                              child: const AppText('إعادة المحاولة')),
                         ],
                       ),
                     ),
@@ -124,7 +125,7 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
                         _CurrentAccessCard(user: current, catalog: _catalog),
                         if (current?.hasPermission('users.view') == true) ...[
                           const SizedBox(height: 18),
-                          Text('المستخدمون',
+                          AppText('المستخدمون',
                               style: Theme.of(context)
                                   .textTheme
                                   .titleLarge
@@ -135,7 +136,7 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
                             textInputAction: TextInputAction.search,
                             onSubmitted: (_) => _load(),
                             decoration: InputDecoration(
-                              labelText: 'بحث بالاسم أو الهاتف أو البريد',
+                              label: AppText('بحث بالاسم أو الهاتف أو البريد'),
                               prefixIcon: const EbrokerIcon(Icons.search),
                               suffixIcon: IconButton(
                                 onPressed: _load,
@@ -148,7 +149,7 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
                         ],
                         if (current?.hasPermission('audit.view') == true) ...[
                           const SizedBox(height: 18),
-                          Text('آخر سجل النشاط',
+                          AppText('آخر سجل النشاط',
                               style: Theme.of(context)
                                   .textTheme
                                   .titleLarge
@@ -157,7 +158,7 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
                           if (_audit.isEmpty)
                             const Card(
                                 child: ListTile(
-                                    title: Text('لا توجد أحداث مسجلة بعد.'))),
+                                    title: AppText('لا توجد أحداث مسجلة بعد.'))),
                           ..._audit.take(25).map(_auditTile),
                         ],
                       ],
@@ -207,7 +208,7 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
                       if ((user.phone ?? '').trim().isNotEmpty)
                         Text(user.phone!,
                             style: Theme.of(context).textTheme.bodySmall),
-                      Text(
+                      AppText(
                         'نوع الحساب العام: ${_publicAccountTypeLabel(user.verificationType)} • التحقق: ${_verificationStatusLabel(user.verificationStatus)}',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
@@ -218,7 +219,7 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
               ],
             ),
             const SizedBox(height: 6),
-            Text('الصلاحيات الفعالة: ${user.permissions.length}',
+            AppText('الصلاحيات الفعالة: ${user.permissions.length}',
                 style: Theme.of(context).textTheme.bodySmall),
             if (user.roles.isNotEmpty) ...[
               const SizedBox(height: 10),
@@ -239,19 +240,19 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
                     EbrokerOutlinedButton.icon(
                       onPressed: () => _editRoles(user),
                       icon: const EbrokerIcon(Icons.badge_outlined),
-                      label: const Text('الأدوار'),
+                      label: const AppText('الأدوار'),
                     ),
                   if (canPermissions)
                     EbrokerOutlinedButton.icon(
                       onPressed: () => _editPermissions(user),
                       icon: const EbrokerIcon(Icons.key_outlined),
-                      label: const Text('الصلاحيات'),
+                      label: const AppText('الصلاحيات'),
                     ),
                   if (canStatus)
                     EbrokerOutlinedButton.icon(
                       onPressed: () => _editStatus(user),
                       icon: const EbrokerIcon(Icons.manage_accounts_outlined),
-                      label: const Text('الحالة'),
+                      label: const AppText('الحالة'),
                     ),
                 ],
               ),
@@ -268,7 +269,7 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
           leading: const EbrokerIcon(Icons.history),
           title: Text(_actionName(entry.action),
               style: const TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: Text([
+          subtitle: AppText([
             if ((entry.actorName ?? '').isNotEmpty)
               'بواسطة: ${entry.actorName}',
             if (entry.createdAt != null) entry.createdAt!.toLocal().toString(),
@@ -287,7 +288,7 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
       context: context, ref: ref,
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) => AlertDialog(
-          title: Text('أدوار ${user.name}'),
+          title: AppText('أدوار ${user.name}', english: 'Roles ${user.name}'),
           content: SizedBox(
             width: 420,
             child: ListView(
@@ -313,10 +314,10 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('إلغاء')),
+                child: const AppText('إلغاء')),
             EbrokerFilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('حفظ')),
+                child: const AppText('حفظ')),
           ],
         ),
       ),
@@ -344,7 +345,7 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
       context: context, ref: ref,
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) => AlertDialog(
-          title: Text('صلاحيات ${user.name}'),
+          title: AppText('صلاحيات ${user.name}', english: 'Powers ${user.name}'),
           content: SizedBox(
             width: 520,
             height: 460,
@@ -357,11 +358,11 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
                           value: effects[permission.key],
                           items: const [
                             DropdownMenuItem(
-                                value: 'inherit', child: Text('حسب الدور')),
+                                value: 'inherit', child: AppText('حسب الدور')),
                             DropdownMenuItem(
-                                value: 'allow', child: Text('سماح مباشر')),
+                                value: 'allow', child: AppText('سماح مباشر')),
                             DropdownMenuItem(
-                                value: 'deny', child: Text('منع مباشر')),
+                                value: 'deny', child: AppText('منع مباشر')),
                           ],
                           onChanged: user.isPlatformOwner
                               ? null
@@ -375,10 +376,10 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('إلغاء')),
+                child: const AppText('إلغاء')),
             EbrokerFilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('حفظ')),
+                child: const AppText('حفظ')),
           ],
         ),
       ),
@@ -397,16 +398,16 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
       context: context, ref: ref,
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) => AlertDialog(
-          title: Text('حالة ${user.name}'),
+          title: AppText('حالة ${user.name}', english: 'Case ${user.name}'),
           content: DropdownButtonFormField<String>(
             value: status,
-            decoration: const InputDecoration(labelText: 'حالة الحساب'),
+            decoration: const InputDecoration(label: AppText('حالة الحساب')),
             items: const [
-              DropdownMenuItem(value: 'active', child: Text('نشط')),
+              DropdownMenuItem(value: 'active', child: AppText('نشط')),
               DropdownMenuItem(
-                  value: 'pending_verification', child: Text('قيد التحقق')),
-              DropdownMenuItem(value: 'suspended', child: Text('موقوف')),
-              DropdownMenuItem(value: 'banned', child: Text('محظور')),
+                  value: 'pending_verification', child: AppText('قيد التحقق')),
+              DropdownMenuItem(value: 'suspended', child: AppText('موقوف')),
+              DropdownMenuItem(value: 'banned', child: AppText('محظور')),
             ],
             onChanged: user.isPlatformOwner
                 ? null
@@ -415,10 +416,10 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('إلغاء')),
+                child: const AppText('إلغاء')),
             EbrokerFilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('حفظ')),
+                child: const AppText('حفظ')),
           ],
         ),
       ),
@@ -440,7 +441,7 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('تم حفظ التغيير وتسجيله في سجل النشاط.')),
+              content: AppText('تم حفظ التغيير وتسجيله في سجل النشاط.')),
         );
       }
     } catch (error) {
@@ -526,7 +527,7 @@ class _CurrentAccessCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
+            AppText(
                 user!.isPlatformOwner
                     ? 'المدير العام / صاحب النظام'
                     : 'صلاحيات حسابك',
@@ -542,7 +543,7 @@ class _CurrentAccessCard extends StatelessWidget {
                     .map((role) => Chip(label: Text(_roleLabel(role))))
                     .toList()),
             const SizedBox(height: 8),
-            Text('${user!.permissions.length} صلاحية فعالة',
+            AppText('${user!.permissions.length} صلاحية فعالة',
                 style: Theme.of(context).textTheme.bodySmall),
           ],
         ),
@@ -556,7 +557,7 @@ class _StatusChip extends StatelessWidget {
   final String status;
   @override
   Widget build(BuildContext context) => Chip(
-          label: Text(switch (status) {
+          label: AppText(switch (status) {
         'active' => 'نشط',
         'pending_verification' => 'قيد التحقق',
         'suspended' => 'موقوف',

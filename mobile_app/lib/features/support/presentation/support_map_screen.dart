@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -73,7 +74,7 @@ class _SupportMapScreenState extends ConsumerState<SupportMapScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('الخريطة')),
+      appBar: AppBar(title: const AppText('الخريطة')),
       body: error != null
           ? AppErrorState(
               message: friendlyApiError(error),
@@ -84,7 +85,7 @@ class _SupportMapScreenState extends ConsumerState<SupportMapScreen> {
             )
           : codes == null || locationsData == null
               ? const AppLoadingState(label: 'جارٍ تحميل المحافظات…')
-              : const Center(child: Text('لا توجد محافظات متاحة الآن.')),
+              : const Center(child: AppText('لا توجد محافظات متاحة الآن.')),
     );
   }
 }

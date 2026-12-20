@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -16,7 +17,7 @@ Future<void> sharePublicProperty(BuildContext context, PropertyDetails property)
     await Clipboard.setData(ClipboardData(text: link));
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تعذرت المشاركة المباشرة، فتم نسخ رابط العقار.')),
+      const SnackBar(content: AppText('تعذرت المشاركة المباشرة، فتم نسخ رابط العقار.')),
     );
   }
 }

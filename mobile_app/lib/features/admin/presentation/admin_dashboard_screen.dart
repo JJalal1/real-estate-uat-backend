@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,14 +21,14 @@ class AdminDashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider).asData?.value;
-    if (user == null) return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
+    if (user == null) return const Scaffold(body: Center(child: AppText('سجّل الدخول للمتابعة.')));
     final provider = _adminDashboardProvider(user.id);
     final state = ref.watch(provider);
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: Text(user.isPlatformOwner == true
+          title: AppText(user.isPlatformOwner == true
               ? 'لوحة المدير العام / صاحب النظام'
               : 'لوحة إدارة النظام'),
           actions: [

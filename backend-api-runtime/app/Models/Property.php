@@ -14,6 +14,12 @@ class Property extends Model
 {
     use HasFactory;
 
+    public const PRICE_FIELDS = ['price', 'monthly_rent', 'currency', 'purpose', 'price_display_mode'];
+    public const PRICE_REDUCED = 'listing.price_reduced';
+    public const PRICE_EDITED = 'listing.price_edited';
+
+    protected $hidden = ['latestPriceEvent'];
+
     protected $fillable = [
         'user_id', 'property_asset_id', 'current_sai_term_id', 'geo_cell_id', 'owner_key', 'title', 'description', 'purpose', 'type', 'tenure_type', 'price', 'currency',
         'sai_policy_version','listing_input_version', 'rental_conditions', 'price_display_mode', 'monthly_rent', 'rental_term_months', 'advance_months', 'financial_hold_at', 'financial_hold_reason',
@@ -87,6 +93,32 @@ class Property extends Model
         return $this->hasMany(SupportModerationAction::class);
     }
 
+    public function latestPriceEvent(): HasOne
+    {
+        return $this->hasOne(AuditLog::class, 'subject_id')
+            ->ofMany(['id' => 'max'], fn (Builder $query) => $query
+                ->where('subject_type', 'Property')->whereIn('action', [self::PRICE_REDUCED, self::PRICE_EDITED]))
+            ->select(['audit_logs.id', 'audit_logs.subject_id', 'audit_logs.action', 'audit_logs.metadata']);
+    }
+
+    public function getPreviousPriceAttribute(): ?float
+    {
+        $event = $this->latestPriceEvent;
+        if ($event?->action !== self::PRICE_REDUCED) return null;
+
+        $metadata = $event->metadata;
+        $previous = $metadata['current_price'] ?? null;
+        $reduced = $metadata['new_price'] ?? null;
+        if (!is_numeric($previous) || !is_numeric($reduced) || (float) $previous <= (float) $reduced
+            || ($metadata['currency'] ?? null) !== $this->currency || ($metadata['purpose'] ?? null) !== $this->purpose
+            || ($metadata['price_display_mode'] ?? null) !== $this->price_display_mode
+            || (float) $reduced !== round(app(PropertySaiService::class)->listingBasis($this), 2)) {
+            return null;
+        }
+
+        return (float) $previous;
+    }
+
     public function scopePubliclyAvailable(Builder $query): Builder
     {
         return $query->where('status', 'published')->where('availability_status', 'available')
@@ -97,6 +129,35 @@ class Property extends Model
     public function scopePubliclyVisible(Builder $query): Builder
     {
         return $query->publiclyAvailable();
+    }
+
+    /** The same recorded closure state is used for old and newly closed ads. */
+    public function scopeCompleted(Builder $query): Builder
+    {
+        return $query->whereIn($query->qualifyColumn('availability_status'), ['sold', 'rented']);
+    }
+
+    public function scopeNotCompleted(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $active) => $active
+            ->whereNull($query->qualifyColumn('availability_status'))
+            ->orWhereNotIn($query->qualifyColumn('availability_status'), ['sold', 'rented']));
+    }
+
+    public function isCompleted(): bool
+    {
+        return in_array($this->availability_status, ['sold', 'rented'], true);
+    }
+
+    public function ownerCanEdit(): bool
+    {
+        return $this->status !== 'archived' && !$this->isCompleted()
+            && !in_array($this->review_status, ['submitted', 'under_review', 'rejected_blocked', 'rejected_duplicate'], true);
+    }
+
+    public function ownerCanDelete(): bool
+    {
+        return $this->ownerCanEdit();
     }
 
     public function isPubliclyAvailable(): bool

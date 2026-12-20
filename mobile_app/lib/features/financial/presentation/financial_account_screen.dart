@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -97,8 +98,8 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         backgroundColor: widget.platformDuesOnly && Theme.of(context).brightness == Brightness.light
             ? const Color(0xFFF0F3F9)
@@ -139,10 +140,10 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
               Icon(Icons.notifications_none_outlined,
                   color: Theme.of(context).colorScheme.primary),
               const SizedBox(width: 8),
-              const Expanded(child: Text('سجّل المعلن صفقة مرتبطة بك')),
+              const Expanded(child: AppText('سجّل المعلن صفقة مرتبطة بك')),
               TextButton(onPressed: () => context.push(
                   '/broker/deals/${lastOpenDeal['broker_deal_outcome_id']}'),
-                  child: const Text('عرض الصفقة')),
+                  child: const AppText('عرض الصفقة')),
             ]),
           ),
           const SizedBox(height: 12),
@@ -170,18 +171,18 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
     return AppSurface(child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('${row['property_title'] ?? 'مستحق المنصة'}',
+        AppText('${row['property_title'] ?? 'مستحق المنصة'}',
             style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
         if (purpose == 'sale' || purpose == 'rent') ...[
-          Text(purpose == 'rent' ? 'إيجار' : 'شراء',
+          AppText(purpose == 'rent' ? 'إيجار' : 'شراء',
               style: TextStyle(color: scheme.onSurfaceVariant)),
           if (row['basis_amount'] != null)
-            Text('${purpose == 'rent' ? 'الإيجار الشهري' : 'مبلغ البيع'} '
+            AppText('${purpose == 'rent' ? 'الإيجار الشهري' : 'مبلغ البيع'} '
                 '${moneyLabel(row['basis_amount'], currency)}'),
         ],
         const Divider(),
         Row(children: [
-          const Expanded(child: Text('عليك للمنصة',
+          const Expanded(child: AppText('عليك للمنصة',
               style: TextStyle(fontWeight: FontWeight.w800))),
           Expanded(child: Text(moneyLabel(amount, currency), textAlign: TextAlign.end,
               style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
@@ -189,7 +190,7 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: Chip(
-            label: Text(underReview ? 'قيد المراجعة'
+            label: AppText(underReview ? 'قيد المراجعة'
                 : row['status'] == 'waived' ? 'تم الإعفاء'
                 : row['status'] == 'cancelled' ? 'ملغى'
                 : payable ? 'بانتظار السداد' : 'تم السداد'),
@@ -302,7 +303,7 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
             EbrokerIcon(overdue ? Icons.warning_amber_outlined : Icons.receipt_long),
             const SizedBox(width: 8),
             Expanded(
-                child: Text('${row['reference'] ?? 'مستحق منصة'}',
+                child: AppText('${row['reference'] ?? 'مستحق منصة'}',
                     style: const TextStyle(fontWeight: FontWeight.w600))),
           ]),
           const SizedBox(height: 8),
@@ -331,7 +332,7 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
                   if (changed == true) await _load();
                 },
                 icon: const EbrokerIcon(Icons.payments_outlined),
-                label: const Text('سداد مستحق المنصة'),
+                label: const AppText('سداد مستحق المنصة'),
               ),
             ),
           ],
@@ -347,7 +348,7 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
               : Icons.account_balance_wallet_outlined),
           title: Text(_money(_number(row['amount']), '${row['currency'] ?? 'YER'}'),
               style: const TextStyle(fontWeight: FontWeight.w600)),
-          subtitle: Text(
+          subtitle: AppText(
               '${row['status'] == 'paid' ? 'تم التحويل' : 'بانتظار التحويل'} • ${row['reference'] ?? ''}${row['paid_at'] == null ? '' : '\n${row['paid_at']}'}'),
           isThreeLine: row['paid_at'] != null,
         ),
@@ -358,8 +359,8 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
     return Card(
       child: ListTile(
         leading: const EbrokerIcon(Icons.handshake_outlined),
-        title: Text('${row['property_title'] ?? 'صفقة عقارية'}'),
-        subtitle: Text(
+        title: AppText('${row['property_title'] ?? 'صفقة عقارية'}'),
+        subtitle: AppText(
             '${row['transaction_type'] == 'rent' ? 'إيجار' : 'بيع'} • ${_money(_number(row['base_amount']), '${row['currency'] ?? 'YER'}')}\nالسعي: ${_money(_number(row['sai_total_amount']), '${row['currency'] ?? 'YER'}')}'),
         isThreeLine: true,
         trailing: agreementId > 0 ? const EbrokerIcon(Icons.chevron_left) : null,
@@ -381,9 +382,9 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
       return const Card(
         child: ListTile(
           leading: EbrokerIcon(Icons.verified_outlined),
-          title: Text('الحساب المالي سليم',
+          title: AppText('الحساب المالي سليم',
               style: TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: Text('لا توجد مستحقات مفتوحة للمنصة.'),
+          subtitle: AppText('لا توجد مستحقات مفتوحة للمنصة.'),
         ),
       );
     }
@@ -395,11 +396,11 @@ class _FinancialAccountScreenState extends ConsumerState<_FinancialAccountPage> 
             EbrokerIcon(Icons.info_outline),
             SizedBox(width: 8),
             Expanded(
-                child: Text('يوجد مستحق للمنصة',
+                child: AppText('يوجد مستحق للمنصة',
                     style: TextStyle(fontWeight: FontWeight.w600)))
           ]),
           const SizedBox(height: 8),
-          const Text('يصلك تذكير كل ٢٤ ساعة حتى تأكيد السداد.'),
+          const AppText('يصلك تذكير كل ٢٤ ساعة حتى تأكيد السداد.'),
         ]),
       ),
     );
@@ -494,7 +495,7 @@ class _Error extends StatelessWidget {
             EbrokerFilledButton.icon(
                 onPressed: retry,
                 icon: const EbrokerIcon(Icons.refresh),
-                label: const Text('إعادة المحاولة')),
+                label: const AppText('إعادة المحاولة')),
           ]),
         ),
       );

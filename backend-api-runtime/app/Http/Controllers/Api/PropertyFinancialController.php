@@ -202,6 +202,9 @@ class PropertyFinancialController extends Controller
             if($request->exists('price_display_mode'))$property->price_display_mode=$validated['price_display_mode']??null;
             app(PropertySaiService::class)->detachInvalidDraftTerm($property);
             $property->saveQuietly();
+            if ($property->wasChanged(Property::PRICE_FIELDS) && $property->latestPriceEvent?->action === Property::PRICE_REDUCED) {
+                $this->audit->record($user, Property::PRICE_EDITED, $property, [], $request, $user->id);
+            }
             $this->audit->record($user,'listing.financial_config_updated',$property,[
                 'price_display_mode'=>$property->price_display_mode,'monthly_rent'=>$property->monthly_rent,
                 'rental_term_months'=>$property->rental_term_months,'advance_months'=>$property->advance_months,

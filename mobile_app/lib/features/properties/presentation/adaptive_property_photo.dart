@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/adaptive_image_policy.dart';
@@ -51,7 +52,7 @@ class _AdaptivePropertyPhotoState extends ConsumerState<AdaptivePropertyPhoto> w
             const [PropertyImageUse.fullscreen, PropertyImageUse.zoom]
                 .contains(widget.use)) {
           return const Center(
-              child: Text(
+              child: AppText(
                   'لا يوجد اتصال. فتح الصور الكبيرة والتكبير يحتاجان الإنترنت.',
                   textAlign: TextAlign.center));
         }

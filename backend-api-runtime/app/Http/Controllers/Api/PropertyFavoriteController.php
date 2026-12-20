@@ -22,7 +22,7 @@ class PropertyFavoriteController extends Controller
         $perPage = max(1, min((int) $request->input('per_page', 20), 50));
 
         $page = PropertyFavorite::query()
-            ->with(['property.images', 'property.currentSaiTerm'])
+            ->with(['property.images', 'property.currentSaiTerm', 'property.latestPriceEvent'])
             ->where('user_id', $user->id)
             ->whereHas('property', fn ($query) => $query->publiclyVisible())
             ->latest('id')
@@ -134,7 +134,7 @@ class PropertyFavoriteController extends Controller
         return array_merge(
             $this->summaryData($property, $request),
             Arr::only($this->publicPriceData($property, $property->currentSaiTerm), [
-                'base_price', 'display_price', 'price_display_mode', 'price_display_note',
+                'base_price', 'display_price', 'price_display_mode', 'price_display_note', 'previous_price',
                 'monthly_rent', 'rental_term_months', 'advance_months',
             ]),
         );

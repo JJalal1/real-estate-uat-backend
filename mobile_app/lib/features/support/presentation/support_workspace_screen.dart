@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,14 +22,14 @@ class SupportWorkspaceScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider).asData?.value;
-    if (user == null) return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
+    if (user == null) return const Scaffold(body: Center(child: AppText('سجّل الدخول للمتابعة.')));
     final provider = _supportSummaryProvider(user.id);
     final state = ref.watch(provider);
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('مركز الدعم'),
+          title: const AppText('مركز الدعم'),
           actions: [
             IconButton(
                 tooltip: 'تحديث لوحة الدعم',
@@ -61,15 +62,15 @@ class SupportWorkspaceScreen extends ConsumerWidget {
                     color: Theme.of(context).colorScheme.errorContainer,
                     child: ListTile(
                       leading: const EbrokerIcon(Icons.timer_outlined),
-                      title: const Text('تنبيه مدة الاستجابة',
+                      title: const AppText('تنبيه مدة الاستجابة',
                           style: TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text(
-                          'اقتربت ${summary.slaWarning} حالة من تجاوز SLA، ومتأخرة ${summary.overdueUnescalated} حالة.'),
+                      subtitle: AppText(
+                          'اقتربت ${summary.slaWarning} حالة من تجاوز SLA، ومتأخرة ${summary.overdueUnescalated} حالة.', english: '${summary.slaWarning} Case approached over SLA, delayed ${summary.overdueUnescalated} case.'),
                     ),
                   ),
                 ],
                 const SizedBox(height: 16),
-                Text('العمل',
+                AppText('العمل',
                     style: Theme.of(context)
                         .textTheme
                         .titleLarge
@@ -80,14 +81,14 @@ class SupportWorkspaceScreen extends ConsumerWidget {
                   child: Column(children: [
                     ListTile(
                       leading: const EbrokerIcon(Icons.assignment_outlined),
-                      title: const Text('المهام'),
+                      title: const AppText('المهام'),
                       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                         builder: (_) => const SupportTasksScreen(initialScope: 'all'),
                       )),
                     ),
                     ListTile(
                       leading: const EbrokerIcon(Icons.forum_outlined),
-                      title: const Text('الرسائل'),
+                      title: const AppText('الرسائل'),
                       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                         builder: (_) => const SupportMessagesScreen(),
                       )),
@@ -121,7 +122,7 @@ class SupportWorkspaceScreen extends ConsumerWidget {
                 ),
                 if (summary.team.isNotEmpty) ...[
                   const SizedBox(height: 16),
-                  Text('متابعة مركز الدعم',
+                  AppText('متابعة مركز الدعم',
                       style: Theme.of(context)
                           .textTheme
                           .titleLarge
@@ -134,8 +135,8 @@ class SupportWorkspaceScreen extends ConsumerWidget {
                         title: Text(member.name,
                             style:
                                 const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text(
-                            'حالات نشطة مسندة: ${member.assignedActive} • إجراءات آخر 7 أيام: ${member.actions7d}'),
+                        subtitle: AppText(
+                            'حالات نشطة مسندة: ${member.assignedActive} • إجراءات آخر 7 أيام: ${member.actions7d}', english: 'Active cases supported: ${member.assignedActive} • Last 7 days: ${member.actions7d}'),
                       ))),
                 ],
               ],

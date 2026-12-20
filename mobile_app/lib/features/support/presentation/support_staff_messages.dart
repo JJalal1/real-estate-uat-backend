@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -200,8 +201,8 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
       child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text(title)),
     ));
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: DefaultTabController(
         length: widget.executive ? 1 : 2,
         child: Scaffold(
@@ -233,7 +234,7 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
         if (_error case final error?)
           AppRefreshStatus(loading: _loadingCases, error: error, onRetry: () => _loadCases(1)),
         if (!_loadingCases && _error == null && _cases.isEmpty)
-          const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد محادثات دعم مستلمة.')),
+          const Padding(padding: EdgeInsets.all(16), child: AppText('لا توجد محادثات دعم مستلمة.')),
         for (final task in _cases)
           if (task.conversationCaseId != null)
             Padding(
@@ -251,7 +252,7 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
             ),
         if (_more) TextButton(
           onPressed: _loadingCases ? null : () => _loadCases(_page + 1),
-          child: const Text('المزيد'),
+          child: const AppText('المزيد'),
         ),
       ],
     ),
@@ -282,7 +283,7 @@ class _SupportMessagesScreenState extends ConsumerState<SupportMessagesScreen> {
               onRetry: () => ref.invalidate(_staffContacts)),
           if (!_loadingInternal && _internalError == null && contacts.hasValue &&
               rows.isEmpty && _internal.isEmpty)
-            const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد جهات متاحة للمراسلة.')),
+            const Padding(padding: EdgeInsets.all(16), child: AppText('لا توجد جهات متاحة للمراسلة.')),
           for (final thread in _internal)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -473,8 +474,8 @@ class _SupportStaffChatScreenState
       for (final message in _older) message.id: message,
       for (final message in thread?.messages ?? const <SupportStaffMessage>[]) message.id: message,
     }.values.toList(growable: false).reversed;
-    return MessagingSystemNavigation(child: Directionality(
-      textDirection: TextDirection.rtl,
+    return MessagingSystemNavigation(child: AppDirectionality(
+
       child: Scaffold(
         backgroundColor: colors.surfaceContainerLow,
         appBar: AppBar(
@@ -485,7 +486,7 @@ class _SupportStaffChatScreenState
                 imageUrl: thread.avatarUrl, radius: 17),
               const SizedBox(width: 8),
             ],
-            Flexible(child: Text(thread?.name ?? 'محادثة الدعم', maxLines: 1,
+            Flexible(child: AppText(thread?.name ?? 'محادثة الدعم', maxLines: 1,
               overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall)),
           ]),
         ),
@@ -518,27 +519,27 @@ class _SupportStaffChatScreenState
                               : '/support/workspace/tasks/$task?manager=1');
                           }
                         },
-                        label: const Text('فتح الحالة'),
+                        label: const AppText('فتح الحالة'),
                       ),
                     ),
                   if (_more && thread.messages.length >= 50)
                     TextButton(
                       onPressed: () => _refresh(older: true),
-                      child: const Text('تحميل رسائل أقدم'),
+                      child: const AppText('تحميل رسائل أقدم'),
                     ),
                 ],
               )),
               if (thread.canReply && _linkedTask != null)
                 ListTile(
                   dense: true,
-                  title: Text('مهمة #$_linkedTask'),
+                  title: AppText('مهمة #$_linkedTask', english: 'Mission # $_linkedTask'),
                   trailing: IconButton(
                     onPressed: _sending ? null : () => setState(() => _linkedTask = null),
                     icon: const Icon(Icons.close),
                   ),
                 ),
               if (!thread.canReply)
-                const SafeArea(top: false, child: ListTile(title: Text('مراسلة مؤرشفة'))),
+                const SafeArea(top: false, child: ListTile(title: AppText('مراسلة مؤرشفة'))),
               if (thread.canReply)
                 ConversationComposer(
                   controller: _composer,

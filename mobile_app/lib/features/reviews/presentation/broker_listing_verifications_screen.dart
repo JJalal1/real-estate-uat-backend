@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,10 +19,10 @@ class BrokerListingVerificationsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(brokerVerificationQueueProvider);
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
-        appBar: AppBar(title: const Text('طلبات تحقق العقارات')),
+        appBar: AppBar(title: const AppText('طلبات تحقق العقارات')),
         body: state.when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (error, _) => Center(
@@ -36,7 +37,7 @@ class BrokerListingVerificationsScreen extends ConsumerWidget {
                     onPressed: () =>
                         ref.invalidate(brokerVerificationQueueProvider),
                     icon: const EbrokerIcon(Icons.refresh),
-                    label: const Text('إعادة المحاولة'),
+                    label: const AppText('إعادة المحاولة'),
                   ),
                 ],
               ),
@@ -47,7 +48,7 @@ class BrokerListingVerificationsScreen extends ConsumerWidget {
               return const Center(
                 child: Padding(
                   padding: EdgeInsets.all(24),
-                  child: Text(
+                  child: AppText(
                     'لا توجد طلبات تحقق معلقة في مربعك حالياً.',
                     textAlign: TextAlign.center,
                   ),
@@ -92,19 +93,19 @@ class _VerificationCard extends ConsumerWidget {
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 6),
-            Text('المربع: ${item.geoCellName ?? 'غير محدد'}'),
-            Text('العنوان: ${item.address}'),
-            Text('الغرض: ${item.purpose == 'sale' ? 'بيع' : 'إيجار'}'),
+            AppText('المربع: ${item.geoCellName ?? 'غير محدد'}'),
+            AppText('العنوان: ${item.address}', english: 'Address: ${item.address}'),
+            AppText('الغرض: ${item.purpose == 'sale' ? 'بيع' : 'إيجار'}'),
             if (area != null)
-              Text(
+              AppText(
                 'المساحة: ${formatPropertyAreaValue(area)} ${propertyAreaUnitLabel(item.areaUnit ?? 'sqm')}',
               ),
             if (item.verification.requestNote != null) ...[
               const SizedBox(height: 8),
-              Text('ملاحظة الدعم: ${item.verification.requestNote}'),
+              AppText('ملاحظة الدعم: ${item.verification.requestNote}'),
             ],
             const SizedBox(height: 10),
-            const Text(
+            const AppText(
               'مهم: دورك هنا التحقق من حالة العقار فقط. لا تظهر لك مستندات إثبات الملكية ولا تملك اعتماد الإعلان أو نشره.',
               style: TextStyle(fontWeight: FontWeight.w700),
             ),
@@ -116,17 +117,17 @@ class _VerificationCard extends ConsumerWidget {
                 EbrokerFilledButton.icon(
                   onPressed: () => _respond(context, ref, 'available'),
                   icon: const EbrokerIcon(Icons.check_circle_outline),
-                  label: const Text('العقار متاح'),
+                  label: const AppText('العقار متاح'),
                 ),
                 EbrokerOutlinedButton.icon(
                   onPressed: () => _respond(context, ref, 'unavailable'),
                   icon: const EbrokerIcon(Icons.block_outlined),
-                  label: const Text('العقار خارج العرض'),
+                  label: const AppText('العقار خارج العرض'),
                 ),
                 EbrokerOutlinedButton.icon(
                   onPressed: () => _respond(context, ref, 'unable_to_verify'),
                   icon: const EbrokerIcon(Icons.help_outline),
-                  label: const Text('لا أستطيع التأكد'),
+                  label: const AppText('لا أستطيع التأكد'),
                 ),
               ],
             ),
@@ -157,7 +158,7 @@ class _VerificationCard extends ConsumerWidget {
       ref.invalidate(brokerVerificationQueueProvider);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إرسال نتيجة التحقق إلى الدعم.')),
+          const SnackBar(content: AppText('تم إرسال نتيجة التحقق إلى الدعم.')),
         );
       }
     } catch (error) {
@@ -187,11 +188,11 @@ Future<String?> _noteDialog(BuildContext context, String title) async {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(dialogContext),
-          child: const Text('إلغاء'),
+          child: const AppText('إلغاء'),
         ),
         EbrokerFilledButton(
           onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
-          child: const Text('إرسال'),
+          child: const AppText('إرسال'),
         ),
       ],
     ),

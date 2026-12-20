@@ -14,6 +14,7 @@ import '../domain/property_details.dart';
 import '../domain/property_identity.dart';
 import '../domain/property_marker.dart';
 import '../domain/property_location_address.dart';
+import '../domain/property_price_reduction.dart';
 import '../domain/property_sai.dart';
 import '../domain/listing_contact_policy.dart';
 
@@ -357,7 +358,7 @@ class PropertyRepository {
     final options = await (requestScope?.options() ?? _auth.requiredAuthOptions());
     verifySession();
     final response = await _dio.get<Map<String, dynamic>>('/properties/mine/list',
-      queryParameters: {'page': page, 'per_page': perPage, 'view': 'workspace'},
+      queryParameters: {'page': page, 'per_page': perPage, 'view': 'workspace', 'collection': 'active'},
       options: options);
     verifySession();
     final rows = response.data?['data'];
@@ -376,6 +377,50 @@ class PropertyRepository {
       total: meta['total'] as int);
   }
 
+  Future<MyListingsPage> completedListingsPage({String completion = 'all', int page = 1, int perPage = 50,
+      AccountRequestScope? requestScope}) async {
+    if (!const ['all', 'sold', 'rented'].contains(completion)) {
+      throw ArgumentError.value(completion, 'completion');
+    }
+    if (page < 1 || perPage < 1 || perPage > 50) {
+      throw ArgumentError('Invalid listing workspace page.');
+    }
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    void verifySession() {
+      requestScope?.verify();
+      if (epoch != Stage6SecureSessionStore.instance.sessionEpoch) {
+        throw StateError('ACCOUNT_CHANGED');
+      }
+    }
+    final options = await (requestScope?.options() ?? _auth.requiredAuthOptions());
+    verifySession();
+    final response = await _dio.get<Map<String, dynamic>>('/properties/mine/list',
+      queryParameters: {'page': page, 'per_page': perPage, 'view': 'workspace',
+        'collection': 'completed', 'completion': completion},
+      options: options);
+    verifySession();
+    final rows = response.data?['data'];
+    final meta = response.data?['meta'];
+    if (rows is! List || meta is! Map ||
+        meta['collection'] != 'completed' || meta['completion'] != completion ||
+        meta['current_page'] is! int || meta['current_page'] != page ||
+        meta['last_page'] is! int || (meta['last_page'] as int) < 1 ||
+        meta['total'] is! int || (meta['total'] as int) < 0 ||
+        rows.any((row) => row is! Map)) {
+      throw StateError('Invalid listing workspace page response.');
+    }
+    final completed = rows.whereType<Map>().map((row) => PropertyDetails.fromJson(
+      Map<String, dynamic>.from(row))).toList(growable: false);
+    if (completed.any((item) => !item.isCompleted ||
+        (completion != 'all' && item.availabilityStatus != completion))) {
+      throw const FormatException('Completed collection response does not match its filter.');
+    }
+    return MyListingsPage(
+      items: completed,
+      currentPage: page, lastPage: meta['last_page'] as int,
+      total: meta['total'] as int);
+  }
+
   Future<List<PropertyDetails>> myListings() async {
     final options = await _auth.requiredAuthOptions();
     final listings = <PropertyDetails>[];
@@ -385,7 +430,7 @@ class PropertyRepository {
     do {
       final response = await _dio.get<Map<String, dynamic>>(
         '/properties/mine/list',
-        queryParameters: {'page': page, 'per_page': 50, 'view': 'workspace'},
+        queryParameters: {'page': page, 'per_page': 50, 'view': 'workspace', 'collection': 'all'},
         options: options,
       );
       final rows =
@@ -463,6 +508,32 @@ class PropertyRepository {
       '/properties/$propertyId',
       data: form,
       options: await _listingUploadOptions(),
+    );
+    return _detailsFromResponse(response);
+  }
+
+  Future<PropertyPriceReduction> quotePriceReduction(
+    int propertyId,
+    double newPrice,
+  ) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/properties/$propertyId/price-reduction/quote',
+      data: {'new_price': newPrice},
+      options: await _auth.requiredAuthOptions(),
+    );
+    return PropertyPriceReduction.fromJson(
+      response.data!['data'] as Map<String, dynamic>,
+    );
+  }
+
+  Future<PropertyDetails> reducePrice(
+    int propertyId,
+    PropertyPriceReduction quote,
+  ) async {
+    final response = await _dio.patch<Map<String, dynamic>>(
+      '/properties/$propertyId/price-reduction',
+      data: quote.toSaveRequest(),
+      options: await _auth.requiredAuthOptions(),
     );
     return _detailsFromResponse(response);
   }
