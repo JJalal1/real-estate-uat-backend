@@ -14,7 +14,7 @@ import 'support/owner_ux_fixtures.dart';
 void main() {
   setUpAll(loadUxFixtures);
 
-  testWidgets('broker Account groups its nine links and opens the private editor', (tester) async {
+  testWidgets('broker Account groups its links including language and opens the private editor', (tester) async {
     const privateProfileKey = ValueKey('test-private-profile');
     final router = GoRouter(routes: [
       GoRoute(path: '/', builder: (_, __) => const AccountScreen()),
@@ -29,7 +29,7 @@ void main() {
     )).map((row) => row.title);
 
     expect(rows('account-preferences-group'), ['البحث الذكي', 'المفضلة', 'شوهد مؤخرًا']);
-    expect(rows('account-profile-group'), ['الملف الشخصي', 'الأمان والخصوصية', 'تفضيلات الإشعارات', 'المظهر']);
+    expect(rows('account-profile-group'), ['الملف الشخصي', 'الأمان والخصوصية', 'تفضيلات الإشعارات', 'المظهر', 'اللغة']);
     expect(rows('account-payments-support-group'), ['مدفوعاتي', 'المساعدة والدعم']);
     for (final title in ['تصفّح العقارات', 'الحساب والتفضيلات', 'الخدمات والدعم']) {
       expect(find.text(title), findsOneWidget);
@@ -54,6 +54,12 @@ void main() {
     final search = tester.widget<AppListRow>(find.byKey(const ValueKey('account-smart-search')));
     expect((search.leading! as EbrokerIcon).color, AppTheme.light.colorScheme.primary);
     expect(tester.widget<Text>(find.text('البحث الذكي')).style?.color, Colors.black);
+    await tester.tap(find.byKey(const ValueKey('app-language-preference')));
+    await uxFrames(tester);
+    expect(find.text('لغة التطبيق'), findsOneWidget);
+    expect(find.text('English'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('app-language-ar')));
+    await uxFrames(tester);
     await tester.tap(find.text('الملف الشخصي'));
     await uxFrames(tester);
     expect(find.byKey(privateProfileKey), findsOneWidget);
