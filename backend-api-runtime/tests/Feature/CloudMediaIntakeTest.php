@@ -134,6 +134,44 @@ class CloudMediaIntakeTest extends TestCase
         $this->assertEmpty($this->objects);
     }
 
+    public function test_promoted_property_image_aliases_do_not_enter_uuid_intake_queries(): void
+    {
+        [$actor, $owner] = $this->actor('promoted_order');
+        [$path, $keys] = $this->draft($owner, 2);
+        $property = Property::create([
+            'user_id' => $actor->id, 'title' => 'إعلان اختبار الصور المحفوظة', 'type' => 'shop',
+            'purpose' => 'sale', 'price' => 100000, 'currency' => 'YER', 'address' => 'صنعاء',
+            'latitude' => 15.31, 'longitude' => 44.19, 'status' => 'draft',
+        ]);
+        $image = $property->images()->create(['path' => 'listing-originals/synthetic/promoted.jpg']);
+        foreach ($keys as $key) {
+            $this->postJson($path.'/uploads/'.$key, $this->declaration($this->jpeg()), $owner)->assertOk();
+        }
+        $draft = \App\Models\ListingEditorDraft::query()->where('user_id', $actor->id)->sole();
+        $payload = $draft->payload;
+        $payload['image_order'] = ['property-'.$image->id, $keys[0]];
+        $draft->forceFill(['property_id' => $property->id, 'payload' => $payload])->save();
+        $intake = app(\App\Services\ListingMediaIntake::class);
+        $this->assertSame([$keys[0]], array_column($intake->statuses($draft), 'key'));
+        $intake->cancelOmitted($draft);
+        $this->assertSame('issued', ListingMediaUpload::where('image_key', $keys[0])->sole()->state);
+        $this->assertSame('cancelled', ListingMediaUpload::where('image_key', $keys[1])->sole()->state);
+        try {
+            $intake->assertReadyForSubmission($actor, $property);
+            $this->fail('An outstanding UUID upload must still block submission.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $exception) {
+            $this->assertSame(409, $exception->getStatusCode());
+        }
+        $payload['image_order'] = ['property-'.$image->id];
+        $draft->forceFill(['payload' => $payload])->save();
+        $this->assertSame([], $intake->statuses($draft));
+        $intake->cancelOmitted($draft);
+        $intake->assertReadyForSubmission($actor, $property);
+        $this->assertSame('cancelled', ListingMediaUpload::where('image_key', $keys[0])->sole()->state);
+        $this->assertSame(['property-'.$image->id], $draft->fresh()->payload['image_order']);
+        $this->assertTrue($property->images()->whereKey($image->id)->exists());
+    }
+
     public function test_expiry_cleans_abandoned_bytes_without_publishing_or_losing_fields(): void
     {
         [, $owner]=$this->actor('expire');
