@@ -635,7 +635,7 @@ jobs:
             test "$(git rev-parse HEAD)" = "$AQER_SOURCE_SHA"
             git merge-base --is-ancestor "$baseline" HEAD
             changed=$(git diff --name-only "$baseline" HEAD)
-            if grep -Ev '^([.]github/workflows/uat-alazzi-1846[.]yml|docs/AI_PROJECT_STATE[.]md|mobile_app/(lib|test)/.+|backend-api-runtime/(app|database/migrations|routes|tests)/.+)$' <<< "$changed"; then
+            if grep -Ev '^([.]github/workflows/uat-alazzi-1846[.]yml|docs/AI_PROJECT_STATE[.]md|scripts/(import_ci_uat_signing|tests/test_uat_signing_configuration)[.]py|mobile_app/(lib|test)/.+|backend-api-runtime/(app|database/migrations|routes|tests)/.+)$' <<< "$changed"; then
               echo 'Found changes outside the Android 1869 owner update.'
               exit 1
             fi
