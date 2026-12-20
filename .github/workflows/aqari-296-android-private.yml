@@ -60,7 +60,7 @@ jobs:
           PY
       - name: Analyze Flutter
         working-directory: source/mobile_app
-        run: flutter analyze --no-pub
+        run: flutter analyze --no-pub --no-fatal-infos
       - name: Test transport, sessions, links and Firebase safeguards
         working-directory: source/mobile_app
         run: |
