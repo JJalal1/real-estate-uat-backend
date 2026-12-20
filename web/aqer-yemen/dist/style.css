@@ -106,20 +106,6 @@ body.standalone .overlay-frame{bottom:20px}
 .primary,.secondary{min-height:45px;border:1px solid var(--teal);border-radius:10px;font-weight:700;padding:7px 16px}
 .primary{background:var(--teal);color:#fff}
 .secondary{background:#fff;color:var(--teal)}
-.account-banner{height:176px;padding:12px 20px;background:var(--teal);color:#fff}
-.account-banner h1{font-size:22px;font-weight:700}
-.account-content{position:relative;margin:-64px 16px 0}
-.account-welcome{display:flex;align-items:center;gap:12px;min-height:124px;padding:16px;background:#fff;border:1px solid var(--line);border-radius:12px}
-.account-avatar{display:grid;place-items:center;width:56px;height:56px;border-radius:12px;background:var(--mint);color:var(--teal)}
-.account-welcome h2{font-size:16px}
-.account-welcome p{color:var(--muted);font-size:12px;margin-top:3px}
-.account-links{margin:20px 0 16px}
-.account-links h2{font-size:17px;margin-bottom:8px}
-.account-link{width:100%;display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--line);text-align:start;min-height:48px;background:#fff}
-.account-link:first-of-type{border-radius:12px 12px 0 0}
-.account-link:last-of-type{border-radius:0 0 12px 12px}
-.account-link i:first-child,.account-link>svg:first-child{color:var(--teal)}
-.account-link span{flex:1}
 .fallback-list{padding:8px 0}
 .small-print{color:var(--muted);font-size:12px}
 

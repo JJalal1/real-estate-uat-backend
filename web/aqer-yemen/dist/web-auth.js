@@ -112,22 +112,26 @@
     const decision = user.temporary_account_suspension_id;
     const automaticSuspensionId = user.account_status === 'active' && user.automatic_account_suspension === true &&
       Number.isSafeInteger(decision) && decision > 0 && decision < 1e12 ? decision : null;
+    const verification = user.verification_profile;
+    const broker = user.broker_enrolled === true || verification?.type === 'broker' ||
+      (verification?.type == null && user.account_type === 'broker');
+    const office = verification?.type === 'office';
+    const officeBadge = user.marketplace_is_office ?? (office && (user.broker_enrolled !== true || verification.status === 'approved'));
+    const email = typeof user.email === 'string' ? user.email.trim() : '';
+    const contact = email && !email.toLowerCase().endsWith('@phone.local.invalid') ? email :
+      (typeof user.phone === 'string' ? user.phone.trim() : '');
     return {
       id: Number(user.id) || 0,
       name: typeof user.name === 'string' && user.name.trim() ? user.name.trim() : 'حساب عقاري',
       suspended: ['suspended','banned'].includes(user.account_status) || Boolean(user.temporary_account_suspension_id),
       automaticSuspensionId,
+      contact,
+      marketplaceRole: broker || office ? (officeBadge ? 'مكتب عقاري' : 'دلال') : '',
+      phoneVerificationRequired: user.account_status === 'pending_verification' || user.phone_verified_at === null,
       owner: user.is_platform_owner === true,
       roles: claims(user.roles),
       permissions: claims(user.permissions),
     };
-  }
-
-  function accountCard() {
-    if (!signedIn()) return `<div class="web-actions">${web.anchor('login', 'تسجيل الدخول إلى عقاري', 'primary account-entry')}
-      ${betaPassword === true ? '' : web.anchor('register', 'إنشاء حساب', 'secondary')}</div>`;
-    return `<div class="auth-account-status"><span>حساب المشروع: <strong>${esc(session.user.name)}</strong></span>
-      ${web.anchor('login','إدارة جلسة الدخول','secondary')}</div>`;
   }
 
   function authScreen(content) {
@@ -752,6 +756,7 @@
       pending = null;
       busy = false;
       update('contact');
+      if (ui().view() === 'account') ui().toast(message);
     }
   }
 
@@ -900,7 +905,8 @@
 
   window.AqerAuth = { views, signedIn, accountId: () => signedIn() ? session.user.id : 0,
     account: () => signedIn() ? { ...session.user, roles:[...session.user.roles], permissions:[...session.user.permissions] } : null,
-    accountCard, render: () => ui().view() === 'recover-account' ? recoverView() : render(), submit, action, request, file,
+    canRegister: () => betaPassword !== true,
+    render: () => ui().view() === 'recover-account' ? recoverView() : render(), submit, action, request, file,
     scope: () => { signedIn(); return epoch; },
     cookieSession: () => Boolean(signedIn() && session?.csrf),
     onChange: listener => { listeners.add(listener); return () => listeners.delete(listener); },

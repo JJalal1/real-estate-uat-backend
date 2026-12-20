@@ -55,6 +55,7 @@
       if (Number(saved?.user?.id) !== window.AqerAuth.accountId() || typeof saved.user.name !== 'string') {
         throw p.valueError('تعذّر تأكيد حفظ بيانات الحساب. راجعها قبل إعادة المحاولة.');
       }
+      if (ctx.active()) await window.AqerAuth.refresh().catch(() => {});
       return { reload:true, message:'حُفظت بيانات الحساب.' };
     },
   });
@@ -84,6 +85,7 @@
         const code = p.digits(plain(input,'code'));
         if (!/^\d{6}$/.test(code)) throw p.valueError('أدخل ستة أرقام.');
         await ctx.api('/auth/' + kind + '/verify',{method:'POST',body:{code}});
+        if (kind === 'phone' && ctx.active()) await window.AqerAuth.refresh().catch(() => {});
         return { reload:true,message:'تم تأكيد وسيلة الاتصال.' };
       },
     });
@@ -225,7 +227,7 @@
     show() {
       const selected = document.documentElement.dataset.theme;
       return surface('مظهر الموقع',form('appearance','<label>الألوان<select name="theme">'
-        + [['system','مثل إعداد الجهاز'],['light','فاتح'],['dark','داكن']].map(([value,label]) =>
+        + [['system','حسب إعداد الجهاز'],['light','فاتح'],['dark','داكن']].map(([value,label]) =>
           `<option value="${value}"${value === selected ? ' selected' : ''}>${label}</option>`).join('')
         + '</select></label>','احفظ المظهر'));
     },

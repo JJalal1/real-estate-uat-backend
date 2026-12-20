@@ -153,7 +153,6 @@
     ['admin-regions-live','إدارة المناطق','/admin/regions/governorates',['governorates','regions','items'],null],
     ['admin-audit-live','سجل التدقيق','/admin/access/audit-logs',['logs','items'],null],
     ['admin-finance-live','مالية الإدارة','/admin/finance/summary',['receivables','items'],'receivable'],
-    ['payments-live','مدفوعاتي','/finance/payments/mine',['payments','items'],'payment-proof'],
     ['account-dues','الحساب المالي','/finance/account',['receivables','items'],'receivable'],
     ['agreements-live','اتفاقات حسابي','/agreements/mine',['agreements','items'],'agreement'],
     ['rentals-live','عقود الإيجار','/rental-contracts/mine',['contracts','items'],'rental'],
@@ -172,6 +171,18 @@
       after(_ctx,slot) { if (key==='broker-live') connectBrokerCards(slot); },
     });
   }
+
+  register('payments-live', {
+    title:'مدفوعاتي', parent:'account',
+    async show(ctx) {
+      const data = await ctx.api('/finance/payments/mine');
+      const entries = list(data, ['payments','items']).length
+        ? recordList(data, ['payments','items'], 'payment-proof')
+        : web.notice('لا توجد مدفوعات مسجّلة في حسابك.');
+      return surface('مدفوعاتي', entries
+        + '<div class="web-actions">' + button('reload','حدّث البيانات') + '</div>');
+    },
+  });
 
   const stockPage = new WeakMap();
   function availability(onlyDue) {

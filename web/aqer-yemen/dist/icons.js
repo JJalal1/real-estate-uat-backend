@@ -4,6 +4,13 @@
   const artwork = {
     menu: '<path d="M3.5 6.5h17M3.5 12h17M3.5 17.5h17"/>',
     home: '<path d="m2.5 10.5 8.2-7a2 2 0 0 1 2.6 0l8.2 7M5 9v10.5a1 1 0 0 0 1 1h4.2v-6.3h3.6v6.3H18a1 1 0 0 0 1-1V9"/>',
+    'user-circle': '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="9" r="2.8"/><path d="M6.4 18a6.2 6.2 0 0 1 11.2 0"/>',
+    'user-check': '<circle cx="9" cy="7" r="3"/><path d="M3.5 20v-2a5.5 5.5 0 0 1 9.6-3.7m1-4.2L16.4 12l4-4.2"/>',
+    shield: '<path d="M12 2.8 4.5 6v5.5c0 4.4 2.7 7.7 7.5 9.7 4.8-2 7.5-5.3 7.5-9.7V6L12 2.8Z"/><path d="m9 11.8 2 2.1 4-4.2"/>',
+    contrast: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor" stroke="none"/>',
+    bank: '<path d="m2.5 8.5 9.5-5.5 9.5 5.5V10h-19ZM4 19.5h16M6 10v9.5m6-9.5v9.5m6-9.5v9.5"/><path d="M12 6.6h.01"/>',
+    support: '<circle cx="12" cy="12" r="9" fill="currentColor"/><path d="M12 7.7v5m0 3.5h.01" stroke="var(--account-icon-bg)"/>',
+    bell: '<path d="M6.5 10a5.5 5.5 0 1 1 11 0v4.6l1.7 2.8H4.8l1.7-2.8V10Zm3.4 10a2.4 2.4 0 0 0 4.2 0"/>',
     search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.4 15.4 4.9 4.9"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
     phone: '<path d="m7.4 3.8 2.5 4.4-2 2.2a15 15 0 0 0 5.7 5.7l2.2-2 4.4 2.5c.6.4.8 1.1.5 1.7l-.7 1.6c-.3.7-1 1.1-1.8 1C10 20.2 3.8 14 3.1 5.8c-.1-.8.3-1.5 1-1.8l1.6-.7c.6-.3 1.3-.1 1.7.5Z"/>',

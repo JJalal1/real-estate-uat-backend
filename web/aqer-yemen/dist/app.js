@@ -268,31 +268,12 @@
   }
 
   function account() {
-    const row = (action, label, glyph, note = '') => '<button class="account-link" ' + action + '>'
-      + icon(glyph, 20) + '<span>' + label + '</span>' + note + icon('chevron-left', 17) + '</button>';
-    return '<div class="account-banner"><h1>حسابي</h1></div><div class="account-content"><div class="account-welcome">'
-      + '<div class="account-avatar">' + art('account', 30) + '</div><div><h2>حسابي</h2><p>ادخل بحساب عقاري للوصول إلى إعلاناتك ومفضلتك ورسائلك وإشعاراتك.</p></div></div>'
-      + auth.accountCard()
-      + (window.AqerAdmin?.entry() ? '<div class="web-actions admin-entry">' + window.AqerAdmin.entry() + '</div>' : '')
-      + '<section class="account-links"><h2>تصفّح العقارات</h2>'
-      + row('data-smart', 'البحث الذكي', 'sparkles')
-      + row('data-view="saved"', 'المفضلة', 'heart', saves.length ? '<small>' + number.format(saves.length) + '</small>' : '')
-      + row('data-view="recent"', 'شوهد مؤخرًا', 'clock')
-      + row('data-view="saved-searches"', 'البحوث المحفوظة', 'bookmark')
-      + row('data-view="property-journey"', 'رحلة البحث عن عقار', 'home')
-      + row('data-view="compare"', 'المقارنة', 'compare') + '</section>'
-      + '<section class="account-links"><h2>الحساب والخدمات</h2>'
-      + row('data-view="account-profile"', 'الملف الشخصي', 'account')
-      + row('data-view="profile"', 'التفضيلات', 'layers') + row('data-view="safety"', 'الخصوصية والبيانات', 'bookmark')
-      + row('data-view="account-privacy"', 'أمان الحساب', 'bookmark') + row('data-view="appearance"', 'المظهر', 'layers')
-      + row('data-view="account-verification"', 'متابعة التوثيق', 'account')
-      + row('data-view="notifications"', 'الإشعارات', 'inbox') + row('data-view="messages"', 'الرسائل', 'chat')
-      + row('data-view="notification-preferences"', 'تفضيلات الإشعارات', 'inbox')
-      + row('data-view="services"', 'الخدمات العقارية', 'grid') + row('data-view="my-listings"', 'إعلاناتي ومسوداتي', 'edit')
-      + row('data-view="account-drafts"', 'مسودات العقارات', 'edit')
-      + row('data-view="support"', 'مركز المساعدة', 'inbox') + row('data-view="directory"', 'كل صفحات الموقع', 'menu')
-      + row('data-view="work-center"', 'المدفوعات ومساحات العمل', 'grid')
-      + '</section></div>';
+    return window.AqerAccountView.render({
+      user: auth.account(),
+      canRegister: auth.canRegister(),
+      theme: document.documentElement.dataset.theme,
+      adminEntry: window.AqerAdmin?.entry(),
+    });
   }
 
   function cards(rows) {
@@ -455,6 +436,10 @@
   }
 
   function render() {
+    if (currentView === 'register' && auth.signedIn()) {
+      currentView = 'account';
+      address('account', { replace: true });
+    }
     live.cancelSemantic();
     explore.disposeMap();
     window.AqerDisposeListingMap?.();
@@ -495,6 +480,7 @@
       modelHome();
     }
     else byId('other-view').innerHTML = otherView();
+    if (currentView === 'account') void window.AqerAccountView.mount();
     if (previewEnabled() && currentView === 'map') explore.mountMap(matching(mapCriteria));
     live.mount();
     platform.mount();
