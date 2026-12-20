@@ -3,17 +3,17 @@
 
   const { aqIcon: icon } = window;
   const esc = value => window.aqUI.esc(value);
+  let avatarRequest;
 
-  function row(label, symbol, { route, action, url, hint } = {}) {
-    const content = `<span class="account-row-icon">${icon(symbol, 22)}</span>
-      <span class="account-row-copy"><strong>${esc(label)}</strong>${hint ? `<small>${esc(hint)}</small>` : ''}</span>
-      <span class="account-row-arrow">${icon('chevron-left', 17)}</span>`;
+  function row(label, symbol, { route, action, hint }) {
+    const content = `<span class="account-row-icon">${icon(symbol, 24)}</span>
+      <span class="account-row-copy"><strong>${esc(label)}</strong>${hint ? `<small>${esc(hint)}</small>` : ''}</span>`;
     if (action) {
       return `<button type="button" class="account-link" ${action}>${content}</button>`;
     }
     const target = window.AqerWorkspace?.connectedRoute(route) ?? route;
-    const destination = url ? '' : target.startsWith('platform/') ? ` data-web-detail="${esc(target)}"` : ` data-view="${esc(target)}"`;
-    return `<a class="account-link" href="${esc(url ?? '#' + target)}"${destination}>${content}</a>`;
+    const destination = target.startsWith('platform/') ? 'data-web-detail' : 'data-view';
+    return `<a class="account-link" href="#${esc(target)}" ${destination}="${esc(target)}">${content}</a>`;
   }
 
   function section(id, title, rows) {
@@ -34,27 +34,67 @@
     return '';
   }
 
+  function profileCard(user, adminEntry) {
+    const name = user?.name && user.name !== 'مستخدم جديد' ? user.name : 'مرحبًا بك';
+    const contact = user?.contact ? `<p class="account-profile-caption"><bdi>${esc(user.contact)}</bdi></p>` : '';
+    const caption = user ? contact : '<p class="account-profile-caption">تصفح العقارات بحرية وسجّل الدخول عند الحاجة.</p>';
+    return `<div class="account-profile-card">
+      <span class="account-profile-icon"${user?.marketplaceRole ? ' data-account-avatar' : ''}>${icon('user-circle', 38)}</span>
+      <div class="account-profile-copy">
+        <p class="account-profile-name">${esc(name)}</p>
+        ${caption}
+        ${user?.marketplaceRole ? `<span class="account-profile-role">${esc(user.marketplaceRole)}</span>` : ''}
+      </div>
+      ${adminEntry ? '<div class="account-admin-entry">' + adminEntry + '</div>' : ''}
+    </div>`;
+  }
+
+  async function mount() {
+    const slot = document.querySelector('[data-account-avatar]');
+    if (!slot) return;
+    const auth = window.AqerAuth;
+    const account = auth.account();
+    if (!account?.marketplaceRole || !Number.isSafeInteger(account.id) || account.id <= 0) return;
+    const scope = auth.scope();
+    const api = window.AqerApi;
+    if (avatarRequest?.scope !== scope) {
+      const url = auth.request('/advertisers/' + account.id + '/profile', { authorized: true, scope })
+        .then(result => api.mediaUrl(result.data?.photo_url))
+        .catch(() => '');
+      avatarRequest = { scope, url };
+    }
+    const url = await avatarRequest.url;
+    if (!url || !slot.isConnected || scope !== auth.scope()) return;
+    const photo = document.createElement('img');
+    photo.alt = '';
+    photo.width = photo.height = 56;
+    photo.referrerPolicy = 'same-origin';
+    if (api.privateAcceptance && new URL(url).origin === location.origin) photo.crossOrigin = 'anonymous';
+    photo.addEventListener('load', () => slot.replaceChildren(photo), { once: true });
+    photo.src = url;
+  }
+
   function render({ user, canRegister = true, theme = 'system', adminEntry = '' }) {
     const staff = user && (user.owner || user.roles.includes('super_admin') || user.roles.includes('support_agent'));
     const appearance = row('المظهر', 'contrast', {
-      route: 'appearance', hint: ({ light: 'فاتح', dark: 'داكن' })[theme] ?? 'مثل إعداد الجهاز',
+      route: 'appearance', hint: ({ light: 'فاتح', dark: 'داكن' })[theme] ?? 'حسب إعداد الجهاز',
     });
     const groups = [];
 
     if (!staff) {
       groups.push(section('account-browse', 'تصفّح العقارات', [
-        row('البحث الذكي', 'sparkles', { action: 'data-smart', hint: 'ابحث بالنص أو الصوت' }),
+        row('البحث الذكي', 'sparkles', { action: 'data-smart', hint: 'ابحث بالنص أو الصوت وعدّل شروطك بسهولة' }),
         row('المفضلة', 'heart', { route: 'saved' }),
-        row('شوهد مؤخرًا', 'clock', { route: 'recent', hint: 'سجل المشاهدة في هذا المتصفح' }),
+        row('شوهد مؤخرًا', 'clock', { route: 'recent', hint: 'سجل محلي على هذا الجهاز فقط' }),
         ...(!user ? [appearance] : []),
       ]));
     }
 
     if (user) {
       groups.push(section('account-settings', 'الحساب والتفضيلات', [
-        row('الملف الشخصي', 'user-circle', { route: 'account-profile' }),
+        row('الملف الشخصي', 'user-check', { route: 'account-profile' }),
         row('الأمان والخصوصية', 'shield', { route: 'account-privacy' }),
-        ...(!staff ? [row('تفضيلات الإشعارات', 'sliders', { route: 'notification-preferences' })] : []),
+        ...(!staff ? [row('تفضيلات الإشعارات', 'filter', { route: 'notification-preferences' })] : []),
         appearance,
         ...(staff ? [row('إشعارات العمل', 'bell', { route: 'notifications' })] : []),
       ]));
@@ -62,43 +102,22 @@
 
     if (user && !staff) {
       groups.push(section('account-services', 'الخدمات والدعم', [
-        row('مدفوعاتي', 'wallet', { route: user.automaticSuspensionId ? 'account-dues' : 'payments-live' }),
-        row('المساعدة والدعم', 'help', { route: 'support' }),
+        row('مدفوعاتي', 'bank', { route: user.automaticSuspensionId ? 'account-dues' : 'payments-live' }),
+        row('المساعدة والدعم', 'support', { route: 'support' }),
       ]));
-      const propertyRows = user.professionalProfile ? [
-        row('لوحة العمل', 'briefcase', { route: 'broker-workspace' }),
-        row('إدارة العملاء', 'users', { route: 'broker-customers' }),
-        row('ملفي العام', 'user-circle', { route: 'platform/advertiser/' + user.id }),
-        row('عقاراتي', 'home', { route: 'my-listings' }),
-      ] : [row('إعلاناتي', 'home', { route: 'my-listings' })];
-      groups.push(section('account-properties', user.professionalProfile ? 'إدارة عقاراتي' : 'عقاراتي', [
-        ...propertyRows, row('مستحقات المنصة', 'coins', { route: 'broker-finance' }),
-      ]));
-      groups.push(section('account-activity', 'نشاطي', [row('نتائج الصفقات', 'check-circle', { route: 'broker-activity' })]));
     }
 
-    const policies = window.AqerApi?.publicPolicyUrl?.('/legal');
     return `<div class="account-dashboard" data-account-state="${user ? 'signed-in' : 'guest'}">
       <header class="account-hero">
         <h1>حسابي</h1>
-        <div class="account-profile-card">
-          <span class="account-profile-icon">${icon('user-circle', 38)}</span>
-          <div class="account-profile-copy">
-            <p class="account-profile-name">${user ? esc(user.name) : 'أهلًا بك في عقاري'}</p>
-            ${!user ? '<p class="account-profile-caption">سجّل الدخول للوصول إلى حسابك ومفضلتك وإعلاناتك.</p>' : ''}
-          </div>
-          ${adminEntry ? '<div class="account-admin-entry">' + adminEntry + '</div>' : ''}
-        </div>
+        ${profileCard(user, adminEntry)}
       </header>
       ${accountNotice(user)}
       <div class="account-panels">${groups.join('')}</div>
-      ${user ? '' : `<div class="account-guest-entry">${window.AqerWeb.anchor('login', canRegister ? 'تسجيل الدخول أو إنشاء حساب' : 'تسجيل الدخول', 'primary')}</div>`}
-      <div class="account-utilities">
-        ${row('السياسات والمعلومات القانونية', 'file', policies ? { url: policies } : { route: 'privacy' })}
-        ${user ? `<button type="button" class="account-logout" data-web-action="auth-logout">${icon('log-out', 18)}تسجيل الخروج</button>` : ''}
-      </div>
+      ${user ? '<button type="button" class="account-logout" data-web-action="auth-logout">تسجيل الخروج</button>'
+        : `<div class="account-guest-entry">${window.AqerWeb.anchor('login', canRegister ? 'تسجيل الدخول أو إنشاء حساب' : 'تسجيل الدخول', 'primary')}</div>`}
     </div>`;
   }
 
-  window.AqerAccountView = { render };
+  window.AqerAccountView = { render, mount };
 })();

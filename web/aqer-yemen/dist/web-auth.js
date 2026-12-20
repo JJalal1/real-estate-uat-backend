@@ -113,15 +113,20 @@
     const automaticSuspensionId = user.account_status === 'active' && user.automatic_account_suspension === true &&
       Number.isSafeInteger(decision) && decision > 0 && decision < 1e12 ? decision : null;
     const verification = user.verification_profile;
-    const professionalProfile = user.broker_enrolled === true ||
-      (verification?.status === 'approved' && ['broker', 'office'].includes(verification.type)) ||
-      (verification?.type == null && user.account_type === 'broker' && user.broker_verification_status === 'approved' && Boolean(user.broker_verified_at));
+    const broker = user.broker_enrolled === true || verification?.type === 'broker' ||
+      (verification?.type == null && user.account_type === 'broker');
+    const office = verification?.type === 'office';
+    const officeBadge = user.marketplace_is_office ?? (office && (user.broker_enrolled !== true || verification.status === 'approved'));
+    const email = typeof user.email === 'string' ? user.email.trim() : '';
+    const contact = email && !email.toLowerCase().endsWith('@phone.local.invalid') ? email :
+      (typeof user.phone === 'string' ? user.phone.trim() : '');
     return {
       id: Number(user.id) || 0,
       name: typeof user.name === 'string' && user.name.trim() ? user.name.trim() : 'حساب عقاري',
       suspended: ['suspended','banned'].includes(user.account_status) || Boolean(user.temporary_account_suspension_id),
       automaticSuspensionId,
-      professionalProfile,
+      contact,
+      marketplaceRole: broker || office ? (officeBadge ? 'مكتب عقاري' : 'دلال') : '',
       phoneVerificationRequired: user.account_status === 'pending_verification' || user.phone_verified_at === null,
       owner: user.is_platform_owner === true,
       roles: claims(user.roles),

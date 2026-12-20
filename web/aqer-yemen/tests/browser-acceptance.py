@@ -59,6 +59,10 @@ class SyntheticApi:
             }} for i in range(1, 13)],
         }
 
+    def account(self):
+        return {"id": self.actor, "name": "حساب القبول الاصطناعي", "account_status": "active",
+                "email": "account-review@example.invalid", "roles": [], "permissions": []}
+
     def handle(self, route):
         request = route.request
         parsed = urlsplit(request.url)
@@ -84,15 +88,20 @@ class SyntheticApi:
             if path.endswith("/verify"):
                 if self.verify_status != 200:
                     return reply({"errors": {"code": ["رمز اصطناعي غير صحيح."]}}, self.verify_status)
-                return reply({"data": {"token": "synthetic-browser-acceptance-only", "user": {
-                    "id": self.actor, "name": "حساب القبول الاصطناعي", "account_status": "active",
-                    "roles": [], "permissions": [],
-                }}})
+                return reply({"data": {"token": "synthetic-browser-acceptance-only", "user": self.account()}})
             if path.endswith("/me"):
-                return reply({"data": {"user": {"id": self.actor, "name": "حساب القبول الاصطناعي", "roles": [], "permissions": []}}})
+                return reply({"data": {"user": self.account()}})
             return reply({"data": {}})
         if path == "/favorites/ids":
             return reply({"data": []})
+        if path == "/favorites":
+            return reply({"data": [], "meta": {"current_page": 1, "last_page": 1, "total": 0}})
+        if path == "/properties/visible":
+            return reply({"data": {"property_ids": [42] if "42" in query.get("ids[]", []) else []}})
+        if path == "/account/deletion-overview":
+            return reply({"data": {"receivables": [], "page": 1, "last_page": 1}})
+        if path == "/notification-preferences":
+            return reply({"data": {"messages": True}})
         if path.startswith("/listing-editor-drafts"):
             assert request.headers.get("authorization") == "Bearer synthetic-browser-acceptance-only"
             if self.draft_offline and request.method != "GET":
@@ -310,10 +319,14 @@ def main():
                 expect(account).to_have_attribute("data-account-state", "signed-in")
                 assert urlsplit(page.url).fragment == "account"
                 expect(account.locator(".account-panel h2")).to_have_text([
-                    "تصفّح العقارات", "الحساب والتفضيلات", "الخدمات والدعم", "عقاراتي", "نشاطي",
+                    "تصفّح العقارات", "الحساب والتفضيلات", "الخدمات والدعم",
                 ])
-                expect(account.get_by_role("link", name="الملف الشخصي")).to_have_attribute("href", "#account-profile")
-                expect(account.get_by_role("link", name="إعلاناتي")).to_have_attribute("href", "#account-listings")
+                expect(account.locator(".account-link strong")).to_have_text([
+                    "البحث الذكي", "المفضلة", "شوهد مؤخرًا", "الملف الشخصي", "الأمان والخصوصية",
+                    "تفضيلات الإشعارات", "المظهر", "مدفوعاتي", "المساعدة والدعم",
+                ])
+                expect(account.locator(".account-profile-caption")).to_have_text("account-review@example.invalid")
+                expect(account.get_by_text("السياسات والمعلومات القانونية")).to_have_count(0)
                 expect(account.get_by_role("button", name="تسجيل الخروج")).to_be_visible()
                 first, second = [account.locator(".account-panel").nth(index).bounding_box() for index in (0, 1)]
                 assert (first["x"] > second["x"]) if name == "desktop" else (first["y"] < second["y"])
@@ -329,6 +342,28 @@ def main():
                     assert colors[1] != colors[0]
                     page.screenshot(path=str(output / f"{name}-account-{mode}.png"), full_page=True)
                 page.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
+
+            def account_destinations():
+                account = page.locator(".account-dashboard")
+                go("account")
+                account.get_by_role("button", name="البحث الذكي").click()
+                expect(page.locator("#panel #smart-text")).to_be_visible()
+                page.locator("#close-panel").click()
+                for label, route, content in [
+                    ("المفضلة", "favorites-account", "لا توجد إعلانات متاحة في مفضلة حسابك."),
+                    ("شوهد مؤخرًا", "recent", "منزل القبول الاصطناعي"),
+                    ("الملف الشخصي", "account-profile", "احفظ البيانات"),
+                    ("الأمان والخصوصية", "account-privacy", "الحسابات المحظورة"),
+                    ("تفضيلات الإشعارات", "notification-preferences", "احفظ التفضيلات"),
+                    ("المظهر", "appearance", "احفظ المظهر"),
+                    ("مدفوعاتي", "payments-live", "لا توجد مدفوعات مسجّلة في حسابك."),
+                    ("المساعدة والدعم", "help-assistant", "كيف نساعدك؟"),
+                ]:
+                    go("account")
+                    account.get_by_role("link", name=label).click()
+                    expect(page.locator("#other-view").get_by_text(content, exact=True).first).to_be_visible()
+                    assert urlsplit(page.url).fragment == route
+                    expect(page.locator("#other-view").get_by_text("تعذّر فتح الصفحة", exact=True)).to_have_count(0)
 
             def auth():
                 go("login")
@@ -660,6 +695,7 @@ def main():
             check("account guest browse, theme and entry routes", account_guest)
             check("synthetic OTP rejection and login", auth)
             check("account signed-in grouping, themes and registration link replacement", account_signed_in)
+            check("every account option opens functional content or a specific empty state", account_destinations)
             check("multipart upload and preserved work after 422", upload)
             check("private document and 403 versus 401", documents)
             check("workspace listings second page", paging)

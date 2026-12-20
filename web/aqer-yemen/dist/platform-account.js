@@ -227,7 +227,7 @@
     show() {
       const selected = document.documentElement.dataset.theme;
       return surface('مظهر الموقع',form('appearance','<label>الألوان<select name="theme">'
-        + [['system','مثل إعداد الجهاز'],['light','فاتح'],['dark','داكن']].map(([value,label]) =>
+        + [['system','حسب إعداد الجهاز'],['light','فاتح'],['dark','داكن']].map(([value,label]) =>
           `<option value="${value}"${value === selected ? ' selected' : ''}>${label}</option>`).join('')
         + '</select></label>','احفظ المظهر'));
     },

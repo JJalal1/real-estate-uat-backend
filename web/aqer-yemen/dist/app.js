@@ -480,6 +480,7 @@
       modelHome();
     }
     else byId('other-view').innerHTML = otherView();
+    if (currentView === 'account') void window.AqerAccountView.mount();
     if (previewEnabled() && currentView === 'map') explore.mountMap(matching(mapCriteria));
     live.mount();
     platform.mount();
