@@ -320,6 +320,52 @@ class PushDeliveryLifecycleTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_approved_production_android_beta_uses_only_its_restricted_package(): void
+    {
+        [, $notification, $device] = $this->fixture('aqer-yemen');
+        $this->app->instance('env', 'production');
+        config([
+            'push.fcm.allow_aqer_yemen_in_production' => true,
+            'push.fcm.allow_android_beta_in_production' => true,
+            'push.fcm.android_package' => 'com.aqer.yemen.uat',
+        ]);
+        $endpoint = 'https://fcm.googleapis.com/v1/projects/aqer-yemen/messages:send';
+        Http::fake([$endpoint => Http::response(['name' => 'synthetic-message'], 200)]);
+
+        app(FcmPushSender::class)->send($notification, $device);
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => $request->url() === $endpoint
+            && data_get($request->data(), 'message.android.restricted_package_name') === 'com.aqer.yemen.uat'
+            && data_get($request->data(), 'message.token') === $device->token
+            && !isset($request['message']['notification']));
+    }
+
+    public function test_android_beta_flag_preserves_the_private_web_delivery_envelope(): void
+    {
+        [, $notification, $device] = $this->fixture('aqer-yemen');
+        $this->app->instance('env', 'production');
+        $device->update(['platform' => 'web']);
+        config([
+            'push.fcm.allow_aqer_yemen_in_production' => true,
+            'push.fcm.allow_android_beta_in_production' => true,
+            'push.fcm.android_package' => 'com.aqer.yemen.uat',
+            'background.registration' => true, 'push.web.enabled' => true,
+            'push.web.origin' => 'https://aqariye.com',
+            'push.web.app_id' => '1:982331876719:web:deadbeef',
+            'push.web.api_key' => str_repeat('A', 39),
+            'push.web.vapid_public_key' => str_repeat('A', 87),
+        ]);
+        Http::fake(['*' => Http::response(['name' => 'synthetic-web-message'], 200)]);
+
+        app(FcmPushSender::class)->send($notification, $device);
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => isset($request['message']['webpush'])
+            && !isset($request['message']['android']) && !isset($request['message']['notification'])
+            && data_get($request->data(), 'message.data.recipient_id') === (string)$notification->user_id);
+    }
+
     public function test_production_can_send_to_release_applications_using_the_shared_firebase_project(): void
     {
         [, $notification, $device] = $this->fixture('aqer-yemen');

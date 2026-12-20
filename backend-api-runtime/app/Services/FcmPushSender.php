@@ -268,10 +268,21 @@ class FcmPushSender
         if (! preg_match('/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){2,}$/D',$package) || $package==='com.example.real_estate_mobile') {
             throw new RuntimeException('Approved FCM Android package is not configured.');
         }
-        if (! $this->allowsAppIdentity($package)) {
+        if (! $this->allowsAppIdentity($package) && ! $this->allowsApprovedAndroidBetaPackage($package)) {
             throw new RuntimeException('UAT Firebase identity is forbidden in production.');
         }
         return $package;
+    }
+
+    private function allowsApprovedAndroidBetaPackage(string $package): bool
+    {
+        // The owner-approved, side-by-side Android Beta is a single explicit
+        // exception. Keep the shared identity policy (including APNs) intact.
+        return $package === 'com.aqer.yemen.uat'
+            && app()->environment('production')
+            && trim((string) config('push.fcm.project_id')) === 'aqer-yemen'
+            && config('push.fcm.allow_aqer_yemen_in_production', false) === true
+            && config('push.fcm.allow_android_beta_in_production', false) === true;
     }
 
     private function allowsAppIdentity(string $identifier): bool
