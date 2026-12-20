@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_typography.dart';
@@ -109,7 +110,7 @@ class EbrokerText extends StatelessWidget {
   final int maxLines;
   final TextAlign? align;
   @override
-  Widget build(BuildContext context) => Text(text,
+  Widget build(BuildContext context) => Text(context.uiText(text),
     maxLines: maxLines, overflow: TextOverflow.ellipsis, softWrap: true,
     textAlign: align,
     style: TextStyle(fontFamily: AppTypography.fontFamily, fontFamilyFallback: AppTypography.fontFamilyFallback, fontSize: size.rf(context),
@@ -383,13 +384,13 @@ class EbrokerTitleHeader extends StatelessWidget {
       ? const EdgeInsetsDirectional.only(top: 4, start: 18, end: 18)
       : const EdgeInsetsDirectional.only(top: 20, bottom: 16, start: 18, end: 18),
     child: Row(children: [
-      Expanded(child: Text(title,
+      Expanded(child: Text(context.uiText(title),
         style: AppTypography.sectionTitle.copyWith(fontSize: AppTypography.titleSmall.fontSize),
         maxLines: 2, overflow: TextOverflow.ellipsis)),
       if (onSeeAll != null) TextButton(
         onPressed: onSeeAll,
         style: TextButton.styleFrom(textStyle: AppTypography.labelMedium, foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant),
-        child: Text(action),
+        child: Text(context.uiText(action)),
       ),
     ]),
   );

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_typography.dart';
@@ -36,7 +37,7 @@ class EbrokerOtpField extends StatelessWidget {
             autofillHints: const [AutofillHints.oneTimeCode], maxLength: 6,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             textInputAction: TextInputAction.done, onSubmitted: onSubmitted,
-            decoration: const InputDecoration(labelText: 'رمز التحقق', counterText: '',
+            decoration: const InputDecoration(label: AppText('رمز التحقق'), counterText: '',
               border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none)))),
       ])),
   );

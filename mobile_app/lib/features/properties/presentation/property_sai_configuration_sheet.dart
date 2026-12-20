@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
@@ -103,8 +104,8 @@ class _SaiConfigurationBodyState extends State<_SaiConfigurationBody> {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Padding(
         padding: EdgeInsetsDirectional.fromSTEB(
           AppLayout.compactPageGutter,

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/app_components.dart';
@@ -49,8 +50,8 @@ class PropertyMapResultsPage extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final chips = filters.chips;
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: const AppAppBar(title: 'قائمة العقارات'),
         body: SearchResultPagination(
@@ -74,7 +75,7 @@ class PropertyMapResultsPage extends StatelessWidget {
                               Chip(
                                 avatar: Icon(Icons.check,
                                     size: 16, color: colors.onPrimaryContainer),
-                                label: Text(key == 'map_area' && _drawn
+                                label: AppText(key == 'map_area' && _drawn
                                     ? 'داخل المنطقة المرسومة'
                                     : label),
                                 backgroundColor: colors.primaryContainer,
@@ -139,7 +140,7 @@ class PropertyMapResultsPage extends StatelessWidget {
                 SliverToBoxAdapter(
                   child: TextButton(
                     onPressed: onMore,
-                    child: const Text('المزيد من العقارات'),
+                    child: const AppText('المزيد من العقارات'),
                   ),
                 ),
             ],

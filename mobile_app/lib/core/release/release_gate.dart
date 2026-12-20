@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -94,8 +95,8 @@ class _ReleaseGateState extends ConsumerState<ReleaseGate> {
     if (_checking) return widget.child;
 
     if (_required) {
-      return Directionality(
-        textDirection: TextDirection.rtl,
+      return AppDirectionality(
+
         child: Material(
           color: Theme.of(context).scaffoldBackgroundColor,
           child: SafeArea(
@@ -109,12 +110,12 @@ class _ReleaseGateState extends ConsumerState<ReleaseGate> {
                     children: [
                       const Icon(Icons.system_update_alt_rounded, size: 54),
                       const SizedBox(height: 18),
-                      Text(
+                      AppText(
                         'يلزم تحديث عقار',
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
                       const SizedBox(height: 10),
-                      Text(
+                      AppText(
                         _message?.trim().isNotEmpty == true
                             ? _message!
                             : 'هذا الإصدار قديم ولا يمكن استخدامه بأمان.',
@@ -133,7 +134,7 @@ class _ReleaseGateState extends ConsumerState<ReleaseGate> {
                               ? Icons.refresh_rounded
                               : Icons.open_in_new_rounded,
                         ),
-                        label: Text(
+                        label: AppText(
                           _storeUri == null ? 'إعادة التحقق' : 'تحديث التطبيق',
                         ),
                       ),
@@ -163,7 +164,7 @@ class _ReleaseGateState extends ConsumerState<ReleaseGate> {
             bottom: false,
             child: MaterialBanner(
               leading: const Icon(Icons.system_update_outlined),
-              content: Text(
+              content: AppText(
                 _message?.trim().isNotEmpty == true
                     ? _message!
                     : 'يتوفر إصدار أحدث من عقار.',
@@ -171,14 +172,14 @@ class _ReleaseGateState extends ConsumerState<ReleaseGate> {
               actions: [
                 TextButton(
                   onPressed: () => setState(() => _optionalDismissed = true),
-                  child: const Text('لاحقًا'),
+                  child: const AppText('لاحقًا'),
                 ),
                 FilledButton(
                   onPressed: () => launchUrl(
                     _storeUri!,
                     mode: LaunchMode.externalApplication,
                   ),
-                  child: const Text('تحديث'),
+                  child: const AppText('تحديث'),
                 ),
               ],
             ),

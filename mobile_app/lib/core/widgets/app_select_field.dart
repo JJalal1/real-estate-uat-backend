@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
@@ -26,8 +27,8 @@ class AppSelectField<T> extends StatelessWidget {
             child: ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .72),
               child: Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), child: Column(mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Text(decoration.labelText ?? 'اختر من القائمة', style: Theme.of(sheet).textTheme.titleLarge),
-                  const SizedBox(height: 6), Text('اختر الخيار المناسب', style: Theme.of(sheet).textTheme.bodySmall),
+                  AppText(decoration.labelText ?? 'اختر من القائمة', style: Theme.of(sheet).textTheme.titleLarge),
+                  const SizedBox(height: 6), AppText('اختر الخيار المناسب', style: Theme.of(sheet).textTheme.bodySmall),
                   const SizedBox(height: 16),
                   Flexible(child: ListView.separated(shrinkWrap: true, itemCount: items.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 8), itemBuilder: (_, index) {
@@ -53,7 +54,7 @@ class AppSelectField<T> extends StatelessWidget {
             decoration: decoration.copyWith(enabled: onChanged != null, errorText: decoration.errorText ?? field.errorText,
               floatingLabelBehavior: FloatingLabelBehavior.always),
             isEmpty: false, child: ConstrainedBox(constraints: BoxConstraints(minHeight: math.max(20, MediaQuery.textScalerOf(context).scale(16))),
-              child: Row(children: [Expanded(child: selected?.child ?? hint ?? const Text('اختر…')),
+              child: Row(children: [Expanded(child: selected?.child ?? hint ?? const AppText('اختر…')),
                 const SizedBox(width: 8), Icon(Icons.keyboard_arrow_down_rounded, size: 22, color: Theme.of(context).colorScheme.onSurfaceVariant)]))))));
     });
 }

@@ -600,7 +600,7 @@ void main() {
     expect(find.byIcon(Icons.pause_circle_outline), findsNothing);
     expect(find.byIcon(Icons.play_circle_outline), findsNothing);
     expect(tester.getCenter(first).dx, greaterThan(tester.getCenter(second).dx));
-    expect((tester.getCenter(first).dx + tester.getCenter(second).dx) / 2,
+    expect((tester.getCenter(first).dx + tester.getCenter(find.byKey(const ValueKey('achievement-dot-3'))).dx) / 2,
         closeTo(tester.getCenter(rail).dx, .1));
     expect(color(first), scheme.onSurface);
     expect(color(second), scheme.outlineVariant);
@@ -614,6 +614,11 @@ void main() {
     expect(color(first), scheme.outlineVariant);
     await tester.drag(pageView, const Offset(270, 0));
     await tester.pumpAndSettle();
+    expect(pages.controller!.page, 2);
+    expect(color(find.byKey(const ValueKey('achievement-dot-2'))), scheme.onSurface);
+    await tester.pump(const Duration(seconds: 4)); await tester.pumpAndSettle();
+    expect(pages.controller!.page, 3);
+    await tester.pump(const Duration(seconds: 4)); await tester.pumpAndSettle();
     expect(pages.controller!.page, 0);
     expect(color(first), scheme.onSurface);
     expect(color(second), scheme.outlineVariant);

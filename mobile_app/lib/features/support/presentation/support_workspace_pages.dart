@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,13 +37,13 @@ class SupportAgentHomeScreen extends ConsumerWidget {
             EbrokerOutlinedButton.icon(
               onPressed: returnToManager,
               icon: const EbrokerIcon(Icons.groups_outlined),
-              label: const Text('العودة إلى لوحة الدعم'),
+              label: const AppText('العودة إلى لوحة الدعم'),
             ),
           if (canReviewPayments)
             EbrokerOutlinedButton.icon(
               onPressed: () => openSupportReceivables(context, ref),
               icon: const EbrokerIcon(Icons.receipt_long_outlined),
-              label: const Text('مستحقات المستخدمين'),
+              label: const AppText('مستحقات المستخدمين'),
             ),
         ],
       ),
@@ -88,13 +89,13 @@ class PlatformReviewsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: DefaultTabController(
         length: 2,
         child: Scaffold(
           appBar: AppBar(
-            title: const Text('المراجعات'),
+            title: const AppText('المراجعات'),
             bottom: const TabBar(
               tabs: [Tab(text: 'الإعلانات'), Tab(text: 'التحقق')],
             ),
@@ -125,10 +126,10 @@ class PlatformOperationsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider).asData?.value;
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
-        appBar: AppBar(title: const Text('المنصة')),
+        appBar: AppBar(title: const AppText('المنصة')),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
           children: [
@@ -209,8 +210,8 @@ class _DashboardFrameState extends ConsumerState<_DashboardFrame> {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
           title: Text(widget.title),
@@ -362,7 +363,7 @@ class _PlatformDailySummary extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('ملخص اليوم', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            const AppText('ملخص اليوم', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
@@ -464,7 +465,7 @@ class _ErrorState extends StatelessWidget {
               const SizedBox(height: 10),
               Text(friendlyApiError(error), textAlign: TextAlign.center),
               const SizedBox(height: 12),
-              EbrokerFilledButton.icon(onPressed: onRetry, icon: const EbrokerIcon(Icons.refresh), label: const Text('إعادة المحاولة')),
+              EbrokerFilledButton.icon(onPressed: onRetry, icon: const EbrokerIcon(Icons.refresh), label: const AppText('إعادة المحاولة')),
             ],
           ),
         ),

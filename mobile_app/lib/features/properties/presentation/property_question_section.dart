@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_error_message.dart';
@@ -37,9 +38,9 @@ class _PropertyQuestionState extends ConsumerState<PropertyQuestionSection> {
   }
   @override
   Widget build(BuildContext context) => EbrokerSectionPanel(title: 'اسأل عن هذا العقار', child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    const Text('الإجابة من بيانات الإعلان. التفاصيل غير المذكورة تحتاج سؤال المعلن.'), const SizedBox(height: 12),
+    const AppText('الإجابة من بيانات الإعلان. التفاصيل غير المذكورة تحتاج سؤال المعلن.'), const SizedBox(height: 12),
     TextField(controller: _question, enabled: !_busy, maxLength: 800, minLines: 1, maxLines: 3,
-      decoration: const InputDecoration(labelText: 'سؤالك', hintText: 'هل يوجد مصعد؟ ما المساحة؟'), onSubmitted: (_) => _ask()),
+      decoration: const InputDecoration(label: AppText('سؤالك'), hintText: 'هل يوجد مصعد؟ ما المساحة؟'), onSubmitted: (_) => _ask()),
     AppButton(label: _busy ? 'جار قراءة بيانات الإعلان…' : 'عرض الإجابة', onPressed: _busy ? null : _ask),
     if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: AppInlineMessage(message: _error!, tone: AppStatusTone.warning)),
     if (_answer != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_answer!)),

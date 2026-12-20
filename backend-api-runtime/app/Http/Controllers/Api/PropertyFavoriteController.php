@@ -134,7 +134,7 @@ class PropertyFavoriteController extends Controller
         return array_merge(
             $this->summaryData($property, $request),
             Arr::only($this->publicPriceData($property, $property->currentSaiTerm), [
-                'base_price', 'display_price', 'price_display_mode', 'price_display_note',
+                'base_price', 'display_price', 'price_display_mode', 'price_display_note', 'previous_price',
                 'monthly_rent', 'rental_term_months', 'advance_months',
             ]),
         );

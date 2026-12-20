@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -44,13 +45,13 @@ class _BrokerVerificationAdminScreenState
     final user = ref.watch(authControllerProvider).asData?.value;
     final allowed = user?.isPlatformOwner == true ||
         user?.hasPermission('brokers.verify_accounts') == true;
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
-        appBar: AppBar(title: const Text('توثيق حسابات الدلالين')),
+        appBar: AppBar(title: const AppText('توثيق حسابات الدلالين')),
         body: !allowed
             ? const Center(
-                child: Text('ليست لديك صلاحية توثيق حسابات الدلالين.'))
+                child: AppText('ليست لديك صلاحية توثيق حسابات الدلالين.'))
             : FutureBuilder<List<BrokerVerificationApplication>>(
                 future: _future,
                 builder: (context, snapshot) {
@@ -64,7 +65,7 @@ class _BrokerVerificationAdminScreenState
                   final rows = snapshot.data ?? const [];
                   if (rows.isEmpty) {
                     return const Center(
-                        child: Text('لا توجد طلبات توثيق معلقة.'));
+                        child: AppText('لا توجد طلبات توثيق معلقة.'));
                   }
                   return ListView.builder(
                     padding: const EdgeInsets.all(14),
@@ -93,7 +94,7 @@ class _BrokerVerificationAdminScreenState
           .approve(application.userId);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('تم توثيق حساب الدلال.')));
+            const SnackBar(content: AppText('تم توثيق حساب الدلال.')));
         _reload();
       }
     } catch (error) {
@@ -113,7 +114,7 @@ class _BrokerVerificationAdminScreenState
     final reason = await showActorDialog<String>(
       context: context, ref: ref,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('سبب رفض التوثيق'),
+        title: const AppText('سبب رفض التوثيق'),
         content: TextField(
             controller: controller,
             minLines: 2,
@@ -122,11 +123,11 @@ class _BrokerVerificationAdminScreenState
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('إلغاء')),
+              child: const AppText('إلغاء')),
           EbrokerFilledButton(
               onPressed: () =>
                   Navigator.pop(dialogContext, controller.text.trim()),
-              child: const Text('رفض وإرسال الملاحظة')),
+              child: const AppText('رفض وإرسال الملاحظة')),
         ],
       ),
     );
@@ -201,13 +202,13 @@ class _ApplicationCard extends StatelessWidget {
                     child: EbrokerFilledButton.icon(
                         onPressed: busy ? null : onApprove,
                         icon: const EbrokerIcon(Icons.check),
-                        label: const Text('توثيق'))),
+                        label: const AppText('توثيق'))),
                 const SizedBox(width: 8),
                 Expanded(
                     child: EbrokerOutlinedButton.icon(
                         onPressed: busy ? null : onReject,
                         icon: const EbrokerIcon(Icons.close),
-                        label: const Text('رفض'))),
+                        label: const AppText('رفض'))),
               ],
             ),
           ],
@@ -247,7 +248,7 @@ class _PrivateBrokerDocumentState extends State<_PrivateBrokerDocument> {
   Widget build(BuildContext context) {
     final label = switch(widget.kind) { 'id_front' => 'البطاقة الأمامية', 'id_back' => 'البطاقة الخلفية', _ => 'السلفي' };
     return Padding(padding: const EdgeInsets.only(bottom: 8), child: _future == null
-      ? TextButton.icon(onPressed: _load, icon: const Icon(Icons.visibility_outlined), label: Text('عرض $label'))
+      ? TextButton.icon(onPressed: _load, icon: const Icon(Icons.visibility_outlined), label: AppText('عرض $label', english: 'Show $label'))
       : FutureBuilder<Uint8List>(future: _future, builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) return AppLoadingState(label: 'جارٍ تحميل $label…');
           if (snapshot.hasError) return AppErrorState(message: friendlyApiError(snapshot.error!), onRetry: _load);

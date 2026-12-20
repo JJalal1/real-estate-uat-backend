@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:flutter/material.dart';
@@ -165,7 +166,7 @@ class GeneralManagerMarketScreen extends ConsumerWidget {
             Card(
               child: ListTile(
                 leading: const Icon(Icons.map_outlined),
-                title: const Text('خريطة العقارات'),
+                title: const AppText('خريطة العقارات'),
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () {
                   final scope = ref.read(accountRequestScopeProvider);
@@ -182,7 +183,7 @@ class GeneralManagerMarketScreen extends ConsumerWidget {
             Card(
               child: ListTile(
                 leading: const Icon(Icons.table_chart_outlined),
-                title: const Text('توزيع العقارات حسب المحافظة'),
+                title: const AppText('توزيع العقارات حسب المحافظة'),
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () {
                   final scope = ref.read(accountRequestScopeProvider);
@@ -238,10 +239,10 @@ class GeneralManagerAdministrationScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
-        appBar: AppBar(title: const Text('الإدارة')),
+        appBar: AppBar(title: const AppText('الإدارة')),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
@@ -337,9 +338,9 @@ class _GeneralManagerReportsScreenState
             const SizedBox(height: 16),
             EbrokerSegmentedButton<String>(
               segments: const [
-                ButtonSegment(value: 'day', label: Text('اليوم')),
-                ButtonSegment(value: '7d', label: Text('7 أيام')),
-                ButtonSegment(value: '30d', label: Text('30 يوم')),
+                ButtonSegment(value: 'day', label: AppText('اليوم')),
+                ButtonSegment(value: '7d', label: AppText('7 أيام')),
+                ButtonSegment(value: '30d', label: AppText('30 يوم')),
               ],
               selected: {_period},
               onSelectionChanged: (value) =>
@@ -460,7 +461,7 @@ class _GeneralManagerPropertyDistributionScreenState
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('إجمالي العقارات المنشورة'),
+            title: const AppText('إجمالي العقارات المنشورة'),
             trailing: Text('$count', style: Theme.of(context).textTheme.titleLarge),
           ),
           if (visible.isEmpty)
@@ -474,10 +475,10 @@ class _GeneralManagerPropertyDistributionScreenState
                   dataRowMaxHeight: double.infinity,
                   columnSpacing: 16,
                   columns: const [
-                    DataColumn(label: Text('المحافظة')),
-                    DataColumn(label: Text('الإجمالي'), numeric: true),
-                    DataColumn(label: Text('بيع'), numeric: true),
-                    DataColumn(label: Text('إيجار'), numeric: true),
+                    DataColumn(label: AppText('المحافظة')),
+                    DataColumn(label: AppText('الإجمالي'), numeric: true),
+                    DataColumn(label: AppText('بيع'), numeric: true),
+                    DataColumn(label: AppText('إيجار'), numeric: true),
                   ],
                   rows: [
                     for (final region in visible)
@@ -541,8 +542,8 @@ class _ExecutiveDataPageState extends ConsumerState<_ExecutiveDataPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(title: Text(widget.title), actions: [
           IconButton(
@@ -599,7 +600,7 @@ class _PageError extends StatelessWidget {
           EbrokerFilledButton.icon(
               onPressed: retry,
               icon: const EbrokerIcon(Icons.refresh),
-              label: const Text('إعادة المحاولة'))
+              label: const AppText('إعادة المحاولة'))
         ],
       );
 }
@@ -846,8 +847,8 @@ class _ExecutiveDetailScreen extends StatelessWidget {
   final IconData icon;
   final List<_DataRow> rows;
   @override
-  Widget build(BuildContext context) => Directionality(
-      textDirection: TextDirection.rtl,
+  Widget build(BuildContext context) => AppDirectionality(
+
       child: Scaffold(
           appBar: AppBar(title: Text(title)),
           body: ListView(padding: const EdgeInsets.all(16), children: [

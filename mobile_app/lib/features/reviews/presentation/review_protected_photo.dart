@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -48,7 +49,7 @@ class _VisibleEvidenceState extends ConsumerState<_VisibleEvidence> {
     if (actor == null) {
       _lease?.close(); _lease = null; _cache = null; _future = null;
       return Center(child: widget.thumbnail
-          ? const Icon(Icons.lock_outline) : const Text('سجّل الدخول لعرض الصورة.'));
+          ? const Icon(Icons.lock_outline) : const AppText('سجّل الدخول لعرض الصورة.'));
     }
     final cache = ref.watch(_reviewPhotoCacheProvider);
     if (_lease == null || !identical(_cache, cache) || _url != widget.url) {
@@ -65,8 +66,8 @@ class _VisibleEvidenceState extends ConsumerState<_VisibleEvidence> {
       Widget retry() => widget.thumbnail
           ? const Center(child: Icon(Icons.broken_image_outlined))
           : Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('تعذر تحميل الصورة.'),
-        TextButton(onPressed: _reload, child: const Text('إعادة تحميل الصورة')),
+        const AppText('تعذر تحميل الصورة.'),
+        TextButton(onPressed: _reload, child: const AppText('إعادة تحميل الصورة')),
       ]));
       if (snapshot.hasError || snapshot.data == null) return retry();
       return ClipRRect(borderRadius: BorderRadius.circular(AppRadii.control), child: Image.memory(snapshot.data!,

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_tokens.dart';
@@ -121,10 +122,10 @@ class EbrokerAdvertiserCard extends StatelessWidget {
             if (identity != null && identity.trim().isNotEmpty)
               Text(identity, style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 5),
-            Text(ratingCount == 0 ? 'لا توجد تقييمات بعد' : '${rating.toStringAsFixed(1)} من 5 · $ratingCount تقييمًا', style: Theme.of(context).textTheme.bodySmall),
-            if (completedDeals != null && activeListings != null) Text('$activeListings عقارات متاحة · $completedDeals صفقات مؤكدة', style: Theme.of(context).textTheme.bodySmall),
+            AppText(ratingCount == 0 ? 'لا توجد تقييمات بعد' : '${rating.toStringAsFixed(1)} من 5 · $ratingCount تقييمًا', style: Theme.of(context).textTheme.bodySmall),
+            if (completedDeals != null && activeListings != null) AppText('$activeListings عقارات متاحة · $completedDeals صفقات مؤكدة', english: '$activeListings Real estate available · $completedDeals Confirm transactions', style: Theme.of(context).textTheme.bodySmall),
             if(action!=null)action!,
-            Text('عرض الملف والإعلانات', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: primary)),
+            AppText('عرض الملف والإعلانات', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: primary)),
           ])),
         ]),
       )),
@@ -186,7 +187,7 @@ class EbrokerAdvertiserCard extends StatelessWidget {
             SizedBox(height: 10.rh(context)),
             Text(name, style: AppTypography.propertyName, maxLines: 2, overflow: TextOverflow.ellipsis),
             if (completedDeals != null && activeListings != null) Padding(padding: const EdgeInsets.only(bottom: 8),
-              child: Text('$completedDeals صفقات مؤكدة · $activeListings عقارات نشطة', style: Theme.of(context).textTheme.bodySmall)),
+              child: AppText('$completedDeals صفقات مؤكدة · $activeListings عقارات نشطة', english: '$completedDeals Confirmed transactions · $activeListings active real estate', style: Theme.of(context).textTheme.bodySmall)),
             if(action!=null)action!,
             SizedBox(height: 10.rh(context)),
             Container(padding: EdgeInsets.symmetric(vertical: 8.rh(context), horizontal: 6.rw(context)),

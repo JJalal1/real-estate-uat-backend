@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -31,7 +32,7 @@ class AccountVerificationSupportScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final actor = ref.watch(authControllerProvider).asData?.value?.id;
     final scope = ref.watch(accountRequestScopeProvider);
-    return actor == null ? const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')))
+    return actor == null ? const Scaffold(body: Center(child: AppText('سجّل الدخول للمتابعة.')))
       : _VerificationSupportBody(key: ValueKey((actor, Stage6SecureSessionStore.instance.sessionEpoch, scope, focusUserId)), focusUserId: focusUserId);
   }
 }
@@ -75,11 +76,11 @@ class _AccountVerificationSupportScreenState
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.focusUserId == null
+          title: AppText(widget.focusUserId == null
               ? 'طلبات تحقق الحسابات'
               : 'تفاصيل طلب التحقق'),
           actions: [
@@ -108,7 +109,7 @@ class _AccountVerificationSupportScreenState
           const SizedBox(height: 140),
           const EbrokerIcon(Icons.fact_check_outlined, size: 56),
           const SizedBox(height: 14),
-          Center(child: Text(widget.focusUserId == null
+          Center(child: AppText(widget.focusUserId == null
             ? 'لا توجد طلبات تحقق معلقة حاليًا.'
             : 'طلب التحقق غير موجود في قائمة المراجعة الحالية.')),
         ]));
@@ -124,7 +125,7 @@ class _AccountVerificationSupportScreenState
         itemBuilder: (context, index) {
           if (index == 0) {
             return Card(child: Padding(padding: const EdgeInsets.all(14),
-              child: Text(widget.focusUserId == null
+              child: AppText(widget.focusUserId == null
                 ? 'الوارد المشترك يعرض الطلبات غير المسندة. استلم المهمة من مركز الدعم قبل تنفيذ قرار عليها.'
                 : 'هذه المهمة مفتوحة من مساحة العمل. راجع البيانات والمستندات ثم نفذ الإجراء المسموح لك.')));
           }
@@ -142,14 +143,14 @@ class _AccountVerificationSupportScreenState
             }
             return TextButton(key: const ValueKey('verification-more'),
               onPressed: state.loading || state.error != null ? null : controller.loadMore,
-              child: const Text('المزيد من طلبات التحقق'));
+              child: const AppText('المزيد من طلبات التحقق'));
           }
           final item = state.items[itemIndex];
           final location = <String>[item.detailText('governorate'), item.detailText('district')]
               .where((value) => value.isNotEmpty).join(' - ');
           return Card(key: ValueKey('verification-${item.userId}'), child: ListTile(
             leading: const CircleAvatar(child: EbrokerIcon(Icons.verified_user_outlined)),
-            title: Text(item.name.isEmpty ? 'مستخدم #${item.userId}' : item.name,
+            title: AppText(item.name.isEmpty ? 'مستخدم #${item.userId}' : item.name,
               style: const TextStyle(fontWeight: FontWeight.w700)),
             subtitle: Text([item.typeLabel, if (item.phone.isNotEmpty) item.phone,
               if (location.isNotEmpty) location].join('\n')),
@@ -168,10 +169,10 @@ class _AccountVerificationSupportScreenState
     await showActorDialog<void>(
       ref: ref,
       context: context,
-      builder: (dialogContext) => Directionality(
-        textDirection: TextDirection.rtl,
+      builder: (dialogContext) => AppDirectionality(
+
         child: AlertDialog(
-          title: Text(item.name.isEmpty ? 'طلب تحقق #${item.userId}' : item.name),
+          title: AppText(item.name.isEmpty ? 'طلب تحقق #${item.userId}' : item.name),
           content: SizedBox(
             width: 520,
             child: SingleChildScrollView(
@@ -199,7 +200,7 @@ class _AccountVerificationSupportScreenState
                     _detail(item, 'خط الطول', 'longitude'),
                   ],
                   const Divider(height: 28),
-                  const Text(
+                  const AppText(
                     'المستندات',
                     style: TextStyle(fontWeight: FontWeight.w600),
                   ),
@@ -221,7 +222,7 @@ class _AccountVerificationSupportScreenState
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('إغلاق'),
+              child: const AppText('إغلاق'),
             ),
             EbrokerFilledButton.icon(
               onPressed: () {
@@ -229,7 +230,7 @@ class _AccountVerificationSupportScreenState
                 if (_current(version, epoch)) _confirmApprove(item);
               },
               icon: const EbrokerIcon(Icons.verified_outlined),
-              label: const Text('اعتماد التحقق'),
+              label: const AppText('اعتماد التحقق'),
             ),
           ],
         ),
@@ -272,8 +273,8 @@ class _AccountVerificationSupportScreenState
     await showActorDialog<void>(
       ref: ref,
       context: context,
-      builder: (dialogContext) => Directionality(
-        textDirection: TextDirection.rtl,
+      builder: (dialogContext) => AppDirectionality(
+
         child: Dialog(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 700, maxHeight: 760),
@@ -298,7 +299,7 @@ class _AccountVerificationSupportScreenState
                       fit: BoxFit.contain,
                       errorBuilder: (_, __, ___) => const Padding(
                         padding: EdgeInsets.all(24),
-                        child: Text('تعذر عرض هذا الملف كصورة.'),
+                        child: AppText('تعذر عرض هذا الملف كصورة.'),
                       ),
                     ),
                   ),
@@ -318,18 +319,18 @@ class _AccountVerificationSupportScreenState
       ref: ref,
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('اعتماد طلب التحقق؟'),
-        content: Text(
-          'سيصبح حساب ${item.typeLabel} موثقًا، وبعد نجاح الاعتماد يستطيع استخدام صلاحيات النشر المسموحة لهذه الصفة.',
+        title: const AppText('اعتماد طلب التحقق؟'),
+        content: AppText(
+          'سيصبح حساب ${item.typeLabel} موثقًا، وبعد نجاح الاعتماد يستطيع استخدام صلاحيات النشر المسموحة لهذه الصفة.', english: 'The ${item.typeLabel} account will become documented and, after successful certification, it can use the permissible publishing powers.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('إلغاء'),
+            child: const AppText('إلغاء'),
           ),
           EbrokerFilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('اعتماد'),
+            child: const AppText('اعتماد'),
           ),
         ],
       ),

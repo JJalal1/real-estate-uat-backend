@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -98,7 +99,7 @@ class _PropertyCompareState extends ConsumerState<PropertyCompareScreen>{
   Widget build(BuildContext context){
     ref.listen<int>(propertyDataRevisionProvider,(_,__)=>_reload());
     ref.listen<int>(offlineResumeRevisionProvider,(_,__)=>_reload());
-    return Directionality(textDirection:TextDirection.rtl,child:Scaffold(appBar:AppAppBar(title:'مقارنة العقارات',actions:[IconButton(onPressed:_reload,tooltip:'تحديث المقارنة',icon:const Icon(Icons.refresh))]),
+    return AppDirectionality(child:Scaffold(appBar:AppAppBar(title:'مقارنة العقارات',actions:[IconButton(onPressed:_reload,tooltip:'تحديث المقارنة',icon:const Icon(Icons.refresh))]),
       body:FutureBuilder<List<_CompareItem>>(future:_future,builder:(context,snapshot){
         if(snapshot.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
         if (snapshot.hasError) {
@@ -121,27 +122,34 @@ class _PropertyCompareState extends ConsumerState<PropertyCompareScreen>{
               ClipRRect(borderRadius:BorderRadius.circular(16),child:AppPropertyMedia(imageUrl:item.property.mainImage,propertyType:item.property.type,height:110)),const SizedBox(height:10),
               Text(item.property.title,maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleSmall),
               const SizedBox(height:6),
-              Text(item.property.address??'الموقع غير مذكور',maxLines:2,overflow:TextOverflow.ellipsis),
+              AppText(item.property.address??'الموقع غير مذكور',maxLines:2,overflow:TextOverflow.ellipsis),
               const SizedBox(height:6),
-              Text(comparisonMoney(item.property),style:Theme.of(context).textTheme.titleSmall),
-              TextButton.icon(onPressed:()=>context.push('/properties/${item.id}'),icon:const Icon(Icons.open_in_new,size:16),label:const Text('عرض العقار')),
-              TextButton.icon(onPressed:()=>_replace(oldId:item.id),icon:const Icon(Icons.swap_horiz,size:16),label:const Text('استبدال')),
+              AppPropertyPrice(
+                price: (item.property.purpose == 'rent'
+                    ? item.property.monthlyRent ?? item.property.price
+                    : item.property.price).toString(),
+                currency: item.property.currency,
+                previousPrice: item.property.previousPrice,
+                suffix: item.property.monthlyRent == null ? null : 'شهريًا',
+              ),
+              TextButton.icon(onPressed:()=>context.push('/properties/${item.id}'),icon:const Icon(Icons.open_in_new,size:16),label:const AppText('عرض العقار')),
+              TextButton.icon(onPressed:()=>_replace(oldId:item.id),icon:const Icon(Icons.swap_horiz,size:16),label:const AppText('استبدال')),
             ]))]),
-            if(_ids.length<2)Align(alignment:AlignmentDirectional.centerStart,child:TextButton.icon(onPressed:_replace,icon:const Icon(Icons.add),label:const Text('اختر العقار الثاني'))),
+            if(_ids.length<2)Align(alignment:AlignmentDirectional.centerStart,child:TextButton.icon(onPressed:_replace,icon:const Icon(Icons.add),label:const AppText('اختر العقار الثاني'))),
             const SizedBox(height:12),AppSurface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text('الفرق باختصار',style:Theme.of(context).textTheme.titleMedium),const SizedBox(height:8),
-              if(highlights.isEmpty)const Text('لا تظهر فروق قابلة للتلخيص من البيانات المتاحة. راجع المواصفات المسجلة أدناه.'),
+              AppText('الفرق باختصار',style:Theme.of(context).textTheme.titleMedium),const SizedBox(height:8),
+              if(highlights.isEmpty)const AppText('لا تظهر فروق قابلة للتلخيص من البيانات المتاحة. راجع المواصفات المسجلة أدناه.'),
               for(final line in highlights)Padding(padding:const EdgeInsets.only(bottom:8),child:Text(line)),
             ])),const SizedBox(height:16),
-            Wrap(spacing:8,runSpacing:6,children:[ChoiceChip(key:const ValueKey('compare-differences'),label:const Text('الاختلافات فقط'),selected:_differences,onSelected:(_)=>setState(()=>_differences=true)),
-              ChoiceChip(key:const ValueKey('compare-all'),label:const Text('كل المواصفات'),selected:!_differences,onSelected:(_)=>setState(()=>_differences=false))]),
-            if(filtered.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:20),child:Text('لا توجد اختلافات في المواصفات المسجلة. يمكنك عرض كل المواصفات.')),
+            Wrap(spacing:8,runSpacing:6,children:[ChoiceChip(key:const ValueKey('compare-differences'),label:const AppText('الاختلافات فقط'),selected:_differences,onSelected:(_)=>setState(()=>_differences=true)),
+              ChoiceChip(key:const ValueKey('compare-all'),label:const AppText('كل المواصفات'),selected:!_differences,onSelected:(_)=>setState(()=>_differences=false))]),
+            if(filtered.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:20),child:AppText('لا توجد اختلافات في المواصفات المسجلة. يمكنك عرض كل المواصفات.')),
             for(final group in const ['معلومات أساسية','السعر والتكاليف','العقار والمبنى','شروط الإيجار','الموقع'])
               if(filtered.any((f)=>f.group==group))Padding(padding:const EdgeInsets.only(top:20),child:AppSurface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Text(group,style:Theme.of(context).textTheme.titleMedium),const SizedBox(height:10),
                 for(final fact in filtered.where((f)=>f.group==group))...[
                   const Divider(height:20),Text(fact.label,style:Theme.of(context).textTheme.labelLarge),const SizedBox(height:8),
-                  columns(fact.label,[for(var i=0;i<items.length;i++)Padding(padding:const EdgeInsetsDirectional.only(end:12),child:Text(fact.values[i]??'غير مذكور'))]),
+                  columns(fact.label,[for(var i=0;i<items.length;i++)Padding(padding:const EdgeInsetsDirectional.only(end:12),child:AppText(fact.values[i]??'غير مذكور'))]),
                 ],
               ]))),
           ]);
@@ -171,16 +179,15 @@ class _ComparePickerState extends ConsumerState<_ComparePicker>{
       if(!mounted || request!=_request)return;setState((){_rows.addAll(result.$1.where((r)=>!widget.excluded.contains(r.id)));_page=more?_page+1:1;_more=result.$2;_busy=false;});
     }catch(e){if(mounted)setState((){_busy=false;_error='تعذر تحميل العقارات. أعد المحاولة.';});}}
   @override
-  Widget build(BuildContext context)=>Directionality(textDirection:TextDirection.rtl,child:SizedBox(height:MediaQuery.sizeOf(context).height*.8,
+  Widget build(BuildContext context)=>AppDirectionality(child:SizedBox(height:MediaQuery.sizeOf(context).height*.8,
     child:Padding(padding:EdgeInsets.fromLTRB(18,18,18,MediaQuery.viewInsetsOf(context).bottom+18),child:Column(children:[
-      Text('اختر عقارًا للمقارنة',style:Theme.of(context).textTheme.titleLarge),const SizedBox(height:12),
+      AppText('اختر عقارًا للمقارنة',style:Theme.of(context).textTheme.titleLarge),const SizedBox(height:12),
       TextField(controller:_text,decoration:InputDecoration(hintText:'ابحث بالعنوان أو المنطقة',suffixIcon:IconButton(onPressed:()=>_load(),icon:const Icon(Icons.search))),onSubmitted:(_)=>_load()),
       if(_error!=null)TextButton(onPressed:()=>_load(),child:Text(_error!)),
       Expanded(child:ListView(children:[for(final row in _rows)ListTile(leading:SizedBox(width:56,child:AppPropertyMedia(imageUrl:row.mainImage,height:56)),
         title:Text(row.title),subtitle:Text(row.address??''),onTap:()=>Navigator.pop(context,row.id)),
-        if(_busy)const Center(child:CircularProgressIndicator()),if(!_busy && _rows.isEmpty && _error==null)const Text('لا توجد عقارات بهذه الشروط.'),
-        if(_more && !_busy)TextButton(onPressed:()=>_load(more:true),child:const Text('المزيد')),
+        if(_busy)const Center(child:CircularProgressIndicator()),if(!_busy && _rows.isEmpty && _error==null)const AppText('لا توجد عقارات بهذه الشروط.'),
+        if(_more && !_busy)TextButton(onPressed:()=>_load(more:true),child:const AppText('المزيد')),
       ])),
     ]))));
 }
-

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -69,7 +70,7 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
     final controller = ref.read(_controllerProvider.notifier);
     final text = controller.suggestionFilters(onMap: widget.onMap).values['search']?.toString() ?? '';
     if (text.length > 120) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اختصر البحث أو استخدام الأرض إلى ١٢٠ حرفًا.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('اختصر البحث أو استخدام الأرض إلى ١٢٠ حرفًا.')));
       return;
     }
     if (!widget.onMap && !_applyPriceRange()) return;
@@ -96,17 +97,17 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
           key: const ValueKey('map-filter-draw-area'),
           onPressed: () => Navigator.of(sheetContext).pop(_MapFilterAction.drawArea),
           icon: const Icon(Icons.gesture_rounded),
-          label: const Text('رسم منطقة'),
+          label: const AppText('رسم منطقة'),
         ),
         if (actions?.hasDrawnArea == true) TextButton(
           key: const ValueKey('map-clear-area'),
           onPressed: () => Navigator.of(sheetContext).pop(_MapFilterAction.clearArea),
-          child: const Text('إزالة المنطقة المرسومة'),
+          child: const AppText('إزالة المنطقة المرسومة'),
         ),
         if (ui.landUse.isNotEmpty || ui.criteria.values['type'] == 'land') TextButton(
           key: const ValueKey('published-filter-land-use'),
           onPressed: () => Navigator.of(sheetContext).pop(_MapFilterAction.landUse),
-          child: Text(ui.landUse.isEmpty ? 'الاستخدام المعلن' : 'الاستخدام المعلن: ${ui.landUse}'),
+          child: AppText(ui.landUse.isEmpty ? 'الاستخدام المعلن' : 'الاستخدام المعلن: ${ui.landUse}'),
         ),
       ]) : null));
     if (!mounted || value == null || actor != ref.read(authControllerProvider).asData?.value?.id ||
@@ -199,7 +200,7 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
     final execute = large ? IconButton.filledTonal(key: const ValueKey('published-search-submit'),
       tooltip: 'تنفيذ البحث', onPressed: () => unawaited(_submit()), icon: const Icon(Icons.search))
       : TextButton(key: const ValueKey('published-search-submit'),
-          onPressed: () => unawaited(_submit()), child: const Text('تنفيذ'));
+          onPressed: () => unawaited(_submit()), child: const AppText('تنفيذ'));
     final purposeChips = <Widget>[
       for (final e in const {'rent': 'إيجار', 'sale': 'بيع'}.entries)
         ChoiceChip(key: ValueKey('published-purpose-${e.key}'), label: Text(e.value),
@@ -226,14 +227,14 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
             onDeleted: () => controller.remove(chip.$1, onMap: widget.onMap),
           ),
       if (ui.landUse.isNotEmpty)
-        InputChip(label: Text('الاستخدام المعلن: ${ui.landUse}'), onPressed: _landUse,
+        InputChip(label: AppText('الاستخدام المعلن: ${ui.landUse}', english: 'Advertised use: ${ui.landUse}'), onPressed: _landUse,
           onDeleted: () => controller.setLandUse('', onMap: widget.onMap))
       else if (widget.onMap && values['type'] == 'land')
         ActionChip(key: const ValueKey('published-filter-land-use'),
-          label: const Text('الاستخدام المعلن'), onPressed: _landUse),
+          label: const AppText('الاستخدام المعلن'), onPressed: _landUse),
       if (widget.mapActions?.hasDrawnArea == true)
         InputChip(key: const ValueKey('map-drawn-area'),
-          avatar: const Icon(Icons.gesture_rounded, size: 18), label: const Text('منطقة مرسومة'),
+          avatar: const Icon(Icons.gesture_rounded, size: 18), label: const AppText('منطقة مرسومة'),
           onPressed: widget.mapActions!.onDrawArea, onDeleted: widget.mapActions!.onClearArea),
     ];
     final suggestions = _PublishedSuggestions(suggestionKey: key, onOpen: (row) async {
@@ -247,7 +248,7 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
         padding: EdgeInsets.fromLTRB(16, 8, 16, 12 + MediaQuery.viewInsetsOf(context).bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Expanded(child: Text('بحث', style: theme.textTheme.titleLarge)),
+            Expanded(child: AppText('بحث', style: theme.textTheme.titleLarge)),
             IconButton(tooltip: 'إغلاق', onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close)),
           ]),
           field,
@@ -256,19 +257,19 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
           const SizedBox(height: 8),
           FilledButton(key: const ValueKey('published-search-submit'),
             style: FilledButton.styleFrom(backgroundColor: scheme.primary, foregroundColor: scheme.onPrimary),
-            onPressed: () => unawaited(_submit()), child: const Text('بحث')),
+            onPressed: () => unawaited(_submit()), child: const AppText('بحث')),
           Wrap(spacing: 8, children: [
             if (addressAction != null) TextButton.icon(
               key: const ValueKey('marketplace-map-find-address'),
               onPressed: () => Navigator.of(context).pop(_MapSearchAction.address),
               icon: const Icon(Icons.travel_explore),
-              label: const Text('انتقل إلى حي أو عنوان'),
+              label: const AppText('انتقل إلى حي أو عنوان'),
             ),
             if (widget.mapActions != null) TextButton.icon(
               key: const ValueKey('map-search-editor-assistant'),
               onPressed: () => Navigator.of(context).pop(_MapSearchAction.assistant),
               icon: const Icon(Icons.auto_awesome_outlined),
-              label: const Text('بحث ذكي'),
+              label: const AppText('بحث ذكي'),
             ),
           ]),
         ]),
@@ -290,7 +291,7 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
               tooltip: 'تصفية', onPressed: () => _editFilters(), icon: const Icon(Icons.tune, size: 16))
             else OutlinedButton.icon(key: const ValueKey('published-filter-more'),
               onPressed: () => _editFilters(), icon: const Icon(Icons.tune, size: 14),
-              label: Text(ui.criteria.chips.isEmpty ? 'تصفية' : 'تصفية (${ui.criteria.chips.length})'),
+              label: AppText(ui.criteria.chips.isEmpty ? 'تصفية' : 'تصفية (${ui.criteria.chips.length})'),
               style: OutlinedButton.styleFrom(minimumSize: const Size(48, 30),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 textStyle: theme.textTheme.labelSmall,
@@ -305,7 +306,7 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
             if ((ui.criteria.selectedTypes.isNotEmpty || values.containsKey('min_bathrooms')) && DynamicPropertySchema.appliesToFilters('bathrooms', values))
               _quickFilter('min_bathrooms', 'الحمامات', Icons.bathtub_outlined, large ? space.maxWidth : 110),
             if (values['type'] == 'land') ActionChip(key: const ValueKey('published-filter-land-use'),
-              label: const Text('الاستخدام المعلن'), onPressed: _landUse),
+              label: const AppText('الاستخدام المعلن'), onPressed: _landUse),
           ])),
           _priceRange(ui.criteria),
         ],
@@ -422,7 +423,7 @@ class _MarketplaceSearchPanelState extends ConsumerState<MarketplaceSearchPanel>
         onPressed: () { if (_applyPriceRange()) FocusScope.of(context).unfocus(); }, icon: const Icon(Icons.check)));
       final currency = Align(alignment: AlignmentDirectional.centerStart, child: TextButton(
         key: const ValueKey('published-filter-currency'), onPressed: () => _editFilters('budget'),
-        child: Text('${filters.values['purpose'] == 'rent' ? 'الإيجار الشهري' : 'السعر'} · ${filters.currencyLabel}')));
+        child: AppText('${filters.values['purpose'] == 'rent' ? 'الإيجار الشهري' : 'السعر'} · ${filters.currencyLabel}')));
       final fields = sideBySide
         ? Row(children: [Expanded(child: minimum), const SizedBox(width: 8), Expanded(child: maximum)])
         : Column(children: [minimum, const SizedBox(height: 8), maximum]);
@@ -460,12 +461,12 @@ class _PublishedSuggestions extends ConsumerWidget {
     final value = ref.watch(publishedListingSuggestionsProvider(suggestionKey));
     final rows = value.isLoading || value.hasError ? const <PropertySummary>[] : value.asData?.value ?? const <PropertySummary>[];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('إعلانات منشورة مقترحة')),
+      const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: AppText('إعلانات منشورة مقترحة')),
       if (value.isLoading) const LinearProgressIndicator(minHeight: 2),
       if (value.hasError) Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('تعذّر تحميل الاقتراحات. يمكنك تنفيذ بحثك أو المحاولة مجددًا.'),
-        TextButton(onPressed: () => ref.invalidate(publishedListingSuggestionsProvider(suggestionKey)), child: const Text('إعادة المحاولة')),
-      ]) else if (rows.isEmpty && !value.isLoading) const Padding(padding: EdgeInsets.all(12), child: Text('لا اقتراحات مطابقة الآن.')),
+        const AppText('تعذّر تحميل الاقتراحات. يمكنك تنفيذ بحثك أو المحاولة مجددًا.'),
+        TextButton(onPressed: () => ref.invalidate(publishedListingSuggestionsProvider(suggestionKey)), child: const AppText('إعادة المحاولة')),
+      ]) else if (rows.isEmpty && !value.isLoading) const Padding(padding: EdgeInsets.all(12), child: AppText('لا اقتراحات مطابقة الآن.')),
       if (rows.isNotEmpty) ...[
         ConstrainedBox(constraints: const BoxConstraints(maxHeight: 250), child: ListView.builder(
           key: const ValueKey('published-suggestions'), shrinkWrap: true, primary: false, cacheExtent: 0,
@@ -492,12 +493,12 @@ class PublishedListingSuggestionTile extends StatelessWidget {
               child: const Icon(Icons.home_outlined)) : AdaptivePropertyPhoto(url: p.mainImage!))),
           const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(p.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
-            Text('${rent ? 'للإيجار' : 'للبيع'} · ${SmartSearchFilters.types[p.type] ?? 'عقار'}', style: theme.textTheme.bodySmall),
+            AppText('${rent ? 'للإيجار' : 'للبيع'} · ${SmartSearchFilters.types[p.type] ?? 'عقار'}', style: theme.textTheme.bodySmall),
             if (p.address?.isNotEmpty == true) Text(p.address!, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
           ])),
         ]),
         Align(alignment: AlignmentDirectional.centerStart, child: FittedBox(fit: BoxFit.scaleDown,
-          child: AppPropertyPrice(price: (rent ? p.monthlyRent ?? p.price : p.price).toString(), currency: p.currency,
+          child: AppPropertyPrice(price: (rent ? p.monthlyRent ?? p.price : p.price).toString(), currency: p.currency, previousPrice: p.previousPrice,
             suffix: rent && p.monthlyRent != null ? 'شهريًا' : null))),
       ]))));
   }
@@ -517,13 +518,13 @@ class _LandUseChoiceState extends State<_LandUseChoice> {
   Widget build(BuildContext context) => SafeArea(top: false, child: SingleChildScrollView(padding: EdgeInsets.fromLTRB(
     18, 18, 18, MediaQuery.viewInsetsOf(context).bottom + 18), child: Column(mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('استخدام الأرض المعلن', style: Theme.of(context).textTheme.titleMedium),
-      const Text('ابحث عن الاستخدام المذكور في وصف الإعلان؛ لا يثبت ذلك تصنيف الأرض النظامي.'),
+      AppText('استخدام الأرض المعلن', style: Theme.of(context).textTheme.titleMedium),
+      const AppText('ابحث عن الاستخدام المذكور في وصف الإعلان؛ لا يثبت ذلك تصنيف الأرض النظامي.'),
       TextField(controller: _text, maxLength: 40, maxLines: 1, textInputAction: TextInputAction.search,
-        decoration: const InputDecoration(labelText: 'مثل سكني أو تجاري أو زراعي'),
+        decoration: const InputDecoration(label: AppText('مثل سكني أو تجاري أو زراعي')),
         onSubmitted: (_) => Navigator.pop(context, _text.text)),
-      TextButton(onPressed: () => Navigator.pop(context, _text.text), child: const Text('تطبيق')),
-      TextButton(onPressed: () => Navigator.pop(context, ''), child: const Text('كل الاستخدامات')),
+      TextButton(onPressed: () => Navigator.pop(context, _text.text), child: const AppText('تطبيق')),
+      TextButton(onPressed: () => Navigator.pop(context, ''), child: const AppText('كل الاستخدامات')),
     ])));
 }
 

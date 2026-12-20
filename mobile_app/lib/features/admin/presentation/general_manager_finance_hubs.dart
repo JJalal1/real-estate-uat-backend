@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -16,8 +17,8 @@ class GeneralManagerAdministrationFinancialHubScreen extends ConsumerWidget {
   const GeneralManagerAdministrationFinancialHubScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Directionality(
-        textDirection: TextDirection.rtl,
+  Widget build(BuildContext context, WidgetRef ref) => AppDirectionality(
+
         child: Scaffold(
           appBar: AppAppBar(title: 'الإدارة', actions: [
             IconButton(
@@ -54,7 +55,7 @@ class GeneralManagerAdministrationFinancialHubScreen extends ConsumerWidget {
                 ),
               ),
               data: (rows) => rows.isEmpty
-                  ? const ListTile(title: Text('لا يوجد نشاط إداري مسجل.'))
+                  ? const ListTile(title: AppText('لا يوجد نشاط إداري مسجل.'))
                   : Card(
                       child: Column(children: [
                         for (final row in rows)

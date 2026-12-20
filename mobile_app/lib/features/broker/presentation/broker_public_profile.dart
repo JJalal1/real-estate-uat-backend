@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -54,8 +55,8 @@ class BrokerPublicProfileSummary extends StatelessWidget {
           action: contact,
         ),
         const SizedBox(height: 16),
-        Text(
-          'إعلانات أُغلقت: ${profile.soldListings} مباع · ${profile.rentedListings} مؤجر',
+        AppText(
+          'إعلانات أُغلقت: ${profile.soldListings} مباع · ${profile.rentedListings} مؤجر', english: 'Declarations closed: ${profile.soldListings} sold · ${profile.rentedListings} rented',
           style: body,
         ),
         if (bio.isNotEmpty)
@@ -66,12 +67,12 @@ class BrokerPublicProfileSummary extends StatelessWidget {
         if (profile.governorate case final governorate?)
           Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: Text('المحافظة: $governorate', style: body),
+            child: AppText('المحافظة: $governorate', english: 'Governor: $governorate', style: body),
           ),
         if (profile.joinedAt case final joinedAt?)
           Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: Text('عضو منذ $joinedAt', style: body),
+            child: AppText('عضو منذ $joinedAt', english: 'Member since $joinedAt', style: body),
           ),
       ],
     );
@@ -131,18 +132,18 @@ class _BrokerPublicProfileActionsState
           EbrokerFilledButton.icon(
             onPressed: enabled ? () => _edit(bioOnly: true) : null,
             icon: const Icon(Icons.edit_outlined),
-            label: const Text('تعديل النبذة'),
+            label: const AppText('تعديل النبذة'),
           ),
           if (canManageProfile) EbrokerFilledButton.icon(
             onPressed: enabled ? _photo : null,
             icon: const Icon(Icons.add_a_photo_outlined),
-            label: Text(_uploading ? 'جارٍ رفع الصورة…' : 'تغيير الصورة العامة'),
+            label: AppText(_uploading ? 'جارٍ رفع الصورة…' : 'تغيير الصورة العامة'),
           ),
           if (canManageProfile && user.hasMarketplaceProfessionalProfile)
             TextButton.icon(
               onPressed: enabled ? () => _edit(bioOnly: false) : null,
               icon: const Icon(Icons.location_on_outlined),
-              label: const Text('المحافظة واسم المكتب'),
+              label: const AppText('المحافظة واسم المكتب'),
             ),
         ],
       ),
@@ -289,7 +290,7 @@ class _EditPublicProfileDialogState extends State<_EditPublicProfileDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.bioOnly ? 'تعديل النبذة' : 'المحافظة واسم المكتب'),
+    title: AppText(widget.bioOnly ? 'تعديل النبذة' : 'المحافظة واسم المكتب'),
     scrollable: true,
     content: Form(
       key: _form,
@@ -305,7 +306,7 @@ class _EditPublicProfileDialogState extends State<_EditPublicProfileDialog> {
               maxLength: _bioLimit,
               minLines: 2,
               maxLines: 4,
-              decoration: const InputDecoration(labelText: 'نبذة عنك (اختياري)'),
+              decoration: const InputDecoration(label: AppText('نبذة عنك (اختياري)')),
               validator: (value) =>
                   (value?.trim().runes.length ?? 0) > _bioLimit
                   ? 'الحد الأقصى للنبذة 150 حرفًا'
@@ -321,7 +322,7 @@ class _EditPublicProfileDialogState extends State<_EditPublicProfileDialog> {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('أعمل باسم مكتب عقاري'),
+              title: const AppText('أعمل باسم مكتب عقاري'),
               value: _office,
               onChanged: _saving
                   ? null
@@ -333,7 +334,7 @@ class _EditPublicProfileDialogState extends State<_EditPublicProfileDialog> {
                 initialValue: _officeName,
                 enabled: !_saving,
                 maxLength: 140,
-                decoration: const InputDecoration(labelText: 'اسم المكتب'),
+                decoration: const InputDecoration(label: AppText('اسم المكتب')),
                 onChanged: (value) => _officeName = value,
                 validator: (value) => value == null || value.trim().isEmpty
                     ? 'أدخل اسم المكتب'
@@ -354,7 +355,7 @@ class _EditPublicProfileDialogState extends State<_EditPublicProfileDialog> {
     actions: [
       TextButton(
         onPressed: _saving ? null : () => Navigator.pop(context),
-        child: const Text('إلغاء'),
+        child: const AppText('إلغاء'),
       ),
       AppButton(
         label: _saving ? 'جارٍ الحفظ' : 'حفظ',

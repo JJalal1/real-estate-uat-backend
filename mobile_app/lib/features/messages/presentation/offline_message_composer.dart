@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../account/data/auth_controller.dart';
@@ -48,7 +49,7 @@ class _OfflineMessageComposerState
     } catch (_) {
       if (mounted)
         { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('تعذر حفظ الرسالة. النص باقٍ؛ أعد المحاولة.'))); }
+            content: AppText('تعذر حفظ الرسالة. النص باقٍ؛ أعد المحاولة.'))); }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -58,7 +59,7 @@ class _OfflineMessageComposerState
   Widget build(BuildContext context) {
     final actor = _actor;
     if (actor == null)
-      { return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.'))); }
+      { return const Scaffold(body: Center(child: AppText('سجّل الدخول للمتابعة.'))); }
     final rows = ref
         .watch(messageOutboxProvider(actor))
         .where(
@@ -67,14 +68,14 @@ class _OfflineMessageComposerState
     return ActorBoundPage(
         title: 'رسالة للمعلن',
         actorId: actor,
-        builder: (_) => Directionality(
-            textDirection: TextDirection.rtl,
+        builder: (_) => AppDirectionality(
+
             child: Scaffold(
                 appBar: AppBar(title: Text(widget.title)),
                 body: Column(children: [
                   const Padding(
                       padding: EdgeInsets.all(16),
-                      child: Text(
+                      child: AppText(
                           'احفظ رسالتك هنا. تُرسل تلقائيًا عند عودة الاتصال إذا كانت المراسلة متاحة. تجد الرسائل المعلّقة أيضًا في «الرسائل».')),
                   Expanded(
                       child: ListView(

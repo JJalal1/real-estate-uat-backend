@@ -42,6 +42,7 @@ PropertyDetails _listing(
       availabilityStatus: availability,
       lastReviewReason: reason,
       canEdit: canEdit,
+      canDelete: canEdit,
       canSubmit: review == 'returned_for_correction',
       proofDocumentCount: 2,
     );
@@ -74,6 +75,10 @@ Future<void> _open(
         builder: (_, state) => Scaffold(
           body: Text('مسار المسودات ${state.uri.queryParameters['drafts']}'),
         ),
+      ),
+      GoRoute(
+        path: '/completed-properties',
+        builder: (_, __) => const Scaffold(body: Text('وجهة العقارات المكتملة')),
       ),
       GoRoute(
         path: '/properties/:id',
@@ -122,6 +127,17 @@ Future<void> _open(
 }
 
 void main() {
+  testWidgets('ordinary owners can still reach completed history from My Properties', (tester) async {
+    await _open(tester, []);
+    final completed = find.byKey(const ValueKey('my-completed-properties'));
+    expect(completed.hitTestable(), findsOneWidget);
+    expect(tester.widget<IconButton>(completed).tooltip, 'العقارات المكتملة');
+    await tester.tap(completed);
+    await tester.pumpAndSettle();
+    expect(find.text('وجهة العقارات المكتملة'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('all status filters remain reachable on a narrow display with enlarged Arabic text', (tester) async {
     await _open(tester, [_listing(1, 'منزل للبيع')], textScale: 1.6);
     tester.view.physicalSize = const Size(320, 760);
@@ -136,7 +152,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('one RTL filter row keeps closed owner history and draft route',
+  testWidgets('one RTL filter row excludes completed properties and keeps draft route',
       (tester) async {
     await _open(tester, [
       _listing(1, 'عقار مباع', availability: 'sold'),
@@ -176,10 +192,8 @@ void main() {
     expect(find.text('ملخص إعلاناتك'), findsNothing);
     expect(find.byTooltip('تحديث التوفر الجماعي'), findsNothing);
     expect(_card(3), findsNothing);
-    expect(find.descendant(of: _card(1), matching: find.text('تم البيع')),
-        findsOneWidget);
-    expect(find.descendant(of: _card(2), matching: find.text('تم التأجير')),
-        findsOneWidget);
+    expect(_card(1), findsNothing);
+    expect(_card(2), findsNothing);
 
     await tester.tap(_filter('published'));
     await tester.pumpAndSettle();
@@ -239,9 +253,13 @@ void main() {
     final reason = find.descendant(
         of: editableRow,
         matching: find.text('سبب الرفض: العنوان يحتاج إلى توضيح'));
-    final edit =
-        find.descendant(of: editableRow, matching: find.text('تعديل الإعلان'));
-    expect(tester.getCenter(reason).dy, closeTo(tester.getCenter(edit).dy, 2));
+    expect(reason, findsOneWidget);
+    expect(find.descendant(of: editableRow, matching: find.text('تعديل الإعلان')), findsNothing);
+    await tester.tap(find.descendant(of: _card(1), matching: find.byTooltip('خيارات البطاقة')));
+    await tester.pumpAndSettle();
+    expect(find.text('تعديل'), findsOneWidget);
+    expect(find.text('حذف'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5)); await tester.pumpAndSettle();
     expect(
         find.descendant(
             of: _card(2),
@@ -272,7 +290,7 @@ void main() {
     });
   }
 
-  testWidgets('correction entry and existing resubmission action survive',
+  testWidgets('correctable rejection uses the approved edit and delete menu while retaining its correction entry',
       (tester) async {
     final correction = _listing(1, 'إعلان يحتاج التصحيح',
         status: 'draft',
@@ -284,11 +302,12 @@ void main() {
         corrections: true, textScale: 2.1);
     expect(_card(1), findsOneWidget);
     expect(_card(2), findsNothing);
-    expect(find.text('أُعيد للتصحيح'), findsOneWidget);
-    expect(find.text('ملاحظة المراجعة: وضّح موقع العقار'), findsOneWidget);
+    expect(find.text('مرفوض'), findsOneWidget);
+    expect(find.text('سبب الرفض: وضّح موقع العقار'), findsOneWidget);
     await tester.tap(find.byTooltip('خيارات البطاقة'));
     await tester.pumpAndSettle();
-    expect(find.text('إعادة الإرسال'), findsOneWidget);
+    expect(find.text('إعادة الإرسال'), findsNothing);
+    expect(find.text('تعديل'), findsOneWidget);
     expect(find.text('حذف'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

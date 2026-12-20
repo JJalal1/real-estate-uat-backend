@@ -212,7 +212,7 @@ class _DealDetails extends StatelessWidget {
           padding: const EdgeInsets.all(14),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(_financeText(row['property_title']) ?? 'صفقة عقارية',
+            AppText(_financeText(row['property_title']) ?? 'صفقة عقارية',
                 style: Theme.of(context)
                     .textTheme
                     .titleLarge
@@ -382,8 +382,8 @@ class _FinanceScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         backgroundColor: _financeDark(context)
             ? theme.scaffoldBackgroundColor
@@ -623,7 +623,7 @@ class _BalanceTile extends StatelessWidget {
                   ?.copyWith(fontWeight: FontWeight.w700)),
           for (final entry in amounts.entries) ...[
             const SizedBox(height: 4),
-            Text(
+            AppText(
               inlineCurrency
                   ? '${_financeFormattedAmount(entry.value)} '
                       '${entry.key == 'YER' ? 'ريال يمني' : currencyLabel(entry.key)}'
@@ -881,8 +881,8 @@ class _FinanceChoices<T extends Object> extends StatelessWidget {
   final Map<T, String> choices;
 
   @override
-  Widget build(BuildContext context) => Directionality(
-        textDirection: TextDirection.rtl,
+  Widget build(BuildContext context) => AppDirectionality(
+
         child: SafeArea(
           child: ListView(
             shrinkWrap: true,

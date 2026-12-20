@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:flutter/services.dart';
@@ -341,14 +342,14 @@ class _PropertyLocationPickerScreenState
           otherAction: ListTile(
             key: const ValueKey('listing-map-find-address'),
             leading: const Icon(Icons.search),
-            title: const Text('انتقل إلى حي أو عنوان'),
+            title: const AppText('انتقل إلى حي أو عنوان'),
             onTap: () => Navigator.of(sheetContext).pop('address'),
           ),
           unavailable: locations.when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (_, __) => Center(child: TextButton(
               onPressed: () => ref.invalidate(homeLocationsProvider),
-              child: const Text('إعادة تحميل المحافظات'),
+              child: const AppText('إعادة تحميل المحافظات'),
             )),
             data: (_) => null,
           ),
@@ -481,8 +482,8 @@ class _PropertyLocationPickerScreenState
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
           title: Text(widget.title),
@@ -530,7 +531,7 @@ class _PropertyLocationPickerScreenState
                             const EbrokerIcon(Icons.pin_drop_outlined, color: AppTheme.brand),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: Text(
+                              child: AppText(
                                 _styleLoaded
                                     ? 'اسحب الدبوس أو حرّك الخريطة حتى يشير إلى موقع العقار.'
                                     : _styleFailed ? 'تعذر تحميل الخريطة. أعد المحاولة عند توفر الشبكة.' : 'جارٍ تحميل الخريطة…',
@@ -547,8 +548,8 @@ class _PropertyLocationPickerScreenState
                 ),
                 if (_styleFailed) Positioned.fill(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),
                   child:Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(mainAxisSize:MainAxisSize.min,children:[
-                    const Text('لن يتغير موقع العقار حتى تؤكد اختيارك. يمكنك الرجوع أو إعادة تحميل الخريطة.'),
-                    TextButton.icon(onPressed:_retryMap,icon:const Icon(Icons.refresh),label:const Text('إعادة تحميل الخريطة')),
+                    const AppText('لن يتغير موقع العقار حتى تؤكد اختيارك. يمكنك الرجوع أو إعادة تحميل الخريطة.'),
+                    TextButton.icon(onPressed:_retryMap,icon:const Icon(Icons.refresh),label:const AppText('إعادة تحميل الخريطة')),
                   ])))))),
                 if (_styleLoaded) ...[
                   Positioned(
@@ -702,7 +703,7 @@ class PropertyLocationPickerControls extends StatelessWidget {
                     style: const TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
                 ] else
-                  const Text('أكد النقطة ثم راجع اقتراح المحافظة والمدينة والمديرية والحي والشارع. تبقى الحقول قابلة للتعديل.',
+                  const AppText('أكد النقطة ثم راجع اقتراح المحافظة والمدينة والمديرية والحي والشارع. تبقى الحقول قابلة للتعديل.',
                     textAlign: TextAlign.center),
                 EbrokerFilledButton.icon(
                   onPressed: onConfirm,
@@ -711,7 +712,7 @@ class PropertyLocationPickerControls extends StatelessWidget {
                         child: CircularProgressIndicator(strokeWidth: 2))
                     : const EbrokerIcon(Icons.check_circle_outline),
                   label: Padding(padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Text(resolving ? 'جارٍ قراءة العنوان…' : 'تأكيد هذا الموقع')),
+                    child: AppText(resolving ? 'جارٍ قراءة العنوان…' : 'تأكيد هذا الموقع')),
                 ),
               ],
             )),

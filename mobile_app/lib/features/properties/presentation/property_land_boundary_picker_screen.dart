@@ -1,4 +1,5 @@
 
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -161,7 +162,7 @@ class _PropertyLandBoundaryPickerScreenState
   void _confirm() {
     if (_points.length < 3) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('حدد ثلاث زوايا على الأقل لحدود الأرض.')),
+        const SnackBar(content: AppText('حدد ثلاث زوايا على الأقل لحدود الأرض.')),
       );
       return;
     }
@@ -172,11 +173,11 @@ class _PropertyLandBoundaryPickerScreenState
   @override
   Widget build(BuildContext context) {
     final center = LatLng(widget.initialLatitude, widget.initialLongitude);
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('رسم حدود الأرض'),
+          title: const AppText('رسم حدود الأرض'),
           actions: [
             IconButton(
               tooltip: 'تراجع عن آخر نقطة',
@@ -210,7 +211,7 @@ class _PropertyLandBoundaryPickerScreenState
               child: Card(
                 child: Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Text(
+                  child: AppText(
                     _points.isEmpty
                         ? 'اضغط على زوايا الأرض بالترتيب. لا تعتمد على الدبوس وحده.'
                         : 'تم تحديد ${_points.length} نقطة. أكمل محيط الأرض ثم أكد الحدود.',
@@ -231,7 +232,7 @@ class _PropertyLandBoundaryPickerScreenState
                   icon: const EbrokerIcon(Icons.check_circle_outline),
                   label: const Padding(
                     padding: EdgeInsets.symmetric(vertical: 14),
-                    child: Text('اعتماد حدود الأرض'),
+                    child: AppText('اعتماد حدود الأرض'),
                   ),
                 ),
               ),

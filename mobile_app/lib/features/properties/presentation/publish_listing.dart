@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,21 +40,21 @@ Future<PropertyDetails?> publishListing(
   final consent = await showActorDialog<bool>(
     context: context,
     ref: ref,
-    builder: (dialogContext) => Directionality(
-      textDirection: TextDirection.rtl,
+    builder: (dialogContext) => AppDirectionality(
+
       child: AlertDialog(
         scrollable: true,
-        title: const Text('ترقية حسابك إلى دلال؟'),
-        content: const Text(
+        title: const AppText('ترقية حسابك إلى دلال؟'),
+        content: const AppText(
             'بعد الترقية إلى دلال، يُرسل إعلانك إلى الدعم للمراجعة قبل نشره.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('ليس الآن'),
+            child: const AppText('ليس الآن'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('ترقية وإرسال للمراجعة'),
+            child: const AppText('ترقية وإرسال للمراجعة'),
           ),
         ],
       ),

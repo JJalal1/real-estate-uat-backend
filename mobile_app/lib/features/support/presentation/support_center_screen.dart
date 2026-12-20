@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../messages/data/unread_inbox_repository.dart';
@@ -155,11 +156,11 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
   @override
   Widget build(BuildContext context) {
     if (ref.watch(authControllerProvider).asData?.value == null) {
-      return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
+      return const Scaffold(body: Center(child: AppText('سجّل الدخول للمتابعة.')));
     }
     final colors = Theme.of(context).colorScheme;
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: widget.embedded ? null : const AppAppBar(title: 'سجل المحادثات'),
         body: RefreshIndicator(
@@ -189,7 +190,7 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
                 const Card(
                   child: Padding(
                     padding: EdgeInsets.all(24),
-                    child: Text('لا توجد محادثات دعم بعد.'),
+                    child: AppText('لا توجد محادثات دعم بعد.'),
                   ),
                 )
               else
@@ -220,7 +221,7 @@ class _SupportCenterScreenState extends ConsumerState<SupportCenterScreen> with 
                   : Center(child: TextButton(
                       key: const ValueKey('support-cases-more'),
                       onPressed: _loading ? null : _loadMore,
-                      child: const Text('المزيد من المحادثات'))),
+                      child: const AppText('المزيد من المحادثات'))),
             ],
           ),
         ),
@@ -281,7 +282,7 @@ class _ErrorCard extends StatelessWidget {
             EbrokerOutlinedButton.icon(
               onPressed: onRetry,
               icon: const EbrokerIcon(Icons.refresh),
-              label: const Text('إعادة المحاولة'),
+              label: const AppText('إعادة المحاولة'),
             ),
           ],
         ),

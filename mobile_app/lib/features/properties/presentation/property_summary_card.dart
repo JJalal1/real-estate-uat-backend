@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -118,7 +119,7 @@ class PropertySummaryCard extends StatelessWidget {
         ),
       );
     }
-    return EbrokerPropertyHorizontalCard(title: p.title, price: (monthly ? p.monthlyRent! : p.price).toString(), currency: p.currency,
+    return EbrokerPropertyHorizontalCard(title: p.title, price: (monthly ? p.monthlyRent! : p.price).toString(), currency: p.currency, previousPrice: p.previousPrice,
       imageFirst: imageFirst, preview: preview, compactPreview: compactPreview, homeRail: homeRail,
       imageUrl: p.mainImage, imageUrls: p.imageUrls, isSpotlight: p.isSpotlight,
       propertyType: p.type, categoryLabel: ebrokerPropertyTypeLabel(p.type), location: location,
@@ -212,6 +213,7 @@ class ListingPropertyCard extends StatelessWidget {
                             price: price,
                             suffix: priceSuffix,
                             currency: property.currency,
+                            previousPrice: property.previousPrice,
                             compact: true,
                           )),
                           const SizedBox(width: 4),
@@ -287,7 +289,7 @@ class ListingCardActionsMenu extends StatelessWidget {
                 children: [
                   EbrokerIcon(action.icon, size: 18),
                   const SizedBox(width: 8),
-                  Expanded(child: Text(action.label)),
+                  Expanded(child: Text(context.uiText(action.label))),
                 ],
               ),
             ),
@@ -419,7 +421,7 @@ class _PropertyFavoriteState extends ConsumerState<PropertyFavoriteAction> {
       if (selected) { await repo.remove(widget.propertyId); } else { await repo.add(widget.propertyId); }
       if (!mounted || !sameActor()) return;
       ref.read(favoriteDataRevisionProvider.notifier).state++;
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(selected ? 'تمت إزالة العقار من المفضلة.' : 'تم حفظ العقار في المفضلة.')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: AppText(selected ? 'تمت إزالة العقار من المفضلة.' : 'تم حفظ العقار في المفضلة.')));
     } catch (e) {
       if (mounted && sameActor()) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(e))));

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -61,8 +62,8 @@ class _AdministrationBodyState extends ConsumerState<_AdministrationBody> {
     final governorates = ref.watch(_conversationReport(('7d', null)));
     final colors = Theme.of(context).colorScheme;
     final type = Theme.of(context).textTheme;
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         backgroundColor: administrationBackground(context),
         appBar: const AppAppBar(title: 'الإدارة والتقارير'),
@@ -111,7 +112,7 @@ class _AdministrationBodyState extends ConsumerState<_AdministrationBody> {
                   TextButton(
                     onPressed: () => _open(const ManagerAuditScreen()),
                     child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text('عرض السجل'),
+                      AppText('عرض السجل'),
                       Icon(Icons.chevron_left,
                           size: 16, textDirection: TextDirection.ltr)
                     ]),
@@ -131,7 +132,7 @@ class _AdministrationBodyState extends ConsumerState<_AdministrationBody> {
                     ),
                   ),
                   data: (data) => data.items.isEmpty
-                      ? const ListTile(title: Text('لا يوجد نشاط إداري مسجل.'))
+                      ? const ListTile(title: AppText('لا يوجد نشاط إداري مسجل.'))
                       : Column(children: [
                           for (final (index, row) in data.items.indexed) ...[
                             if (index > 0)
@@ -205,7 +206,7 @@ class _AdministrationBodyState extends ConsumerState<_AdministrationBody> {
                       const EdgeInsets.symmetric(horizontal: 15, vertical: 6),
                   leading: Icon(Icons.chat_bubble_outline,
                       color: colors.primary, size: 27),
-                  title: Text('محادثات الدلالين',
+                  title: AppText('محادثات الدلالين',
                       style: Theme.of(context).textTheme.titleMedium),
                   trailing: report.when(
                     loading: () => const SizedBox.square(
@@ -232,7 +233,7 @@ class _AdministrationBodyState extends ConsumerState<_AdministrationBody> {
                     ),
                   ),
                   subtitle:
-                      report.hasError ? const Text('تعذّر تحميل العدد') : null,
+                      report.hasError ? const AppText('تعذّر تحميل العدد') : null,
                 ),
               ),
             ],

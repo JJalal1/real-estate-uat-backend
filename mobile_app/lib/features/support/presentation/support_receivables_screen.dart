@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -79,12 +80,12 @@ class _SupportReceivablesState extends ConsumerState<SupportReceivablesScreen> {
             SegmentedButton<_ReceiptFilter>(
               showSelectedIcon: false,
               segments: const [
-                ButtonSegment(value: _ReceiptFilter.all, label: Text('الكل')),
+                ButtonSegment(value: _ReceiptFilter.all, label: AppText('الكل')),
                 ButtonSegment(
                     value: _ReceiptFilter.waiting,
-                    label: Text('بانتظار السداد')),
+                    label: AppText('بانتظار السداد')),
                 ButtonSegment(
-                    value: _ReceiptFilter.review, label: Text('قيد المراجعة')),
+                    value: _ReceiptFilter.review, label: AppText('قيد المراجعة')),
               ],
               selected: {_filter},
               onSelectionChanged: (choice) =>
@@ -190,9 +191,9 @@ class _UserReceivableCard extends StatelessWidget {
           width: double.infinity,
           child: awaitingReview && action != null
               ? FilledButton(
-                  onPressed: action, child: const Text('مراجعة الإيصال'))
+                  onPressed: action, child: const AppText('مراجعة الإيصال'))
               : OutlinedButton(
-                  onPressed: onDetails, child: const Text('عرض التفاصيل')),
+                  onPressed: onDetails, child: const AppText('عرض التفاصيل')),
         ),
       ]),
     );
@@ -234,13 +235,13 @@ class BrokerCollectionTaskCard extends ConsumerWidget {
     final label = task.canClaim ? 'استلام المهمة' : 'عرض التفاصيل';
     return _CollectionCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('متابعة مستحق', style: Theme.of(context).textTheme.titleSmall),
+        AppText('متابعة مستحق', style: Theme.of(context).textTheme.titleSmall),
         if (title != null) ...[
           const SizedBox(height: 4),
           Text(title.toString(),
               style: const TextStyle(fontWeight: FontWeight.w700)),
         ],
-        if (person != null) Text('$person · دلال', style: note),
+        if (person != null) AppText('$person · دلال', english: person, style: note),
         const Divider(height: 18),
         Row(children: [
           Expanded(
@@ -265,7 +266,7 @@ class BrokerCollectionTaskCard extends ConsumerWidget {
         ]),
         if (date != null) ...[
           const Divider(height: 16),
-          Text(
+          AppText(
               'أُرسل التذكير الآلي · ${localizations.formatShortMonthDay(date)} '
               '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(date))}',
               style: note),
@@ -275,7 +276,7 @@ class BrokerCollectionTaskCard extends ConsumerWidget {
           width: double.infinity,
           child: FilledButton(
             onPressed: enabled ? onPressed : null,
-            child: Text(working ? 'جارٍ الاستلام…' : label),
+            child: AppText(working ? 'جارٍ الاستلام…' : label),
           ),
         ),
       ]),
@@ -330,7 +331,7 @@ class _SupportReceivableDetails extends ConsumerWidget {
                   _ComposeReminder(id: id, data: data),
                 ),
                 icon: const Icon(Icons.notifications_none_outlined),
-                label: const Text('إرسال تذكير'),
+                label: const AppText('إرسال تذكير'),
               ),
             ],
             if (data['can_contact_debtor'] == true &&
@@ -347,7 +348,7 @@ class _SupportReceivableDetails extends ConsumerWidget {
                   ),
                 ),
                 icon: const Icon(Icons.chat_bubble_outline),
-                label: const Text('محادثة الدعم'),
+                label: const AppText('محادثة الدعم'),
               ),
             ],
           ],
@@ -398,7 +399,7 @@ class _ComposeReminderState extends ConsumerState<_ComposeReminder> {
       ref.read(supportWorkspaceRevisionProvider.notifier).state++;
       ref.invalidate(_receivable(widget.id));
       messenger
-          .showSnackBar(const SnackBar(content: Text('تم إرسال التذكير.')));
+          .showSnackBar(const SnackBar(content: AppText('تم إرسال التذكير.')));
       Navigator.of(context).pop();
     } catch (error) {
       if (!mounted || !scope.isCurrent) return;
@@ -424,7 +425,7 @@ class _ComposeReminderState extends ConsumerState<_ComposeReminder> {
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                    Text(data['debtor_name']?.toString() ?? 'صاحب المستحق',
+                    AppText(data['debtor_name']?.toString() ?? 'صاحب المستحق',
                         style: Theme.of(context).textTheme.titleSmall),
                     Text(_property(data),
                         style: TextStyle(color: colors.onSurfaceVariant)),
@@ -441,7 +442,7 @@ class _ComposeReminderState extends ConsumerState<_ComposeReminder> {
                 children: [
                   Row(children: [
                     const Expanded(
-                        child: Text('نص التذكير',
+                        child: AppText('نص التذكير',
                             style: TextStyle(fontWeight: FontWeight.w700))),
                     TextButton(
                       onPressed: _working
@@ -452,7 +453,7 @@ class _ComposeReminderState extends ConsumerState<_ComposeReminder> {
                                     '${name == null ? 'مرحبًا' : 'مرحبًا $name'}، حان موعد سداد '
                                     'مستحق المنصة بقيمة ${_amount(data)} عن ${_property(data)}.';
                               }),
-                      child: const Text('استخدام نص جاهز'),
+                      child: const AppText('استخدام نص جاهز'),
                     ),
                   ]),
                   TextField(
@@ -469,7 +470,7 @@ class _ComposeReminderState extends ConsumerState<_ComposeReminder> {
                     ),
                   ),
                   const Divider(height: 20),
-                  const Text('خيارات التنبيه',
+                  const AppText('خيارات التنبيه',
                       style: TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 5),
                   const Row(children: [
@@ -487,7 +488,7 @@ class _ComposeReminderState extends ConsumerState<_ComposeReminder> {
                     onPressed: _working || _controller.text.trim().length < 2
                         ? null
                         : _send,
-                    child: Text(_working ? 'جارٍ الإرسال…' : 'إرسال التنبيه'),
+                    child: AppText(_working ? 'جارٍ الإرسال…' : 'إرسال التنبيه'),
                   ),
                 ]),
           ),
@@ -553,8 +554,8 @@ class _CollectionScaffold extends StatelessWidget {
   final Widget body;
 
   @override
-  Widget build(BuildContext context) => Directionality(
-        textDirection: TextDirection.rtl,
+  Widget build(BuildContext context) => AppDirectionality(
+
         child: Scaffold(
             appBar: AppAppBar(title: title, centerTitle: true), body: body),
       );

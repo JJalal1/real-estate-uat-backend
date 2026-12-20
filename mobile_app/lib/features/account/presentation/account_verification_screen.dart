@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter/services.dart';
@@ -22,7 +23,7 @@ class AccountVerificationScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final actor = ref.watch(authControllerProvider).asData?.value?.id;
-    return actor == null ? const Scaffold(body: Center(child: Text('سجّل الدخول أولاً.')))
+    return actor == null ? const Scaffold(body: Center(child: AppText('سجّل الدخول أولاً.')))
       : ActorBoundPage(title: 'نوع الحساب والتحقق', builder: (_) => _AccountVerificationBody(initialType: initialType));
   }
 }
@@ -120,11 +121,11 @@ class _AccountVerificationScreenState
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authControllerProvider).asData?.value;
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('نوع الحساب والتحقق'),
+          title: const AppText('نوع الحساب والتحقق'),
           actions: [
             IconButton(
               tooltip: 'تحديث الحالة',
@@ -134,12 +135,12 @@ class _AccountVerificationScreenState
           ],
         ),
         body: user == null
-            ? const Center(child: Text('سجّل الدخول أولاً.'))
+            ? const Center(child: AppText('سجّل الدخول أولاً.'))
             : user.canAccessSupportWorkspace || user.canAccessSystemWorkspace
                 ? const Center(
                     child: Padding(
                       padding: EdgeInsets.all(24),
-                      child: Text(
+                      child: AppText(
                         'صفحة نوع الحساب والتحقق مخصصة لحسابات المستخدمين العاديين فقط.',
                         textAlign: TextAlign.center,
                       ),
@@ -167,7 +168,7 @@ class _AccountVerificationScreenState
                           error: snapshot.hasError ? friendlyApiError(snapshot.error!) : null, onRetry: _reload),
                       if (application.type != 'owner') _StatusCard(application: application),
                       const SizedBox(height: 16),
-                      Text(
+                      AppText(
                         'نوع الحساب',
                         style: Theme.of(context)
                             .textTheme
@@ -175,7 +176,7 @@ class _AccountVerificationScreenState
                             ?.copyWith(fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 8),
-                      const Text(
+                      const AppText(
                         'الحساب الأساسي يبقى للبحث والتصفح والشراء. اختر صفة موثقة فقط إذا أردت النشر بهذه الصفة.',
                       ),
                       const SizedBox(height: 12),
@@ -184,12 +185,12 @@ class _AccountVerificationScreenState
                           ButtonSegment(
                             value: 'broker',
                             icon: EbrokerIcon(Icons.real_estate_agent_outlined),
-                            label: Text('دلال'),
+                            label: AppText('دلال'),
                           ),
                           ButtonSegment(
                             value: 'office',
                             icon: EbrokerIcon(Icons.apartment_outlined),
-                            label: Text('مكتب عقارات'),
+                            label: AppText('مكتب عقارات'),
                           ),
                         ],
                         selected: <String>{_type},
@@ -203,7 +204,7 @@ class _AccountVerificationScreenState
                       if (_type == 'broker') ..._brokerFields(),
                       if (_type == 'office') ..._officeFields(),
                       const SizedBox(height: 8),
-                      Text(
+                      AppText(
                         'المستندات',
                         style: Theme.of(context)
                             .textTheme
@@ -225,7 +226,7 @@ class _AccountVerificationScreenState
                                 : pending
                                     ? const EbrokerIcon(Icons.hourglass_top_outlined)
                                     : const EbrokerIcon(Icons.verified_user_outlined),
-                        label: Text(
+                        label: AppText(
                           approved
                               ? 'تم التحقق'
                               : pending
@@ -237,7 +238,7 @@ class _AccountVerificationScreenState
                       ),
                       if (approved) ...[
                         const SizedBox(height: 12),
-                        const Text(
+                        const AppText(
                           'هذا النوع موثق حاليًا. تغيير نوع الحساب يتطلب مراجعة جديدة، لذلك لا يتم تغييره من هذه الشاشة أثناء حالة الاعتماد.',
                           textAlign: TextAlign.center,
                         ),
@@ -269,7 +270,7 @@ class _AccountVerificationScreenState
       child: GovernorateField<String>(
         value: current.isEmpty ? null : current,
         decoration: const InputDecoration(
-          labelText: 'المحافظة التي تقيم فيها',
+          label: AppText('المحافظة التي تقيم فيها'),
           prefixIcon: EbrokerIcon(Icons.map_outlined),
         ),
         options: {for (final value in values) value: value},
@@ -299,7 +300,7 @@ class _AccountVerificationScreenState
         value: current.isEmpty ? null : current,
         isExpanded: true,
         decoration: const InputDecoration(
-          labelText: 'المديرية التي تقيم فيها',
+          label: AppText('المديرية التي تقيم فيها'),
           prefixIcon: EbrokerIcon(Icons.location_city_outlined),
 
         ),
@@ -374,11 +375,11 @@ class _AccountVerificationScreenState
             leading: EbrokerIcon(
               _latitude == null ? Icons.add_location_alt_outlined : Icons.check_circle,
             ),
-            title: const Text(
+            title: const AppText(
               'موقع المكتب',
               style: TextStyle(fontWeight: FontWeight.w700),
             ),
-            subtitle: Text(_latitude == null
+            subtitle: AppText(_latitude == null
                 ? 'اضغط لاختيار تحديد موقعك الحالي أو الموقع على الخريطة'
                 : 'تم تسجيل الموقع (${_latitude!.toStringAsFixed(5)}, ${_longitude!.toStringAsFixed(5)})'),
             trailing: const EbrokerIcon(Icons.chevron_left),
@@ -457,12 +458,12 @@ class _AccountVerificationScreenState
               children: [
                 ListTile(
                   leading: const EbrokerIcon(Icons.camera_alt),
-                  title: const Text('فتح الكاميرا'),
+                  title: const AppText('فتح الكاميرا'),
                   onTap: () => Navigator.of(sheetContext).pop('camera'),
                 ),
                 ListTile(
                   leading: const EbrokerIcon(Icons.folder_open),
-                  title: const Text('اختيار من الملفات'),
+                  title: const AppText('اختيار من الملفات'),
                   onTap: () => Navigator.of(sheetContext).pop('files'),
                 ),
               ],
@@ -504,14 +505,14 @@ class _AccountVerificationScreenState
           children: [
             ListTile(
               leading: const EbrokerIcon(Icons.my_location),
-              title: const Text('تحديد موقعي الحالي'),
-              subtitle: const Text('استخدام GPS لتسجيل موقع المكتب الحالي'),
+              title: const AppText('تحديد موقعي الحالي'),
+              subtitle: const AppText('استخدام GPS لتسجيل موقع المكتب الحالي'),
               onTap: () => Navigator.of(sheetContext).pop('current'),
             ),
             ListTile(
               leading: const EbrokerIcon(Icons.map_outlined),
-              title: const Text('موقع المكتب على الخريطة'),
-              subtitle: const Text('تحريك المؤشر واختيار موقع المكتب يدويًا'),
+              title: const AppText('موقع المكتب على الخريطة'),
+              subtitle: const AppText('تحريك المؤشر واختيار موقع المكتب يدويًا'),
               onTap: () => Navigator.of(sheetContext).pop('map'),
             ),
           ],
@@ -615,8 +616,8 @@ class _AccountVerificationScreenState
         barrierDismissible: false,
         builder: (context) => AlertDialog(
           icon: const EbrokerIcon(Icons.mark_email_read_outlined, size: 44),
-          title: const Text('تم استلام طلب التحقق بنجاح'),
-          content: const Text(
+          title: const AppText('تم استلام طلب التحقق بنجاح'),
+          content: const AppText(
             'بياناتك ومستنداتك الآن قيد المراجعة من مركز الدعم\n'
             'سنرسل لك إشعار فور اكتمال المراجعة أو إذا احتجنا إلى مستند إضافي.\n\n'
             'المدة المتوقعة، من عدة ساعات إلى 24 ساعة\n\n'
@@ -626,7 +627,7 @@ class _AccountVerificationScreenState
           actions: [
             EbrokerFilledButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('حسنًا'),
+              child: const AppText('حسنًا'),
             ),
           ],
         ),
@@ -735,7 +736,7 @@ class _StatusCard extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      Text(
+                      AppText(
                         'حالة الطلب: ${application.approved ? 'تم التحقق' : application.statusLabel}',
                       ),
                     ],
@@ -745,7 +746,7 @@ class _StatusCard extends StatelessWidget {
             ),
             if (application.note != null) ...[
               const Divider(height: 24),
-              Text('ملاحظة مركز الدعم: ${application.note}'),
+              AppText('ملاحظة مركز الدعم: ${application.note}', english: 'Note by Support Centre: ${application.note}'),
             ],
             if (application.approved) ...[
               const Divider(height: 24),
@@ -812,7 +813,7 @@ class _DocumentTile extends StatelessWidget {
           requiredDocument ? '$label *' : label,
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
-        subtitle: Text(
+        subtitle: AppText(
           selected
               ? 'تم اختيار ملف جديد'
               : alreadyStored

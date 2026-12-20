@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import '../../../core/widgets/ebroker_otp_field.dart';
@@ -34,14 +35,14 @@ class _PhoneVerificationScreenState
     final user = ref.watch(authControllerProvider).asData?.value;
     final debugCode = pending?.debugCode ?? _legacyDebugCode;
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
-        appBar: AppBar(title: Text(pending?.isEmail == true ? 'رمز التحقق عبر البريد' : 'رمز التحقق عبر واتساب')),
+        appBar: AppBar(title: AppText(pending?.isEmail == true ? 'رمز التحقق عبر البريد' : 'رمز التحقق عبر واتساب')),
         body: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            Text(
+            AppText(
               pending != null
                   ? 'أدخل رمز التحقق المرسل إلى ${pending.isEmail ? 'البريد' : 'واتساب'}: ${pending.destination}'
                   : user?.phone == null
@@ -53,21 +54,21 @@ class _PhoneVerificationScreenState
               EbrokerOutlinedButton.icon(
                 onPressed: _busy ? null : user?.phone == null ? () => context.push('/profile') : _requestLegacyCode,
                 icon: const EbrokerIcon(Icons.chat_outlined),
-                label: Text(user?.phone == null ? 'إضافة رقم واتساب' : 'إرسال رمز واتساب'),
+                label: AppText(user?.phone == null ? 'إضافة رقم واتساب' : 'إرسال رمز واتساب'),
               )
             else
               EbrokerOutlinedButton.icon(
                 onPressed: _busy ? null : _resendPending,
                 icon: const EbrokerIcon(Icons.refresh),
-                label: const Text('إعادة إرسال الرمز'),
+                label: const AppText('إعادة إرسال الرمز'),
               ),
             if (debugCode != null) ...[
               const SizedBox(height: 10),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Text(
-                    'رمز بيئة الاختبار المحلية: $debugCode',
+                  child: AppText(
+                    'رمز بيئة الاختبار المحلية: $debugCode', english: 'Local test environment code: $debugCode',
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
@@ -81,7 +82,7 @@ class _PhoneVerificationScreenState
             EbrokerFilledButton.icon(
               onPressed: _busy ? null : _verify,
               icon: const EbrokerIcon(Icons.verified_outlined),
-              label: const Text('تأكيد والدخول'),
+              label: const AppText('تأكيد والدخول'),
             ),
           ],
         ),
@@ -145,7 +146,7 @@ class _PhoneVerificationScreenState
             .verifyWhatsApp(_code.text);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(pending.isEmail ? 'تم التحقق من البريد بنجاح.' : 'تم التحقق من رقم واتساب بنجاح.')),
+          SnackBar(content: AppText(pending.isEmail ? 'تم التحقق من البريد بنجاح.' : 'تم التحقق من رقم واتساب بنجاح.')),
         );
         if (result.user.needsProfileCompletion) {
           context.go('/complete-profile');
@@ -159,7 +160,7 @@ class _PhoneVerificationScreenState
       if (!mounted) return;
       final user = ref.read(authControllerProvider).asData?.value;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم التحقق من رقم واتساب بنجاح.')),
+        const SnackBar(content: AppText('تم التحقق من رقم واتساب بنجاح.')),
       );
       if (user?.needsProfileCompletion == true) {
         context.go('/complete-profile');
@@ -178,4 +179,3 @@ class _PhoneVerificationScreenState
     }
   }
 }
-

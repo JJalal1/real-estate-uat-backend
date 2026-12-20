@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter/services.dart';
@@ -62,11 +63,11 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('إتمام الدفع'),
+          title: const AppText('إتمام الدفع'),
           actions: [
             IconButton(
                 onPressed: _busy ? null : _load,
@@ -154,11 +155,11 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
                   EbrokerIcon(Icons.handshake_outlined),
                   SizedBox(width: 8),
                   Expanded(
-                      child: Text('الدفع المباشر بين الطرفين',
+                      child: AppText('الدفع المباشر بين الطرفين',
                           style: TextStyle(fontWeight: FontWeight.w600)))
                 ]),
                 const SizedBox(height: 8),
-                const Text(
+                const AppText(
                     'كل طرف يؤكد بشكل مستقل أن الدفع تم مباشرة. لا تعتبر الصفقة مؤكدة ماليًا حتى يؤكد الطرفان. عند اكتمال التأكيد ينشأ مستحق المنصة وتبدأ مهلة 24 ساعة.'),
                 const SizedBox(height: 12),
                 SizedBox(
@@ -166,7 +167,7 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
                   child: EbrokerOutlinedButton.icon(
                     onPressed: _busy ? null : _confirmDirect,
                     icon: const EbrokerIcon(Icons.verified_outlined),
-                    label: const Text('أؤكد أن الدفع تم مباشرة'),
+                    label: const AppText('أؤكد أن الدفع تم مباشرة'),
                   ),
                 ),
               ],
@@ -175,7 +176,7 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
         ),
         if (deal.payments.isNotEmpty) ...[
           const SizedBox(height: 20),
-          Text('عمليات الدفع',
+          AppText('عمليات الدفع',
               style: Theme.of(context)
                   .textTheme
                   .titleMedium
@@ -223,15 +224,15 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
               ),
             if (pendingReview) ...[
               const SizedBox(height: 8),
-              const Text(
+              const AppText(
                 'تم استلام الإثبات وهو الآن قيد التحقق. لا تدفع مرة أخرى لهذه العملية حتى تصلك النتيجة.',
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
             ],
             if (confirmed) ...[
               const SizedBox(height: 8),
-              Text('السعي: ${_money(deal.saiTotalAmount, deal.currency)}'),
-              const Text(
+              AppText('السعي: ${_money(deal.saiTotalAmount, deal.currency)}'),
+              const AppText(
                   'هذا الإيصال يؤكد استلام المنصة لهذه الدفعة وفق نوعها المسجل، ولا يغيّر وحده الصفة القانونية للصفقة.'),
             ],
             if (['waiting_payment', 'correction_required']
@@ -244,7 +245,7 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
                       ? null
                       : () => _showTransferDetails(
                           payment, payment.method ?? _methodFor(payment)),
-                  child: const Text('إكمال الدفع'),
+                  child: const AppText('إكمال الدفع'),
                 ),
               ),
             ],
@@ -288,7 +289,7 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
                   width: double.infinity,
                   child: EbrokerFilledButton(
                       onPressed: _busy ? null : onTap,
-                      child: const Text('اختيار طريقة الدفع'))),
+                      child: const AppText('اختيار طريقة الدفع'))),
             ],
           ),
         ),
@@ -301,21 +302,21 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
       context: context, ref: ref,
       isScrollControlled: true,
       builder: (context) => SafeArea(
-        child: Directionality(
-          textDirection: TextDirection.rtl,
+        child: AppDirectionality(
+
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('اختر طريقة الدفع',
+                AppText('اختر طريقة الدفع',
                     style: Theme.of(context)
                         .textTheme
                         .titleLarge
                         ?.copyWith(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 4),
-                Text('المبلغ المطلوب: ${_money(amount, deal.currency)}'),
+                AppText('المبلغ المطلوب: ${_money(amount, deal.currency)}'),
                 const SizedBox(height: 12),
                 ...deal.paymentMethods.map((method) {
                   final capabilityAllowed = mode == 'platform_full'
@@ -331,14 +332,14 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
                     enabled: enabled,
                     leading: _methodLogo(method),
                     title: Text(method.name),
-                    subtitle: enabled ? null : Text(reason ?? 'غير متاح'),
+                    subtitle: enabled ? null : AppText(reason ?? 'غير متاح'),
                     trailing: const EbrokerIcon(Icons.chevron_left),
                     onTap:
                         enabled ? () => Navigator.pop(context, method) : null,
                   );
                 }),
                 const SizedBox(height: 6),
-                const Text(
+                const AppText(
                   'لن تظهر بيانات التحويل إلا بعد اختيار وسيلة الدفع من هذه الصفحة.',
                   style: TextStyle(fontSize: 12),
                 ),
@@ -377,8 +378,8 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
     final completed = await showActorDialog<bool>(
       context: context, ref: ref,
       barrierDismissible: false,
-      builder: (dialogContext) => Directionality(
-        textDirection: TextDirection.rtl,
+      builder: (dialogContext) => AppDirectionality(
+
         child: AlertDialog(
           title: Row(children: [
             _methodLogo(method, size: 42),
@@ -396,7 +397,7 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
                     color: Theme.of(context).colorScheme.errorContainer,
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Text(
+                  child: AppText(
                     'أنت على وشك تحويل ${_amountOnly(payment.amount)} ريال لهذه الصفقة. لا تحول إلى أي رقم آخر يرسله لك شخص عبر المحادثات. بيانات الدفع المعتمدة تظهر في هذه الصفحة فقط.',
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
@@ -409,7 +410,7 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
                 const SizedBox(height: 8),
                 _copyRow('المبلغ', _amountOnly(payment.amount), 'نسخ المبلغ'),
                 const SizedBox(height: 4),
-                Text('العملة: ${payment.currency}'),
+                AppText('العملة: ${payment.currency}', english: 'Coin: ${payment.currency}'),
                 if (method.instructions != null) ...[
                   const SizedBox(height: 10),
                   Text(method.instructions!),
@@ -420,11 +421,11 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('إلغاء')),
+                child: const AppText('إلغاء')),
             EbrokerFilledButton.icon(
               onPressed: () => Navigator.pop(dialogContext, true),
               icon: const EbrokerIcon(Icons.check_circle_outline),
-              label: const Text('لقد أتممت التحويل'),
+              label: const AppText('لقد أتممت التحويل'),
             ),
           ],
         ),
@@ -444,17 +445,17 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
     final submitted = await showActorDialog<bool>(
       context: context, ref: ref,
       builder: (dialogContext) => StatefulBuilder(builder: (context, setDialogState) {
-        return Directionality(
-          textDirection: TextDirection.rtl,
+        return AppDirectionality(
+
           child: AlertDialog(
-            title: Text('إثبات الدفع عبر ${method.name}'),
+            title: AppText('إثبات الدفع عبر ${method.name}', english: 'Proving payment through ${method.name}'),
             content: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   InputDecorator(
-                    decoration: const InputDecoration(labelText: 'المبلغ'),
+                    decoration: const InputDecoration(label: AppText('المبلغ')),
                     child: Text(_money(payment.amount, payment.currency),
                         style: const TextStyle(fontWeight: FontWeight.w600)),
                   ),
@@ -462,13 +463,13 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
                   TextField(
                       controller: sender,
                       decoration:
-                          const InputDecoration(labelText: 'اسم المرسل')),
+                          const InputDecoration(label: AppText('اسم المرسل'))),
                   if (method.requiresSenderPhone)
                     TextField(
                         controller: phone,
                         keyboardType: TextInputType.phone,
                         decoration:
-                            const InputDecoration(labelText: 'رقم المرسل')),
+                            const InputDecoration(label: AppText('رقم المرسل'))),
                   const SizedBox(height: 12),
                   EbrokerOutlinedButton.icon(
                     onPressed: () async {
@@ -485,7 +486,7 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
                     icon: EbrokerIcon(pickedPath == null
                         ? Icons.add_photo_alternate_outlined
                         : Icons.check_circle_outline),
-                    label: Text(pickedPath == null
+                    label: AppText(pickedPath == null
                         ? 'اختيار صورة إثبات التحويل *'
                         : 'تم اختيار صورة الإثبات'),
                   ),
@@ -495,14 +496,14 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(dialogContext, false),
-                  child: const Text('لاحقًا')),
+                  child: const AppText('لاحقًا')),
               EbrokerFilledButton(
                 onPressed: pickedPath == null ||
                         (method.requiresSenderPhone &&
                             phone.text.trim().isEmpty)
                     ? null
                     : () => Navigator.pop(dialogContext, true),
-                child: const Text('إرسال للتحقق'),
+                child: const AppText('إرسال للتحقق'),
               ),
             ],
           ),
@@ -548,19 +549,19 @@ class _DealFinancialScreenState extends ConsumerState<_DealFinancialPage> {
     if (!_valid) return;
     final confirmed = await showActorDialog<bool>(
       context: context, ref: ref,
-      builder: (context) => Directionality(
-        textDirection: TextDirection.rtl,
+      builder: (context) => AppDirectionality(
+
         child: AlertDialog(
-          title: const Text('تأكيد الدفع المباشر'),
-          content: const Text(
+          title: const AppText('تأكيد الدفع المباشر'),
+          content: const AppText(
               'أكد فقط إذا تمت التسوية مباشرة بين الطرفين. يحتاج الطرف الآخر إلى تأكيد مستقل أيضًا. إذا كان هناك خلاف فلا تؤكد العملية.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('رجوع')),
+                child: const AppText('رجوع')),
             EbrokerFilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('نعم، أؤكد')),
+                child: const AppText('نعم، أؤكد')),
           ],
         ),
       ),

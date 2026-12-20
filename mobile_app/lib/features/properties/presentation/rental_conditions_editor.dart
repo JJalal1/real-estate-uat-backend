@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -90,9 +91,9 @@ class _RentalConditionsEditorState extends State<RentalConditionsEditor> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Divider(height: 32),
-        Text('شروط الإيجار', style: Theme.of(context).textTheme.titleMedium),
+        AppText('شروط الإيجار', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 6),
-        const Text('اختر ما تحتاجه فقط؛ جميع الشروط اختيارية.'),
+        const AppText('اختر ما تحتاجه فقط؛ جميع الشروط اختيارية.'),
         const SizedBox(height: 10),
         Wrap(spacing: 8, runSpacing: 6, children: [
           for (final item in labels.entries)
@@ -126,7 +127,7 @@ class _RentalConditionsEditorState extends State<RentalConditionsEditor> {
                 ? () => _emit([..._rows, {'kind': 'special'}], structural: true)
                 : null,
             icon: const Icon(Icons.add, size: 18),
-            label: const Text('إضافة شرط خاص آخر'),
+            label: const AppText('إضافة شرط خاص آخر'),
           ),
       ],
     );
@@ -143,7 +144,7 @@ class _RentalConditionsEditorState extends State<RentalConditionsEditor> {
         maxLength: 300,
         minLines: 1,
         maxLines: 3,
-        decoration: const InputDecoration(labelText: 'اكتب شرطك الخاص'),
+        decoration: const InputDecoration(label: AppText('اكتب شرطك الخاص')),
         onChanged: (text) => _change(index, 'text', text),
       );
     }

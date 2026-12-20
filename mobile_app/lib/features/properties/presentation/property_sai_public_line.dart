@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,14 +32,14 @@ class PropertySaiPublicLine extends ConsumerWidget {
         child: Row(
           children: [
             Expanded(
-              child: Text(
+              child: AppText(
                 'تعذر تحميل السعي لهذا الإعلان.',
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ),
             TextButton(
               onPressed: () => ref.invalidate(propertySaiPublicProvider(propertyId)),
-              child: const Text('إعادة المحاولة'),
+              child: const AppText('إعادة المحاولة'),
             ),
           ],
         ),
@@ -48,7 +49,7 @@ class PropertySaiPublicLine extends ConsumerWidget {
         if (sai == null || sai.displayText.trim().isEmpty) {
           return Padding(
             padding: const EdgeInsetsDirectional.only(top: AppSpacing.s8),
-            child: Text(
+            child: AppText(
               'لم تُعرض بيانات السعي لهذا الإعلان.',
               style: Theme.of(context).textTheme.bodyMedium,
             ),

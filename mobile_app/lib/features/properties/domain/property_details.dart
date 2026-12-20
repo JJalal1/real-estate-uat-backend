@@ -43,6 +43,7 @@ class PropertySummary {
     required this.type,
     this.tenureType,
     required this.price,
+    this.previousPrice,
     required this.currency,
     required this.latitude,
     required this.longitude,
@@ -82,6 +83,7 @@ class PropertySummary {
 
   /// User-facing amount; Financial V1 uses display_price when returned.
   final double price;
+  final double? previousPrice;
   final double? basePrice;
   final String? priceDisplayMode;
   final String? priceDisplayNote;
@@ -121,6 +123,7 @@ class PropertySummary {
       type: json['type']?.toString() ?? '',
       tenureType: _nullableString(json['tenure_type']),
       price: _asDouble(json['display_price']) ?? rawPrice,
+      previousPrice: _asDouble(json['previous_price']),
       basePrice: _asDouble(json['base_price']) ?? rawPrice,
       priceDisplayMode: _nullableString(json['price_display_mode']),
       priceDisplayNote: _nullableString(json['price_display_note']),
@@ -220,6 +223,7 @@ class PropertyDetails {
     required this.type,
     this.tenureType,
     required this.price,
+    this.previousPrice,
     required this.currency,
     required this.latitude,
     required this.longitude,
@@ -272,6 +276,7 @@ class PropertyDetails {
     this.proofDocumentCount = 0,
     this.canSubmit = false,
     this.canEdit = true,
+    this.canDelete = false,
     this.contactPhone,
     this.contactWhatsapp,
     this.isOwner = false,
@@ -296,6 +301,7 @@ class PropertyDetails {
 
   /// User-facing amount. Use [basePrice] when editing the listing itself.
   final double price;
+  final double? previousPrice;
   final double? basePrice;
   final String? priceDisplayMode;
   final String? priceDisplayNote;
@@ -339,6 +345,8 @@ class PropertyDetails {
   final int proofDocumentCount;
   final bool canSubmit;
   final bool canEdit;
+  final bool canDelete;
+  bool get isCompleted => availabilityStatus == 'sold' || availabilityStatus == 'rented';
   final String? contactPhone;
   final String? contactWhatsapp;
   final bool isOwner;
@@ -393,6 +401,7 @@ class PropertyDetails {
       type: json['type']?.toString() ?? '',
       tenureType: _nullableString(json['tenure_type']),
       price: _asDouble(json['display_price']) ?? rawPrice,
+      previousPrice: _asDouble(json['previous_price']),
       basePrice: _asDouble(json['base_price']) ?? rawPrice,
       priceDisplayMode: _nullableString(json['price_display_mode']),
       priceDisplayNote: _nullableString(json['price_display_note']),
@@ -453,6 +462,7 @@ class PropertyDetails {
       canEdit: json['can_edit'] == null ||
           json['can_edit'] == true ||
           json['can_edit'] == 1,
+      canDelete: json['can_delete'] == true || json['can_delete'] == 1,
       contactPhone: _nullableString(json['contact_phone']),
       contactWhatsapp: _nullableString(json['contact_whatsapp']),
       isOwner: json['is_owner'] == true || json['is_owner'] == 1,
@@ -489,6 +499,7 @@ class PropertyDetails {
       type: type,
       tenureType: tenureType,
       price: price,
+      previousPrice: previousPrice,
       basePrice: basePrice,
       priceDisplayMode: priceDisplayMode,
       priceDisplayNote: priceDisplayNote,

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -47,7 +48,7 @@ class _ReviewPhotoViewerState extends ConsumerState<ReviewPhotoViewer> {
       context: context,
       builder: (dialog) => AlertDialog(
         scrollable: true,
-        title: const Text('رفض الصورة'),
+        title: const AppText('رفض الصورة'),
         content: Form(
           key: form,
           child: TextFormField(
@@ -56,19 +57,19 @@ class _ReviewPhotoViewerState extends ConsumerState<ReviewPhotoViewer> {
             maxLength: 2000,
             minLines: 2,
             maxLines: 5,
-            decoration: const InputDecoration(labelText: 'سبب رفض الصورة'),
+            decoration: const InputDecoration(label: AppText('سبب رفض الصورة')),
             validator: (value) => (value?.trim().length ?? 0) < 5
                 ? 'اكتب سببًا واضحًا من خمسة أحرف على الأقل.'
                 : null,
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const AppText('إلغاء')),
           FilledButton(
             onPressed: () {
               if (form.currentState!.validate()) Navigator.pop(dialog, note.trim());
             },
-            child: const Text('حفظ سبب الرفض'),
+            child: const AppText('حفظ سبب الرفض'),
           ),
         ],
       ),
@@ -83,8 +84,8 @@ class _ReviewPhotoViewerState extends ConsumerState<ReviewPhotoViewer> {
       brightness: Brightness.dark,
     );
     final photo = widget.photos[_index];
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Theme(
         data: ThemeData(colorScheme: scheme, fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily),
         child: Scaffold(
@@ -100,7 +101,7 @@ class _ReviewPhotoViewerState extends ConsumerState<ReviewPhotoViewer> {
           body: SafeArea(
             child: Column(
               children: [
-                Text('${arabicDigits('${_index + 1}')} من ${arabicDigits('${widget.photos.length}')}'),
+                AppText('${arabicDigits('${_index + 1}')} من ${arabicDigits('${widget.photos.length}')}'),
                 Expanded(
                   child: PageView.builder(
                     controller: _pages,
@@ -133,7 +134,7 @@ class _ReviewPhotoViewerState extends ConsumerState<ReviewPhotoViewer> {
                 if (photo.relevance == 'unrelated' || photo.relevance == 'uncertain')
                   Padding(
                     padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 4),
-                    child: Text(photo.reviewReason ?? 'تحتاج الصورة إلى مراجعة'),
+                    child: AppText(photo.reviewReason ?? 'تحتاج الصورة إلى مراجعة'),
                   ),
                 if (widget.canReject && photo.relevanceToken != null)
                   Align(
@@ -146,7 +147,7 @@ class _ReviewPhotoViewerState extends ConsumerState<ReviewPhotoViewer> {
                           side: BorderSide(color: scheme.error),
                         ),
                         onPressed: () => _reject(photo),
-                        child: const Text('رفض الصورة'),
+                        child: const AppText('رفض الصورة'),
                       ),
                     ),
                   ),

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import '../../../core/offline/offline_connection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,7 +24,7 @@ class ListingDraftEntryScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final actor = ref.watch(authControllerProvider).asData?.value?.id;
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
-    return actor == null ? const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')))
+    return actor == null ? const Scaffold(body: Center(child: AppText('سجّل الدخول للمتابعة.')))
       : _ListingDraftEntryBody(key: ValueKey((actor, epoch)), actor: actor, epoch: epoch,
         existingProperty: existingProperty, startWithAssistant: startWithAssistant,
         showSavedDrafts: showSavedDrafts, resumeLatest: resumeLatest);
@@ -279,8 +280,8 @@ class _ListingDraftEntryState extends ConsumerState<_ListingDraftEntryBody> {
     try {
       return await showDialog<bool>(context: context,
         builder: (context) => AlertDialog(title: Text(title), content: Text(content), actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('رجوع')),
-          TextButton(key: const ValueKey('listing-confirm-discard'), onPressed: () => Navigator.pop(context, true), child: const Text('تأكيد')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const AppText('رجوع')),
+          TextButton(key: const ValueKey('listing-confirm-discard'), onPressed: () => Navigator.pop(context, true), child: const AppText('تأكيد')),
         ])) == true;
     } finally { if (_current) setState(() => _confirming = false); }
   }
@@ -363,18 +364,18 @@ class _ListingDraftEntryState extends ConsumerState<_ListingDraftEntryBody> {
     final legacy = local == null && remote == null && _legacy.isNotEmpty ? _legacy.first : null;
     final title = (local?['fields'] as Map?)?['title']?.toString().trim();
     final previousAssistant = local != null ? local['entry_method'] == 'assistant' : remote?.entryMethod == 'assistant';
-    return Directionality(textDirection: TextDirection.rtl, child: Scaffold(backgroundColor: Colors.transparent,
+    return AppDirectionality( child: Scaffold(backgroundColor: Colors.transparent,
       body: Center(child: Dialog(key: const ValueKey('listing-recovery-choice'), child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: 420, maxHeight: MediaQuery.sizeOf(context).height * .8),
         child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(_loading ? 'التحقق من التقدم المحفوظ…' : 'لديك إعلان غير مكتمل', style: Theme.of(context).textTheme.titleLarge),
+          AppText(_loading ? 'التحقق من التقدم المحفوظ…' : 'لديك إعلان غير مكتمل', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 12),
           if (_loading || _working || _error != null) AppRefreshStatus(loading: _loading || _working && !_confirming, error: _error, onRetry: _load),
           if (!_loading && (local != null || remote != null || legacy != null)) ...[
-            Text(title?.isNotEmpty == true ? title! : remote?.title ?? legacy?.title ?? 'إعلان محفوظ على جهازك'),
-            if (remote != null && local == null) ...[const SizedBox(height: 8), LinearProgressIndicator(value: remote.progress / 100), Text('${remote.progress}% من البيانات الأساسية')],
-            if (previousAssistant != widget.startWithAssistant) Text(previousAssistant ? 'ستتابع مسار الذكاء الاصطناعي السابق.' : 'ستتابع مسار التعبئة اليدوية السابق.'),
+            AppText(title?.isNotEmpty == true ? title! : remote?.title ?? legacy?.title ?? 'إعلان محفوظ على جهازك'),
+            if (remote != null && local == null) ...[const SizedBox(height: 8), LinearProgressIndicator(value: remote.progress / 100), AppText('${remote.progress}% من البيانات الأساسية', english: '${remote.progress} % of basic data')],
+            if (previousAssistant != widget.startWithAssistant) AppText(previousAssistant ? 'ستتابع مسار الذكاء الاصطناعي السابق.' : 'ستتابع مسار التعبئة اليدوية السابق.'),
             const SizedBox(height: 16),
             AppButton(key: const ValueKey('listing-recovery-resume'), label: 'متابعة الإعلان', expand: true,
               onPressed: _working ? null : () {
@@ -384,9 +385,9 @@ class _ListingDraftEntryState extends ConsumerState<_ListingDraftEntryBody> {
               }),
             TextButton(key: const ValueKey('listing-recovery-new'), onPressed: _working || (!_sourcesComplete && !offline)
                                             ? null : _startNew,
-              child: const Text('بدء إعلان جديد')),
+              child: const AppText('بدء إعلان جديد')),
             if (local != null && !_localAutomatic || remote != null && !remote.isRecovery || legacy != null)
-              const Text('تظل مسوداتك المحفوظة في «مسوداتي» عند بدء إعلان جديد.'),
+              const AppText('تظل مسوداتك المحفوظة في «مسوداتي» عند بدء إعلان جديد.'),
           ],
                                   if (!_loading &&
                                       local == null &&
@@ -396,13 +397,13 @@ class _ListingDraftEntryState extends ConsumerState<_ListingDraftEntryBody> {
                                     AppButton(
                                         label: 'تجهيز إعلان على الجهاز',
                                         onPressed: _working ? null : _startNew),
-          TextButton(key: const ValueKey('listing-saved-drafts'), onPressed: _working ? null : () => setState(() => _showSaved = true), child: const Text('مسوداتي')),
-          TextButton(onPressed: _working ? null : () => Navigator.of(context).maybePop(), child: const Text('رجوع')),
+          TextButton(key: const ValueKey('listing-saved-drafts'), onPressed: _working ? null : () => setState(() => _showSaved = true), child: const AppText('مسوداتي')),
+          TextButton(onPressed: _working ? null : () => Navigator.of(context).maybePop(), child: const AppText('رجوع')),
         ])))))));
   }
 
-  Widget _resumeStatus(bool offline) => Directionality(
-    textDirection: TextDirection.rtl,
+  Widget _resumeStatus(bool offline) => AppDirectionality(
+
     child: Scaffold(
       appBar: const AppAppBar(title: 'متابعة آخر مسودة'),
       body: _loading || _working
@@ -454,7 +455,7 @@ class _ListingDraftEntryState extends ConsumerState<_ListingDraftEntryBody> {
         (title: property.title, place: property.address ?? '', date: property.updatedAt ?? property.createdAt,
           open: () => _resumeProperty(property), delete: () => _deleteLegacy(property)),
     ]..sort((a, b) => (b.date?.millisecondsSinceEpoch ?? 0).compareTo(a.date?.millisecondsSinceEpoch ?? 0));
-    return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
+    return AppDirectionality( child: Scaffold(
       appBar: const AppAppBar(title: 'مسوداتي'),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         if (_loading || _working || _error != null)
@@ -462,11 +463,11 @@ class _ListingDraftEntryState extends ConsumerState<_ListingDraftEntryBody> {
         if (hasAuto)
           Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('أكمل آخر إعلان', style: theme.textTheme.titleLarge),
+              AppText('أكمل آخر إعلان', style: theme.textTheme.titleLarge),
               const SizedBox(height: 8),
               Text(local != null ? _localTitle(local) : remote!.title, style: theme.textTheme.titleMedium),
               const SizedBox(height: 12),
-              Text('اكتمال البيانات ${progress.clamp(0, 100)}٪'),
+              AppText('اكتمال البيانات ${progress.clamp(0, 100)}٪'),
               const SizedBox(height: 6),
               LinearProgressIndicator(value: progress.clamp(0, 100) / 100),
               const SizedBox(height: 12),
@@ -476,7 +477,7 @@ class _ListingDraftEntryState extends ConsumerState<_ListingDraftEntryBody> {
             ]))),
         if (manualRows.isNotEmpty) ...[
           Padding(padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
-              child: Text('المسودات اليدوية', style: theme.textTheme.titleLarge)),
+              child: AppText('المسودات اليدوية', style: theme.textTheme.titleLarge)),
           for (final draft in manualRows) Card(child: ListTile(
             title: Text(draft.title, maxLines: 2, overflow: TextOverflow.ellipsis),
             subtitle: draft.place.isEmpty ? null : Text(draft.place),
@@ -484,7 +485,7 @@ class _ListingDraftEntryState extends ConsumerState<_ListingDraftEntryBody> {
             trailing: PopupMenuButton<String>(
               enabled: !_working, tooltip: 'خيارات المسودة',
               onSelected: (_) => draft.delete(),
-              itemBuilder: (_) => const [PopupMenuItem(value: 'delete', child: Text('حذف المسودة'))],
+              itemBuilder: (_) => const [PopupMenuItem(value: 'delete', child: AppText('حذف المسودة'))],
             ),
           )),
         ],

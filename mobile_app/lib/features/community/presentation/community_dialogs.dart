@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/platform/stage5_media_picker.dart';
@@ -84,7 +85,7 @@ Future<CommunityReportDialogResult?> showCommunityReportDialog(
 
 void showReportReceipt(BuildContext context, {required bool alreadyReceived}) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    content: Text(alreadyReceived ? 'وصل بلاغك سابقًا' : 'وصل بلاغك'),
+    content: AppText(alreadyReceived ? 'وصل بلاغك سابقًا' : 'وصل بلاغك'),
   ));
 }
 
@@ -155,11 +156,11 @@ class _CommunityTextDialogState extends State<_CommunityTextDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
+          child: const AppText('إلغاء'),
         ),
         EbrokerFilledButton(
           onPressed: _submit,
-          child: const Text('حفظ'),
+          child: const AppText('حفظ'),
         ),
       ],
     );
@@ -214,13 +215,13 @@ class _AdvertiserRatingDialogState extends State<_AdvertiserRatingDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('تقييم المعلن'),
+      title: const AppText('تقييم المعلن'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           DropdownButtonFormField<int>(
             value: _rating,
-            decoration: const InputDecoration(labelText: 'التقييم'),
+            decoration: const InputDecoration(label: AppText('التقييم')),
             items: List.generate(
               5,
               (index) => DropdownMenuItem(
@@ -240,7 +241,7 @@ class _AdvertiserRatingDialogState extends State<_AdvertiserRatingDialog> {
             maxLength: 1000,
             maxLines: 3,
             decoration: const InputDecoration(
-              labelText: 'ملاحظة اختيارية',
+              label: AppText('ملاحظة اختيارية'),
             ),
           ),
         ],
@@ -248,11 +249,11 @@ class _AdvertiserRatingDialogState extends State<_AdvertiserRatingDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
+          child: const AppText('إلغاء'),
         ),
         EbrokerFilledButton(
           onPressed: _submit,
-          child: const Text('حفظ'),
+          child: const AppText('حفظ'),
         ),
       ],
     );
@@ -349,7 +350,7 @@ class _CommunityReportDialogState extends State<_CommunityReportDialog> {
     }
     return AlertDialog(
       scrollable: true,
-      title: Text('بلاغ عن ${widget.label}'),
+      title: AppText('بلاغ عن ${widget.label}', english: 'Report on ${widget.label}'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -367,7 +368,7 @@ class _CommunityReportDialogState extends State<_CommunityReportDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  AppText(
                     'الرسالة المحددة',
                     style: TextStyle(
                       color: color.onPrimaryContainer,
@@ -386,7 +387,7 @@ class _CommunityReportDialogState extends State<_CommunityReportDialog> {
           DropdownButtonFormField<String>(
             value: _reason,
             isExpanded: true,
-            decoration: const InputDecoration(labelText: 'السبب'),
+            decoration: const InputDecoration(label: AppText('السبب')),
             items: reasons.entries
                 .map(
                   (entry) => DropdownMenuItem(
@@ -407,7 +408,7 @@ class _CommunityReportDialogState extends State<_CommunityReportDialog> {
             maxLines: 4,
             maxLength: 5000,
             decoration: InputDecoration(
-              labelText: 'وش حصل؟',
+              label: AppText('وش حصل؟'),
               errorText: _detailsError,
             ),
             onChanged: (_) {
@@ -417,17 +418,17 @@ class _CommunityReportDialogState extends State<_CommunityReportDialog> {
             },
           ),
           TextButton.icon(icon: const Icon(Icons.attach_file),
-            label: Text(_attachment == null ? 'إرفاق دليل' : 'استبدال المرفق'), onPressed: _pick),
+            label: AppText(_attachment == null ? 'إرفاق دليل' : 'استبدال المرفق'), onPressed: _pick),
         ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
+          child: const AppText('إلغاء'),
         ),
         EbrokerFilledButton(
           onPressed: _submit,
-          child: const Text('إرسال البلاغ'),
+          child: const AppText('إرسال البلاغ'),
         ),
       ],
     );

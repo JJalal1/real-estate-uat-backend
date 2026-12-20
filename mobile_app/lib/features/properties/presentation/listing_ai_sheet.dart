@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import '../../account/data/auth_controller.dart';
 import '../domain/rental_condition_summary.dart';
 import 'package:flutter/material.dart';
@@ -300,18 +301,18 @@ class _ListingAiSheetState extends ConsumerState<ListingAiSheet> {
         if (ModalRoute.of(context)?.isCurrent == true) Navigator.of(context).pop();
       });
     });
-    return Directionality(textDirection: TextDirection.rtl, child: Padding(
+    return AppDirectionality( child: Padding(
     padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom), child: SizedBox(
       height: (MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom) * .9,
       child: Column(children: [Expanded(child: ListView(controller: _scroll, key: const ValueKey('listing-ai-scroll'), padding: const EdgeInsets.all(18), children: [
-        Text(widget.description ? 'وصف من مواصفاتك' : widget.prepareDraft ? 'جهّز إعلانك بسرعة' : 'مساعد إضافة العقار',
+        AppText(widget.description ? 'وصف من مواصفاتك' : widget.prepareDraft ? 'جهّز إعلانك بسرعة' : 'مساعد إضافة العقار',
           style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),
-        Text(widget.prepareDraft ? 'اكتب التفاصيل أو الصق نص إعلانك أو سجّل وصفًا، ثم راجع الحقول والعنوان والوصف معًا.'
+        AppText(widget.prepareDraft ? 'اكتب التفاصيل أو الصق نص إعلانك أو سجّل وصفًا، ثم راجع الحقول والعنوان والوصف معًا.'
           : 'راجع الاقتراح قبل تطبيقه. يبقى الإعلان مسودة حتى تكمل مراجعته وإرساله.'),
         const SizedBox(height: 16),
         if (!widget.description) ...[
-          Text('صف العقار', style: Theme.of(context).textTheme.titleSmall),
+          AppText('صف العقار', style: Theme.of(context).textTheme.titleSmall),
           const SizedBox(height: 8),
           SizedBox(key: _briefBoxKey, height: _dictationFieldHeight,
             child: TextField(
@@ -344,7 +345,7 @@ class _ListingAiSheetState extends ConsumerState<ListingAiSheet> {
               maintainState: true,
               child: ExcludeSemantics(child: TextButton(
                 onPressed: _sessionValid && !_busy && !_voiceBusy ? _voice : null,
-                child: Text(_capture.error == null ? 'أمْلِ تفاصيل العقار' : 'إعادة الإملاء'),
+                child: AppText(_capture.error == null ? 'أمْلِ تفاصيل العقار' : 'إعادة الإملاء'),
               )),
             )),
           ]),
@@ -359,35 +360,35 @@ class _ListingAiSheetState extends ConsumerState<ListingAiSheet> {
         if (_error != null || _capture.error != null) Padding(padding: const EdgeInsets.only(top: 12),
           child: AppInlineMessage(message: _error ?? _capture.error!, tone: AppStatusTone.warning)),
         if (_capture.permissionDenied) TextButton.icon(onPressed: !_sessionValid ? null : ()=>ref.read(appPermissionSettingsProvider)(),
-          icon:const Icon(Icons.settings_outlined),label:const Text('فتح إعدادات الميكروفون')),
+          icon:const Icon(Icons.settings_outlined),label:const AppText('فتح إعدادات الميكروفون')),
         if (widget.prepareDraft && _notice != null) Padding(padding: const EdgeInsets.only(top: 12),
           child: AppInlineMessage(key: const ValueKey('listing-ai-source'), message: _notice!,
             tone: _source == 'text' ? AppStatusTone.warning : AppStatusTone.info)),
         if (widget.prepareDraft && _fields != null) ...[
           const SizedBox(height: 16),
           if (!_copyReady) ...[
-            const Text('حدّث النص ليطابق التفاصيل المحددة، ثم راجعه.'),
+            const AppText('حدّث النص ليطابق التفاصيل المحددة، ثم راجعه.'),
             const SizedBox(height: 8),
           ] else ...[
             if (widget.hasExistingDescription) const AppInlineMessage(
               message: 'اعتماد هذه المسودة يستبدل الوصف الحالي بالنص الذي تراجعه هنا.', tone: AppStatusTone.info),
-            Text('عنوان الإعلان', style: Theme.of(context).textTheme.titleSmall),
+            AppText('عنوان الإعلان', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 8),
             TextField(key: const ValueKey('listing-ai-title'), controller: _title, maxLength: 160, enabled: _sessionValid && !_busy && !_voiceBusy,
-              decoration: const InputDecoration(labelText: 'عنوان الإعلان', floatingLabelBehavior: FloatingLabelBehavior.never)),
+              decoration: const InputDecoration(label: AppText('عنوان الإعلان'), floatingLabelBehavior: FloatingLabelBehavior.never)),
             const SizedBox(height: 8),
-            Text('نص الإعلان', style: Theme.of(context).textTheme.titleSmall),
+            AppText('نص الإعلان', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 8),
             TextField(key: const ValueKey('listing-ai-copy'), controller: _description, minLines: 3, maxLines: 7,
               maxLength: 4000, enabled: _sessionValid && !_busy && !_voiceBusy,
-              decoration: const InputDecoration(labelText: 'نص الإعلان', floatingLabelBehavior: FloatingLabelBehavior.never)),
+              decoration: const InputDecoration(label: AppText('نص الإعلان'), floatingLabelBehavior: FloatingLabelBehavior.never)),
             const SizedBox(height: 12),
-            const Text('راجع النص والتفاصيل. بعد المتابعة تحدد نقطة الخريطة وتضيف الصور والناقص فقط.'),
+            const AppText('راجع النص والتفاصيل. بعد المتابعة تحدد نقطة الخريطة وتضيف الصور والناقص فقط.'),
           ],
         ],
         if (_fields != null) ...[
           const SizedBox(height: 16),
-          Text(_fields!.isEmpty ? 'لم نجد مواصفات واضحة في النص. أكمل التفاصيل يدويًا.' : 'راجع ما سيتغير',
+          AppText(_fields!.isEmpty ? 'لم نجد مواصفات واضحة في النص. أكمل التفاصيل يدويًا.' : 'راجع ما سيتغير',
             style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 12),
           LayoutBuilder(builder: (context, constraints) {
@@ -421,7 +422,7 @@ class _ListingAiSheetState extends ConsumerState<ListingAiSheet> {
         ],
         if (_hasDescription) ...[
           const SizedBox(height: 16), TextField(controller: _description, maxLines: 7, maxLength: 4000, enabled: _sessionValid && !_busy,
-            decoration: const InputDecoration(labelText: 'راجع الوصف وعدّله إن احتجت')),
+            decoration: const InputDecoration(label: AppText('راجع الوصف وعدّله إن احتجت'))),
           const SizedBox(height: 12), AppButton(label: 'استخدام الوصف بعد المراجعة', expand: true,
             onPressed: !_sessionValid || _busy ? null : () {
               if (_sessionValid) Navigator.of(context).pop({'description': _description.text.trim()});

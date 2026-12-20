@@ -24,6 +24,8 @@ trait SerializesPropertyCards
             'unit_occupies_entire_floor' => $property->type === 'floor' || (bool) $property->unit_occupies_entire_floor,
             'tenure_type' => $property->tenure_type,
             'price' => (float) $property->price,
+            'previous_price' => $property->previous_price,
+            'monthly_rent' => $property->monthly_rent,
             'currency' => $property->currency,
             'area_m2' => $property->area_m2,
             'area_value' => $property->area_value !== null ? (float) $property->area_value : ($property->area_m2 !== null ? (float) $property->area_m2 : null),
@@ -93,8 +95,15 @@ trait SerializesPropertyCards
                 'amount_type'=>$fixed?'fixed':'percentage','fixed_amount'=>$fixed?$saiAmount:null,
                 'currency'=>$fixed?$fixed['currency']:$property->currency];
         }
+        $previous = $property->previous_price;
+        if ($previous !== null && $property->purpose === 'sale' && $buyerPays
+            && $property->price_display_mode === 'includes_sai' && (int) $property->listing_input_version < 6) {
+            $previous += $fixed !== null ? $fixed['amount'] : round($previous * $rate / 100, 2);
+        }
+
         return [
             'base_price'=>(float)$property->price,'display_price'=>$displayPrice,'price_display_mode'=>$property->price_display_mode ?: ($buyerPays?'excludes_sai':null),
+            'previous_price' => $previous,
             'price_display_note'=>$note,'monthly_rent'=>$property->monthly_rent!==null?(float)$property->monthly_rent:null,
             'rental_term_months'=>$property->rental_term_months,'advance_months'=>$property->advance_months,'sai'=>$sai,
         ];

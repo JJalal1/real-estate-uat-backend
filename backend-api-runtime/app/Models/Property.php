@@ -31,7 +31,7 @@ class Property extends Model
         'street_width_m' => 'float', 'has_yard' => 'boolean', 'office_rooms' => 'integer', 'section_elevator' => 'boolean',
         'listing_input_version' => 'integer', 'rental_conditions' => 'array',
         'has_elevator' => 'boolean', 'spotlight_until' => 'datetime',
-        'price' => 'float', 'monthly_rent'=>'float', 'rental_term_months'=>'integer', 'advance_months'=>'integer',
+        'price' => 'float', 'previous_price' => 'float', 'monthly_rent'=>'float', 'rental_term_months'=>'integer', 'advance_months'=>'integer',
         'latitude' => 'float', 'longitude' => 'float', 'area_m2' => 'integer', 'area_value' => 'float',
         'bedrooms' => 'integer', 'bathrooms' => 'integer', 'unit_occupies_entire_floor' => 'boolean', 'has_parking' => 'boolean', 'submitted_at' => 'datetime', 'published_at' => 'datetime', 'reviewed_at' => 'datetime',
         'availability_confirmed_at'=>'datetime','availability_due_at'=>'datetime','availability_notified_at'=>'datetime','availability_status'=>'string','financial_hold_at'=>'datetime','land_boundary_geojson'=>'array','duplicate_check_score'=>'integer','duplicate_check_metadata'=>'array','duplicate_self_verification'=>'array','duplicate_checked_at'=>'datetime',
@@ -52,6 +52,10 @@ class Property extends Model
                 $property->draft_expires_at = null;
             }
             if (! $property->exists) return;
+            if ($property->previous_price !== null && ! $property->isDirty('previous_price')
+                && $property->isDirty(['price', 'monthly_rent', 'currency', 'purpose', 'price_display_mode'])) {
+                $property->previous_price = null;
+            }
             $stateChanged = $property->isDirty('status') || $property->isDirty('review_status');
             if (! $stateChanged) return;
             $requiresReadySai = in_array((string) $property->status, ['pending', 'published'], true)
@@ -97,6 +101,35 @@ class Property extends Model
     public function scopePubliclyVisible(Builder $query): Builder
     {
         return $query->publiclyAvailable();
+    }
+
+    /** The same recorded closure state is used for old and newly closed ads. */
+    public function scopeCompleted(Builder $query): Builder
+    {
+        return $query->whereIn($query->qualifyColumn('availability_status'), ['sold', 'rented']);
+    }
+
+    public function scopeNotCompleted(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $active) => $active
+            ->whereNull($query->qualifyColumn('availability_status'))
+            ->orWhereNotIn($query->qualifyColumn('availability_status'), ['sold', 'rented']));
+    }
+
+    public function isCompleted(): bool
+    {
+        return in_array($this->availability_status, ['sold', 'rented'], true);
+    }
+
+    public function ownerCanEdit(): bool
+    {
+        return $this->status !== 'archived' && !$this->isCompleted()
+            && !in_array($this->review_status, ['submitted', 'under_review', 'rejected_blocked', 'rejected_duplicate'], true);
+    }
+
+    public function ownerCanDelete(): bool
+    {
+        return $this->ownerCanEdit();
     }
 
     public function isPubliclyAvailable(): bool

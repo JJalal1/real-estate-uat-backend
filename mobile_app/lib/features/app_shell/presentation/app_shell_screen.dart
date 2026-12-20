@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -126,20 +127,20 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
     final shouldExit = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => Directionality(
-        textDirection: TextDirection.rtl,
+      builder: (dialogContext) => AppDirectionality(
+
         child: AlertDialog(
-          title: const Text('الخروج من التطبيق؟'),
-          content: const Text('هل تريد إغلاق التطبيق الآن؟ يمكنك اختيار إلغاء للمتابعة.'),
+          title: const AppText('الخروج من التطبيق؟'),
+          content: const AppText('هل تريد إغلاق التطبيق الآن؟ يمكنك اختيار إلغاء للمتابعة.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('إلغاء'),
+              child: const AppText('إلغاء'),
             ),
             EbrokerFilledButton.icon(
               onPressed: () => Navigator.of(dialogContext).pop(true),
               icon: const EbrokerIcon(Icons.exit_to_app),
-              label: const Text('خروج'),
+              label: const AppText('خروج'),
             ),
           ],
         ),
@@ -227,8 +228,8 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
       growable: false,
     );
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, result) {

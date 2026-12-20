@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -97,7 +98,7 @@ class _PropertyCardGalleryState extends State<PropertyCardGallery> {
         child: Tooltip(message: 'إعلان مميز', child: Container(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
           decoration: BoxDecoration(color: Colors.white.withValues(alpha: .94), borderRadius: BorderRadius.circular(6)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [EbrokerIcon(Icons.auto_awesome_outlined, size: 13, color: Theme.of(context).colorScheme.primary),
-            if (size.maxWidth > 180) ...[const SizedBox(width: 3), Text('مميز', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.primary))],
+            if (size.maxWidth > 180) ...[const SizedBox(width: 3), AppText('مميز', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.primary))],
           ])))),
       if (widget.purposeBadge != null)
         PositionedDirectional(top: 10, end: 10, child: IgnorePointer(child: widget.purposeBadge!)),
@@ -109,4 +110,3 @@ class _PropertyCardGalleryState extends State<PropertyCardGallery> {
     ]));
   });
 }
-

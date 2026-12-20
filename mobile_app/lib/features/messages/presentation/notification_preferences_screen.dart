@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,8 +34,8 @@ class _NotificationPreferencesScreenState
     final loaded = state.asData?.value;
     _draft ??= loaded;
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: const AppAppBar(title: 'تفضيلات الإشعارات'),
         body: state.when(
@@ -124,7 +125,7 @@ class _NotificationPreferencesScreenState
       setState(() => _draft = saved);
       ref.invalidate(notificationPreferencesProvider);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم حفظ تفضيلات الإشعارات.')),
+        const SnackBar(content: AppText('تم حفظ تفضيلات الإشعارات.')),
       );
     } catch (error) {
       if (!mounted) return;

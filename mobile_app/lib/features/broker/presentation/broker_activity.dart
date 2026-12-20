@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -171,7 +172,7 @@ class _BrokerDealAmountDialogState extends State<_BrokerDealAmountDialog> {
       final scheme = theme.colorScheme;
 
       return AlertDialog(
-        title: Text('مبلغ الصفقة', textAlign: TextAlign.center,
+        title: AppText('مبلغ الصفقة', textAlign: TextAlign.center,
             style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
         content: SingleChildScrollView(
           child: Column(
@@ -181,14 +182,14 @@ class _BrokerDealAmountDialogState extends State<_BrokerDealAmountDialog> {
                 Chip(label: Text(propertyTitle), backgroundColor: scheme.surfaceContainerHigh),
               RadioListTile<_DealPriceChoice>(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('بنفس السعر المعروض'),
+                title: const AppText('بنفس السعر المعروض'),
                 value: _DealPriceChoice.advertised,
                 groupValue: _choice,
                 onChanged: _choose,
               ),
               RadioListTile<_DealPriceChoice>(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('إدخال المبلغ'),
+                title: const AppText('إدخال المبلغ'),
                 value: _DealPriceChoice.manual,
                 groupValue: _choice,
                 onChanged: _choose,
@@ -210,7 +211,7 @@ class _BrokerDealAmountDialogState extends State<_BrokerDealAmountDialog> {
                 ),
                 if (advertised != null && currency != null) ...[
                   const SizedBox(height: 8),
-                  Text('السعر المعروض ${moneyLabel(advertised, currency)}',
+                  AppText('السعر المعروض ${moneyLabel(advertised, currency)}',
                       style: TextStyle(color: scheme.onSurfaceVariant)),
                 ],
               ],
@@ -221,7 +222,7 @@ class _BrokerDealAmountDialogState extends State<_BrokerDealAmountDialog> {
               if (_quoteError != null) ...[
                 const SizedBox(height: 10),
                 Text(friendlyApiError(_quoteError!), textAlign: TextAlign.center),
-                TextButton(onPressed: _refreshQuote, child: const Text('إعادة المحاولة')),
+                TextButton(onPressed: _refreshQuote, child: const AppText('إعادة المحاولة')),
               ],
               if (quote != null) ...[
                 const Divider(height: 24),
@@ -274,7 +275,7 @@ class _QuoteAmounts extends StatelessWidget {
       ),
       if (debtor != null) ...[
         const SizedBox(height: 4),
-        Text('مستحق المنصة على $debtor', style: TextStyle(color: scheme.onSurfaceVariant)),
+        AppText('مستحق المنصة على $debtor', english: 'Due on $debtor', style: TextStyle(color: scheme.onSurfaceVariant)),
       ],
     ]);
   }
@@ -289,9 +290,9 @@ Future<BrokerDeal?> _reportWithSaiConsent(BuildContext context, WidgetRef ref, A
     final data = body['data'];
     if (data is! Map || data['property_id'] is! int || data['sai_term_id'] is! int || data['text'] is! String || !context.mounted || !scope.isCurrent) rethrow;
     final accepted = await showActorDialog<bool>(context: context, ref: ref, builder: (dialog) => AlertDialog(
-      title: const Text('إقرار السعي لهذه المحادثة'),
+      title: const AppText('إقرار السعي لهذه المحادثة'),
       content: SingleChildScrollView(child: Text(data['text'] as String)),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('ليس الآن')),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialog, false), child: const AppText('ليس الآن')),
         AppButton(label: 'أوافق وأتابع', onPressed: () => Navigator.pop(dialog, true))],
     ));
     if (accepted != true || !context.mounted || !scope.isCurrent) return null;
@@ -383,14 +384,14 @@ class _BrokerDealsListState extends ConsumerState<BrokerDealsList> {
         for (final deal in _items) Padding(key: ValueKey(deal.id), padding: const EdgeInsets.only(bottom: 10), child: BrokerPanel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(deal.propertyTitle, style: Theme.of(context).textTheme.titleMedium),
           Text('${deal.otherPartyName(viewer)} · ${deal.statusLabel}'),
-          Text(deal.transactionType == 'rent'
+          AppText(deal.transactionType == 'rent'
             ? 'الإيجار الشهري: ${brokerMoney(deal.amount, deal.currency)}'
             : brokerMoney(deal.amount, deal.currency)),
           AppButton(label: 'عرض النتيجة', onPressed: () => _openResult(deal)),
         ]))),
         if (_loading) const AppLoadingState(),
         if (_error != null) AppErrorState(message: _error!, onRetry: () => _load()),
-        if (!_loading && _error == null && _items.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('ستظهر هنا نتائج صفقاتك بعد تسجيلها من محادثة العميل.')),
+        if (!_loading && _error == null && _items.isEmpty) const Padding(padding: EdgeInsets.all(24), child: AppText('ستظهر هنا نتائج صفقاتك بعد تسجيلها من محادثة العميل.')),
         if (_more && !_loading) AppButton(label: 'عرض المزيد', onPressed: () => _load(next: true)),
       ],
     ));
@@ -446,16 +447,16 @@ class _BrokerDealScreenState extends ConsumerState<BrokerDealScreen> {
       context: context,
       ref: ref,
       builder: (dialog) => AlertDialog(
-        title: Text(confirmingAmount
+        title: AppText(confirmingAmount
             ? (yes ? 'تأكيد المبلغ' : 'رفض المبلغ')
             : (yes ? 'هل تمت الصفقة؟' : 'لم تتم الصفقة؟')),
-        content: Text(confirmingAmount
+        content: AppText(confirmingAmount
             ? (yes ? 'هل تؤكد المبلغ $amount؟' : 'سيُحال اختلاف المبلغ إلى الدعم للمراجعة.')
             : (yes
                 ? 'أكد فقط إن تم البيع أو التأجير بالفعل. سيُحسب الإنجاز ويُفتح التقييم وفق شروط السعي المحفوظة.'
                 : 'سيسجل رفضك ويحيل النتيجة للدعم للمراجعة، دون احتساب صفقة أو مستحق جديد.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('رجوع')),
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const AppText('رجوع')),
           AppButton(
             label: confirmingAmount
                 ? (yes ? 'أؤكد المبلغ' : 'أرفض المبلغ')
@@ -484,11 +485,11 @@ class _BrokerDealScreenState extends ConsumerState<BrokerDealScreen> {
     String note = '';
     final scope = ref.read(accountRequestScopeProvider);
     final chosen = await showActorDialog<int>(context: context, ref: ref, builder: (c) => StatefulBuilder(builder: (c, change) => AlertDialog(
-      title: const Text('قيّم تجربتك مع المعلن'),
+      title: const AppText('قيّم تجربتك مع المعلن'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         Wrap(children: [for (var i = 1; i <= 5; i++) IconButton(tooltip: '$i نجوم', onPressed: () => change(() => stars = i), icon: Icon(i <= stars ? Icons.star : Icons.star_border, color: Colors.amber, size: 28))]),
-        TextField(onChanged: (value) => note = value, maxLength: 1000, maxLines: 3, decoration: const InputDecoration(labelText: 'تعليق اختياري')),
-      ])), actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('إلغاء')),
+        TextField(onChanged: (value) => note = value, maxLength: 1000, maxLines: 3, decoration: const InputDecoration(label: AppText('تعليق اختياري'))),
+      ])), actions: [TextButton(onPressed: () => Navigator.pop(c), child: const AppText('إلغاء')),
         AppButton(label: 'حفظ التقييم', onPressed: stars == 0 ? null : () => Navigator.pop(c, stars))],
     )));
     final comment = note;
@@ -497,7 +498,7 @@ class _BrokerDealScreenState extends ConsumerState<BrokerDealScreen> {
     try { await ref.read(communityRepositoryProvider).rateAdvertiser(advertiserId: deal.advertiserId, rating: chosen, propertyId: deal.propertyId, comment: comment);
       if (!mounted || !scope.isCurrent) return;
       ref.invalidate(brokerProfileProvider(deal.advertiserId)); ref.invalidate(brokerDirectoryProvider);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ تقييمك.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('تم حفظ تقييمك.')));
     } catch (e) { if (mounted && scope.isCurrent) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(e)))); }
     finally { if (mounted && scope.isCurrent) setState(() => _busy = false); }
   }
@@ -510,7 +511,7 @@ class _BrokerDealScreenState extends ConsumerState<BrokerDealScreen> {
 
   List<Widget> _actions(BrokerDeal deal) => [
     if (deal.canConfirm) ...[
-      Text(deal.priceConfirmationRequired
+      AppText(deal.priceConfirmationRequired
           ? 'هل توافق على ${deal.transactionType == 'rent' ? 'الإيجار الشهري' : 'مبلغ البيع'} ${brokerMoney(deal.amount, deal.currency)}؟'
           : 'هل تم البيع أو التأجير فعلًا مع هذا المعلن؟'),
       const SizedBox(height: 12),
@@ -530,7 +531,7 @@ class _BrokerDealScreenState extends ConsumerState<BrokerDealScreen> {
     ],
     if (deal.canRate) AppButton(label: 'تقييم المعلن', icon: Icons.star_outline, expand: true, onPressed: _busy ? null : () => _rate(deal)),
     if (!widget._inDialog && deal.status == 'pending_customer' && !deal.canConfirm)
-      Text(deal.priceConfirmationRequired
+      AppText(deal.priceConfirmationRequired
           ? 'أُرسل مبلغ الصفقة للعميل للتأكيد.'
           : 'تم إرسال طلب تأكيد النتيجة للعميل. لن تُحتسب حتى يؤكدها.'),
     if (deal.supportCaseId != null)
@@ -555,7 +556,7 @@ class _BrokerDealScreenState extends ConsumerState<BrokerDealScreen> {
       _ => null,
     };
     return BrokerPanel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('مستحق المنصة',
+      AppText('مستحق المنصة',
           style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
       const Divider(),
       _DealResultRow(
@@ -687,11 +688,11 @@ class _BrokerDealScreenState extends ConsumerState<BrokerDealScreen> {
     );
     if (!widget._inDialog) return BrokerScaffold(appBar: const AppAppBar(title: 'نتيجة الصفقة'), body: content);
 
-    return Directionality(textDirection: TextDirection.rtl, child: AlertDialog(
+    return AppDirectionality( child: AlertDialog(
       key: const ValueKey('broker-deal-result-dialog'),
       backgroundColor: Theme.of(context).colorScheme.surface,
       scrollable: true,
-      title: const Text('نتيجة الصفقة'),
+      title: const AppText('نتيجة الصفقة'),
       content: SizedBox(width: 392, child: content),
       actionsAlignment: MainAxisAlignment.center,
       actions: [AppButton(label: 'إغلاق', onPressed: () => Navigator.pop(context))],
@@ -733,7 +734,7 @@ class BrokerConversationTools extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('تصنيف العميل', style: Theme.of(sheet).textTheme.titleMedium),
+              AppText('تصنيف العميل', style: Theme.of(sheet).textTheme.titleMedium),
               const SizedBox(height: 10),
               CustomerStageChoices(
                 stage: stage,
@@ -758,13 +759,13 @@ class BrokerConversationTools extends ConsumerWidget {
       icon: const Icon(Icons.more_vert),
       itemBuilder: (_) => [
         PopupMenuItem(value: 'deal', enabled: deal != null || (manage && dealsLoaded && stage != 'completed'),
-          child: const Text('تسجيل نتيجة الصفقة')),
+          child: const AppText('تسجيل نتيجة الصفقة')),
         PopupMenuItem(value: 'classify', enabled: manage && stage != 'completed',
-          child: const Text('تصنيف العميل', key: ValueKey('conversation-classification'))),
+          child: const AppText('تصنيف العميل', key: ValueKey('conversation-classification'))),
         PopupMenuItem(value: 'note', enabled: manage,
-          child: const Text('ملاحظة', key: ValueKey('conversation-note'))),
+          child: const AppText('ملاحظة', key: ValueKey('conversation-note'))),
         PopupMenuItem(value: 'reminder', enabled: manage,
-          child: const Text('تذكير', key: ValueKey('conversation-reminder'))),
+          child: const AppText('تذكير', key: ValueKey('conversation-reminder'))),
       ],
       onSelected: (value) {
         if (!context.mounted || !scope.isCurrent) return;
@@ -796,11 +797,11 @@ class BrokerConversationTools extends ConsumerWidget {
         padding: const EdgeInsets.all(20),
         child: Column(mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(thread.canManageCustomer ? 'إدارة العميل' : 'نتيجة الصفقة',
+            AppText(thread.canManageCustomer ? 'إدارة العميل' : 'نتيجة الصفقة',
               style: Theme.of(sheet).textTheme.titleMedium),
             const SizedBox(height: 12),
             if (thread.canManageCustomer && stage != 'completed') ...[
-              Text('تصنيف العميل', style: Theme.of(sheet).textTheme.titleSmall),
+              AppText('تصنيف العميل', style: Theme.of(sheet).textTheme.titleSmall),
               const SizedBox(height: 6),
               CustomerStageChoices(
                 stage: stage,
@@ -823,7 +824,7 @@ class BrokerConversationTools extends ConsumerWidget {
               if (dealsLoaded && deal == null && stage != 'completed') ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.check_circle_outline),
-                title: const Text('تسجيل نتيجة الصفقة'),
+                title: const AppText('تسجيل نتيجة الصفقة'),
                 onTap: () {
                   Navigator.pop(sheet);
                   if (context.mounted && scope.isCurrent) {
@@ -834,7 +835,7 @@ class BrokerConversationTools extends ConsumerWidget {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.event_note_outlined),
-                title: const Text('ملاحظة وتذكير'),
+                title: const AppText('ملاحظة وتذكير'),
                 onTap: () {
                   Navigator.pop(sheet);
                   if (context.mounted && scope.isCurrent) editCustomerFollowup(context, ref, thread.operationalId);
@@ -843,7 +844,7 @@ class BrokerConversationTools extends ConsumerWidget {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.person_outline),
-                title: const Text('متابعة العميل'),
+                title: const AppText('متابعة العميل'),
                 onTap: () {
                   Navigator.pop(sheet);
                   if (context.mounted && scope.isCurrent) context.push('/broker/customers?property=${thread.propertyId}');
@@ -877,7 +878,7 @@ class BrokerConversationTools extends ConsumerWidget {
         TextButton.icon(
           key: const ValueKey('conversation-manage-customer'),
           icon: const Icon(Icons.tune, size: 18),
-          label: Text(thread.canManageCustomer ? 'إدارة العميل' : 'نتيجة الصفقة'),
+          label: AppText(thread.canManageCustomer ? 'إدارة العميل' : 'نتيجة الصفقة'),
           onPressed: () => _openManagement(context, ref, deal, stage, dealsLoaded: dealData != null),
         ),
         if (thread.canManageCustomer && stageLabel != null)
@@ -924,9 +925,9 @@ class BrokerFinanceScreen extends ConsumerWidget {
                     child: BrokerPanel(child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('المستحق: ${brokerMoney(balance['open'], '${balance['currency']}')}',
+                        AppText('المستحق: ${brokerMoney(balance['open'], '${balance['currency']}')}',
                           style: theme.textTheme.titleMedium),
-                        Text('المدفوع: ${brokerMoney(balance['paid'], '${balance['currency']}')}'),
+                        AppText('المدفوع: ${brokerMoney(balance['paid'], '${balance['currency']}')}'),
                       ],
                     )),
                   ),
@@ -936,7 +937,7 @@ class BrokerFinanceScreen extends ConsumerWidget {
                     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Icon(Icons.info_outline, size: 16, color: theme.colorScheme.error),
                       const SizedBox(width: 6),
-                      Expanded(child: Text(
+                      Expanded(child: AppText(
                         'يصلك تذكير كل ٢٤ ساعة حتى تأكيد سداد المستحق.',
                         style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
                       )),
@@ -947,7 +948,7 @@ class BrokerFinanceScreen extends ConsumerWidget {
                 if (dues.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(24),
-                    child: Text('لا توجد مستحقات متبقية حاليًا.'),
+                    child: AppText('لا توجد مستحقات متبقية حاليًا.'),
                   ),
               ],
             ),
@@ -981,15 +982,15 @@ class _BrokerReceivableCard extends ConsumerWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: BrokerPanel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(title, style: Theme.of(context).textTheme.titleMedium),
-        Text('المرجع: ${due['reference']}'),
+        AppText('المرجع: ${due['reference']}'),
         Text('$amountLabel: ${brokerMoney(basis, currency)}'),
-        Text('إجمالي السعي: ${brokerMoney(due['sai_amount'], currency)}'),
-        Text('حصة المنصة: ${brokerMoney(due['amount_total'], currency)}'),
-        Text('المتبقي: ${brokerMoney(remaining, currency)}'),
-        if (status == 'under_review') const Text('إثبات السداد قيد التحقق'),
-        if (status == 'disputed') const Text('قيد مراجعة الدعم'),
+        AppText('إجمالي السعي: ${brokerMoney(due['sai_amount'], currency)}'),
+        AppText('حصة المنصة: ${brokerMoney(due['amount_total'], currency)}'),
+        AppText('المتبقي: ${brokerMoney(remaining, currency)}'),
+        if (status == 'under_review') const AppText('إثبات السداد قيد التحقق'),
+        if (status == 'disputed') const AppText('قيد مراجعة الدعم'),
         if (deadline != null)
-          Text('موعد السداد: ${localizations.formatCompactDate(deadline)} · '
+          AppText('موعد السداد: ${localizations.formatCompactDate(deadline)} · '
               '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(deadline))}'),
         if (status == 'open' || status == 'overdue')
           AppButton(label: 'سداد مستحقات المنصة', onPressed: () async {

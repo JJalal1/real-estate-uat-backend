@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -58,7 +59,7 @@ Future<void> showBrokerListingUpdate(
     context: context,
     ref: ref,
     builder: (dialog) => AlertDialog(
-      title: const Text('تحديث حالة الإعلان'),
+      title: const AppText('تحديث حالة الإعلان'),
       content: SingleChildScrollView(
         child: _ListingUpdateOptions(
           title: property.title,
@@ -68,7 +69,7 @@ Future<void> showBrokerListingUpdate(
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('رجوع')),
+        TextButton(onPressed: () => Navigator.pop(dialog), child: const AppText('رجوع')),
       ],
     ),
   );
@@ -80,7 +81,7 @@ Future<void> showBrokerListingUpdate(
     if (!context.mounted || !scope.isCurrent) return;
     refreshBrokerData(ref);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تم تحديث حالة الإعلان.')),
+      const SnackBar(content: AppText('تم تحديث حالة الإعلان.')),
     );
   }
 
@@ -122,7 +123,7 @@ Future<bool> closeBrokerListing(
     context: context,
     ref: ref,
     builder: (dialog) => AlertDialog(
-      title: const Text('كيف تمت الصفقة؟'),
+      title: const AppText('كيف تمت الصفقة؟'),
       scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -143,7 +144,7 @@ Future<bool> closeBrokerListing(
         ],
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('رجوع')),
+        TextButton(onPressed: () => Navigator.pop(dialog), child: const AppText('رجوع')),
       ],
     ),
   );
@@ -193,7 +194,7 @@ class _ListingUpdateOptions extends StatelessWidget {
     children: [
       Text(title, style: Theme.of(context).textTheme.titleSmall),
       const SizedBox(height: 4),
-      const Text('هل ما زال العقار متوفرًا؟'),
+      const AppText('هل ما زال العقار متوفرًا؟'),
       const SizedBox(height: 8),
       Wrap(
         spacing: 8,
@@ -227,7 +228,7 @@ class BrokerScaffold extends StatelessWidget {
   final PreferredSizeWidget? appBar;
   final Widget? bottomNavigationBar;
   @override
-  Widget build(BuildContext context) => Directionality(textDirection: TextDirection.rtl,
+  Widget build(BuildContext context) => AppDirectionality(
     child: Scaffold(appBar: appBar, body: body, bottomNavigationBar: bottomNavigationBar));
 }
 
@@ -288,25 +289,28 @@ class BrokerDashboardScreen extends ConsumerWidget {
           final completedDeals = brokerInt(activity['completed_deals']);
           final firstDealValue = achievementData['first_confirmed_deal'];
           final firstDeal = firstDealValue is bool ? firstDealValue : completedDeals > 0;
-          final replies = brokerInt(achievementData['customers_replied_to_this_week']);
+          final firstDealId = brokerInt(achievementData['first_confirmed_deal_id']);
           final ratings = brokerInt(achievementData['customer_ratings_count'] ?? profile?.ratingCount);
           final inquiries = brokerInt(achievementData['listing_inquiries_this_month']);
           final availability = brokerInt(attention['availability_count']);
           final unseenDeals = brokerInt(attention['unseen_deal_count']);
           final receivables = brokerInt(attention['outstanding_receivables_count']);
+          final completedProperties = brokerInt(achievementData['completed_properties_count']);
+          final inquiryMonth = achievementData['inquiries_month']?.toString();
           final achievements = <BrokerAchievement>[
-            if (firstDeal)
-              BrokerAchievement(BrokerAchievementKind.firstDeal, 1,
-                detail: completedDeals > 1 ? 'الصفقات المؤكدة: $completedDeals' : null),
-            if (replies > 0)
-              BrokerAchievement(BrokerAchievementKind.replies, replies, detail: 'هذا الأسبوع'),
-            if (ratings > 0)
-              BrokerAchievement(BrokerAchievementKind.ratings, ratings,
-                onTap: profile != null && profile.id > 0
-                    ? () => context.push('/advertisers/${profile.id}')
-                    : null),
-            if (inquiries > 0)
-              BrokerAchievement(BrokerAchievementKind.inquiries, inquiries, detail: 'هذا الشهر'),
+            BrokerAchievement(BrokerAchievementKind.firstDeal, firstDeal ? 1 : 0,
+              detail: firstDeal ? (firstDealId > 0 ? 'عرض أول صفقة بحسب تاريخ تأكيدها'
+                : 'توجد صفقة مؤكدة سابقة') : 'لم تُؤكّد صفقة بعد',
+              onTap: () => context.push('/broker/achievements/first-deal')),
+            BrokerAchievement(BrokerAchievementKind.ratings, ratings,
+              onTap: () => context.push('/broker/achievements/ratings')),
+            BrokerAchievement(BrokerAchievementKind.inquiries, inquiries,
+              detail: 'هذا الشهر',
+              onTap: () => context.push(Uri(path: '/broker/achievements/inquiries',
+                queryParameters: inquiryMonth == null ? null : {'month': inquiryMonth}).toString())),
+            BrokerAchievement(BrokerAchievementKind.completed, completedProperties,
+              detail: 'العقارات المباعة والمؤجرة',
+              onTap: () => context.push('/completed-properties')),
           ];
           final tools = <({String label, IconData icon, int badge, VoidCallback? action})>[
             (label: 'عقاراتي', icon: Icons.home_work_outlined, badge: 0,
@@ -353,7 +357,7 @@ class BrokerDashboardScreen extends ConsumerWidget {
                         Expanded(child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(profile?.name ?? user?.name ?? 'مرحبًا بك', style: theme.textTheme.titleMedium),
+                            AppText(profile?.name ?? user?.name ?? 'مرحبًا بك', style: theme.textTheme.titleMedium),
                             Text(
                               '$accountType${region == null ? '' : ' · $region'}',
                               style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
@@ -362,8 +366,8 @@ class BrokerDashboardScreen extends ConsumerWidget {
                         )),
                       ]),
                       const SizedBox(height: 8),
-                      Text(
-                        '$activeListings إعلان نشط',
+                      AppText(
+                        '$activeListings إعلان نشط', english: '$activeListings Active announcement',
                         style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ],
@@ -374,7 +378,7 @@ class BrokerDashboardScreen extends ConsumerWidget {
                   achievements: achievements,
                 ),
                 const SizedBox(height: 12),
-                Text('أدوات عملك', style: theme.textTheme.titleMedium),
+                AppText('أدوات عملك', style: theme.textTheme.titleMedium),
                 const SizedBox(height: 12),
                 LayoutBuilder(builder: (context, size) {
                   const gap = 10.0;
@@ -407,7 +411,7 @@ class BrokerDashboardScreen extends ConsumerWidget {
 
   void _statistics(BuildContext context, BrokerProfile? profile, Map<String, dynamic> listings, Map<String, dynamic> activity) {
     AppBottomSheet.show<void>(context, builder: (_) => Padding(padding: const EdgeInsets.all(18), child: Column(mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start, children: [Text('إحصاءات عملك', style: Theme.of(context).textTheme.titleLarge), const SizedBox(height: 12),
+      crossAxisAlignment: CrossAxisAlignment.start, children: [AppText('إحصاءات عملك', style: Theme.of(context).textTheme.titleLarge), const SizedBox(height: 12),
         for (final metric in <({int count, String label})>[
           (count: profile?.activeListings ?? brokerInt(listings['published']), label: 'عقارات نشطة'),
           (count: brokerInt(activity['new_customers_this_week']), label: 'عملاء جدد هذا الأسبوع'),
@@ -466,7 +470,7 @@ class BrokerCustomersScreen extends ConsumerWidget {
     final scope = ref.watch(accountRequestScopeProvider);
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
     if (actor == null) {
-      return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
+      return const Scaffold(body: Center(child: AppText('سجّل الدخول للمتابعة.')));
     }
     return _BrokerCustomersBody(
       key: ValueKey((scope, epoch, actor, propertyId, initialFilter, selectForDeal, includeOtherThreads, embedded)),
@@ -680,7 +684,7 @@ class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody>
           else if (_error != null && _items.isEmpty)
             AppErrorState(message: _error!, onRetry: () => _load(more: _failedMore))
           else if (_items.isEmpty)
-            BrokerPanel(child: Text(switch (_filter) {
+            BrokerPanel(child: AppText(switch (_filter) {
               'unread' => 'لا توجد رسائل غير مقروءة.',
               'followup_due' => 'لا توجد متابعات مستحقة حاليًا.',
               _ => _stage == null ? 'لا توجد محادثات بعد.' : 'لا توجد محادثات بهذه الحالة.',
@@ -725,7 +729,7 @@ class _BrokerCustomersState extends ConsumerState<_BrokerCustomersBody>
       ),
     ));
     if (widget.embedded) {
-      return Directionality(textDirection: TextDirection.rtl, child: body);
+      return AppDirectionality( child: body);
     }
     return BrokerScaffold(
       appBar: AppAppBar(title: widget.selectForDeal ? 'اختر عميل الصفقة' : 'الرسائل'),
@@ -769,7 +773,7 @@ class BrokerAvailabilityScreen extends ConsumerWidget {
     final actor = ref.watch(authControllerProvider).asData?.value?.id;
     final scope = ref.watch(accountRequestScopeProvider);
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
-    if (actor == null) return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
+    if (actor == null) return const Scaffold(body: Center(child: AppText('سجّل الدخول للمتابعة.')));
     return _BrokerAvailabilityBody(
       key: ValueKey((scope, epoch, actor, initiallyDue)), initiallyDue: initiallyDue,
     );
@@ -992,7 +996,7 @@ class _BrokerAvailabilityState extends ConsumerState<_BrokerAvailabilityBody> {
             const SliverPadding(
               padding: EdgeInsets.all(16),
               sliver: SliverToBoxAdapter(
-                child: BrokerPanel(child: Text('لا توجد إعلانات تحتاج تحديثًا حاليًا.')),
+                child: BrokerPanel(child: AppText('لا توجد إعلانات تحتاج تحديثًا حاليًا.')),
               ),
             )
           else ...[
@@ -1002,7 +1006,7 @@ class _BrokerAvailabilityState extends ConsumerState<_BrokerAvailabilityBody> {
                 child: CheckboxListTile(
                   key: const ValueKey('broker-availability-select-all'),
                   contentPadding: EdgeInsets.zero,
-                  title: Text(_operation == _AvailabilityOperation.selectingAll
+                  title: AppText(_operation == _AvailabilityOperation.selectingAll
                       ? 'جارٍ تحميل الإعلانات لتحديدها' : 'تحديد الكل'),
                   tristate: true,
                   value: allSelected ? true : _selected.isEmpty ? false : null,
@@ -1038,7 +1042,7 @@ class _BrokerAvailabilityState extends ConsumerState<_BrokerAvailabilityBody> {
               key: const ValueKey('broker-availability-more'),
               onPressed: controlsEnabled ? controller.loadMore : null,
               icon: const Icon(Icons.expand_more),
-              label: const Text('المزيد من الإعلانات'),
+              label: const AppText('المزيد من الإعلانات'),
             )),
         ],
       ),

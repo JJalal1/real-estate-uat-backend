@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'actor_scoped_page.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
@@ -45,11 +46,11 @@ class _AccountVerificationAdminScreenState
     final user = ref.watch(authControllerProvider).asData?.value;
     final allowed = user?.isPlatformOwner == true ||
         user?.hasPermission('accounts.verify_profiles') == true;
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('طلبات توثيق الحسابات'),
+          title: const AppText('طلبات توثيق الحسابات'),
           actions: [
             IconButton(
               tooltip: 'تحديث',
@@ -59,7 +60,7 @@ class _AccountVerificationAdminScreenState
           ],
         ),
         body: !allowed
-            ? const Center(child: Text('لا تملك صلاحية مراجعة طلبات التحقق.'))
+            ? const Center(child: AppText('لا تملك صلاحية مراجعة طلبات التحقق.'))
             : Column(
                 children: [
                   Padding(
@@ -71,25 +72,25 @@ class _AccountVerificationAdminScreenState
                             isExpanded: true,
                             value: _status,
                             decoration: const InputDecoration(
-                              labelText: 'الحالة',
+                              label: AppText('الحالة'),
 
                             ),
                             items: const [
                               DropdownMenuItem(
                                 value: 'pending',
-                                child: Text('قيد المراجعة'),
+                                child: AppText('قيد المراجعة'),
                               ),
                               DropdownMenuItem(
                                 value: 'needs_more_info',
-                                child: Text('يحتاج مستندًا إضافيًا'),
+                                child: AppText('يحتاج مستندًا إضافيًا'),
                               ),
                               DropdownMenuItem(
                                 value: 'approved',
-                                child: Text('موثق'),
+                                child: AppText('موثق'),
                               ),
                               DropdownMenuItem(
                                 value: 'rejected',
-                                child: Text('مرفوض'),
+                                child: AppText('مرفوض'),
                               ),
                             ],
                             onChanged: _busy
@@ -108,25 +109,25 @@ class _AccountVerificationAdminScreenState
                             isExpanded: true,
                             value: _typeFilter,
                             decoration: const InputDecoration(
-                              labelText: 'نوع الحساب',
+                              label: AppText('نوع الحساب'),
 
                             ),
                             items: const [
                               DropdownMenuItem<String>(
                                 value: 'all',
-                                child: Text('الكل'),
+                                child: AppText('الكل'),
                               ),
                               DropdownMenuItem<String>(
                                 value: 'owner',
-                                child: Text('مالك'),
+                                child: AppText('مالك'),
                               ),
                               DropdownMenuItem<String>(
                                 value: 'broker',
-                                child: Text('دلال'),
+                                child: AppText('دلال'),
                               ),
                               DropdownMenuItem<String>(
                                 value: 'office',
-                                child: Text('مكتب عقارات'),
+                                child: AppText('مكتب عقارات'),
                               ),
                             ],
                             onChanged: _busy
@@ -168,7 +169,7 @@ class _AccountVerificationAdminScreenState
         itemBuilder: (context, index) {
           if (state.items.isEmpty) {
             return const Padding(padding: EdgeInsets.all(24),
-              child: Center(child: Text('لا توجد طلبات بهذه الفلاتر.')));
+              child: Center(child: AppText('لا توجد طلبات بهذه الفلاتر.')));
           }
           if (hasHeader && index == 0) {
             return AppRefreshStatus(loading: state.loading,
@@ -184,7 +185,7 @@ class _AccountVerificationAdminScreenState
             }
             return TextButton(key: const ValueKey('verification-more'),
               onPressed: state.loading || state.error != null ? null : controller.loadMore,
-              child: const Text('المزيد من طلبات التحقق'));
+              child: const AppText('المزيد من طلبات التحقق'));
           }
           final item = state.items[itemIndex];
           return Card(key: ValueKey('verification-${item.userId}'),
@@ -291,10 +292,10 @@ class _AccountVerificationReviewDetailsState
   @override
   Widget build(BuildContext context) {
     final a = widget.application;
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
-        appBar: AppBar(title: Text('مراجعة ${a.typeLabel}')),
+        appBar: AppBar(title: AppText('مراجعة ${a.typeLabel}', english: 'Audit ${a.typeLabel}')),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 110),
           children: [
@@ -309,9 +310,9 @@ class _AccountVerificationReviewDetailsState
                             fontSize: 20, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 6),
                     Text(a.phone ?? ''),
-                    Text('نوع الحساب: ${a.typeLabel}'),
-                    Text('الحالة: ${a.statusLabel}'),
-                    if (a.note != null) Text('الملاحظة السابقة: ${a.note}'),
+                    AppText('نوع الحساب: ${a.typeLabel}', english: 'Type of account: ${a.typeLabel}'),
+                    AppText('الحالة: ${a.statusLabel}', english: 'Status: ${a.statusLabel}'),
+                    if (a.note != null) AppText('الملاحظة السابقة: ${a.note}', english: 'Former note: ${a.note}'),
                   ],
                 ),
               ),
@@ -319,7 +320,7 @@ class _AccountVerificationReviewDetailsState
             const SizedBox(height: 8),
             _detailsCard(a),
             const SizedBox(height: 8),
-            Text('المستندات',
+            AppText('المستندات',
                 style: Theme.of(context)
                     .textTheme
                     .titleLarge
@@ -340,19 +341,19 @@ class _AccountVerificationReviewDetailsState
               EbrokerFilledButton.icon(
                 onPressed: _busy ? null : () => _action('approve'),
                 icon: const EbrokerIcon(Icons.verified_outlined),
-                label: const Text('اعتماد التحقق'),
+                label: const AppText('اعتماد التحقق'),
               ),
               const SizedBox(height: 8),
               EbrokerOutlinedButton.icon(
                 onPressed: _busy ? null : () => _action('more_info'),
                 icon: const EbrokerIcon(Icons.info_outline),
-                label: const Text('طلب مستند أو توضيح إضافي'),
+                label: const AppText('طلب مستند أو توضيح إضافي'),
               ),
               const SizedBox(height: 8),
               EbrokerOutlinedButton.icon(
                 onPressed: _busy ? null : () => _action('reject'),
                 icon: const EbrokerIcon(Icons.cancel_outlined),
-                label: const Text('رفض الطلب'),
+                label: const AppText('رفض الطلب'),
               ),
             ],
           ],
@@ -390,7 +391,7 @@ class _AccountVerificationReviewDetailsState
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('بيانات الطلب',
+            const AppText('بيانات الطلب',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
             const Divider(),
             ...rows.where((row) => row.$2 != null && row.$2!.trim().isNotEmpty).map(
@@ -438,7 +439,7 @@ class _AccountVerificationReviewDetailsState
                       fit: BoxFit.contain,
                       errorBuilder: (_, __, ___) => const Padding(
                         padding: EdgeInsets.all(30),
-                        child: Text('تعذر عرض هذا الملف كصورة.'),
+                        child: AppText('تعذر عرض هذا الملف كصورة.'),
                       ),
                     ),
                   ),
@@ -497,7 +498,7 @@ class _AccountVerificationReviewDetailsState
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(null),
-            child: const Text('إلغاء'),
+            child: const AppText('إلغاء'),
           ),
           EbrokerFilledButton(
             onPressed: () {
@@ -505,7 +506,7 @@ class _AccountVerificationReviewDetailsState
               if (required && value.length < 3) return;
               Navigator.of(context).pop(value.isEmpty ? '' : value);
             },
-            child: const Text('تأكيد'),
+            child: const AppText('تأكيد'),
           ),
         ],
       ),

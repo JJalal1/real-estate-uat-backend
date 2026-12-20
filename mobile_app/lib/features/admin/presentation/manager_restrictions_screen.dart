@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -128,8 +129,8 @@ class _RestrictionsBodyState extends ConsumerState<_RestrictionsBody> {
             : 'حالة الحساب والقيود';
     final showHistoryLink = user == null && !widget.history;
     final enlarged = MediaQuery.textScalerOf(context).scale(14) > 19;
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         backgroundColor: administrationBackground(context),
         appBar: AppAppBar(
@@ -148,7 +149,7 @@ class _RestrictionsBodyState extends ConsumerState<_RestrictionsBody> {
                 TextButton.icon(
                   onPressed: _openHistory,
                   icon: const Icon(Icons.history),
-                  label: const Text('سجل القيود'),
+                  label: const AppText('سجل القيود'),
                 ),
           ],
         ),
@@ -195,7 +196,7 @@ class _RestrictionsBodyState extends ConsumerState<_RestrictionsBody> {
                       onPressed: () =>
                           ref.invalidate(_activeAccountRestrictions(user.id)),
                       icon: const Icon(Icons.refresh),
-                      label: const Text('إعادة تحميل حالة الحساب'),
+                      label: const AppText('إعادة تحميل حالة الحساب'),
                     ),
                   if (canRestrict)
                     for (final kind in const [
@@ -217,7 +218,7 @@ class _RestrictionsBodyState extends ConsumerState<_RestrictionsBody> {
                                     ManagerAuditScreen(userId: user.id)),
                           ),
                           icon: const Icon(Icons.history),
-                          label: const Text('سجل النشاط'),
+                          label: const AppText('سجل النشاط'),
                         ),
                       if (!user.isPlatformOwner &&
                           actor?.id != user.id &&
@@ -229,7 +230,7 @@ class _RestrictionsBodyState extends ConsumerState<_RestrictionsBody> {
                           onPressed: _saving
                               ? null
                               : () => _activateLegacyAccount(user),
-                          child: const Text('تفعيل الحساب'),
+                          child: const AppText('تفعيل الحساب'),
                         ),
                     ],
                   ),
@@ -256,7 +257,7 @@ class _RestrictionsBodyState extends ConsumerState<_RestrictionsBody> {
                               icon: Icons.lock_open_outlined,
                             )
                           : const ListTile(
-                              title: Text('لا توجد قيود مسجلة على الحساب.'))
+                              title: AppText('لا توجد قيود مسجلة على الحساب.'))
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -329,7 +330,7 @@ class _RestrictionsBodyState extends ConsumerState<_RestrictionsBody> {
                         color: destructive ? colors.error : null,
                       )),
               const SizedBox(height: 4),
-              Text(
+              AppText(
                 switch (kind) {
                   'publication' => 'الإعلانات الحالية متاحة للبيع والتأجير.',
                   'account_temporary' =>
@@ -455,20 +456,20 @@ class _RestrictionsBodyState extends ConsumerState<_RestrictionsBody> {
                 Text(row.reason!, maxLines: 2, overflow: TextOverflow.ellipsis),
               ],
               if (start != null && (end == null || !row.active))
-                Text('منذ ${administrationDate(context, start)}'),
+                AppText('منذ ${administrationDate(context, start)}'),
               if (row.active && (end != null || amount != null))
-                Text([
+                AppText([
                   if (amount != null) 'المتبقي $amount',
                   if (end != null)
                     'ينتهي في ${administrationDate(context, end)}',
                 ].join(' · ')),
               if (row.active && payment != null) Text(payment),
               if (lifted != null)
-                Text(row.automaticallyLifted
+                AppText(row.automaticallyLifted
                     ? 'رُفع تلقائيًا بعد السداد · ${administrationDate(context, lifted, full: true)}'
                     : 'رُفع في ${administrationDate(context, lifted, full: true)}'),
               if (!row.active && lifted == null && end != null)
-                Text(
+                AppText(
                     'انتهى في ${administrationDate(context, end, full: true)}'),
             ],
           ),
@@ -487,7 +488,7 @@ class _RestrictionsBodyState extends ConsumerState<_RestrictionsBody> {
       ref: ref,
       builder: (dialog) => AlertDialog(
         title:
-            Text(administrationRestrictionLabels[row.kind] ?? 'تفاصيل القيد'),
+            AppText(administrationRestrictionLabels[row.kind] ?? 'تفاصيل القيد'),
         content: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -505,7 +506,7 @@ class _RestrictionsBodyState extends ConsumerState<_RestrictionsBody> {
                 TextButton.icon(
                   onPressed: () => Navigator.pop(dialog, 'receivable'),
                   icon: const Icon(Icons.receipt_long_outlined),
-                  label: const Text('فتح المستحق'),
+                  label: const AppText('فتح المستحق'),
                 ),
               _fact(
                   row.automaticallyLifted
@@ -520,16 +521,16 @@ class _RestrictionsBodyState extends ConsumerState<_RestrictionsBody> {
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog),
-              child: const Text('إغلاق')),
+              child: const AppText('إغلاق')),
           if (widget.user == null && !widget.history)
             TextButton(
               onPressed: () => Navigator.pop(dialog, 'history'),
-              child: const Text('سجل الحساب'),
+              child: const AppText('سجل الحساب'),
             ),
           if (mayLift && !_saving)
             FilledButton(
                 onPressed: () => Navigator.pop(dialog, 'lift'),
-                child: const Text('رفع القيد')),
+                child: const AppText('رفع القيد')),
         ],
       ),
     );
@@ -626,15 +627,15 @@ class _RestrictionsBodyState extends ConsumerState<_RestrictionsBody> {
       context: context,
       ref: ref,
       builder: (dialog) => AlertDialog(
-        title: const Text('تفعيل الحساب'),
-        content: Text('تفعيل حساب ${user.name}؟'),
+        title: const AppText('تفعيل الحساب'),
+        content: AppText('تفعيل حساب ${user.name}؟'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('إلغاء')),
+              child: const AppText('إلغاء')),
           FilledButton(
               onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('تفعيل')),
+              child: const AppText('تفعيل')),
         ],
       ),
     );
@@ -663,7 +664,7 @@ class _RestrictionsBodyState extends ConsumerState<_RestrictionsBody> {
       if (!mounted || !scope.isCurrent) return false;
       _refreshRestrictions();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم حفظ الإجراء.')),
+        const SnackBar(content: AppText('تم حفظ الإجراء.')),
       );
       return true;
     } catch (error) {
@@ -699,7 +700,7 @@ class _RestrictionReasonDialogState extends State<_RestrictionReasonDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('رفع القيد'),
+        title: const AppText('رفع القيد'),
         content: Form(
           key: _form,
           child: _reasonField(_controller, 'سبب رفع القيد'),
@@ -707,14 +708,14 @@ class _RestrictionReasonDialogState extends State<_RestrictionReasonDialog> {
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء')),
+              child: const AppText('إلغاء')),
           FilledButton(
             onPressed: () {
               if (_form.currentState!.validate()) {
                 Navigator.pop(context, _controller.text.trim());
               }
             },
-            child: const Text('رفع القيد'),
+            child: const AppText('رفع القيد'),
           ),
         ],
       );
@@ -797,7 +798,7 @@ class _ApplyRestrictionDialogState
                     controller: _duration,
                     keyboardType: TextInputType.number,
                     decoration:
-                        const InputDecoration(labelText: 'مدة الإيقاف بالأيام'),
+                        const InputDecoration(label: AppText('مدة الإيقاف بالأيام')),
                     validator: (value) {
                       final duration = _days(value ?? '');
                       return duration == null || duration < 1 || duration > 365
@@ -813,7 +814,7 @@ class _ApplyRestrictionDialogState
                       onPressed: () =>
                           ref.invalidate(_eligibleDues(widget.userId)),
                       icon: const Icon(Icons.refresh),
-                      label: const Text('إعادة تحميل المستحقات'),
+                      label: const AppText('إعادة تحميل المستحقات'),
                     ),
                     data: (items) => items.isEmpty
                         ? const SizedBox.shrink()
@@ -833,7 +834,7 @@ class _ApplyRestrictionDialogState
                 ],
                 if (_receivable != null) ...[
                   const SizedBox(height: 8),
-                  Text(temporary
+                  AppText(temporary
                       ? 'يستطيع صاحب الحساب السداد. يُرفع القيد عند اعتماد كامل المستحق.'
                       : 'يُرفع قيد النشر عند اعتماد كامل المستحق.'),
                 ],
@@ -842,7 +843,7 @@ class _ApplyRestrictionDialogState
                 if (permanent)
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text(
+                    title: const AppText(
                         'أؤكد الحظر الدائم وإزالة الإعلانات من السوق'),
                     value: _confirmed,
                     onChanged: (value) =>
@@ -856,7 +857,7 @@ class _ApplyRestrictionDialogState
       actions: [
         TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء')),
+            child: const AppText('إلغاء')),
         FilledButton(
           onPressed: permanent && !_confirmed
               ? null
@@ -871,7 +872,7 @@ class _ApplyRestrictionDialogState
                     receivableId: _receivable,
                   ));
                 },
-          child: const Text('تطبيق القيد'),
+          child: const AppText('تطبيق القيد'),
         ),
       ],
     );

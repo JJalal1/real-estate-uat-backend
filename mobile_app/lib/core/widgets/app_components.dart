@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -29,10 +30,10 @@ class AppButton extends StatelessWidget {
   final bool loading;
   @override
   Widget build(BuildContext context) {
-    if (style == AppButtonStyle.text) return TextButton(onPressed: loading ? null : onPressed, child: Text(label));
+    if (style == AppButtonStyle.text) return TextButton(onPressed: loading ? null : onPressed, child: Text(context.uiText(label)));
     return EbrokerButton(onPressed: onPressed, expand: expand, loading: loading,
       outlined: style == AppButtonStyle.outlined, tonal: style == AppButtonStyle.tonal,
-      icon: icon == null ? null : EbrokerIcon(icon), child: Text(label, textAlign: TextAlign.center));
+      icon: icon == null ? null : EbrokerIcon(icon), child: Text(context.uiText(label), textAlign: TextAlign.center));
   }
 }
 
@@ -56,10 +57,10 @@ class AppIconButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Tooltip(
-      message: tooltip,
+      message: context.uiText(tooltip),
       child: Semantics(
         button: true,
-        label: tooltip,
+        label: context.uiText(tooltip),
         selected: selected,
         child: SizedBox.square(
           dimension: AppSizes.touchTarget,
@@ -125,9 +126,9 @@ class AppTextField extends StatelessWidget {
         enabled: enabled,
         maxLines: maxLines,
         decoration: InputDecoration(
-          labelText: label,
-          hintText: hint,
-          helperText: helperText,
+          labelText: label == null ? null : context.uiText(label!),
+          hintText: hint == null ? null : context.uiText(hint!),
+          helperText: helperText == null ? null : context.uiText(helperText!),
           helperMaxLines: 4,
           prefixIcon: prefixIcon == null ? null : EbrokerIcon(prefixIcon),
           suffixIcon: suffixIcon == null
@@ -165,7 +166,7 @@ class AppFilterChip extends StatelessWidget {
         selected: selected,
         onSelected: onSelected,
         avatar: icon == null ? null : EbrokerIcon(icon, size: 18),
-        label: Text(label),
+        label: Text(context.uiText(label)),
       ),
     );
   }
@@ -236,11 +237,11 @@ class AppSectionHeader extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: Theme.of(context).textTheme.titleLarge),
+              Text(context.uiText(title), style: Theme.of(context).textTheme.titleLarge),
               if (subtitle != null) ...[
                 const SizedBox(height: AppSpacing.s4),
                 Text(
-                  subtitle!,
+                  context.uiText(subtitle!),
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
@@ -250,7 +251,7 @@ class AppSectionHeader extends StatelessWidget {
           ),
         ),
         if (actionLabel != null && onAction != null)
-          TextButton(onPressed: onAction, child: Text(actionLabel!)),
+          TextButton(onPressed: onAction, child: Text(context.uiText(actionLabel!))),
       ],
     );
   }
@@ -389,7 +390,7 @@ class AppLoadingState extends StatelessWidget {
           children: [
             const CircularProgressIndicator(),
             const SizedBox(height: AppSpacing.s12),
-            Text(label, textAlign: TextAlign.center),
+            Text(context.uiText(label), textAlign: TextAlign.center),
           ],
         ),
       );
@@ -436,7 +437,7 @@ class AppRefreshStatus extends StatelessWidget {
         mainAxisSize: MainAxisSize.min, children: [
           Text(error!, textAlign: TextAlign.center),
           TextButton.icon(onPressed: loading ? null : onRetry,
-            icon: const Icon(Icons.refresh), label: const Text('إعادة المحاولة')),
+            icon: const Icon(Icons.refresh), label: const AppText('إعادة المحاولة')),
         ])),
     ]));
 }
@@ -584,7 +585,7 @@ class AppAppBar extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     return AppBar(
       toolbarHeight: AppSizes.appBarMinHeight,
-      title: Text(title, style: AppTypography.screenTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text(context.uiText(title), style: AppTypography.screenTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
       titleSpacing: leading == null ? 16 : 0,
       actions: actions,
       leading: leading,
@@ -720,7 +721,7 @@ abstract final class AppDialog {
     return showDialog<T>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(title),
+        title: Text(context.uiText(title)),
         content: content,
         actions: actions,
       ),
@@ -789,8 +790,9 @@ class AppPropertyMedia extends StatelessWidget {
 }
 
 class AppPropertyPrice extends StatelessWidget {
-  const AppPropertyPrice({required this.price, required this.currency, this.suffix, this.compact = false, super.key});
+  const AppPropertyPrice({required this.price, required this.currency, this.previousPrice, this.suffix, this.compact = false, super.key});
   final String price, currency;
+  final double? previousPrice;
   final String? suffix;
   final bool compact;
   @override
@@ -799,14 +801,35 @@ class AppPropertyPrice extends StatelessWidget {
     final supporting = AppTypography.propertySecondary.copyWith(
       color: scheme.onSurface,
     );
-    return Text.rich(
+    final current = Text.rich(
       TextSpan(children: [
-        TextSpan(text: formatMoneyAmount(price), style: AppTypography.propertyPrice.copyWith(color: scheme.primary)),
-        TextSpan(text: ' ${currencyLabel(currency)}', style: supporting),
-        if (suffix != null) TextSpan(text: ' $suffix', style: supporting),
+        TextSpan(text: formatMoneyAmount(price, englishDigits: AqariLocalizations.of(context).isEnglish), style: AppTypography.propertyPrice.copyWith(color: scheme.primary)),
+        TextSpan(text: ' ${context.uiText(currencyLabel(currency))}', style: supporting),
+        if (suffix != null) TextSpan(text: ' ${context.uiText(suffix!)}', style: supporting),
       ]),
       maxLines: compact ? 1 : null,
       overflow: compact ? TextOverflow.ellipsis : TextOverflow.clip,
+    );
+    final previous = previousPrice;
+    final amount = double.tryParse(formatMoneyAmount(price, englishDigits: true).replaceAll(',', ''));
+    if (previous == null || amount == null || previous <= amount) {
+      return current;
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${formatMoneyAmount(previous, englishDigits: AqariLocalizations.of(context).isEnglish)} ${context.uiText(currencyLabel(currency))}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: supporting.copyWith(
+            color: scheme.onSurfaceVariant,
+            decoration: TextDecoration.lineThrough,
+          ),
+        ),
+        current,
+      ],
     );
   }
 }
@@ -819,7 +842,7 @@ class AppPropertyFacts extends StatelessWidget {
     Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(10)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(fact.icon, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
-        const SizedBox(width: 5), Flexible(child: Text(fact.label, style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11)))])),
+        const SizedBox(width: 5), Flexible(child: Text(context.uiText(fact.label), style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11)))])),
   ]);
 }
 
@@ -840,6 +863,7 @@ class AppPropertyCard extends StatelessWidget {
     this.trailing,
     this.action,
     this.priceSuffix,
+    this.previousPrice,
     this.supportingText = const [],
     this.horizontal = false,
     super.key,
@@ -860,6 +884,7 @@ class AppPropertyCard extends StatelessWidget {
   final Widget? trailing;
   final Widget? action;
   final String? priceSuffix;
+  final double? previousPrice;
   final List<String> supportingText;
   final bool horizontal;
 
@@ -867,7 +892,8 @@ class AppPropertyCard extends StatelessWidget {
   Widget build(BuildContext context) => EbrokerPropertyHorizontalCard(title: title, price: price, currency: currency,
     onTap: onTap, imageUrl: imageUrl, imageUrls: imageUrls, isSpotlight: isSpotlight, location: location,
     purposeLabel: purposeLabel, categoryLabel: categoryLabel, facts: facts, trailing: trailing, action: action,
-    unavailable: unavailable, imageFirst: !horizontal, priceSuffix: priceSuffix, supportingText: supportingText);
+    unavailable: unavailable, imageFirst: !horizontal, priceSuffix: priceSuffix,
+    previousPrice: previousPrice, supportingText: supportingText);
 }
 
 (Color, Color) _semantic(BuildContext context, AppStatusTone tone) {

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
@@ -36,11 +37,11 @@ class CustomerStageChoices extends StatelessWidget {
         if (brokerEditableLeadLabels.containsKey(stage))
           TextButton(
             onPressed: () => onSelected('new'),
-            child: const Text('إلغاء التصنيف'),
+            child: const AppText('إلغاء التصنيف'),
           ),
       ]),
       if (!supportsClassification)
-        Text('تحديد الموعد والحجز يتطلبان تحديث الخادم.',
+        AppText('تحديد الموعد والحجز يتطلبان تحديث الخادم.',
           style: Theme.of(context).textTheme.bodySmall),
     ],
   );
@@ -158,32 +159,32 @@ class _FollowupDialogState extends ConsumerState<_FollowupDialog> {
       foregroundColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     );
-    return Directionality(textDirection: TextDirection.rtl, child: AlertDialog(
+    return AppDirectionality( child: AlertDialog(
     key: const ValueKey('broker-private-followup-dialog'),
     backgroundColor: dark ? const Color(0xff1d303b) : const Color(0xffe4f0f7),
-    title: Text(switch (widget.part) {
+    title: AppText(switch (widget.part) {
       FollowupPart.note => 'ملاحظة', FollowupPart.reminder => 'تذكير', FollowupPart.both => 'متابعة العميل',
     }, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
     content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (widget.part == FollowupPart.both) ...[
-        Text('الملاحظة والتذكير خاصان بحسابك.', style: theme.textTheme.bodySmall), const SizedBox(height: 12),
+        AppText('الملاحظة والتذكير خاصان بحسابك.', style: theme.textTheme.bodySmall), const SizedBox(height: 12),
       ],
       if (widget.part != FollowupPart.reminder) TextField(key: const ValueKey('broker-private-note'), controller: _note,
         enabled: !_busy, minLines: 2, maxLines: 5, maxLength: 1500,
         decoration: InputDecoration(hintText: 'ملاحظة خاصة بك', filled: true, fillColor: scheme.surface)),
       if (widget.part != FollowupPart.note) ...[
       const SizedBox(height: 10),
-      FilledButton.icon(style: filled, label: const Text('ذكّرني غدًا'), icon: const Icon(Icons.event_outlined, size: 16),
+      FilledButton.icon(style: filled, label: const AppText('ذكّرني غدًا'), icon: const Icon(Icons.event_outlined, size: 16),
         onPressed: _busy ? null : () { final day = DateTime.now().add(const Duration(days: 1)); setState(() => _date = DateTime(day.year, day.month, day.day, 9)); }),
       const SizedBox(height: 4),
-      FilledButton.icon(style: filled, label: const Text('اختيار موعد'), icon: const Icon(Icons.schedule_outlined, size: 16),
+      FilledButton.icon(style: filled, label: const AppText('اختيار موعد'), icon: const Icon(Icons.schedule_outlined, size: 16),
         onPressed: _busy ? null : _chooseDate),
-      if (_date != null) ...[const SizedBox(height: 10), Text('موعد المتابعة: ${followupDateLabel(_date!)}'),
-        TextButton.icon(onPressed: _busy ? null : () => setState(() => _date = null), icon: const EbrokerIcon(Icons.check_circle_outline, size: 18), label: const Text('إنهاء التذكير'))],
+      if (_date != null) ...[const SizedBox(height: 10), AppText('موعد المتابعة: ${followupDateLabel(_date!)}'),
+        TextButton.icon(onPressed: _busy ? null : () => setState(() => _date = null), icon: const EbrokerIcon(Icons.check_circle_outline, size: 18), label: const AppText('إنهاء التذكير'))],
       ],
       if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
     ])),
-    actions: [TextButton(onPressed: _busy ? null : () => Navigator.pop(context, false), child: const Text('رجوع')),
+    actions: [TextButton(onPressed: _busy ? null : () => Navigator.pop(context, false), child: const AppText('رجوع')),
       AppButton(label: 'حفظ المتابعة', loading: _busy, onPressed: _busy ? null : _save)],
     ));
   }

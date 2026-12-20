@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import '../../../core/offline/offline_connection.dart';
 import '../../../core/offline/offline_store.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
@@ -1257,7 +1258,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
+          content: AppText(
             currentlyFavorite
                 ? 'تمت إزالة العقار من المفضلة.'
                 : 'تم حفظ العقار في المفضلة.',
@@ -1636,8 +1637,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final apiError = properties.asError?.error;
     final canvas = ref.watch(sharedSearchMapBuilderProvider);
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         body: SmartSearchAssistantLayer(enabled: false, showComparisonTray: false, showMapButton: false, child: Stack(
           fit: StackFit.expand,
@@ -1828,8 +1829,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             final user = pageRef.watch(authControllerProvider).asData?.value;
             final shared = owner == null ? null : pageRef.watch(provider);
             if (!current()) {
-              return const Directionality(
-                textDirection: TextDirection.rtl,
+              return const AppDirectionality(
+
                 child: Scaffold(
                   appBar: AppAppBar(title: 'قائمة العقارات'),
                   body: AppEmptyState(
@@ -2041,7 +2042,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               child: FilledButton.tonalIcon(
                 onPressed: _searchAtAddress,
                 icon: const Icon(Icons.search, size: 18),
-                label: const Text('ابحث هنا'),
+                label: const AppText('ابحث هنا'),
               ),
             ),
           if (!_selectingArea) Offstage(offstage: !showResults, child: OverflowBox(
@@ -2214,7 +2215,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         children: [
           if (widget.lockedGovernorateCode == null) ...[
             Material(elevation: 3, color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(16), child: TextButton.icon(
-              key: const ValueKey('map-smart-search'), onPressed: _openSmartSearch, icon: const SmartSearchRobotIcon(), label: const Text('بحث ذكي'))),
+              key: const ValueKey('map-smart-search'), onPressed: _openSmartSearch, icon: const SmartSearchRobotIcon(), label: const AppText('بحث ذكي'))),
             const SizedBox(height: 8),
           ],
           Material(
@@ -2233,7 +2234,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     EbrokerIcon(hasDrawnArea ? Icons.close_rounded : Icons.gesture_rounded,
                       color: Theme.of(context).colorScheme.primary),
                     const SizedBox(width: 7),
-                    Text(
+                    AppText(
                       hasDrawnArea ? 'إلغاء الرسم' : 'رسم منطقة',
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
@@ -2267,7 +2268,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         color: Theme.of(context).colorScheme.surface,
         child: InputChip(
           avatar: const EbrokerIcon(Icons.gesture_rounded, size: 18),
-          label: const Text('منطقة مرسومة'),
+          label: const AppText('منطقة مرسومة'),
           deleteIcon: const EbrokerIcon(Icons.close_rounded, size: 18),
           onDeleted: _clearSelectedArea,
         ),
@@ -2306,7 +2307,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                       const EbrokerIcon(Icons.draw_rounded, color: AppTheme.brand),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text(
+                        child: AppText(
                           _convertingArea ? 'جارٍ تحديد حدود المنطقة…' :
                             _mapMessage ?? 'ارسم بإصبعك حدود المنطقة المطلوبة مثل القلم. عند رفع إصبعك سيتم عرض العقارات داخل الرسم فقط.',
                           style: const TextStyle(fontWeight: FontWeight.w600),
@@ -2334,7 +2335,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 13),
                       ),
                       icon: const EbrokerIcon(Icons.close_rounded),
-                      label: const Text('إلغاء'),
+                      label: const AppText('إلغاء'),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -2355,7 +2356,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                           EbrokerIcon(Icons.touch_app_rounded, color: Colors.white),
                           SizedBox(width: 8),
                           Flexible(
-                            child: Text(
+                            child: AppText(
                               'اسحب للرسم • ارفع إصبعك للاعتماد',
                               textAlign: TextAlign.center,
                               style: TextStyle(
@@ -2406,7 +2407,7 @@ class _MapQuickFilterPanel extends StatelessWidget {
           for (final entry in SmartSearchFilters.types.entries)
             _TypeChip(label: entry.value, selected: types.contains(entry.key), onTap: () => onType(entry.key)),
           if (types.isNotEmpty && types.every((type) => const ['apartment','house','villa'].contains(type)))
-            ActionChip(label: const Text('الغرف'), onPressed: onRooms),
+            ActionChip(label: const AppText('الغرف'), onPressed: onRooms),
         ])),
     ])));
 }
@@ -2538,18 +2539,18 @@ class _DiscoverySearchSheetState extends ConsumerState<DiscoverySearchSheet> {
       if (query.length >= 2) for (final text in widget.suggestions)
         if (normalizeDiscoveryText(text).contains(normal)) DiscoverySuggestion(label: text, kind: 'منطقة من إعلان منشور'),
     ].where((row) => seen.add('${row.kind}:${row.label}')).take(8).toList();
-    return Directionality(textDirection: TextDirection.rtl, child: Padding(
+    return AppDirectionality( child: Padding(
       padding: EdgeInsets.fromLTRB(18, 16, 18, MediaQuery.viewInsetsOf(context).bottom + 18),
       child: ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .8),
         child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('ابحث عن عقارك', style: Theme.of(context).textTheme.titleLarge), const SizedBox(height: 12),
+          AppText('ابحث عن عقارك', style: Theme.of(context).textTheme.titleLarge), const SizedBox(height: 12),
           TextField(key: const ValueKey('discovery-search-input'), controller: _controller, autofocus: true,
             maxLength: 120, textInputAction: TextInputAction.search,
             decoration: const InputDecoration(hintText: 'اسم منطقة أو نوع العقار', prefixIcon: Icon(Icons.search), counterText: ''),
             onChanged: (_) => setState(() {}), onSubmitted: (text) => _submit(text)),
           if (remote.isLoading && query.length >= 2) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
           if (query.isEmpty && widget.recentSearches.isNotEmpty) ...[
-            const SizedBox(height: 12), const Text('بحثت مؤخراً'),
+            const SizedBox(height: 12), const AppText('بحثت مؤخراً'),
             Wrap(spacing: 8, children: [for (final text in widget.recentSearches)
               ActionChip(label: Text(text), avatar: const Icon(Icons.history, size: 16), onPressed: () => _submit(text))]),
           ],
@@ -2557,9 +2558,9 @@ class _DiscoverySearchSheetState extends ConsumerState<DiscoverySearchSheet> {
             leading: Icon(row.type == null ? Icons.location_on_outlined : Icons.home_work_outlined),
             title: Text(row.label), subtitle: Text(row.kind), onTap: () => _submit(row.label, suggestion: row)),
           const SizedBox(height: 12),
-          Row(children: [Expanded(child: OutlinedButton(onPressed: () => _submit(''), child: const Text('مسح البحث'))),
+          Row(children: [Expanded(child: OutlinedButton(onPressed: () => _submit(''), child: const AppText('مسح البحث'))),
             const SizedBox(width: 10), Expanded(flex: 2, child: FilledButton.icon(key: const ValueKey('discovery-search-submit'),
-              onPressed: () => _submit(_controller.text), icon: const Icon(Icons.search), label: const Text('عرض النتائج')))]),
+              onPressed: () => _submit(_controller.text), icon: const Icon(Icons.search), label: const AppText('عرض النتائج')))]),
         ])))));
   }
 }
@@ -2593,6 +2594,7 @@ class _PropertyResultCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         EbrokerPropertyHorizontalCard(embedded: true, title: property.title,
           price: _formatPrice(property.purpose == 'rent' ? property.monthlyRent ?? property.price : property.price), currency: _currencyLabel(property.currency),
+          previousPrice: property.previousPrice,
           priceSuffix: property.purpose == 'rent' && property.monthlyRent != null ? 'شهريًا' : null,
           imageUrl: property.mainImage, imageUrls: property.imageUrls, isSpotlight: property.isSpotlight,
           location: property.address ?? '${property.distanceKm.toStringAsFixed(1)} كم من مركز البحث',
@@ -2607,7 +2609,7 @@ class _PropertyResultCard extends StatelessWidget {
         Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: _PropertyFacts(property: property)),
         TextButton.icon(onPressed: onMap,
           icon: EbrokerImage('location', size: 18, color: scheme.primary),
-          label: const Text('عرض على الخريطة')),
+          label: const AppText('عرض على الخريطة')),
       ]));
   }
 }

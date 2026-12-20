@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../domain/smart_search_filters.dart';
@@ -132,7 +133,7 @@ class SmartSearchQuerySummary extends StatelessWidget {
           Padding(
             key: const ValueKey('smart-search-query-pending'),
             padding: const EdgeInsets.only(top: 12, bottom: 4),
-            child: Semantics(liveRegion: true, child: Text('نحدّد معايير بحثك…', style: compact)),
+            child: Semantics(liveRegion: true, child: AppText('نحدّد معايير بحثك…', style: compact)),
           )
         else
           LayoutBuilder(builder: (context, constraints) => Wrap(
@@ -153,7 +154,7 @@ class SmartSearchQuerySummary extends StatelessWidget {
           )),
         if (interpreting && keys.isNotEmpty)
           Padding(padding: const EdgeInsets.only(top: 6), child: Semantics(
-            liveRegion: true, child: Text('نحدّث معايير بحثك…', style: compact),
+            liveRegion: true, child: AppText('نحدّث معايير بحثك…', style: compact),
           )),
       ]),
     );

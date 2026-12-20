@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -92,10 +93,10 @@ class _SupportUsersScreenState extends ConsumerState<_SupportUsersBody> {
   }
 
   @override
-  Widget build(BuildContext context) => Directionality(
-        textDirection: TextDirection.rtl,
+  Widget build(BuildContext context) => AppDirectionality(
+
         child: Scaffold(
-          appBar: AppBar(title: const Text('المستخدمون - الدعم')),
+          appBar: AppBar(title: const AppText('المستخدمون - الدعم')),
           body: Column(children: [
             Padding(
                 padding: const EdgeInsets.all(12),
@@ -104,7 +105,7 @@ class _SupportUsersScreenState extends ConsumerState<_SupportUsersBody> {
                   textInputAction: TextInputAction.search,
                   onSubmitted: (_) => _load(),
                   decoration: InputDecoration(
-                      labelText: 'بحث بالاسم أو الهاتف أو البريد',
+                      label: AppText('بحث بالاسم أو الهاتف أو البريد'),
                       prefixIcon: const EbrokerIcon(Icons.search),
                       suffixIcon: IconButton(
                           onPressed: _load,
@@ -129,7 +130,7 @@ class _SupportUsersScreenState extends ConsumerState<_SupportUsersBody> {
                             title: Text(user.name,
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w700)),
-                            subtitle: Text([
+                            subtitle: AppText([
                               if (user.phone != null) user.phone!,
                               user.email,
                               'الحالة: ${user.accountStatus}'
@@ -157,26 +158,26 @@ class _UserContextDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final user = contextData.user;
     return AlertDialog(
-      title: Text(user['name']?.toString() ?? 'المستخدم'),
+      title: AppText(user['name']?.toString() ?? 'المستخدم'),
       content: SizedBox(
           width: 600,
           child: SingleChildScrollView(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                Text('الهاتف: ${user['phone'] ?? '-'}'),
-                Text('البريد: ${user['email'] ?? '-'}'),
-                Text('الحالة: ${user['account_status'] ?? '-'}'),
-                Text('نوع الحساب: ${user['account_type'] ?? '-'}'),
+                AppText('الهاتف: ${user['phone'] ?? '-'}'),
+                AppText('البريد: ${user['email'] ?? '-'}'),
+                AppText('الحالة: ${user['account_status'] ?? '-'}'),
+                AppText('نوع الحساب: ${user['account_type'] ?? '-'}'),
                 if (user['has_outstanding_dues'] == true)
-                  const Text('على الحساب مستحقات للمنصة'),
+                  const AppText('على الحساب مستحقات للمنصة'),
                 const Divider(height: 24),
-                Text(
+                AppText(
                     'محادثات دعم: ${contextData.counts['tickets'] ?? 0} • مفتوحة: ${contextData.counts['open'] ?? 0}',
                     style: const TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 8),
                 if (contextData.cases.isNotEmpty)
-                  const Text(
+                  const AppText(
                     'اختر محادثة الدعم للاطلاع على تفاصيلها.',
                   ),
                 ...contextData.cases.map((item) => ListTile(
@@ -188,7 +189,7 @@ class _UserContextDialog extends StatelessWidget {
               ]))),
       actions: [
         EbrokerFilledButton(
-            onPressed: () => Navigator.pop(context), child: const Text('إغلاق'))
+            onPressed: () => Navigator.pop(context), child: const AppText('إغلاق'))
       ],
     );
   }

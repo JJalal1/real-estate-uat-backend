@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -197,18 +198,18 @@ class _PropertyMapResultsSheetState extends State<PropertyMapResultsSheet> {
                   _Legend(label: 'للإيجار', color: mapRentColor), _Legend(label: 'للبيع', color: mapSaleColor),
                 ]),
                 if (widget.loading) const Padding(padding: EdgeInsets.only(top: 8),
-                  child: Text('جارٍ تحديث النطاق… النتائج الظاهرة من آخر تحميل متاح.')),
+                  child: AppText('جارٍ تحديث النطاق… النتائج الظاهرة من آخر تحميل متاح.')),
                 if (widget.error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start, children: [Text(widget.error!),
-                    if (rows.isNotEmpty) const Text('هذه آخر نتائج متاحة داخل النطاق؛ أعد المحاولة لتحديثها.'),
-                    TextButton(onPressed: widget.onRetry, child: const Text('إعادة المحاولة'))])),
+                    if (rows.isNotEmpty) const AppText('هذه آخر نتائج متاحة داخل النطاق؛ أعد المحاولة لتحديثها.'),
+                    TextButton(onPressed: widget.onRetry, child: const AppText('إعادة المحاولة'))])),
                 if (rows.isEmpty && !widget.loading && widget.error == null)
-                  Padding(padding: const EdgeInsets.symmetric(vertical: 24), child: Text(widget.hasDrawnArea
+                  Padding(padding: const EdgeInsets.symmetric(vertical: 24), child: AppText(widget.hasDrawnArea
                     ? 'لا توجد إعلانات داخل المنطقة المحددة' : 'لا توجد عقارات مطابقة في هذا النطاق. حرّك الخريطة أو عدّل الفلاتر.')),
                 const SizedBox(height: 12),
               ]); }
               if (index > rows.length) { return widget.more && !widget.staleResults ? TextButton(onPressed: widget.loading ? null : widget.onMore,
-                child: const Text('المزيد من العقارات')) : const SizedBox.shrink(); }
+                child: const AppText('المزيد من العقارات')) : const SizedBox.shrink(); }
               final row = rows[index - 1];
               return Semantics(selected: row.id == widget.selectedId, child: Padding(
                 key: ValueKey('map-result-${row.id}'), padding: const EdgeInsets.only(bottom: 12),
@@ -236,11 +237,11 @@ class _PropertyMapResultsSheetState extends State<PropertyMapResultsSheet> {
     final listAction = widget.onOpenFullList ?? widget.onShowList ?? _toggleExtent;
     final height = compactMapResultsHeaderHeight(context) - MediaQuery.paddingOf(context).bottom;
     return SizedBox(key: const ValueKey('map-results-handle'), height: height,
-      child: Row(textDirection: TextDirection.rtl, children: [
+      child: Row( children: [
         Expanded(child: TextButton.icon(
           key: widget.onShowList == null ? const ValueKey('map-show-list') : const ValueKey('smart-search-list'),
           onPressed: listAction, icon: Icon(showCollapse ? Icons.keyboard_arrow_down : Icons.view_list_outlined, size: 18),
-          label: Text(showCollapse ? 'تصغير' : 'قائمة', maxLines: 1),
+          label: AppText(showCollapse ? 'تصغير' : 'قائمة', maxLines: 1),
           style: TextButton.styleFrom(foregroundColor: theme.colorScheme.onSurface, padding: EdgeInsets.zero))),
         const VerticalDivider(width: 1, indent: 9, endIndent: 9),
         Expanded(flex: 2, child: InkWell(onTap: widget.onShowList ?? _toggleExtent, child: Center(child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -255,7 +256,7 @@ class _PropertyMapResultsSheetState extends State<PropertyMapResultsSheet> {
         if (widget.onAdd != null) const VerticalDivider(width: 1, indent: 9, endIndent: 9),
         Expanded(child: widget.onAdd == null ? const SizedBox.shrink() : TextButton.icon(
           key: const ValueKey('map-broker-add'), onPressed: widget.onAdd, icon: const Icon(Icons.add_circle, size: 18),
-          label: const Text('إضافة'), style: TextButton.styleFrom(padding: EdgeInsets.zero))),
+          label: const AppText('إضافة'), style: TextButton.styleFrom(padding: EdgeInsets.zero))),
       ]));
   }
 }
@@ -282,11 +283,11 @@ class _MapMarkerPreview extends StatelessWidget {
       child: Semantics(button: true, onDismiss: onDismiss, child: InkWell(onTap: onTap,
         child: LayoutBuilder(builder: (context, bounds) {
           final photoWidth = (bounds.maxWidth * .34).clamp(72.0, 145.0).toDouble();
-          return Row(textDirection: TextDirection.rtl, children: [
+          return Row( children: [
             Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(p.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
-                AppPropertyPrice(price: (monthly ? p.monthlyRent! : p.price).toString(), currency: p.currency,
+                AppPropertyPrice(price: (monthly ? p.monthlyRent! : p.price).toString(), currency: p.currency, previousPrice: p.previousPrice,
                   suffix: monthly ? 'شهريًا' : null),
                 if (facts.isNotEmpty) Text(arabicDigits(facts), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
                 if (p.address?.isNotEmpty == true) Text(p.address!, maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -319,6 +320,7 @@ class PropertyMapResultCard extends StatelessWidget {
       title: p.title,
       price: (monthly ? p.monthlyRent! : p.price).toString(),
       currency: p.currency,
+      previousPrice: p.previousPrice,
       priceSuffix: monthly ? 'شهريًا' : null,
       categoryLabel: SmartSearchFilters.types[p.type] ?? 'عقار',
       purposeLabel: rent ? 'للإيجار' : 'للبيع',

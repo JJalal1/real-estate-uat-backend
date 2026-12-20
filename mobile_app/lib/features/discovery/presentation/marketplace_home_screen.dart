@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,7 +26,7 @@ import '../../regions/presentation/governorate_picker.dart';
 import '../data/marketplace_repository.dart';
 import '../domain/smart_search_filters.dart';
 import '../data/discovery_location.dart';
-import 'home_ai_search_entry.dart';
+import 'home_promotional_carousel.dart';
 import 'smart_search_assistant.dart';
 import '../data/marketplace_search_session.dart';
 
@@ -84,12 +85,12 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
       }
       if (deviceChosen && mounted && ref.read(homeLocationProvider).needsConfirmation) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('دقة الموقع لا تكفي لتأكيد المحافظة. اخترها يدويًا.'),
+          content: const AppText('دقة الموقع لا تكفي لتأكيد المحافظة. اخترها يدويًا.'),
           action: SnackBarAction(label: 'اختيار المحافظة', onPressed: _chooseLocation)));
       }
     } catch (_) {
       if (deviceChosen && mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: const Text('تعذّر تحديد موقعك. يمكنك اختيار المنطقة يدويًا.'),
+        content: const AppText('تعذّر تحديد موقعك. يمكنك اختيار المنطقة يدويًا.'),
         action: SnackBarAction(label: 'اختيار منطقة', onPressed: _chooseLocation))); }
     } finally { if (mounted) setState(() => _locationBusy = false); }
   }
@@ -197,7 +198,7 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
               : EbrokerImage('location', size: 17, color: theme.colorScheme.primary),
             label: Text(location.needsConfirmation ? location.label : (data?.label ?? location.label), maxLines: 1, overflow: TextOverflow.ellipsis)))),
           Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text('عقار اليمن', maxLines: 1, overflow: TextOverflow.ellipsis,
+            AppText('عقار اليمن', maxLines: 1, overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.w700)),
           ])),
         ]), actions: [IconButton(tooltip: 'الإشعارات', onPressed: () => context.push('/notifications'),
@@ -234,7 +235,7 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          HomeAiSearchEntry(wide: true, professional: professional),
+          HomePromotionalCarousel(professional: professional, onOpenMap: _openMap),
         ])))),
         SliverToBoxAdapter(child: EbrokerTitleHeader(title: 'ماذا تبحث عنه؟', compact: true, onSeeAll: _openMap)),
               SliverToBoxAdapter(child: SizedBox(height: 48 + (MediaQuery.textScalerOf(context).scale(13) - 13) * 2,
@@ -525,7 +526,7 @@ class MarketplaceLocationSheet extends ConsumerWidget {
               entry.value.governorate == current.governorate).firstOrNull?.key,
       otherAction: ListTile(
         leading: const EbrokerIcon(Icons.near_me_outlined, size: 22),
-        title: const Text('استخدم موقعي'),
+        title: const AppText('استخدم موقعي'),
         onTap: () => Navigator.of(context).pop('device'),
       ),
       unavailable: locations.when(

@@ -218,7 +218,7 @@ class _FinanceWorkspaceState extends ConsumerState<_FinanceWorkspace> {
       indicator: widget.section != _FinanceSection.summary &&
           widget.section != _FinanceSection.receivables,
       body: !_scope.isCurrent
-          ? const Center(child: Text('أعد فتح الصفحة من حسابك الحالي.'))
+          ? const Center(child: AppText('أعد فتح الصفحة من حسابك الحالي.'))
           : _loading
               ? const Center(child: CircularProgressIndicator())
               : _error != null
@@ -271,7 +271,7 @@ class _FinanceWorkspaceState extends ConsumerState<_FinanceWorkspace> {
                 foregroundColor: _financeAccent(context),
                 padding: EdgeInsets.zero),
             child: const Row(mainAxisSize: MainAxisSize.min, children: [
-              Flexible(child: Text('تفاصيل الملخص')),
+              Flexible(child: AppText('تفاصيل الملخص')),
               Icon(Icons.chevron_left, size: 20),
             ]),
           ),

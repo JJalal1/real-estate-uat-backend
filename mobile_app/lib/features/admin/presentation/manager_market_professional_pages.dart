@@ -235,7 +235,7 @@ class _MarketResults<T> extends StatelessWidget {
                 state.error == null &&
                 state.pageError == null)
               TextButton(
-                  onPressed: actions.loadMore, child: const Text('عرض المزيد')),
+                  onPressed: actions.loadMore, child: const AppText('عرض المزيد')),
           ],
         ),
       );
@@ -434,11 +434,11 @@ class _DirectoryCard extends StatelessWidget {
                           style: const TextStyle(
                               fontWeight: FontWeight.w800, color: _navy)),
                       const SizedBox(width: 3),
-                      Text('${_number(profile.ratingCount)} تقييم',
+                      AppText('${_number(profile.ratingCount)} تقييم',
                           style: noteStyle),
                     ])
               else
-                const Text('بلا تقييمات',
+                const AppText('بلا تقييمات',
                     style: TextStyle(color: _muted, fontSize: 12)),
             ]),
           ),
@@ -446,14 +446,14 @@ class _DirectoryCard extends StatelessWidget {
         const SizedBox(height: 8),
         Row(children: [
           Expanded(
-              child: Text(
+              child: AppText(
             '${_number(profile.activeListings)} عقارات نشطة',
             textAlign: TextAlign.center,
             style: noteStyle,
           )),
           const _VerticalRule(height: 18),
           Expanded(
-              child: Text(
+              child: AppText(
             '${_number(profile.completedDeals)} صفقات مؤكدة',
             textAlign: TextAlign.center,
             style: noteStyle,
@@ -474,7 +474,7 @@ class _DirectoryCard extends StatelessWidget {
               child: TextButton.icon(
                 onPressed: () => context.push('/advertisers/${profile.id}'),
                 icon: const Icon(Icons.article_outlined, size: 18),
-                label: const Text('الملف العام'),
+                label: const AppText('الملف العام'),
               ),
             ),
             const _VerticalRule(height: 18),
@@ -579,7 +579,7 @@ class _VerificationCard extends StatelessWidget {
         Row(children: [
           Expanded(
             child: Wrap(spacing: 5, children: [
-              const Text('رقم السجل', style: details),
+              const AppText('رقم السجل', style: details),
               Text(arabicDigits(record.id.toString()), style: value),
             ]),
           ),
@@ -590,7 +590,7 @@ class _VerificationCard extends StatelessWidget {
               flex: 2,
               child:
                   Wrap(alignment: WrapAlignment.center, spacing: 5, children: [
-                const Text('آخر تحديث', style: details),
+                const AppText('آخر تحديث', style: details),
                 Text(
                     MaterialLocalizations.of(context)
                         .formatShortMonthDay(updatedAt),

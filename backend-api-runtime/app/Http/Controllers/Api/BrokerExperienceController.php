@@ -215,6 +215,10 @@ class BrokerExperienceController extends Controller
         $localNow = now('Asia/Aden');
         $weekStart = $localNow->copy()->startOfWeek()->utc();
         $monthStart = $localNow->copy()->startOfMonth()->utc();
+        $monthEnd = $localNow->copy()->startOfMonth()->addMonth()->utc();
+        $first = BrokerDealOutcome::query()->where('advertiser_user_id', $actor->id)
+            ->where('status', 'confirmed')->whereNotNull('confirmed_at')
+            ->orderBy('confirmed_at')->orderBy('id')->first(['id', 'confirmed_at']);
         $replies = DB::table('private_messages as reply')
             ->selectRaw('1')
             ->whereColumn('reply.thread_id', 'message_threads.id')
@@ -224,16 +228,92 @@ class BrokerExperienceController extends Controller
 
         return [
             'first_confirmed_deal' => $hasConfirmedDeal,
+            'first_confirmed_deal_id' => $first?->id,
+            'first_confirmed_at' => $first?->confirmed_at?->toIso8601String(),
+            'completed_properties_count' => Property::query()->where('user_id', $actor->id)->completed()->count(),
+            'inquiries_month' => $localNow->format('Y-m'),
             'customers_replied_to_this_week' => (clone $threads)
                 ->whereExists($replies)->distinct()->count('message_threads.started_by_user_id'),
             'customer_ratings_count' => AdvertiserRating::query()
                 ->where('advertiser_user_id', $actor->id)->where('status', 'visible')
                 ->confirmedCustomerRatings()->count(),
-            'listing_inquiries_this_month' => (clone $threads)
-                ->whereExists($this->customerMessages()->where('inquiry.created_at', '>=', $monthStart))
-                ->whereNotExists($this->customerMessages()->where('inquiry.created_at', '<', $monthStart))
-                ->count(),
+            'listing_inquiries_this_month' => $this->inquiryThreads(clone $threads, $monthStart, $monthEnd)->count(),
         ];
+    }
+
+    /** Read-only destinations for the existing achievement cards, scoped to the current broker. */
+    public function achievementRatings(Request $request): JsonResponse
+    {
+        $actor = $this->professional($request);
+        $ratings = AdvertiserRating::query()->where('advertiser_user_id', $actor->id)
+            ->where('status', 'visible')->confirmedCustomerRatings();
+        $count = (clone $ratings)->count();
+        $latest = (clone $ratings)->orderByDesc('created_at')->orderByDesc('id')->limit(20)->get();
+        $names = User::query()->whereIn('id', $latest->pluck('rater_user_id'))->pluck('name', 'id');
+
+        return response()->json(['data' => [
+            'average' => $count > 0 ? round((float) (clone $ratings)->avg('rating'), 2) : 0.0,
+            'count' => $count,
+            'latest' => $latest->map(fn (AdvertiserRating $rating) => [
+                'id' => $rating->id, 'rating' => $rating->rating, 'comment' => $rating->comment,
+                'rater_name' => $names->get($rating->rater_user_id, 'مستخدم محذوف'),
+                'created_at' => $rating->created_at?->toIso8601String(),
+            ])->values(),
+        ]])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function achievementInquiries(Request $request): JsonResponse
+    {
+        $actor = $this->professional($request);
+        $v = $request->validate([
+            'month' => ['sometimes', 'date_format:Y-m'],
+            'page' => ['sometimes', 'integer', 'min:1'],
+        ]);
+        $month = $v['month'] ?? now('Asia/Aden')->format('Y-m');
+        $start = Carbon::createFromFormat('!Y-m', $month, 'Asia/Aden')->utc();
+        $end = $start->copy()->setTimezone('Asia/Aden')->addMonth()->utc();
+        // A syntactically valid month can cross into year zero in UTC.
+        // Reject unsupported database bounds instead of leaking a query error.
+        if ($start->year < 1 || $start->year > 9999 || $end->year < 1 || $end->year > 9999) {
+            throw ValidationException::withMessages(['month' => ['اختر شهرًا ضمن النطاق المدعوم.']]);
+        }
+        $latestMessage = $this->customerMessages()->select('inquiry.id')
+            ->where('inquiry.created_at', '>=', $start)->where('inquiry.created_at', '<', $end)
+            ->orderByDesc('inquiry.created_at')->orderByDesc('inquiry.id')->limit(1);
+        $page = $this->inquiryThreads($this->customerQuery($actor), $start, $end)
+            ->select('message_threads.*')->addSelect(['latest_inquiry_id' => $latestMessage])
+            ->with(['property' => fn ($query) => $query->withoutGlobalScopes()->select('id', 'title')])
+            ->orderByDesc('latest_inquiry_id')->orderByDesc('message_threads.id')->paginate(30);
+        $threads = $page->getCollection();
+        $messages = PrivateMessage::query()->whereIn('id', $threads->pluck('latest_inquiry_id'))->get()->keyBy('id');
+        $names = User::query()->whereIn('id', $threads->pluck('started_by_user_id'))->pluck('name', 'id');
+
+        return response()->json([
+            'data' => $threads->map(function (MessageThread $thread) use ($messages, $names): array {
+                $message = $messages->get($thread->latest_inquiry_id);
+                return [
+                    'thread_id' => $thread->id, 'property_id' => $thread->property_id,
+                    'property_title' => $thread->property?->title,
+                    'customer_id' => $thread->started_by_user_id,
+                    'customer_name' => $names->get($thread->started_by_user_id, 'مستخدم محذوف'),
+                    'message_id' => $message?->id, 'body' => $message?->body,
+                    'created_at' => $message?->created_at?->toIso8601String(),
+                ];
+            })->values(),
+            'meta' => [
+                'month' => $month, 'timezone' => 'Asia/Aden', 'period_basis' => 'first_customer_inquiry',
+                'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total(),
+            ],
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function inquiryThreads(Builder $threads, Carbon $start, Carbon $end): Builder
+    {
+        // Preserve the existing achievement's meaning: new listing inquiries
+        // in this period, not every follow-up to an older conversation.
+        return $threads->whereExists($this->customerMessages()
+            ->where('inquiry.created_at', '>=', $start)->where('inquiry.created_at', '<', $end))
+            ->whereNotExists($this->customerMessages()->where('inquiry.created_at', '<', $start));
     }
 
     private function customerMessages(): QueryBuilder

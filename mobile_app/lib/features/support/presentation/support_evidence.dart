@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -117,7 +118,7 @@ class _EvidencePageState extends ConsumerState<_EvidencePage> {
               future: _preview,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return const Center(child: Text('تعذّر عرض المستند.'));
+                  return const Center(child: AppText('تعذّر عرض المستند.'));
                 }
                 final bytes = snapshot.data?['bytes'];
                 if (bytes is! Uint8List) {
@@ -134,13 +135,13 @@ class _EvidencePageState extends ConsumerState<_EvidencePage> {
                           TextButton(
                               onPressed:
                                   _page > 0 ? () => _go(_page - 1) : null,
-                              child: const Text('السابق')),
+                              child: const AppText('السابق')),
                           Text('${_page + 1} / $pages'),
                           TextButton(
                               onPressed: _page + 1 < pages
                                   ? () => _go(_page + 1)
                                   : null,
-                              child: const Text('التالي')),
+                              child: const AppText('التالي')),
                         ])),
                 ]);
               },
