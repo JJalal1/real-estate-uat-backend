@@ -1873,6 +1873,18 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   List<Widget> _priceFields() {
     final sale = _purpose == 'sale';
     final controller = sale ? _price : _monthlyRent;
+    final english = AqariLocalizations.of(context).isEnglish;
+    String currencyOption(String currency, String arabic) {
+      if (!english) return arabic;
+      final unit = switch (currency) {
+        'YER' => 'Yemeni rial (old)',
+        'YER_NEW' => 'Yemeni rial (new)',
+        'SAR' => 'Saudi riyal',
+        'USD' => 'US dollar',
+        _ => currency,
+      };
+      return 'Price in $unit';
+    }
     return [
       if (sale) ...[
         DropdownButtonFormField<String>(
@@ -1881,9 +1893,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           isExpanded: true,
           items: [
             if (!listingCurrencyPhrases.containsKey(_currency))
-              DropdownMenuItem(value: _currency, enabled: false, child: AppText('سعر البيع بعملة $_currency')),
+              DropdownMenuItem(value: _currency, enabled: false, child: Text(currencyOption(_currency, 'سعر البيع بعملة $_currency'))),
             for (final entry in listingCurrencyPhrases.entries)
-              DropdownMenuItem(value: entry.key, child: AppText('السعر ${entry.value}', english: 'Price ${entry.value}')),
+              DropdownMenuItem(value: entry.key, child: Text(currencyOption(entry.key, 'السعر ${entry.value}'))),
           ],
           onChanged: _busy ? null : (value) {
             if (value != null) setState(() => _changeCurrency(value));
@@ -1894,7 +1906,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       AppTextField(
         key: const ValueKey('listing-price-input'),
         controller: controller,
-        label: sale ? 'المبلغ' : 'الإيجار الشهري ${_currency == 'YER' ? 'بالريال اليمني' : listingCurrencyPhrases[_currency] ?? _currency}',
+        label: sale ? 'المبلغ' : english
+            ? 'Monthly rent (${context.uiText(currencyLabel(_currency))})'
+            : 'الإيجار الشهري ${_currency == 'YER' ? 'بالريال اليمني' : listingCurrencyPhrases[_currency] ?? _currency}',
         hint: '0',
         helperText: arabicRiyalAmountInWords(controller.text, currency: _currency),
         inputFormatters: [latinNumberInput],

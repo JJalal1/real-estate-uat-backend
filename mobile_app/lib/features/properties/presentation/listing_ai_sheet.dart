@@ -375,7 +375,7 @@ class _ListingAiSheetState extends ConsumerState<ListingAiSheet> {
             AppText('عنوان الإعلان', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 8),
             TextField(key: const ValueKey('listing-ai-title'), controller: _title, maxLength: 160, enabled: _sessionValid && !_busy && !_voiceBusy,
-              decoration: const InputDecoration(label: AppText('عنوان الإعلان'), floatingLabelBehavior: FloatingLabelBehavior.never)),
+              decoration: InputDecoration(labelText: context.uiText('عنوان الإعلان'), floatingLabelBehavior: FloatingLabelBehavior.never)),
             const SizedBox(height: 8),
             AppText('نص الإعلان', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 8),
