@@ -32,7 +32,9 @@
         if (ready && !unavailable && window.google?.maps?.importLibrary) resolve(window.google.maps);
         else { script.remove(); reject(new Error('Google Maps unavailable')); }
       };
-      const timeout = setTimeout(() => finish(false), 6500);
+      // The initial Maps SDK is fetched over the visitor's connection. Allow
+      // a bounded slower startup before falling back to Leaflet.
+      const timeout = setTimeout(() => finish(false), 20000);
       window.aqerGoogleMapsReady = () => finish(true);
       window.gm_authFailure = () => {
         unavailable = true;

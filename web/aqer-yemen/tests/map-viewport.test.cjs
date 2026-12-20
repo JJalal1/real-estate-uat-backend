@@ -58,3 +58,71 @@ test('the viewport wraps the date line and clusters listings on the visible worl
   assert.ok(groups[0].points[1][1] > 180);
   assert.equal([...clusterViewport(items, project, 180, 18)].length, 3);
 });
+
+function googleStartup() {
+  // Deterministic startup timing; no contact with Maps or billing.
+  const timers = new Map();
+  let timerId = 0;
+  let clock = 0;
+  const scripts = [];
+  const window = {};
+  class FakeMap {
+    addListener() { return { remove() {} }; }
+  }
+  const api = {
+    importLibrary: async name => name === 'maps'
+      ? { Map: FakeMap, InfoWindow: class {}, Polyline: class {}, Polygon: class {} }
+      : { Marker: class {} },
+  };
+  const context = {
+    window, URL, URLSearchParams, location: { origin: 'https://example.test' },
+    setTimeout(fn, delay) {
+      const id = ++timerId;
+      timers.set(id, { fn, due: clock + delay });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+    document: {
+      createElement: () => ({ remove() {} }),
+      head: { append: script => scripts.push(script) },
+    },
+  };
+  window.isSecureContext = true;
+  window.AQER_GOOGLE_MAPS_WEB = { origin: 'https://example.test', browserKey: 'test_only_fake_maps_configuration' };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../dist/web-google-maps.js'), 'utf8'), context);
+  const el = () => ({ isConnected: true, classList: { add() {}, remove() {} }, replaceChildren() {} });
+  return {
+    scripts, window, el, api,
+    advance(ms) {
+      clock += ms;
+      for (const [id, timer] of timers) {
+        if (timer.due <= clock) { timers.delete(id); timer.fn(); }
+      }
+    },
+    ready() {
+      window.google = { maps: api };
+      window.aqerGoogleMapsReady();
+    },
+  };
+}
+
+test('Google Maps accepts a legitimate SDK startup on a slower connection', async () => {
+  const fixture = googleStartup();
+  const map = fixture.window.AqerGoogleMaps.create(fixture.el());
+  assert.equal(fixture.scripts.length, 1);
+  fixture.advance(12204);
+  assert.equal(typeof fixture.window.aqerGoogleMapsReady, 'function');
+  fixture.ready();
+  assert.equal((await map).provider, 'google');
+});
+
+test('Google Maps safely falls back if the SDK cannot load', async () => {
+  const fixture = googleStartup();
+  const map = fixture.window.AqerGoogleMaps.create(fixture.el());
+  fixture.advance(20001);
+  assert.equal(await map, null);
+  const failed = googleStartup();
+  const fastFallback = failed.window.AqerGoogleMaps.create(failed.el());
+  failed.scripts[0].onerror();
+  assert.equal(await fastFallback, null);
+});
