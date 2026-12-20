@@ -295,6 +295,41 @@ def main():
                 go("live-property/99")
                 expect(page.locator("[data-live-content='99']")).to_contain_text("غير متاح حاليًا")
 
+            def account_guest():
+                go("account")
+                account = page.locator(".account-dashboard")
+                expect(account).to_have_attribute("data-account-state", "guest")
+                expect(account.locator(".account-panel h2")).to_have_text(["تصفّح العقارات"])
+                expect(account.get_by_role("link", name="المفضلة")).to_have_attribute("href", "#favorites-account")
+                expect(account.get_by_role("link", name="تسجيل الدخول أو إنشاء حساب")).to_have_attribute("href", "#login")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+
+            def account_signed_in():
+                go("register")
+                account = page.locator(".account-dashboard")
+                expect(account).to_have_attribute("data-account-state", "signed-in")
+                assert urlsplit(page.url).fragment == "account"
+                expect(account.locator(".account-panel h2")).to_have_text([
+                    "تصفّح العقارات", "الحساب والتفضيلات", "الخدمات والدعم", "عقاراتي", "نشاطي",
+                ])
+                expect(account.get_by_role("link", name="الملف الشخصي")).to_have_attribute("href", "#account-profile")
+                expect(account.get_by_role("link", name="إعلاناتي")).to_have_attribute("href", "#account-listings")
+                expect(account.get_by_role("button", name="تسجيل الخروج")).to_be_visible()
+                first, second = [account.locator(".account-panel").nth(index).bounding_box() for index in (0, 1)]
+                assert (first["x"] > second["x"]) if name == "desktop" else (first["y"] < second["y"])
+                theme = page.locator("html").get_attribute("data-theme")
+                for mode in ("light", "dark"):
+                    page.evaluate("theme => { document.documentElement.dataset.theme = theme; }", mode)
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                    colors = account.locator(".account-panel-rows").first.evaluate("""element => [
+                        getComputedStyle(element).backgroundColor,
+                        getComputedStyle(element.querySelector('.account-link')).color,
+                    ]""")
+                    assert colors[0] == ("rgb(25, 42, 53)" if mode == "dark" else "rgb(255, 255, 255)")
+                    assert colors[1] != colors[0]
+                    page.screenshot(path=str(output / f"{name}-account-{mode}.png"), full_page=True)
+                page.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
+
             def auth():
                 go("login")
                 contact = page.locator("[name='contact']")
@@ -622,7 +657,9 @@ def main():
             check("429 Retry-After", lambda: error_state("limited", "٥٠"))
             check("offline error with retry", lambda: error_state("offline", "أعد المحاولة"))
             check("404 unavailable property", missing)
+            check("account guest browse, theme and entry routes", account_guest)
             check("synthetic OTP rejection and login", auth)
+            check("account signed-in grouping, themes and registration link replacement", account_signed_in)
             check("multipart upload and preserved work after 422", upload)
             check("private document and 403 versus 401", documents)
             check("workspace listings second page", paging)

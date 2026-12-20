@@ -508,6 +508,8 @@ def suite(browser, fixture, api, width, check):
     page.locator('[name="code"]').fill("123456")
     page.locator('[data-web-form="auth-verify"] button[type="submit"]').click()
     page.wait_for_function("AqerAuth.signedIn()")
+    expect(page.locator(".account-dashboard")).to_have_attribute("data-account-state", "signed-in")
+    assert urlsplit(page.url).fragment == "account"
     check("registration-explicit-consent-and-version-conflict")
     context.close()
 
