@@ -6,8 +6,8 @@
     window.location.origin === 'https://aqariye.com';
   const views = { login: 'تسجيل الدخول', register: 'إنشاء حساب', 'recover-account': 'استعادة الحساب' };
   const channels = {
-    whatsapp: { label: 'واتساب', field: 'phone', start: '/whatsapp/start', verify: '/whatsapp/verify' },
-    email: { label: 'البريد الإلكتروني', field: 'email', start: '/email/start', verify: '/email/login' },
+    whatsapp: { label: 'واتساب', action: 'إرسال رمز واتساب', field: 'phone', start: '/whatsapp/start', verify: '/whatsapp/verify' },
+    email: { label: 'البريد الإلكتروني', action: 'إرسال رمز البريد', field: 'email', start: '/email/start', verify: '/email/login' },
   };
   const web = window.AqerWeb;
   const ui = () => window.aqUI;
@@ -130,6 +130,23 @@
       ${web.anchor('login','إدارة جلسة الدخول','secondary')}</div>`;
   }
 
+  function authScreen(content) {
+    return web.page(`<div class="auth-experience">
+      <section class="web-surface auth-card">
+        <div class="auth-brand">
+          <img src="assets/aqari-icon.png" alt="" width="52" height="52">
+          <span>عقاري<small dir="ltr">AQARI</small></span>
+        </div>
+        ${content}
+      </section>
+      <div class="auth-photo" aria-hidden="true"></div>
+    </div>`);
+  }
+
+  function authHeading(title, description) {
+    return `<header class="auth-lead"><h2>${title}</h2><p>${description}</p></header>`;
+  }
+
   function render() {
     if (signedIn()) {
       const decision = session.user.automaticSuspensionId;
@@ -159,35 +176,39 @@
       <button type="button" class="secondary" data-web-action="auth-finish-logout"${disabled}>أكمل تسجيل الخروج</button></section>`);
     if (betaCandidate && betaPassword !== false) {
       if (!betaCapability) void checkBetaPassword();
-      if (betaPassword !== true) return web.page(`<section class="web-surface auth-card">
-        <h2>تسجيل الدخول</h2>${feedback}
+      if (betaPassword !== true) return authScreen(`
+        ${authHeading('مرحبًا بك في عقاري', 'تحقّق من إتاحة تسجيل الدخول.')}${feedback}
         <button type="button" class="secondary" data-web-action="auth-beta-retry">تحقّق من إتاحة الدخول</button>
-      </section>`);
-      if (registering) return web.page(`<section class="web-surface auth-card">
-        <h2>نسخة المختبرين</h2><p>الدخول متاح للحسابات المخصصة مسبقًا.</p>
-        ${web.anchor('login', 'تسجيل الدخول', 'primary')}</section>`);
-      return web.page(`<section class="web-surface auth-card">
-        <h2>الدخول بحساب الاختبار</h2><p>أدخل بيانات حساب عقاري المخصص لك.</p>${feedback}
+      `);
+      if (registering) return authScreen(`
+        ${authHeading('نسخة المختبرين', 'الدخول متاح للحسابات المخصصة مسبقًا.')}
+        ${web.anchor('login', 'تسجيل الدخول', 'primary')}`);
+      return authScreen(`
+        ${authHeading('الدخول بحساب الاختبار', 'أدخل بيانات حساب عقاري المخصص لك.')}${feedback}
         <form class="form-stack" method="post" data-web-form="auth-beta-password" aria-busy="${busy}">
           <label>اسم الدخول<input name="login" dir="ltr" autocomplete="username" maxlength="190" required${disabled}></label>
           <label>كلمة المرور<input name="password" type="password" autocomplete="current-password" maxlength="128" required${disabled}></label>
           <button type="submit" class="primary"${disabled}>${busy ? 'جارٍ تسجيل الدخول…' : 'تسجيل الدخول'}</button>
-        </form></section>`);
+        </form>`);
     }
 
     const channel = channels[method];
     if (registering && registrationTerms === undefined && !termsLoad && !termsUnavailable) void loadRegistrationTerms();
-    const heading = registering ? '<h2>أنشئ حسابك في عقاري</h2><p class="web-meta">يُتحقّق من البريد أو رقم واتساب برمز لمرة واحدة.</p>'
-      : '<h2>الدخول بحساب المشروع</h2><p class="web-meta">استخدم رقم واتساب أو البريد المرتبط بحسابك.</p>';
-    const other = '<div class="web-actions">' + (registering ? web.anchor('login','عندي حساب','web-link')
-      : web.anchor('register','إنشاء حساب','web-link') + web.anchor('recover-account','استعادة الحساب','web-link')) + '</div>';
+    const heading = registering
+      ? authHeading('أنشئ حسابك في عقاري', 'أكّد بريدك الإلكتروني أو رقم واتساب برمز لمرة واحدة.')
+      : authHeading('مرحبًا بك في عقاري', 'سجّل دخولك لحفظ العقارات والتواصل مع المعلنين.');
+    const accountSwitch = registering
+      ? `لديك حساب؟ ${web.anchor('login', 'تسجيل الدخول')}`
+      : `ليس لديك حساب؟ ${web.anchor('register', 'إنشاء حساب جديد')}`;
+    const accountRecovery = web.anchor('recover-account', 'استعادة الحساب');
     if (pending?.registering === registering) {
       const receiver = pending.method === 'email' ? 'البريد الإلكتروني' : 'واتساب';
       const mask = pending.method === 'email'
         ? pending.address.replace(/^(.).*?(@.*)$/, '$1…$2')
         : '…' + pending.address.slice(-4);
-      return web.page(`<section class="web-surface auth-card">${heading}
-        <p>أدخل الرمز المرسل عبر ${receiver} إلى <bdi>${esc(mask)}</bdi>.</p>
+      return authScreen(`
+        ${authHeading(registering ? 'أكّد إنشاء حسابك' : 'أكّد تسجيل الدخول',
+          `أدخل الرمز المرسل عبر ${receiver} إلى <bdi>${esc(mask)}</bdi>.`)}
         ${feedback}
         <form class="form-stack" method="post" data-web-form="auth-verify" aria-busy="${busy}">
           <label>رمز التحقق<input name="code" class="auth-input" dir="ltr" inputmode="numeric" autocomplete="one-time-code"
@@ -197,27 +218,43 @@
         <div class="web-actions">
           <button type="button" class="secondary" data-web-action="auth-resend"${disabled}>إعادة إرسال الرمز</button>
           <button type="button" class="secondary" data-web-action="auth-change"${disabled}>غيّر وسيلة الدخول</button>
-        </div>${other}
-      </section>`);
+        </div>
+        <p class="auth-account-switch">${accountSwitch}</p>
+        ${registering ? '' : `<div class="auth-account-help">${accountRecovery}</div>`}
+      `);
     }
 
     const field = method === 'email'
-      ? `<label>البريد الإلكتروني<input name="contact" class="auth-input" type="email" dir="ltr" autocomplete="email" maxlength="190" required value="${esc(contact)}"${disabled}></label>
-         ${registering ? '' : '<p class="web-meta">استخدم البريد الموثّق على حسابك.</p>'}`
-      : `<label>رقم واتساب<input name="contact" class="auth-input" type="tel" dir="ltr" autocomplete="tel" maxlength="32" required value="${esc(contact)}" placeholder="+967"${disabled}></label>`;
-    return web.page(`<section class="web-surface auth-card">${heading}
+      ? `<label>البريد الإلكتروني<input name="contact" class="auth-input" type="email" dir="ltr" autocomplete="email" maxlength="190"
+          aria-describedby="auth-contact-hint" required value="${esc(contact)}" placeholder="name@example.com"${disabled}></label>
+         <p class="web-meta" id="auth-contact-hint">سنرسل رمز تحقق من ٦ أرقام إلى ${registering ? 'بريدك الإلكتروني' : 'البريد الموثّق على حسابك'}.</p>`
+      : `<label>رقم واتساب<span class="auth-phone-box" dir="ltr">
+          <input name="contact" class="auth-input" type="tel" dir="ltr" autocomplete="tel" maxlength="32"
+            aria-describedby="auth-contact-hint" required value="${esc(contact)}" placeholder="+967"${disabled}>
+          ${window.aqIcon?.('phone') ?? ''}
+        </span></label>
+        <p class="web-meta" id="auth-contact-hint">سنرسل لك رمز تحقق من ٦ أرقام عبر واتساب.</p>`;
+    return authScreen(`${heading}
       <div class="auth-methods" role="group" aria-label="وسيلة تسجيل الدخول">
         ${Object.entries(channels).map(([name, option]) => `<button type="button" class="secondary"
-          aria-pressed="${method === name}" data-web-action="auth-method/${name}"${disabled}>${option.label}</button>`).join('')}
+          aria-pressed="${method === name}" data-web-action="auth-method/${name}"${disabled}>
+          ${name === 'whatsapp' ? '<span class="auth-whatsapp-mark" aria-hidden="true"></span>' : window.aqIcon?.('mail') ?? ''}
+          ${option.label}</button>`).join('')}
       </div>
       ${feedback}
-      ${cookieEnabled && !registering ? '<button type="button" class="secondary" data-web-action="auth-restore"'+disabled+'>تحقّق من جلسة المتصفح</button>' : ''}
       <form class="form-stack" method="post" data-web-form="auth-start" aria-busy="${busy}">
         ${registering ? `<label>الاسم الكامل<input name="name" autocomplete="name" maxlength="120" required value="${esc(registrationName)}"${disabled}></label>` : ''}
         ${field}${registering ? registrationConsent() : ''}
-        <button type="submit" class="primary"${busy || registering && registrationTerms === undefined ? ' disabled' : ''}>${busy ? 'جارٍ طلب الرمز…' : 'أرسل الرمز عبر ' + channel.label}</button>
-      </form>${other}
-    </section>`);
+        <button type="submit" class="primary"${busy || registering && registrationTerms === undefined ? ' disabled' : ''}>${busy ? 'جارٍ طلب الرمز…' : channel.action}</button>
+      </form>
+      <p class="auth-account-switch">${accountSwitch}</p>
+      ${registering ? '' : `<div class="auth-divider" aria-hidden="true">أو</div>
+        ${web.anchor('home', 'متابعة التصفح', 'secondary auth-guest')}
+        <p class="auth-policies">تعرّف على ${web.anchor('site-use','شروط الاستخدام')} و${web.anchor('privacy','سياسة الخصوصية')}.</p>
+        <div class="auth-account-help">${accountRecovery}
+          ${cookieEnabled ? `<button type="button" class="web-link" data-web-action="auth-restore"${disabled}>تحقّق من جلسة المتصفح</button>` : ''}
+        </div>`}
+    `);
   }
 
   function registrationConsent() {

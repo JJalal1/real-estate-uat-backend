@@ -297,7 +297,36 @@ def main():
 
             def auth():
                 go("login")
-                page.locator("[name='contact']").fill("+967700000099")
+                contact = page.locator("[name='contact']")
+                expect(contact).to_have_attribute("type", "tel")
+                expect(page.locator(".auth-whatsapp-mark")).to_be_visible()
+                assert page.locator(".auth-whatsapp-mark").evaluate(
+                    "element => getComputedStyle(element).maskImage.includes('/assets/whatsapp.svg')"
+                )
+                contact.focus()
+                assert contact.evaluate("""input => {
+                    const field = input.closest('.auth-phone-box');
+                    return getComputedStyle(input).outlineStyle === 'none'
+                        && parseFloat(getComputedStyle(field).borderRadius) >= 12
+                        && getComputedStyle(field).boxShadow !== 'none';
+                }""")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                page.screenshot(path=str(output / f"{name}-auth.png"), full_page=True)
+                theme = page.locator("html").get_attribute("data-theme")
+                page.evaluate("document.documentElement.dataset.theme = 'dark'")
+                assert contact.evaluate("el => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)'")
+                page.screenshot(path=str(output / f"{name}-auth-dark.png"), full_page=True)
+                page.evaluate("""theme => {
+                    if (theme === null) delete document.documentElement.dataset.theme;
+                    else document.documentElement.dataset.theme = theme;
+                }""", theme)
+                page.locator("[data-web-action='auth-method/email']").click()
+                expect(contact).to_have_attribute("type", "email")
+                expect(page.locator("[data-web-action='auth-method/email']")).to_have_attribute("aria-pressed", "true")
+                expect(page.get_by_role("button", name="إرسال رمز البريد")).to_be_visible()
+                expect(page.get_by_role("link", name="متابعة التصفح")).to_have_attribute("href", "#home")
+                page.locator("[data-web-action='auth-method/whatsapp']").click()
+                contact.fill("+967700000099")
                 page.locator("[data-web-form='auth-start'] button[type='submit']").click()
                 expect(page.locator("[name='code']")).to_be_visible()
                 page.locator("[name='code']").fill("123456")

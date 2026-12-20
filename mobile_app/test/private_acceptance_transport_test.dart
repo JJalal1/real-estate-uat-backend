@@ -894,20 +894,20 @@ void main() {
         ),
       );
       expect(find.byType(TextField), findsNothing);
-      await tester.tap(find.text('الدخول باستخدام Google'));
+      await tester.tap(find.text('متابعة مع جوجل'));
       await tester.pumpAndSettle();
       expect(find.text('Protected fixture'), findsNothing);
       expect(accounts.logouts, 1);
       expect(gate.diagnosticCode, 'laravelSessionNotCleared');
       expect(find.text('laravelSessionNotCleared'), findsOneWidget);
       storageUnavailable = true;
-      await tester.tap(find.text('الدخول باستخدام Google'));
+      await tester.tap(find.text('متابعة مع جوجل'));
       await tester.pumpAndSettle();
       expect(find.text('laravelStoreUnavailable'), findsOneWidget);
       expect(find.textContaining('raw fixture detail'), findsNothing);
       storageUnavailable = false;
       priorTokenRemains = false;
-      await tester.tap(find.text('الدخول باستخدام Google'));
+      await tester.tap(find.text('متابعة مع جوجل'));
       await tester.pumpAndSettle();
       expect(find.text('Protected fixture'), findsOneWidget);
       accounts.changeTo(18);

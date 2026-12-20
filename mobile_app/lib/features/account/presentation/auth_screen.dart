@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/network/api_error_message.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../../core/branding/aqer_brand.dart';
+import '../../../core/network/api_error_message.dart';
 import '../../../core/widgets/public_policy_links.dart';
 import '../data/auth_controller.dart';
 import '../data/auth_repository.dart';
@@ -40,21 +40,22 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     }
   }
 
-  InputDecoration _decoration(String label, IconData icon, {String? hint}) {
+  InputDecoration _decoration(IconData icon, {String? hint}) {
     final scheme = Theme.of(context).colorScheme;
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(16),
-      borderSide: BorderSide.none,
+      borderSide: BorderSide(color: scheme.outlineVariant),
     );
     return InputDecoration(
-      labelText: label,
       hintText: hint,
-      floatingLabelBehavior: FloatingLabelBehavior.always,
-      labelStyle: TextStyle(color: scheme.onSurfaceVariant),
+      hintTextDirection: TextDirection.ltr,
       hintStyle: TextStyle(color: scheme.onSurfaceVariant),
       prefixIcon: Icon(icon, color: scheme.primary),
       filled: true,
-      fillColor: scheme.primaryContainer,
+      fillColor: Color.alphaBlend(
+        scheme.primary.withValues(alpha: .05),
+        scheme.surface,
+      ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
       border: border,
       enabledBorder: border,
@@ -65,12 +66,90 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     );
   }
 
+  Widget _labeledField(String label, Widget field) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ExcludeSemantics(
+        child: Text(label, style: Theme.of(context).textTheme.titleSmall),
+      ),
+      const SizedBox(height: 8),
+      Semantics(label: label, child: field),
+    ],
+  );
+
+  Widget _channelPicker(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    final radius = BorderRadius.circular(15);
+    Widget choice({required bool email}) {
+      final selected = _useEmail == email;
+      final color = selected ? scheme.onPrimary : scheme.onSurface;
+      return ChoiceChip(
+        key: ValueKey(email ? 'auth-channel-email' : 'auth-channel-whatsapp'),
+        selected: selected,
+        onSelected: _busy ? null : (_) => setState(() {
+          _useEmail = email;
+          _error = null;
+        }),
+        label: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (email)
+              Icon(Icons.mail_outline_rounded, color: color, size: 21)
+            else
+              SvgPicture.asset(
+                'assets/ebroker/svg/whatsapp.svg',
+                width: 22,
+                height: 22,
+                colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+                excludeFromSemantics: true,
+              ),
+            const SizedBox(width: 8),
+            Flexible(child: Text(email ? 'البريد الإلكتروني' : 'واتساب')),
+          ],
+        ),
+        labelStyle: theme.textTheme.labelLarge?.copyWith(
+          color: color,
+          fontWeight: FontWeight.w700,
+        ),
+        showCheckmark: false,
+        selectedColor: scheme.primary,
+        backgroundColor: Colors.transparent,
+        disabledColor: selected ? scheme.primary : Colors.transparent,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+        shape: RoundedRectangleBorder(borderRadius: radius),
+        side: BorderSide.none,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      );
+    }
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: LayoutBuilder(builder: (context, constraints) {
+          final whatsapp = choice(email: false);
+          final email = choice(email: true);
+          final labelScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+          if (constraints.maxWidth < 288 * labelScale) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [whatsapp, email],
+            );
+          }
+          return Row(children: [Expanded(child: whatsapp), Expanded(child: email)]);
+        }),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final submitColor = theme.brightness == Brightness.dark ? scheme.primary : AppTheme.brandMint;
-    final onSubmit = theme.brightness == Brightness.dark ? scheme.onPrimary : AppTheme.brandStrong;
     final registration = _register ? ref.watch(registrationTermsProvider) : null;
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -103,13 +182,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             color: scheme.onSurface,
                           ),
                           const Spacer(),
-                          const AqerBrandWordmark(width: 124),
+                          const AqerBrandWordmark(width: 148),
                         ]),
                         const SizedBox(height: 28),
                         Semantics(
                           header: true,
                           child: Text(
-                            _register ? 'أنشئ حسابك' : 'مرحبًا بعودتك',
+                            _register ? 'أنشئ حسابك' : 'مرحبًا بك في عقاري',
                             key: const ValueKey('auth-heading'),
                             style: theme.textTheme.headlineLarge?.copyWith(
                               color: scheme.onSurface,
@@ -134,39 +213,22 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             key: const ValueKey('auth-form-card'),
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Wrap(spacing: 8, runSpacing: 8, children: [
-                                ChoiceChip(
-                                  key: const ValueKey('auth-channel-whatsapp'),
-                                  label: const Text('واتساب'),
-                                  selected: !_useEmail,
-                                  onSelected: _busy ? null : (_) => setState(() {
-                                    _useEmail = false; _error = null;
-                                  }),
-                                ),
-                                ChoiceChip(
-                                  key: const ValueKey('auth-channel-email'),
-                                  label: const Text('البريد الإلكتروني'),
-                                  selected: _useEmail,
-                                  onSelected: _busy ? null : (_) => setState(() {
-                                    _useEmail = true; _error = null;
-                                  }),
-                                ),
-                              ]),
-                              const SizedBox(height: 20),
+                              _channelPicker(theme),
+                              const SizedBox(height: 24),
                               if (_register) ...[
-                                TextField(
+                                _labeledField('الاسم الرباعي', TextField(
                                   key: const ValueKey('auth-name'),
                                   controller: _name,
                                   enabled: !_busy,
                                   autofillHints: const [AutofillHints.name],
                                   textInputAction: TextInputAction.next,
                                   style: TextStyle(color: scheme.onSurface),
-                                  decoration: _decoration('الاسم الرباعي', Icons.person_outline_rounded),
-                                ),
+                                  decoration: _decoration(Icons.person_outline_rounded),
+                                )),
                                 const SizedBox(height: 16),
                               ],
                               if (_useEmail)
-                                TextField(
+                                _labeledField('البريد الإلكتروني', TextField(
                                   key: const ValueKey('auth-email'),
                                   controller: _email,
                                   keyboardType: TextInputType.emailAddress,
@@ -176,11 +238,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                   textInputAction: TextInputAction.done,
                                   onSubmitted: _busy ? null : (_) => _submit(),
                                   style: TextStyle(color: scheme.onSurface),
-                                  decoration: _decoration('البريد الإلكتروني', Icons.mail_outline_rounded,
-                                    hint: 'name@example.com'),
-                                )
+                                  decoration: _decoration(Icons.mail_outline_rounded, hint: 'name@example.com'),
+                                ))
                               else
-                                TextField(
+                                _labeledField('رقم واتساب', TextField(
                                   key: const ValueKey('auth-phone'),
                                   controller: _phone,
                                   keyboardType: TextInputType.phone,
@@ -190,9 +251,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                   onSubmitted: _busy ? null : (_) => _submit(),
                                   textDirection: TextDirection.ltr,
                                   style: TextStyle(color: scheme.onSurface, fontSize: 18),
-                                  decoration: _decoration('رقم واتساب', Icons.phone_outlined,
-                                    hint: '+9677xxxxxxxx'),
-                                ),
+                                  decoration: _decoration(Icons.phone_outlined, hint: '+9677xxxxxxxx'),
+                                )),
                               const SizedBox(height: 12),
                               Text(
                                 _useEmail
@@ -225,10 +285,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 key: const ValueKey('auth-submit'),
                                 onPressed: _busy ? null : _submit,
                                 style: FilledButton.styleFrom(
-                                  backgroundColor: submitColor,
-                                  foregroundColor: onSubmit,
-                                  disabledBackgroundColor: submitColor,
-                                  disabledForegroundColor: onSubmit,
+                                  backgroundColor: scheme.primary,
+                                  foregroundColor: scheme.onPrimary,
+                                  disabledBackgroundColor: scheme.primary,
+                                  disabledForegroundColor: scheme.onPrimary,
                                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
                                   textStyle: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -238,7 +298,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                       liveRegion: true,
                                       label: 'جارٍ إرسال رمز التحقق',
                                       child: SizedBox.square(dimension: 24,
-                                        child: CircularProgressIndicator(strokeWidth: 2, color: onSubmit)),
+                                        child: CircularProgressIndicator(strokeWidth: 2, color: scheme.onPrimary)),
                                     )
                                   : Text(_useEmail ? 'إرسال رمز البريد' : 'إرسال رمز واتساب', textAlign: TextAlign.center),
                               ),
@@ -257,7 +317,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 child: Text(_register ? 'لديك حساب؟ تسجيل الدخول' : 'إنشاء حساب جديد',
                                   textAlign: TextAlign.center),
                               ),
-                              const PublicPolicyLinks(),
                               if (_register) ...[
                                 const SizedBox(height: 8),
                                 Text('نحفظ اسمك بعد التحقق. توثيق الجوال مطلوب للنشر والتواصل.',
@@ -286,11 +345,32 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           onPressed: _leave,
                           style: OutlinedButton.styleFrom(
                             foregroundColor: scheme.primary,
+                            side: BorderSide(color: scheme.primary),
                             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                           ),
                           child: const Text('متابعة التصفح', textAlign: TextAlign.center),
                         ),
+                        const SizedBox(height: 16),
+                        const PublicPolicyLinks(),
+                        if (!_register) ...[
+                          const SizedBox(height: 8),
+                          ShaderMask(
+                            blendMode: BlendMode.dstIn,
+                            shaderCallback: (bounds) => const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, Colors.black],
+                              stops: [0, .45],
+                            ).createShader(bounds),
+                            child: Image.asset(
+                              'assets/brand/login-property.jpg',
+                              height: 156,
+                              fit: BoxFit.cover,
+                              excludeFromSemantics: true,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
