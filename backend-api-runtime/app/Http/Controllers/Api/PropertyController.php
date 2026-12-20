@@ -74,13 +74,14 @@ class PropertyController extends Controller
             $version = (int) ($request->validate(['ranking_version' => ['sometimes', 'integer', 'in:1,2']])['ranking_version'] ?? 1);
             $page = app(\App\Services\RankedPropertyDiscoveryService::class)->page($validated,
                 max(1, (int) $request->input('page', 1)), $perPage, (string) $request->input('sort', 'latest'), $version);
+            (new EloquentCollection(array_column($page['rows'], 'property')))->loadMissing('latestPriceEvent');
             return response()->json(['data' => array_map(fn ($row) => array_merge(
                 $this->summaryData($row['property'], $request, knownPublic: true), ['discovery_match' => $row['match']]), $page['rows']),
                 'meta' => $page['meta']])->header('X-Aqer-Filter-Contract', '2')->header('X-Aqer-Ranked-Contract', (string) $version)
                     ->header('X-Aqer-Category-Filters', '1');
         }
 
-        $query = $this->publicQuery();
+        $query = $this->publicQuery()->with('latestPriceEvent');
         $this->applyFilters($query, $validated);
         $this->validateBounds($validated);
         app(\App\Services\PropertyDiscoveryFilterService::class)->applyGeometry($query, $validated);
@@ -337,7 +338,7 @@ class PropertyController extends Controller
         foreach ($sectionRows as $rows) {
             $listings = $listings->merge($rows);
         }
-        $listings->load('images');
+        $listings->load(['images', 'latestPriceEvent']);
         $summaries = $listings->mapWithKeys(fn (Property $listing) => [
             $listing->getKey() => $this->summaryData($listing, $request, knownPublic: true),
         ]);
@@ -391,6 +392,7 @@ class PropertyController extends Controller
         $property->load('images');
 
         $similar = $this->publicQuery()
+            ->with('latestPriceEvent')
             ->where('id', '!=', $property->id)
             ->where('type', $property->type)
             ->orderByRaw('ABS(price - ?) asc', [(float) $property->price])
@@ -425,7 +427,7 @@ class PropertyController extends Controller
         }
         $workspaceView = $request->input('view') === 'workspace';
         $page = Property::query()
-            ->with($workspaceView ? ['images', 'documents'] : ['images'])
+            ->with($workspaceView ? ['images', 'documents', 'latestPriceEvent'] : ['images', 'latestPriceEvent'])
             ->where('user_id', $user->id)
             ->when($collection === 'active', fn (Builder $query) => $query->notCompleted())
             ->when($collection === 'completed', fn (Builder $query) => $query->completed())
@@ -521,7 +523,6 @@ class PropertyController extends Controller
                 return response()->json(['data' => $quote])->header('Cache-Control', 'private, no-store');
             }
 
-            $listing->previous_price = $current;
             $listing->price = $next;
             if ($listing->purpose === 'rent') {
                 $listing->monthly_rent = $next;
@@ -530,7 +531,10 @@ class PropertyController extends Controller
                 }
             }
             $listing->save();
-            $this->audit->record($owner, 'listing.price_reduced', $listing, $quote, $request, $owner->id);
+            $this->audit->record($owner, Property::PRICE_REDUCED, $listing, $quote + [
+                'purpose' => $listing->purpose,
+                'price_display_mode' => $listing->price_display_mode,
+            ], $request, $owner->id);
 
             return response()->json([
                 'message' => 'تم تخفيض السعر',
@@ -625,6 +629,9 @@ class PropertyController extends Controller
             }
             if ($wasPublished) $property->published_at = null;
             $property->save();
+            if ($property->wasChanged(Property::PRICE_FIELDS) && $property->latestPriceEvent?->action === Property::PRICE_REDUCED) {
+                $this->audit->record($user, Property::PRICE_EDITED, $property, [], $request, $user->id);
+            }
             $this->syncLocation($property);
             if($replaceImages)$property->images()->delete();if($request->hasFile('images'))$this->storeImages($request,$property,$property->images()->count(),$storedPublic);$this->storeProofDocuments($request,$property,$user,$storedPrivate);app(\App\Services\ListingEditorDraftService::class)->attach($request,$property);
             $this->audit->record($user,$wasPublished?'listing.published_edit_moved_to_draft':'listing.updated',$property,['changed_fields'=>array_values(array_keys($validated)),'replace_images'=>$replaceImages,'property_asset_id'=>$asset->id],$request,$user->id);

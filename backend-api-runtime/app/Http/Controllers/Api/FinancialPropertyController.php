@@ -107,7 +107,7 @@ class FinancialPropertyController extends PropertyController
         // One request-local snapshot for the bounded page. No cross-user or
         // cross-request cache of financial state, terms or authorization.
         $ids = array_values(array_filter(array_map(fn (array $row) => (int) ($row['id'] ?? 0), $rows)));
-        $properties = Property::query()->withoutGlobalScopes()->whereIn('id', $ids)->get()->keyBy('id');
+        $properties = Property::query()->withoutGlobalScopes()->with('latestPriceEvent')->whereIn('id', $ids)->get()->keyBy('id');
         $terms = DB::table('property_sai_terms')->whereIn('id', $properties->pluck('current_sai_term_id')->filter()->unique())
             ->get()->keyBy('id');
         $attested = DB::table('property_sai_attestations')->whereIn('property_id', $ids)

@@ -62,6 +62,10 @@ class OwnerPackageCApiTest extends TestCase
             ->assertJsonPath('data.status', 'published');
         $this->getJson("/api/properties/{$listing->id}")->assertOk()
             ->assertJsonPath('data.previous_price', 100000);
+        $this->getJson('/api/properties?per_page=10')->assertOk()->assertJsonPath('data.0.previous_price', 100000);
+        $this->withHeaders($other)->putJson("/api/properties/{$listing->id}/favorite")->assertOk();
+        $this->getJson('/api/favorites')->assertOk()->assertJsonPath('data.0.property.previous_price', 100000)
+            ->assertJsonMissingPath('data.0.property.latest_price_event');
         $this->withHeaders($headers)->patchJson($url, $save)->assertConflict();
         $this->assertSame(90000.0, $listing->fresh()->price);
         $this->assertSame($term->id, $listing->fresh()->current_sai_term_id);
@@ -75,7 +79,9 @@ class OwnerPackageCApiTest extends TestCase
         $listing->forceFill(['advance_months' => 3, 'price' => 300000])->saveQuietly();
         $url = "/api/properties/{$listing->id}/price-reduction";
 
-        foreach ([[100000, 90000], [90000, 80000]] as [$previous, $next]) {
+        foreach ([[100000, 90000], [90000, 80000], [80000, 70000]] as [$previous, $next]) {
+            $this->withHeaders($headers)->postJson("$url/quote", ['new_price' => $next])->assertOk()
+                ->assertJsonPath('data.current_price', $previous)->assertJsonPath('data.new_price', $next);
             $this->withHeaders($headers)->patchJson($url, [
                 'new_price' => $next,
                 'expected_price' => $previous,
@@ -84,9 +90,28 @@ class OwnerPackageCApiTest extends TestCase
                 ->assertJsonPath('data.monthly_rent', $next);
         }
         $listing->refresh();
-        $this->assertSame(240000.0, $listing->price);
+        $this->assertSame(210000.0, $listing->price);
         $this->assertSame(3, $listing->advance_months);
         $this->assertSame('approved', $listing->review_status);
+    }
+
+    public function test_returning_to_a_discounted_price_after_an_edit_does_not_restore_an_old_discount(): void
+    {
+        [$owner, $headers] = $this->actor('price-edit-history', true);
+        $listing = $this->listing($owner);
+        $url = "/api/properties/{$listing->id}";
+        $this->withHeaders($headers)->patchJson("$url/price-reduction", [
+            'new_price' => 90000,
+            'expected_price' => 100000,
+            'expected_sai_term_id' => $listing->current_sai_term_id,
+        ])->assertOk()->assertJsonPath('data.previous_price', 100000);
+
+        $this->postJson($url, ['title' => 'عنوان معدّل'])->assertOk()->assertJsonPath('data.previous_price', 100000);
+        $this->postJson($url, ['price' => 95000])->assertOk()->assertJsonPath('data.previous_price', null);
+        $this->postJson($url, ['price' => 90000])->assertOk()->assertJsonPath('data.previous_price', null);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.previous_price', null);
+        $this->assertDatabaseHas('audit_logs', ['subject_id' => $listing->id, 'action' => Property::PRICE_REDUCED]);
+        $this->assertDatabaseHas('audit_logs', ['subject_id' => $listing->id, 'action' => Property::PRICE_EDITED]);
     }
 
     public function test_all_paid_due_reminders_disappear_only_after_support_confirmation_without_erasing_history(): void

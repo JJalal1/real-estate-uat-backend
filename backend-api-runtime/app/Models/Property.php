@@ -14,6 +14,12 @@ class Property extends Model
 {
     use HasFactory;
 
+    public const PRICE_FIELDS = ['price', 'monthly_rent', 'currency', 'purpose', 'price_display_mode'];
+    public const PRICE_REDUCED = 'listing.price_reduced';
+    public const PRICE_EDITED = 'listing.price_edited';
+
+    protected $hidden = ['latestPriceEvent'];
+
     protected $fillable = [
         'user_id', 'property_asset_id', 'current_sai_term_id', 'geo_cell_id', 'owner_key', 'title', 'description', 'purpose', 'type', 'tenure_type', 'price', 'currency',
         'sai_policy_version','listing_input_version', 'rental_conditions', 'price_display_mode', 'monthly_rent', 'rental_term_months', 'advance_months', 'financial_hold_at', 'financial_hold_reason',
@@ -31,7 +37,7 @@ class Property extends Model
         'street_width_m' => 'float', 'has_yard' => 'boolean', 'office_rooms' => 'integer', 'section_elevator' => 'boolean',
         'listing_input_version' => 'integer', 'rental_conditions' => 'array',
         'has_elevator' => 'boolean', 'spotlight_until' => 'datetime',
-        'price' => 'float', 'previous_price' => 'float', 'monthly_rent'=>'float', 'rental_term_months'=>'integer', 'advance_months'=>'integer',
+        'price' => 'float', 'monthly_rent'=>'float', 'rental_term_months'=>'integer', 'advance_months'=>'integer',
         'latitude' => 'float', 'longitude' => 'float', 'area_m2' => 'integer', 'area_value' => 'float',
         'bedrooms' => 'integer', 'bathrooms' => 'integer', 'unit_occupies_entire_floor' => 'boolean', 'has_parking' => 'boolean', 'submitted_at' => 'datetime', 'published_at' => 'datetime', 'reviewed_at' => 'datetime',
         'availability_confirmed_at'=>'datetime','availability_due_at'=>'datetime','availability_notified_at'=>'datetime','availability_status'=>'string','financial_hold_at'=>'datetime','land_boundary_geojson'=>'array','duplicate_check_score'=>'integer','duplicate_check_metadata'=>'array','duplicate_self_verification'=>'array','duplicate_checked_at'=>'datetime',
@@ -52,10 +58,6 @@ class Property extends Model
                 $property->draft_expires_at = null;
             }
             if (! $property->exists) return;
-            if ($property->previous_price !== null && ! $property->isDirty('previous_price')
-                && $property->isDirty(['price', 'monthly_rent', 'currency', 'purpose', 'price_display_mode'])) {
-                $property->previous_price = null;
-            }
             $stateChanged = $property->isDirty('status') || $property->isDirty('review_status');
             if (! $stateChanged) return;
             $requiresReadySai = in_array((string) $property->status, ['pending', 'published'], true)
@@ -89,6 +91,32 @@ class Property extends Model
     public function moderationActions(): HasMany
     {
         return $this->hasMany(SupportModerationAction::class);
+    }
+
+    public function latestPriceEvent(): HasOne
+    {
+        return $this->hasOne(AuditLog::class, 'subject_id')
+            ->ofMany(['id' => 'max'], fn (Builder $query) => $query
+                ->where('subject_type', 'Property')->whereIn('action', [self::PRICE_REDUCED, self::PRICE_EDITED]))
+            ->select(['audit_logs.id', 'audit_logs.subject_id', 'audit_logs.action', 'audit_logs.metadata']);
+    }
+
+    public function getPreviousPriceAttribute(): ?float
+    {
+        $event = $this->latestPriceEvent;
+        if ($event?->action !== self::PRICE_REDUCED) return null;
+
+        $metadata = $event->metadata;
+        $previous = $metadata['current_price'] ?? null;
+        $reduced = $metadata['new_price'] ?? null;
+        if (!is_numeric($previous) || !is_numeric($reduced) || (float) $previous <= (float) $reduced
+            || ($metadata['currency'] ?? null) !== $this->currency || ($metadata['purpose'] ?? null) !== $this->purpose
+            || ($metadata['price_display_mode'] ?? null) !== $this->price_display_mode
+            || (float) $reduced !== round(app(PropertySaiService::class)->listingBasis($this), 2)) {
+            return null;
+        }
+
+        return (float) $previous;
     }
 
     public function scopePubliclyAvailable(Builder $query): Builder
