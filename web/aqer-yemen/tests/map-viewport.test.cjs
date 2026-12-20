@@ -126,3 +126,48 @@ test('Google Maps safely falls back if the SDK cannot load', async () => {
   failed.scripts[0].onerror();
   assert.equal(await fastFallback, null);
 });
+
+test('Leaflet exposes retry for stalled tiles, then recovers on a successful load', () => {
+  const timers = new Map(), layers = [];
+  let serial = 0;
+  const feedback = { contains: () => false };
+  const status = { textContent: '' };
+  const retry = { addEventListener: (_, fn) => { retry.click = fn; } };
+  const actions = { firstElementChild: retry, lastElementChild: {}, hidden: false };
+  feedback.querySelector = selector => selector === '.web-actions' ? actions : status;
+  const element = { prepend() {}, classList: { contains: () => true }, isConnected: true };
+  const L = {
+    DomEvent: { disableClickPropagation() {} },
+    tileLayer() {
+      const item = { on(events) { item.events = events; },
+        addTo() { layers.push(item); item.events.loading(); },
+        remove() { item.events.remove(); } };
+      return item;
+    },
+  };
+  const ctx = { window: { L }, document: { createElement: () => feedback },
+    setTimeout: (fn, delay) => { const id = ++serial; timers.set(id, {fn, delay}); return id; },
+    clearTimeout: id => timers.delete(id) };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../dist/explore.js'), 'utf8'), ctx);
+  ctx.window.AqerExplore.mountBackground({ getContainer: () => element });
+  assert.equal(actions.hidden, true);
+  assert.equal(timers.size, 1);
+  const delayed = [...timers.values()][0];
+  assert.equal(delayed.delay, 15000);
+  delayed.fn();
+  assert.equal(actions.hidden, false);
+  assert.match(status.textContent, /تعذّر/);
+  layers[0].events.load();
+  assert.equal(feedback.hidden, true);
+  assert.equal(timers.size, 0);
+  layers[0].events.loading();
+  layers[0].events.tileerror();
+  assert.equal(actions.hidden, false);
+  retry.click();
+  assert.equal(layers.length, 2);
+  layers[0].events.load(); // an obsolete layer must not overwrite feedback
+  assert.equal(feedback.hidden, false);
+  layers[1].events.load();
+  assert.equal(feedback.hidden, true);
+  assert.equal(timers.size, 0);
+});

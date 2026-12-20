@@ -101,10 +101,11 @@
 
   function mountBackground(map, { maxZoom = 18, showList } = {}) {
     const element = map.getContainer();
-    let background;
+    let background, timer;
     const announce = mapFeedback(element, load, showList);
+    const stopWaiting = () => { clearTimeout(timer); timer = undefined; };
     function load() {
-      announce('جارٍ تحميل خلفية الخريطة…');
+      stopWaiting();
       background?.remove();
       let failed = false;
       const layer = window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -113,15 +114,31 @@
         referrerPolicy: 'strict-origin-when-cross-origin',
       });
       background = layer;
+      const current = () => background === layer && element.isConnected;
+      const showFailure = () => {
+        if (current()) announce('تعذّر تحميل خلفية الخريطة بالكامل.', true);
+      };
+      const loading = () => {
+        if (!current()) return;
+        failed = false;
+        stopWaiting();
+        announce('جارٍ تحميل خلفية الخريطة…');
+        // A stalled tile request must not hide the list and retry choices.
+        // Keep pending tiles alive so a late successful load can recover.
+        timer = setTimeout(showFailure, 15000);
+      };
       layer.on({
-        loading: () => { failed = false; },
-        tileerror: () => { failed = true; },
+        loading,
+        tileerror: () => { failed = true; showFailure(); },
         load: () => {
-          if (background === layer && element.isConnected) {
+          if (current()) {
+            stopWaiting();
             announce(failed ? 'تعذّر تحميل خلفية الخريطة بالكامل.' : '', failed);
           }
         },
+        remove: () => { if (background === layer) stopWaiting(); },
       });
+      loading();
       layer.addTo(map);
     }
     load();
