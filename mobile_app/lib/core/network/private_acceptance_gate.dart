@@ -2,7 +2,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../features/account/data/auth_controller.dart';
 import '../local/stage6_secure_session_store.dart';
@@ -200,15 +199,9 @@ class _AcceptancePromptState extends State<_AcceptancePrompt> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (widget.transport.usesGoogle) ...[
-                  OutlinedButton.icon(
+                  FilledButton(
                     onPressed: _busy ? null : () => _google(switching: false),
-                    icon: SvgPicture.asset(
-                      'assets/ebroker/svg/google.svg',
-                      width: 20,
-                      height: 20,
-                      excludeFromSemantics: true,
-                    ),
-                    label: const Text('متابعة مع جوجل'),
+                    child: const Text('الدخول باستخدام Google'),
                   ),
                   if (widget.transport.hasGoogleSession)
                     TextButton(

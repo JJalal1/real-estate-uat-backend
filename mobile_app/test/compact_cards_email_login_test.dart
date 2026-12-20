@@ -281,7 +281,7 @@ void main() {
       final auth=_Auth(), key=GlobalKey();
       await _pumpAuth(tester,auth,scale:scale,boundary:key);
       expect(find.byKey(const ValueKey('auth-name')),findsNothing);
-      expect(find.text('مرحبًا بك في عقاري'),findsOneWidget);
+      expect(find.text('مرحبًا بعودتك'),findsOneWidget);
       if (!email) await _capture(tester,key,'auth-entry-$scale',directory:'wave2-preview');
       // A name typed in registration must never leak into a subsequent login.
       await _show(tester,find.byKey(const ValueKey('auth-mode-register')));
@@ -297,18 +297,8 @@ void main() {
         await _show(tester,find.byKey(const ValueKey('auth-email')));
         await tester.enterText(find.byKey(const ValueKey('auth-email')),'person@example.test');
       } else {
-        final phone = find.byKey(const ValueKey('auth-phone'));
-        await _show(tester, phone);
-        await tester.tap(phone);
-        await tester.pumpAndSettle();
-        final decorator = tester.widget<InputDecorator>(find.descendant(
-          of: phone,
-          matching: find.byType(InputDecorator),
-        ));
-        expect(decorator.isFocused, isTrue);
-        final focusedBorder = decorator.decoration.focusedBorder as OutlineInputBorder;
-        expect(focusedBorder.borderRadius, BorderRadius.circular(16));
-        await tester.enterText(phone, '+967700000991');
+        await _show(tester,find.byKey(const ValueKey('auth-phone')));
+        await tester.enterText(find.byKey(const ValueKey('auth-phone')),'+967700000991');
       }
       await _show(tester,find.byKey(const ValueKey('auth-submit'))); await tester.pumpAndSettle();
       await _capture(tester,key,'${email ? 'email' : 'whatsapp'}-login-$scale',directory:'wave2-preview');

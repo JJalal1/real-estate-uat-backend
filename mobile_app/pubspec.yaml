@@ -75,7 +75,6 @@ flutter:
     - assets/ebroker/svg/filter.svg
     - assets/ebroker/svg/following.svg
     - assets/ebroker/svg/gallery.svg
-    - assets/ebroker/svg/google.svg
     - assets/ebroker/svg/heart.svg
     - assets/ebroker/svg/heart_filled.svg
     - assets/ebroker/svg/home.svg
