@@ -31,8 +31,16 @@ class ListingMediaIntake
     public function statuses(ListingEditorDraft $draft): array
     {
         return ListingMediaUpload::query()->where('draft_id',$draft->id)->where('actor_id',$draft->user_id)
-            ->whereIn('image_key',$draft->payload['image_order'] ?? [])->get()
+            ->whereIn('image_key',$this->uploadKeys($draft))->get()
             ->map(fn(ListingMediaUpload $row)=>$row->statusData())->values()->all();
+    }
+
+    private function uploadKeys(ListingEditorDraft $draft): array
+    {
+        // Promoted images use property-<id> aliases in the same ordered
+        // checkpoint. Only pending/uploaded file UUIDs identify intake rows.
+        return array_values(array_filter($draft->payload['image_order'] ?? [],
+            fn ($key) => is_string($key) && Str::isUuid($key)));
     }
 
     public function assertReadyForSubmission(User $actor, Property $property): void
@@ -44,7 +52,7 @@ class ListingMediaIntake
             ->latest('updated_at')->latest('id')->first();
         if (!$draft) return;
         $unattached=ListingMediaUpload::query()->where('draft_id',$draft->id)->where('actor_id',$actor->id)
-            ->whereIn('image_key',$draft->payload['image_order'] ?? [])->where('state','!=','cancelled')->exists();
+            ->whereIn('image_key',$this->uploadKeys($draft))->where('state','!=','cancelled')->exists();
         abort_if($unattached,409,'أكمل معالجة صور المسودة واحفظها أو أزل الصور المتعثرة قبل الإرسال.');
     }
 
@@ -123,7 +131,7 @@ class ListingMediaIntake
     {
         if (!static::enabled()) return;
         $rows=ListingMediaUpload::query()->where('draft_id',$draft->id)->where('actor_id',$draft->user_id)
-            ->whereNotIn('image_key',$draft->payload['image_order'] ?? [])->whereIn('state',['issued','received','processing'])
+            ->whereNotIn('image_key',$this->uploadKeys($draft))->whereIn('state',['issued','received','processing'])
             ->lockForUpdate()->get();
         foreach ($rows as $row) {
             $row->update(['state'=>'cancelled']);
