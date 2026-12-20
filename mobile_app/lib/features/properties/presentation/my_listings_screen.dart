@@ -264,8 +264,9 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
     final basis = item.saiCalculationBasis;
     if (basis == null || basis <= 0) {
       final priceLabel = item.purpose == 'rent' ? 'الإيجار الشهري' : 'سعر البيع';
+      final englishPrice = item.purpose == 'rent' ? 'monthly rent' : 'sale price';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: AppText('أكمل $priceLabel في الإعلان قبل تأكيد السعي.', english: 'Continue $priceLabel in advertising before confirming the quest.'),
+        content: AppText('أكمل $priceLabel في الإعلان قبل تأكيد السعي.', english: 'Enter the $englishPrice before confirming the commission.'),
         action: item.canEdit ? SnackBarAction(
           label: 'تعديل', onPressed: () => _edit(context, ref, item),
         ) : null,
