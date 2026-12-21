@@ -69,11 +69,12 @@ void main() {
     final primary = Theme.of(tester.element(stroke)).colorScheme.primary;
     final center = size.height * .52;
     final rise = (size.width * .035).clamp(0.0, size.height * .20).toDouble();
+    final strokeWidth = (Paint()..strokeWidth = 1.15).strokeWidth;
     expect(stroke, paints..line(
       p1: Offset(0, center + rise),
       p2: Offset(size.width, center - rise),
       color: primary,
-      strokeWidth: 1.15,
+      strokeWidth: strokeWidth,
     ));
     expect(find.text('٩٠٬٠٠٠ ريال', findRichText: true), findsOneWidget);
   });
