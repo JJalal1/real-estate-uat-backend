@@ -11,8 +11,9 @@ import '../data/auth_repository.dart';
 import '../domain/registration_terms.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
-  const AuthScreen({super.key, this.startWithRegister = false});
+  const AuthScreen({super.key, this.startWithRegister = false, this.startWithEmail = false});
   final bool startWithRegister;
+  final bool startWithEmail;
   @override
   ConsumerState<AuthScreen> createState() => _AuthScreenState();
 }
@@ -22,13 +23,17 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   final _name = TextEditingController();
   final _email = TextEditingController();
   late bool _register;
-  bool _useEmail = false;
+  late bool _useEmail;
   bool _busy = false;
   String? _agreedTermsId;
   bool _ageConfirmed = false;
   String? _error;
   @override
-  void initState() { super.initState(); _register = widget.startWithRegister; }
+  void initState() {
+    super.initState();
+    _register = widget.startWithRegister;
+    _useEmail = widget.startWithEmail;
+  }
   @override
   void dispose() { _phone.dispose(); _name.dispose(); _email.dispose(); super.dispose(); }
 

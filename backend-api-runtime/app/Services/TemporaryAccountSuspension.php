@@ -14,7 +14,7 @@ final class TemporaryAccountSuspension
 
     public static function appliesTo(User $user, SupportModerationAction $action): bool
     {
-        return $user->account_status === User::STATUS_ACTIVE && $user->phone_verified_at !== null
+        return $user->account_status === User::STATUS_ACTIVE && $user->hasVerifiedContact()
             && $action->scope === 'account' && $action->restriction_kind !== 'debt_payment_only'
             && $action->lifted_at === null && $action->expires_at?->isFuture() === true;
     }

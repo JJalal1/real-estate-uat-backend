@@ -64,7 +64,7 @@ class BrokerRankingService
             $listings->whereIn('properties.user_id', $candidates);
             $closed->whereIn('user_id', $candidates);
         }
-        $query = User::query()->where('users.account_status','active')->whereNotNull('users.phone_verified_at')
+        $query = User::query()->where('users.account_status', User::STATUS_ACTIVE)->withVerifiedContact()
             ->withoutSupportAccountRestriction()
             ->leftJoinSub($this->approvedPublicProfiles(), 'reviewed_profile', fn ($join) => $join->on('reviewed_profile.user_id', '=', 'users.id'))
             ->where(function ($eligible) use ($brokersOnly, $includePublicIndividuals): void {

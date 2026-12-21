@@ -104,7 +104,6 @@ class AuthUser {
   final String accountStatus;
   final DateTime? phoneVerifiedAt;
   final DateTime? emailVerifiedAt;
-  bool get isEmailVerified => emailVerifiedAt != null;
   final DateTime? profileCompletedAt;
   final String brokerVerificationStatus;
   final DateTime? brokerVerificationSubmittedAt;
@@ -125,11 +124,14 @@ class AuthUser {
   final List<String> permissions;
 
   bool get isPhoneVerified => phoneVerifiedAt != null;
-  bool get isActive => accountStatus == 'active' && isPhoneVerified && temporaryAccountSuspensionId == null;
+  bool get isEmailVerified => emailVerifiedAt != null;
+  bool get hasVerifiedContact => isPhoneVerified || isEmailVerified;
+  bool get isActive =>
+      accountStatus == 'active' && hasVerifiedContact && temporaryAccountSuspensionId == null;
   bool get hasAutomaticSuspension => accountStatus == 'active' &&
-      isPhoneVerified && (temporaryAccountSuspensionId ?? 0) > 0 && automaticAccountSuspension;
-  bool get needsPhoneVerification =>
-      accountStatus == 'pending_verification' || !isPhoneVerified;
+      hasVerifiedContact && (temporaryAccountSuspensionId ?? 0) > 0 && automaticAccountSuspension;
+  bool get needsContactVerification =>
+      accountStatus == 'pending_verification' || !hasVerifiedContact;
   bool get needsProfileCompletion => profileCompletedAt == null &&
       listingEligible != true && listingManagementEligible != true && !hasVerifiedPublishingProfile;
   bool get isOffice => !brokerEnrolled && verificationProfile.type == 'office';

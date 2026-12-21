@@ -115,12 +115,11 @@ class AccessControlService
         if ($target->is_platform_owner && $status !== User::STATUS_ACTIVE) {
             throw ValidationException::withMessages(['account_status'=>['The platform owner cannot be suspended, banned, or demoted to pending verification.']]);
         }
-        if ($status === User::STATUS_ACTIVE && $target->phone_verified_at === null) {
-            throw ValidationException::withMessages(['account_status'=>['Phone verification is required before activating the account.']]);
-        }
-
         return DB::transaction(function () use ($actor,$target,$status,$request,$tokens): User {
             $target = $this->lockExistingAccount($target);
+            if ($status === User::STATUS_ACTIVE && !$target->hasVerifiedContact()) {
+                throw ValidationException::withMessages(['account_status'=>['A verified email or phone is required before activating the account.']]);
+            }
             $before=$target->account_status;
             $target->forceFill(['account_status'=>$status])->save();
             if (in_array($status,[User::STATUS_SUSPENDED,User::STATUS_BANNED,User::STATUS_PENDING_VERIFICATION],true)) $tokens->revokeAll($target);
