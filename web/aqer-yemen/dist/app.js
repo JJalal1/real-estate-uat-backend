@@ -438,7 +438,22 @@
   }
 
   function catalogAddress() {
-    if (currentView === 'server-catalog' || (!previewEnabled() && currentView === 'categories')) address(live.catalogRoute());
+    if (currentView === 'server-catalog' || (!previewEnabled() && currentView === 'categories')) {
+      address(live.catalogRoute());
+      desktopNavigation();
+    }
+  }
+
+  function desktopNavigation() {
+    const catalogOpen = !previewEnabled() && ['categories', 'server-catalog'].includes(currentView);
+    const mapOpen = currentView === 'map' || (catalogOpen && live.mode === 'map');
+    for (const link of document.querySelectorAll('.desktop-navigation a')) {
+      let active = connectedRoute(link.dataset.view) === currentView;
+      if (link.hasAttribute('data-open-map')) active = mapOpen;
+      if (link.dataset.view === 'categories' && catalogOpen) active = !mapOpen;
+      if (active) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
   }
 
   function render() {
@@ -468,7 +483,6 @@
     byId('other-view').hidden = home;
     byId('bottom-nav').hidden = !showTabs || inAdmin;
     document.body.classList.toggle('standalone', !showTabs);
-    document.querySelector('.float-actions').hidden = !home;
     const navItems = { home: ['home', 'home_active'], categories: ['dashboard', 'dashboard'],
       messages: ['chat', 'chat_active'], account: ['account', 'account'] };
     document.querySelectorAll('.nav-inner > a').forEach(link => {
@@ -478,10 +492,7 @@
       else link.removeAttribute('aria-current');
       link.querySelector('i').style.setProperty('--art', 'url(assets/android/' + navItems[view][Number(isActive)] + '.svg)');
     });
-    document.querySelectorAll('.desktop-navigation a[data-view]').forEach(link => {
-      if (connectedRoute(link.dataset.view) === currentView) link.setAttribute('aria-current', 'page');
-      else link.removeAttribute('aria-current');
-    });
+    desktopNavigation();
     if (home) {
       byId('other-view').replaceChildren();
       modelHome();
@@ -508,6 +519,7 @@
         live.applyFilters(connectedFilters(mapCriteria)); live.applyMode('map'); view = 'server-catalog';
       } else if (view === 'categories' && currentView !== 'categories') {
         live.applyFilters(connectedFilters({...categoryFilters,purpose:categoryPurpose,type:categoryType}));
+        if (live.mode === 'map') live.applyMode('grid');
       }
     }
     if (view === 'admin' || view === 'admin-live') view = window.AqerAdmin.initial();
@@ -899,6 +911,12 @@
     render();
     document.querySelector('[data-results-sort]')?.focus({ preventScroll: true });
   });
+  document.addEventListener('invalid', event => {
+    for (let disclosure = event.target.closest('details'); disclosure; disclosure = disclosure.parentElement.closest('details')) {
+      if (!disclosure.closest('form[data-web-form]')) break;
+      disclosure.open = true;
+    }
+  }, true);
   function closeMenus(except = null) {
     document.querySelectorAll('.site-menu[open]').forEach(menu => { if (menu !== except) menu.open = false; });
   }

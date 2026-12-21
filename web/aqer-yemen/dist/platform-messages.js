@@ -33,14 +33,41 @@
     }).join('')}</ol>`;
   }
 
+  const unreadInbox = new WeakSet();
+  const unreadNumber = new Intl.NumberFormat('ar-YE');
+  function inboxRow(item) {
+    const title = text(item.title,item.other_user?.name,item.peer?.name,item.other_user_name,'محادثة');
+    const preview = text(item.last_message?.body,item.last_message_preview,item.last_message_at);
+    const thread = id(item.id);
+    if (!thread) return row(title,preview);
+    const unread = Number(item.unread_count);
+    return `<a class="web-row inbox-row" data-web-detail="platform/message/${thread}" href="#platform/message/${thread}">
+      <span class="web-card-icon">${window.aqIcon('user-circle', 24)}</span>
+      <span class="web-row-title"><strong>${esc(title)}</strong><small>${esc(preview)}</small></span>
+      ${Number.isInteger(unread) && unread > 0 ? `<span class="inbox-unread" aria-label="${unreadNumber.format(unread)} غير مقروءة">${unreadNumber.format(unread)}</span>` : ''}
+    </a>`;
+  }
+
   register('account-inbox', {
-    title:'رسائل الحساب',parent:'messages',
+    title:'الرسائل',parent:'messages',
     async show(ctx) {
-      const data = await ctx.api('/messages/threads?per_page=30&unified=1');
-      return surface('محادثاتك',rows(list(data,['threads','items']).map(item =>
-        row(text(item.title,item.other_user?.name,item.peer?.name,item.other_user_name,'محادثة'),
-          text(item.last_message?.body,item.last_message_preview,item.last_message_at),
-          id(item.id) ? 'platform/message/' + id(item.id) : ''))) + links(['server-catalog','ابحث عن عقار']));
+      const unread = unreadInbox.has(ctx.root);
+      const query = '/messages/threads?per_page=30&unified=1' + (unread ? '&unread_only=1' : '');
+      const threads = list(await ctx.api(query),['threads','items']);
+      const filters = `<div class="web-actions inbox-filters" role="group" aria-label="حالة الرسائل">
+        <button type="button" class="secondary" data-web-action="platform:inbox-all" aria-pressed="${!unread}">كل الحالات</button>
+        <button type="button" class="secondary" data-web-action="platform:inbox-unread" aria-pressed="${unread}">غير المقروء فقط</button>
+      </div>`;
+      return surface('محادثاتك',filters + (threads.length ? rows(threads.map(inboxRow))
+        : `<div class="inbox-empty"><span class="web-card-icon">${window.aqIcon('inbox', 27)}</span>
+          <p>${unread ? 'ما عندك رسائل غير مقروءة' : 'لا توجد محادثات بعد'}</p>
+          ${unread ? '' : web.anchor('server-catalog','ابحث عن عقار')}</div>`));
+    },
+    action(ctx,op) {
+      if (op === 'inbox-unread') unreadInbox.add(ctx.root);
+      else if (op === 'inbox-all') unreadInbox.delete(ctx.root);
+      else return;
+      return {reload:true};
     },
   });
 
@@ -295,7 +322,7 @@
       const unread=history?response?.meta?.unread_count:badge?.count;
       return surface('الإشعارات من الخادم', '<div class="web-actions">' + button('read-all','علّم الكل كمقروء') + button('reload','حدّث الإشعارات') + '</div>'
         + '<p class="web-meta" data-notifications-fresh role="status" hidden>وصل إشعار جديد. حدّث القائمة لعرضه.</p>'
-        + '<div class="web-actions" aria-label="نوع قائمة الإشعارات">'
+        + '<div class="web-actions inbox-filters" role="group" aria-label="نوع قائمة الإشعارات">'
         + `<button type="button" class="secondary" data-web-action="platform:alerts-unread" aria-pressed="${!history}">غير المقروءة</button>
           <button type="button" class="secondary" data-web-action="platform:alerts-history" aria-pressed="${history}">السجل الأخير</button></div>`
         + (Number.isInteger(unread) && unread>=0 ? '<p class="web-meta">'+new Intl.NumberFormat('ar-YE').format(unread)+' غير مقروء</p>' : '')

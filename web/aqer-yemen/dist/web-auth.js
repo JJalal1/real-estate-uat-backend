@@ -138,13 +138,11 @@
     return web.page(`<div class="auth-experience">
       <section class="web-surface auth-card">
         <div class="auth-brand">
-          <img src="assets/aqari-icon.png" alt="" width="52" height="52">
-          <span>عقاري<small dir="ltr">AQARI</small></span>
+          <img src="assets/aqer-wordmark.svg" alt="عقاري" width="124" height="46">
         </div>
         ${content}
       </section>
-      <div class="auth-photo" aria-hidden="true"></div>
-    </div>`);
+    </div>`, '', 'data-auth-page');
   }
 
   function authHeading(title, description) {
@@ -199,8 +197,8 @@
     const channel = channels[method];
     if (registering && registrationTerms === undefined && !termsLoad && !termsUnavailable) void loadRegistrationTerms();
     const heading = registering
-      ? authHeading('أنشئ حسابك في عقاري', 'أكّد بريدك الإلكتروني أو رقم واتساب برمز لمرة واحدة.')
-      : authHeading('مرحبًا بك في عقاري', 'سجّل دخولك لحفظ العقارات والتواصل مع المعلنين.');
+      ? authHeading('أنشئ حسابك', 'أكّد بريدك الإلكتروني أو رقم واتساب برمز لمرة واحدة.')
+      : authHeading('مرحبًا بعودتك', 'سجّل دخولك لحفظ العقارات والتواصل مع المعلنين.');
     const accountSwitch = registering
       ? `لديك حساب؟ ${web.anchor('login', 'تسجيل الدخول')}`
       : `ليس لديك حساب؟ ${web.anchor('register', 'إنشاء حساب جديد')}`;

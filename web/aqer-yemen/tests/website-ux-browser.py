@@ -56,6 +56,7 @@ class UxApi(FIXTURES.RouteApi):
         self.viewport_test = False
         self.viewport_requests = []
         self.viewport_fail = False
+        self.empty_home = False
 
     def listing(self, listing_id=42):
         data = super().listing(listing_id)
@@ -79,6 +80,8 @@ class UxApi(FIXTURES.RouteApi):
             return route.abort("failed")
         if self.thumbnail_error and address.startswith("/api/property-media/") and url.query == "variant=thumb":
             return route.abort("failed")
+        if self.empty_home and address == "/api/properties" and parse_qs(url.query).get("per_page") == ["6"]:
+            return route.fulfill(json={"data": [], "meta": {"total": 0}}, headers={"Cache-Control": "no-store"})
         if self.viewport_test and address == "/api/properties":
             query = parse_qs(url.query)
             if query.get("representation") == ["markers"]:
@@ -355,11 +358,63 @@ def home_assets(page, api):
     resources = page.evaluate("performance.getEntriesByType('resource').map(r=>new URL(r.name).pathname)")
     assert "/assets/Cairo-Regular.woff2" in resources
     assert not any(path.endswith(".woff") for path in resources)
-    if page.viewport_size["width"] < 900:
-        assert "/assets/photos/sanaa-house.webp" not in resources
+    assert "/assets/photos/sanaa-house.webp" not in resources
+    assert "/assets/home-smart-assistant.webp" in resources
+    expect(page.get_by_role("searchbox", name="ابحث عن عقار أو منطقة")).to_be_visible()
+    expect(page.locator("#home-types [data-home-type]").first).to_be_visible()
+
+
+def home_empty_shortcuts(page, api):
+    api.empty_home = True
+    go(page, api.origin, "home")
+    region = page.locator(".home-empty").get_by_role("button", name="تغيير المنطقة")
+    expect(region).to_be_visible()
+    map_button = page.get_by_role("button", name="البحث على الخريطة", exact=True)
+    expect(map_button).to_be_visible()
+    region_box, map_box = region.bounding_box(), map_button.bounding_box()
+    assert region_box["y"] + region_box["height"] <= map_box["y"]
+    region.click()
+    expect(page.locator("#region-query")).to_be_visible()
+    page.keyboard.press("Escape")
+    map_button.click()
+    expect(page.locator("#property-map")).to_be_visible()
+
+
+def discovery_layout(page, api):
+    go(page, api.origin, "server-catalog?type=house&mode=map")
+    map_box = page.locator("#property-map")
+    results = page.locator(".map-results")
+    expect(map_box).to_be_visible()
+    expect(results).to_be_visible()
+    if page.viewport_size["width"] >= 900:
+        assert map_box.bounding_box()["width"] > results.bounding_box()["width"]
+        expect(page.locator(".desktop-navigation [data-open-map]")).to_have_attribute("aria-current", "page")
     else:
-        assert "/assets/photos/sanaa-house.webp" in resources
-        assert "/assets/home-smart-assistant.webp" not in resources
+        assert map_box.bounding_box()["y"] + map_box.bounding_box()["height"] <= results.bounding_box()["y"]
+    page.locator('[data-web-action="live-mode/list"]').click()
+    page.locator('[data-live-content] .live-card-main').first.click()
+    detail = page.locator(".live-detail")
+    expect(detail.get_by_role("heading", name="حول العقار")).to_be_visible()
+    expect(detail.get_by_role("link", name="تواصل مع المعلن")).to_have_attribute("href", "#platform/contact-property/42")
+    if page.viewport_size["width"] >= 900:
+        gallery_box = detail.locator(".live-gallery").bounding_box()
+        contact_box = detail.locator(".live-detail-summary").bounding_box()
+        assert gallery_box["y"] == contact_box["y"] and gallery_box["width"] > contact_box["width"]
+    else:
+        assert detail.locator(".live-gallery").bounding_box()["y"] < detail.locator(".live-detail-summary").bounding_box()["y"]
+
+
+def desktop_listing_entry(page, api):
+    login(page, api.origin)
+    go(page, api.origin, "home")
+    create = page.locator(".desktop-create")
+    create.locator("summary").click()
+    create.get_by_role("link", name="تعبئة يدوي").click()
+    editor = page.locator('[data-web-form="platform:listing-save"]')
+    expect(editor.locator(".listing-editor-section h3")).to_have_text(
+        ["نوع الإعلان والعقار", "موقع العقار والمستندات", "المواصفات والصور", "السعر والتواصل"]
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
 
 
 def card_cover_fallback(page, api):
@@ -401,6 +456,10 @@ def focused_checks(browser, origin, out):
         ("listing-field-feedback-desktop", 1280, 820, editor_feedback),
         ("phone-assets", 320, 680, home_assets),
         ("desktop-assets", 1280, 820, home_assets),
+        ("empty-home-phone-controls", 390, 844, home_empty_shortcuts),
+        ("app-style-map-and-detail-phone", 320, 680, discovery_layout),
+        ("app-style-map-and-detail-desktop", 1280, 820, discovery_layout),
+        ("desktop-listing-entry-and-sections", 900, 820, desktop_listing_entry),
         ("no-thumbnail-keeps-cover", 390, 844, card_cover_fallback),
         ("desktop-list-keeps-card-resolution", 1280, 820, card_cover_resolution),
         ("failed-thumbnail-uses-same-card-cover", 390, 844, failed_thumbnail),

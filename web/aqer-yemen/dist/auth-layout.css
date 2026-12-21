@@ -3,12 +3,12 @@
   --auth-field: color-mix(in srgb, var(--mint) 74%, var(--page));
   --auth-focus: color-mix(in srgb, var(--teal) 22%, transparent);
   --auth-action: linear-gradient(115deg, #007f81, #065b61);
-  width: min(100%, 1010px);
+  width: min(100%, 520px);
   display: grid;
   margin: 8px auto 28px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 24px;
+  border-radius: 18px;
   background: var(--auth-surface);
   box-shadow: 0 18px 48px #0b273714;
 }
@@ -17,7 +17,7 @@
   width: 100%;
   min-width: 0;
   margin: 0;
-  padding: clamp(16px, 4vw, 42px);
+  padding: clamp(18px, 4vw, 30px);
   gap: 14px;
   align-content: center;
   border: 0;
@@ -28,25 +28,31 @@
 }
 
 .auth-brand {
-  display: flex;
   align-items: center;
   justify-self: end;
-  gap: 9px;
   margin-bottom: 8px;
-  color: var(--dark);
-  font-size: 2rem;
-  font-weight: 800;
-  line-height: 1;
 }
 
-.auth-brand img { border-radius: 12px; }
-.auth-brand span { display: grid; justify-items: center; }
-.auth-brand small { font-size: .66rem; letter-spacing: .24em; }
+.auth-brand img { display:block; }
+
+:root[data-theme="dark"] .auth-brand {
+  padding: 4px;
+  border-radius: 8px;
+  background: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] .auth-brand {
+    padding: 4px;
+    border-radius: 8px;
+    background: #fff;
+  }
+}
 
 .auth-experience .auth-lead h2 {
   margin: 0 0 4px;
   color: var(--ink);
-  font-size: clamp(1.62rem, 3.8vw, 2.65rem);
+  font-size: clamp(1.62rem, 4.8vw, 1.875rem);
   font-weight: 800;
   line-height: 1.35;
 }
@@ -60,28 +66,29 @@
 }
 
 .auth-experience .auth-methods {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 15px;
-  background: var(--auth-field);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .auth-experience .auth-methods button {
   min-width: 0;
   min-height: 44px;
-  padding: 5px;
-  border: 0;
-  border-radius: 11px;
-  background: transparent;
+  padding: 5px 11px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
   color: var(--ink);
   font-size: clamp(.78rem, 2.8vw, .98rem);
   line-height: 1.3;
 }
 
-.auth-experience .auth-methods [aria-pressed="true"],
+.auth-experience .auth-methods [aria-pressed="true"] {
+  background: var(--mint);
+  color: var(--dark);
+  border-color: var(--teal);
+}
+
 .auth-experience .auth-card .primary {
   background: var(--auth-action);
   color: #fff;
@@ -176,19 +183,13 @@
   border-top: 1px solid var(--line);
 }
 
-.auth-photo {
-  min-height: 124px;
-  background:
-    linear-gradient(var(--auth-surface), transparent 72%),
-    url("assets/photos/villa.jpg") center 48% / cover;
-}
-
-@media (min-width: 840px) {
-  .auth-experience { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); }
-  .auth-photo {
-    background:
-      linear-gradient(270deg, var(--auth-surface), transparent 32%),
-      url("assets/photos/villa.jpg") center / cover;
+@media (max-width: 540px) {
+  .web-page[data-auth-page] { padding: 0; }
+  .auth-experience {
+    margin-top: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
 }
 

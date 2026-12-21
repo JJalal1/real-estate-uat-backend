@@ -350,7 +350,7 @@ def main():
                 page.locator(".catalog-filter").evaluate("element => element.open = true")
                 page.locator("[name='search']").fill("فيلا TEST")
                 page.locator("[name='min_price']").fill("100")
-                page.locator("[data-web-form='live-search'] button[type='submit']").click()
+                page.locator(".catalog-filter .filter-actions button[type='submit']").click()
                 expect(page.locator("[data-live-content='list']")).to_contain_text("منزل القبول الاصطناعي")
                 assert any(r["query"].get("search") == ["فيلا test"] and r["query"].get("min_price") == ["100"] for r in api.requests)
 
