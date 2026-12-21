@@ -233,9 +233,11 @@ void main() {
     }
     expect(find.text('تنبيهات الأمان والدعم داخل التطبيق'), findsNothing);
     expect(find.textContaining('بحثًا محفوظًا'), findsNothing);
-    expect(find.text('إشعارات الجهاز'), findsNothing);
-    expect(find.text('تفعيل إشعارات الجهاز'), findsNothing);
-    expect(find.text('إيقاف إشعارات هذا الجهاز'), findsNothing);
+    // The owner now approves Android device consent controls. Keep the
+    // account draft isolation assertions below unchanged.
+    expect(find.text('إشعارات هذا الجهاز'), findsOneWidget);
+    expect(find.text('تفعيل إشعارات هذا الجهاز'), findsOneWidget);
+    expect(find.text('إيقاف إشعارات هذا الجهاز'), findsOneWidget);
     expect(find.text('حفظ التفضيلات'), findsOneWidget);
     expect(tester.widgetList<SwitchListTile>(find.byType(SwitchListTile)).every((w) => w.value), isTrue);
     h.change(2);

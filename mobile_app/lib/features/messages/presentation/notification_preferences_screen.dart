@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/local/stage6_secure_session_store.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_components.dart';
 import '../data/notification_preference_repository.dart';
+import '../data/push_registration_repository.dart';
 import '../../account/presentation/actor_scoped_page.dart';
 
 class NotificationPreferencesScreen extends StatelessWidget {
@@ -100,6 +103,8 @@ class _NotificationPreferencesScreenState
                   onPressed: _saving ? null : _save,
                   expand: true,
                 ),
+                const SizedBox(height: AppSpacing.s20),
+                const _DevicePushPreferences(),
               ],
             );
           },
@@ -134,6 +139,86 @@ class _NotificationPreferencesScreenState
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+}
+
+class _DevicePushPreferences extends ConsumerStatefulWidget {
+  const _DevicePushPreferences();
+
+  @override
+  ConsumerState<_DevicePushPreferences> createState() =>
+      _DevicePushPreferencesState();
+}
+
+class _DevicePushPreferencesState extends ConsumerState<_DevicePushPreferences> {
+  bool _busy = false;
+  String? _message;
+
+  Future<void> _change(bool enabled) async {
+    if (_busy) return;
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    setState(() { _busy = true; _message = null; });
+    String message;
+    try {
+      final repository = ref.read(pushRegistrationRepositoryProvider);
+      if (enabled) {
+        final registered = await repository.requestAndRegister();
+        message = registered
+            ? 'تم تفعيل إشعارات هذا الجهاز.'
+            : 'لم يتم تفعيل إشعارات الجهاز. يمكنك المحاولة مجددًا بعد السماح بالإشعارات.';
+      } else {
+        await repository.disable();
+        message = 'تم إيقاف إشعارات هذا الجهاز.';
+      }
+    } catch (_) {
+      message = 'تعذر تحديث إشعارات الجهاز. حاول مجددًا.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (epoch == Stage6SecureSessionStore.instance.sessionEpoch) {
+        _message = message;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // This delivery authorizes Android only; other platform UIs stay unchanged.
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return const SizedBox.shrink();
+    }
+    return ref.watch(pushCapabilityProvider).when(
+    loading: () => const SizedBox.shrink(),
+    error: (_, __) => const SizedBox.shrink(),
+    data: (configured) => !configured ? const SizedBox.shrink() : AppSurface(
+      padding: const EdgeInsets.all(AppSpacing.s12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('إشعارات هذا الجهاز', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: AppSpacing.s10),
+        const Text('تفعيل الإشعارات اختياري ويرتبط بحسابك على هذا الجهاز فقط.'),
+        const SizedBox(height: AppSpacing.s10),
+        AppButton(
+          label: 'تفعيل إشعارات هذا الجهاز',
+          icon: Icons.notifications_active_outlined,
+          onPressed: _busy ? null : () => _change(true),
+          expand: true,
+        ),
+        const SizedBox(height: AppSpacing.s10),
+        AppButton(
+          label: 'إيقاف إشعارات هذا الجهاز',
+          icon: Icons.notifications_off_outlined,
+          onPressed: _busy ? null : () => _change(false),
+          expand: true,
+        ),
+        if (_busy) const LinearProgressIndicator(),
+        if (_message != null) ...[
+          const SizedBox(height: AppSpacing.s10),
+          Text(_message!, key: const ValueKey('device-push-result')),
+        ],
+      ]),
+    ),
+  );
   }
 }
 
