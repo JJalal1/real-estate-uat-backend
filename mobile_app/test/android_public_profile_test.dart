@@ -1,9 +1,20 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:real_estate_mobile/core/network/api_client.dart';
 import 'package:real_estate_mobile/core/network/private_acceptance.dart';
 import 'package:real_estate_mobile/core/firebase/firebase_signals.dart';
+import 'package:real_estate_mobile/core/widgets/public_policy_links.dart';
+import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
+import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
+import 'package:real_estate_mobile/features/account/presentation/auth_gate.dart';
+
+class _GuestAuth extends AuthController {
+  @override
+  Future<AuthUser?> build() async => null;
+}
 
 void main() {
   tearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -49,5 +60,27 @@ void main() {
   test('public mobile API does not change the canonical sharing origin', () {
     expect(ApiEnvironmentConfig.resolveProductionShareOrigin().origin,
         'https://aqariye.com');
+  });
+
+  testWidgets('account deletion stays inside native account authorization without Google', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (context, _) => Scaffold(body: TextButton(
+        onPressed: () => PublicPolicyLinks.open(context, '/account-deletion'),
+        child: const Text('Open safety')))),
+      GoRoute(path: '/account-safety', builder: (_, __) => const Stage6AuthGate(
+        requireActive: false, child: Text('Protected safety content'))),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(ProviderScope(overrides: [
+      authControllerProvider.overrideWith(_GuestAuth.new),
+    ], child: MaterialApp.router(routerConfig: router)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open safety'));
+    await tester.pumpAndSettle();
+    expect(find.text('سجّل الدخول أولاً'), findsOneWidget);
+    expect(find.text('Protected safety content'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

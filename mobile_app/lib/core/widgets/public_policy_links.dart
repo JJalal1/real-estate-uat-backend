@@ -2,8 +2,10 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../network/api_client.dart';
 import '../network/legal_documents.dart';
 import '../platform/platform_share.dart';
 
@@ -28,6 +30,12 @@ class PublicPolicyLinks extends StatelessWidget {
         uri.path == '/account-deletion' &&
         !uri.hasQuery &&
         !uri.hasFragment;
+    if (isDeletion && ApiEnvironmentConfig.isAndroidPublicEntry) {
+      // Reuse the existing Laravel-account gate and native safety screen.
+      // The private website remains behind Google/IAP.
+      await context.push('/account-safety');
+      return;
+    }
     if (isDeletion || isPublicLegalHttps(uri)) {
       try {
         final url = isDeletion ? publicLegalOrigin().resolveUri(uri) : uri;

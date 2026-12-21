@@ -35,6 +35,8 @@ class ApiEnvironmentConfig {
       'https://aqari-android-api-focs2w5m6q-ww.a.run.app';
   static const _androidPublicEntry =
       bool.fromEnvironment('AQARI_ANDROID_PUBLIC_API');
+  static bool get isAndroidPublicEntry => _androidPublicEntry && !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android;
 
   static bool get isUat => environment.trim().toLowerCase() == 'uat';
   static bool get isProduction =>
@@ -55,8 +57,7 @@ class ApiEnvironmentConfig {
     }
 
     if (env == 'production') {
-      final origin = _androidPublicEntry && !kIsWeb &&
-              defaultTargetPlatform == TargetPlatform.android
+      final origin = isAndroidPublicEntry
           ? androidPublicOrigin
           : _productionOrigin;
       if (uri.origin != origin) {
