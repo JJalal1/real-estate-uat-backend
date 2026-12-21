@@ -173,6 +173,9 @@ jobs:
       - name: Put the approved Android command-line tools on PATH
         if: github.event.pull_request.number != 286 && github.head_ref != 'work/uat-acceptance-1830-20261121'
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools
       - name: Install the Android SDK packages used by the UAT build
         if: github.event.pull_request.number != 286 && github.head_ref != 'work/uat-acceptance-1830-20261121'
         run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.1.13356709'
