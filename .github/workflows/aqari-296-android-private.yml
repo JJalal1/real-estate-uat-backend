@@ -15,12 +15,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      SOURCE_SHA: 517f98c023bc78fdeef6411335db2a18c1e0fcc7
-      AQARI_ANDROID_VERSION_CODE: '2322'
+      SOURCE_SHA: cf45db86b88d9b8d48b2446fe4e45805cdd85051
+      AQARI_ANDROID_VERSION_CODE: '2323'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 517f98c023bc78fdeef6411335db2a18c1e0fcc7
+          ref: cf45db86b88d9b8d48b2446fe4e45805cdd85051
           path: source
           fetch-depth: 1
           persist-credentials: false
@@ -66,7 +66,7 @@ jobs:
         run: |
           flutter test --no-pub --reporter expanded \
             --dart-define=APP_ENVIRONMENT=uat \
-            --dart-define=APP_BUILD_NUMBER=2322 \
+            --dart-define=APP_BUILD_NUMBER=2323 \
             --dart-define=API_BASE_URL=https://aqariye.com/api \
             --dart-define=APP_SHARE_BASE_URL=https://aqariye.com \
             --dart-define=APP_LEGACY_SHARE_ORIGINS= \
@@ -79,7 +79,10 @@ jobs:
             test/actor_overlay_session_test.dart \
             test/account_erasure_session_test.dart \
             test/firebase_signals_test.dart \
-            test/firebase_debug_app_check_test.dart
+            test/firebase_debug_app_check_test.dart \
+            test/notification_device_consent_test.dart \
+            test/push_registration_guard_test.dart \
+            test/notification_preferences_test.dart
       - name: Build, verify and encrypt signed APK from pinned source
         working-directory: source
         env:
@@ -115,9 +118,11 @@ jobs:
       - name: Upload recipient-encrypted delivery only
         uses: actions/upload-artifact@v4
         with:
-          name: AQARI-296-Android-2322-encrypted
+          name: AQARI-296-Android-2323-encrypted
           path: |
             private-delivery/output/AQARI-DOHA-ANDROID.apk.cms
             private-delivery/output/BUILD_RECEIPT.json
           if-no-files-found: error
           retention-days: 14
+
+
