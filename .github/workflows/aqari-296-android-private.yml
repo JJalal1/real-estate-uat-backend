@@ -108,10 +108,52 @@ jobs:
               key.chmod(0o600)
               os.environ['AQER_RELEASE_STORE_FILE'] = str(key)
               os.environ['AQARI_ANDROID_PRIVATE_OUT'] = str(output/'output')
-              subprocess.run(['python3','-B','scripts/aqari_doha_android.py','build',
-                  '--source',os.environ['SOURCE_SHA'],
-                  '--version-code',os.environ['AQARI_ANDROID_VERSION_CODE'],
-                  '--output-dir',os.environ['AQARI_ANDROID_PRIVATE_OUT']], check=True)
+              import hashlib, json, re, sys, tempfile
+              sys.path.insert(0, 'scripts')
+              import aqari_doha_android as recipe
+              original_run = recipe.run
+              def diagnosed_run(args, *, stage, cwd=recipe.ROOT, env=None, timeout=120):
+                  if stage != 'signed Android release build':
+                      return original_run(args, stage=stage, cwd=cwd, env=env, timeout=timeout)
+                  result = subprocess.run(args, cwd=cwd, env=env, timeout=timeout,
+                      stdin=subprocess.DEVNULL, capture_output=True, text=True)
+                  if result.returncode:
+                      safe = result.stdout + '\n' + result.stderr
+                      values = [v for k,v in os.environ.items()
+                          if k.startswith(('AQER_', 'AQARI_PRIVATE_IAP_')) and len(v)>3]
+                      def strings(item):
+                          if isinstance(item, dict):
+                              return [s for v in item.values() for s in strings(v)]
+                          if isinstance(item, list):
+                              return [s for v in item for s in strings(v)]
+                          return [item] if isinstance(item,str) and len(item)>3 else []
+                      raw_firebase = os.environ.get('AQER_UAT_GOOGLE_SERVICES_JSON_BASE64','')
+                      values += strings(json.loads(base64.b64decode(raw_firebase)))
+                      for value in sorted(set(values),key=len,reverse=True):
+                          safe = safe.replace(value, '[REDACTED]')
+                      safe = re.sub(r'AIza[A-Za-z0-9_-]{35}', '[REDACTED_API_KEY]', safe)
+                      safe = re.sub(r'(?i)Bearer\\s+[^\\s]+', 'Bearer [REDACTED]', safe)
+                      policy = json.loads((recipe.ROOT/'docs/PUBLIC_UAT_DELIVERY.json').read_text())
+                      recipient = recipe.ROOT/policy['recipient_certificate']
+                      assert recipe.sha256(recipient) == policy['recipient_sha256']
+                      with tempfile.TemporaryDirectory(prefix='aqari-build-diagnostic-',
+                              dir=os.environ['RUNNER_TEMP']) as diagnostic:
+                          plain = pathlib.Path(diagnostic)/'build-redacted.txt'
+                          plain.write_text(safe)
+                          plain.chmod(0o600)
+                          sealed = output/'BUILD_FAILURE.txt.cms'
+                          subprocess.run(['openssl','cms','-encrypt','-binary','-aes-256-gcm',
+                              '-outform','DER','-recip',str(recipient),'-keyopt','rsa_padding_mode:oaep',
+                              '-keyopt','rsa_oaep_md:sha256','-in',str(plain),'-out',str(sealed)],
+                              check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                      raise recipe.BuildError('Signed build failed; recipient-encrypted redacted diagnostic saved')
+                  return result.stdout
+              recipe.run = diagnosed_run
+              recipe.reviewed_source(recipe.ROOT, os.environ['SOURCE_SHA'])
+              receipt = recipe.build(os.environ['SOURCE_SHA'],
+                  int(os.environ['AQARI_ANDROID_VERSION_CODE']),
+                  pathlib.Path(os.environ['AQARI_ANDROID_PRIVATE_OUT']))
+              print(json.dumps(receipt,indent=2))
           finally:
               key.unlink(missing_ok=True)
           PY
@@ -126,3 +168,12 @@ jobs:
           retention-days: 14
 
 
+
+      - name: Preserve recipient-encrypted failure diagnostic only
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AQARI-296-Android-2323-encrypted-diagnostic
+          path: private-delivery/BUILD_FAILURE.txt.cms
+          if-no-files-found: ignore
+          retention-days: 7
