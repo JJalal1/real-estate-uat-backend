@@ -372,7 +372,8 @@ void main() {
     expect(find.text('Needs correction'), findsOneWidget);
     expect(find.text('Published listing'), findsNothing);
     expect(find.text('Draft listing'), findsNothing);
-    await tester.tap(find.text('الكل'));
+    expect(find.text('الكل'), findsNothing);
+    await tester.tap(find.text('منشورة'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Published listing'), 240,
       scrollable: _verticalList.first);

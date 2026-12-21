@@ -29,7 +29,9 @@ class EbrokerOtpField extends StatelessWidget {
                     color: index < value.text.length ? Theme.of(context).colorScheme.primary : Colors.grey))),
                   child: Text(index < value.text.length ? value.text[index] : '',
                     style: TextStyle(fontFamily: AppTypography.fontFamily, fontSize: 22.rf(context),
-                      color: EbrokerDesign.text.withValues(alpha: .8))))),
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.white
+                          : EbrokerDesign.text.withValues(alpha: .8))))),
               ],
             ]))))),
         Positioned.fill(child: Opacity(opacity: 0, alwaysIncludeSemantics: true,

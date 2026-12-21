@@ -306,7 +306,9 @@ class OwnerPackageCApiTest extends TestCase
     }
 
     #[DataProvider('protectedStates')]
-    public function test_protected_listing_states_cannot_be_edited_deleted_submitted_or_saved_as_an_edit_draft(string $status, string $review, string $availability): void
+    public function test_protected_listings_allow_removal_only_for_unfinished_review_and_rejection(
+        string $status, string $review, string $availability, bool $canDelete,
+    ): void
     {
         [$broker, $headers] = $this->actor('protected-broker', true);
         $property = $this->listing($broker);
@@ -314,25 +316,55 @@ class OwnerPackageCApiTest extends TestCase
         $url = '/api/properties/'.$property->id;
         $before = $property->fresh()->toArray();
         $this->withHeaders($headers)->getJson($url)->assertOk()->assertJsonPath('data.can_edit', false)
-            ->assertJsonPath('data.can_delete', false)->assertJsonPath('data.can_submit', false);
+            ->assertJsonPath('data.can_delete', $canDelete)->assertJsonPath('data.can_submit', false);
         $this->postJson($url, ['title' => 'An unauthorized state change'])->assertConflict();
-        $this->deleteJson($url)->assertConflict();
         $this->postJson($url.'/submit')->assertConflict();
         $this->putJson('/api/listing-editor-drafts/'.Str::uuid(), [
             'expected_revision' => 0, 'property_id' => $property->id, 'payload' => ['fields' => ['title' => 'Protected checkpoint']],
         ])->assertConflict();
         $this->assertSame($before, $property->fresh()->toArray());
+
+        if (!$canDelete) {
+            $this->deleteJson($url)->assertConflict();
+            $this->assertSame($before, $property->fresh()->toArray());
+
+            return;
+        }
+
+        $evidence = $property->reviews()->create([
+            'action' => 'synthetic_review',
+            'to_review_status' => $review,
+            'listing_snapshot' => ['id' => $property->id],
+            'created_at' => now(),
+        ]);
+        $inReview = $status === 'pending';
+        $task = $inReview ? app(\App\Services\SupportTaskService::class)->projectListing($property) : null;
+        [, $strangerHeaders] = $this->actor('protected-stranger', true);
+        $this->withHeaders($strangerHeaders)->deleteJson($url)->assertForbidden();
+        $this->withHeaders($headers)->deleteJson($url)->assertOk();
+        $this->assertDatabaseHas('properties', [
+            'id' => $property->id,
+            'status' => 'archived',
+            'review_status' => $inReview ? 'archived' : $review,
+        ]);
+        $this->assertDatabaseHas('listing_reviews', ['id' => $evidence->id]);
+        if ($task) {
+            $this->assertSame('completed', $task->fresh()->status);
+        }
+        $this->getJson('/api/properties/mine/list?collection=active')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/properties/mine/list')->assertOk()->assertJsonCount(0, 'data');
+        $this->deleteJson($url)->assertConflict();
     }
 
     public static function protectedStates(): array
     {
         return [
-            'awaiting review' => ['pending', 'submitted', 'available'],
-            'in review' => ['pending', 'under_review', 'available'],
-            'final rejection' => ['rejected', 'rejected_blocked', 'available'],
-            'confirmed duplicate' => ['rejected', 'rejected_duplicate', 'available'],
-            'historical sold' => ['published', 'approved', 'sold'],
-            'archived listing' => ['archived', 'approved', 'available'],
+            'awaiting review' => ['pending', 'submitted', 'available', true],
+            'in review' => ['pending', 'under_review', 'available', true],
+            'final rejection' => ['rejected', 'rejected_blocked', 'available', true],
+            'confirmed duplicate' => ['rejected', 'rejected_duplicate', 'available', true],
+            'historical sold' => ['published', 'approved', 'sold', false],
+            'archived listing' => ['archived', 'approved', 'available', false],
         ];
     }
 

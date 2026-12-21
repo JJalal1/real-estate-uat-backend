@@ -21,17 +21,19 @@ enum AppStatusTone { success, warning, info, neutral, error }
 
 class AppButton extends StatelessWidget {
   const AppButton({required this.label, required this.onPressed, this.icon,
-    this.style = AppButtonStyle.filled, this.expand = false, this.loading = false, super.key});
+    this.style = AppButtonStyle.filled, this.expand = false, this.loading = false,
+    this.compact = false, super.key});
   final String label;
   final VoidCallback? onPressed;
   final IconData? icon;
   final AppButtonStyle style;
   final bool expand;
   final bool loading;
+  final bool compact;
   @override
   Widget build(BuildContext context) {
     if (style == AppButtonStyle.text) return TextButton(onPressed: loading ? null : onPressed, child: Text(context.uiText(label)));
-    return EbrokerButton(onPressed: onPressed, expand: expand, loading: loading,
+    return EbrokerButton(onPressed: onPressed, expand: expand, loading: loading, compact: compact,
       outlined: style == AppButtonStyle.outlined, tonal: style == AppButtonStyle.tonal,
       icon: icon == null ? null : EbrokerIcon(icon), child: Text(context.uiText(label), textAlign: TextAlign.center));
   }
@@ -819,19 +821,55 @@ class AppPropertyPrice extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '${formatMoneyAmount(previous, englishDigits: AqariLocalizations.of(context).isEnglish)} ${context.uiText(currencyLabel(currency))}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: supporting.copyWith(
-            color: scheme.onSurfaceVariant,
-            decoration: TextDecoration.lineThrough,
-          ),
+        Wrap(
+          spacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            CustomPaint(
+              key: const ValueKey('listing-previous-price'),
+              foregroundPainter: _PreviousPriceStrike(scheme.primary),
+              child: Text(
+                formatMoneyAmount(previous,
+                    englishDigits: AqariLocalizations.of(context).isEnglish),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: supporting.copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ),
+            Text(
+              context.uiText(currencyLabel(currency)),
+              style: supporting.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ],
         ),
         current,
       ],
     );
   }
+}
+
+class _PreviousPriceStrike extends CustomPainter {
+  const _PreviousPriceStrike(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.height * .52;
+    final rise = (size.width * .035).clamp(0.0, size.height * .20).toDouble();
+    canvas.drawLine(
+      Offset(0, center + rise),
+      Offset(size.width, center - rise),
+      Paint()
+        ..color = color
+        ..strokeWidth = 1.15
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PreviousPriceStrike oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 class AppPropertyFacts extends StatelessWidget {

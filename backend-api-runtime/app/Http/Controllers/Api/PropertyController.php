@@ -10,6 +10,7 @@ use App\Models\PropertyImage;
 use App\Models\ListingDocument;
 use App\Models\AdvertiserRating;
 use App\Models\ListingComment;
+use App\Models\SupportTask;
 use App\Models\User;
 use App\Services\ApiTokenService;
 use App\Services\BrokerRankingService;
@@ -22,6 +23,7 @@ use App\Services\PropertyAssetService;
 use App\Services\PropertyIdentityService;
 use App\Services\PropertySaiService;
 use App\Services\SanaaRegion;
+use App\Services\SupportTaskService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
@@ -429,6 +431,8 @@ class PropertyController extends Controller
         $page = Property::query()
             ->with($workspaceView ? ['images', 'documents', 'latestPriceEvent'] : ['images', 'latestPriceEvent'])
             ->where('user_id', $user->id)
+            ->where(fn (Builder $query) => $query->where('status', '<>', 'archived')
+                ->orWhereIn('availability_status', ['sold', 'rented']))
             ->when($collection === 'active', fn (Builder $query) => $query->notCompleted())
             ->when($collection === 'completed', fn (Builder $query) => $query->completed())
             ->when($completion !== 'all', fn (Builder $query) => $query->where('availability_status', $completion))
@@ -647,21 +651,51 @@ class PropertyController extends Controller
 
     public function destroy(Request $request, Property $property): JsonResponse
     {
-        /** @var User $user */$user=$request->user();$this->assertOwner($property,$user);
-        abort_unless($property->ownerCanDelete(),409,'This listing cannot be deleted in its current review state.');
+        /** @var User $user */
+        $user = $request->user();
+        $this->assertOwner($property, $user);
+        abort_unless($property->ownerCanDelete(), 409, 'This listing cannot be deleted in its current state.');
+
         [$images, $docs] = DB::transaction(function () use ($property, $user, $request): array {
             User::query()->lockForUpdate()->findOrFail($user->id);
             $locked = Property::query()->lockForUpdate()->findOrFail($property->id);
             $this->assertOwner($locked, $user);
-            abort_unless($locked->ownerCanDelete(),409,'This listing cannot be deleted in its current review state.');
+            abort_unless($locked->ownerCanDelete(), 409, 'This listing cannot be deleted in its current state.');
+
+            $this->identity->releaseRepresentationForListing($locked);
+            $metadata = ['property_asset_id' => $locked->property_asset_id];
+            if (!$locked->ownerCanEdit()) {
+                // Keep review evidence and final decisions when the owner removes a protected ad.
+                $review = $locked->review_status;
+                $awaitingReview = in_array($review, ['submitted', 'under_review'], true);
+                $locked->forceFill([
+                    'status' => 'archived',
+                    'review_status' => $awaitingReview ? 'archived' : $review,
+                ])->save();
+
+                if ($awaitingReview && SupportTask::query()->where('source_type', 'listing_review')
+                    ->where('source_id', $locked->id)->exists()) {
+                    app(SupportTaskService::class)->projectListing($locked);
+                }
+
+                $this->audit->record($user, 'listing.deleted', $locked, $metadata + [
+                    'previous_review_status' => $review,
+                    'review_evidence_retained' => true,
+                ], $request, $user->id);
+
+                return [[], []];
+            }
+
             $images = $locked->images()->get();
             $docs = $locked->documents()->get();
-            $this->identity->releaseRepresentationForListing($locked);
             $locked->delete();
-            $this->audit->record($user,'listing.deleted',$locked,['property_asset_id'=>$locked->property_asset_id],$request,$user->id);
+            $this->audit->record($user, 'listing.deleted', $locked, $metadata, $request, $user->id);
             return [$images, $docs];
-        });
-        $this->deleteImageFiles($images);$this->deleteProofFiles($docs);return response()->json(['message'=>'Listing deleted.']);
+        }, 3);
+
+        $this->deleteImageFiles($images);
+        $this->deleteProofFiles($docs);
+        return response()->json(['message' => 'Listing deleted.']);
     }
 
     public function submit(Request $request, Property $property): JsonResponse
