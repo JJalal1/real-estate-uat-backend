@@ -85,12 +85,16 @@ void main() {
 
   testWidgets('this Android delivery leaves the iOS preference UI unchanged', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final push = _Push();
-    await _show(tester, push);
-    expect(find.text(enable), findsNothing);
-    expect(find.text(disable), findsNothing);
-    expect(push.enables, 0);
+    try {
+      final push = _Push();
+      await _show(tester, push);
+      expect(find.text(enable), findsNothing);
+      expect(find.text(disable), findsNothing);
+      expect(push.enables, 0);
+    } finally {
+      // Widget invariants run before test tearDown callbacks.
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('denied consent never reports a successful registration', (tester) async {
