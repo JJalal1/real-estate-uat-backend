@@ -15,12 +15,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      SOURCE_SHA: cf45db86b88d9b8d48b2446fe4e45805cdd85051
+      SOURCE_SHA: 6581c41fcc478e985278fd1dd98b635b18690adc
       AQARI_ANDROID_VERSION_CODE: '2323'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: cf45db86b88d9b8d48b2446fe4e45805cdd85051
+          ref: 6581c41fcc478e985278fd1dd98b635b18690adc
           path: source
           fetch-depth: 1
           persist-credentials: false
