@@ -25,9 +25,14 @@ REPOSITORY = 'JJalal1/real-estate-uat-backend'
 ORIGIN = 'https://aqariye.com'
 HOST = 'aqariye.com'
 API_URL = ORIGIN + '/api'
+PUBLIC_API_URL = 'https://aqari-android-api-focs2w5m6q-ww.a.run.app/api'
 TREES = {
     'mobile_app': '85b173a0a0386bca4a232d569adaf9a9b8f1bc4f',
     'backend-api-runtime': 'eb979d3bc63d7cdedd15c8216e5ab109a2227f10',
+}
+PUBLIC_TREES = {
+    **TREES,
+    'mobile_app': 'cd21ac5f42d2707458764a11fe10eaefd9b3a666',
 }
 ABIS = ('armeabi-v7a', 'arm64-v8a', 'x86_64')
 TARGETS = 'android-arm,android-arm64,android-x64'
@@ -69,22 +74,24 @@ def sha256(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def reviewed_source(root, source):
+def reviewed_source(root, source, profile='private'):
     if not re.fullmatch(r'[0-9a-f]{40}', source) or git(root, 'rev-parse', 'HEAD') != source:
         raise BuildError('Checkout must match the requested full commit SHA')
-    for path, expected in TREES.items():
+    for path, expected in (PUBLIC_TREES if profile == 'public' else TREES).items():
         if git(root, 'rev-parse', f'HEAD:{path}') != expected:
             raise BuildError(f'Unreviewed source tree: {path}')
     if git(root, 'status', '--porcelain'):
         raise BuildError('Use a clean checkout of the reviewed source')
 
 
-def dart_defines(version, audience):
+def dart_defines(version, audience, profile='private'):
     if not LAST_APPROVED_BETA_BUILD < version <= 2_100_000_000:
         raise BuildError('Use a fresh Android version code above the prior Beta build')
-    if not re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', audience):
+    if profile not in ('private', 'public'):
+        raise BuildError('Unknown Android entry profile')
+    if profile == 'private' and not re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', audience):
         raise BuildError('The approved IAP Google OAuth audience is required')
-    return {
+    defines = {
         'APP_ENVIRONMENT': 'uat', 'APP_BUILD_NUMBER': str(version), 'APP_PACKAGE_ID': PACKAGE,
         'API_BASE_URL': API_URL, 'APP_SHARE_BASE_URL': ORIGIN,
         'APP_LEGACY_SHARE_ORIGINS': '', 'AQARI_PRIVATE_IAP': 'true',
@@ -94,6 +101,14 @@ def dart_defines(version, audience):
         'AQER_FIREBASE_TELEMETRY': 'false', 'AQER_FIREBASE_APP_CHECK': 'false',
         'AQER_FIREBASE_APP_CHECK_DEBUG': 'false', 'AQER_FIREBASE_ACCEPTANCE_SMOKE': 'false',
     }
+    if profile == 'public':
+        defines.update({
+            'APP_ENVIRONMENT': 'production', 'API_BASE_URL': PUBLIC_API_URL,
+            'AQARI_ANDROID_PUBLIC_API': 'true', 'AQARI_PRIVATE_IAP': 'false',
+            'AQARI_PRIVATE_IAP_ORIGIN': '', 'AQARI_PRIVATE_IAP_AUDIENCE': '',
+            'AQARI_PRIVATE_IAP_GOOGLE': 'false',
+        })
+    return defines
 
 
 def android_build_settings(original):
@@ -148,7 +163,7 @@ def elf16k(data):
         raise BuildError('ELF library has no load segments')
 
 
-def verify_archive(apk, firebase):
+def verify_archive(apk, firebase, profile='private'):
     count = 0
     with zipfile.ZipFile(apk) as archive:
         files = archive.namelist()
@@ -158,7 +173,8 @@ def verify_archive(apk, firebase):
             raise BuildError('Unexpected APK architectures')
         for abi in ABIS:
             binary = archive.read(f'lib/{abi}/libapp.so')
-            if f'lib/{abi}/libflutter.so' not in files or API_URL.encode() not in binary:
+            expected_api = PUBLIC_API_URL if profile == 'public' else API_URL
+            if f'lib/{abi}/libflutter.so' not in files or expected_api.encode() not in binary:
                 raise BuildError('Compiled Flutter APK does not match the Doha API profile')
             if any(host in binary for host in LEGACY_HOSTS):
                 raise BuildError('Legacy API or private preview host found in the compiled app')
@@ -228,7 +244,7 @@ def build_checkout(source):
             git(ROOT, 'worktree', 'remove', '--force', str(checkout))
 
 
-def seal(root, apk, output, source, version, fingerprint, verified_libraries):
+def seal(root, apk, output, source, version, fingerprint, verified_libraries, profile='private'):
     policy = json.loads((root / 'docs/PUBLIC_UAT_DELIVERY.json').read_text())
     if (policy.get('repository') != REPOSITORY or policy.get('apk_delivery') != 'recipient-encrypted-cms-only' or
             policy.get('plaintext_public_artifacts') is not False):
@@ -244,8 +260,10 @@ def seal(root, apk, output, source, version, fingerprint, verified_libraries):
         run(['openssl', 'cms', '-encrypt', '-binary', '-aes-256-gcm', '-outform', 'DER',
              '-recip', str(recipient), '-keyopt', 'rsa_padding_mode:oaep', '-keyopt', 'rsa_oaep_md:sha256',
              '-in', str(apk), '-out', str(sealed)], stage='encrypt installer', timeout=180)
-        receipt = {'source_commit': source, 'component_trees': TREES, 'package': PACKAGE, 'version_code': version,
-                   'min_sdk': 24, 'target_sdk': 36, 'abis': ABIS, 'api': API_URL,
+        receipt = {'source_commit': source, 'component_trees': PUBLIC_TREES if profile == 'public' else TREES,
+                   'package': PACKAGE, 'version_code': version, 'entry_profile': profile,
+                   'private_iap': profile == 'private', 'min_sdk': 24, 'target_sdk': 36,
+                   'abis': ABIS, 'api': PUBLIC_API_URL if profile == 'public' else API_URL,
                    'apk_sha256': sha256(apk), 'certificate_sha256': fingerprint,
                    'native_16kb_libraries': verified_libraries, 'encrypted_sha256': sha256(sealed),
                    'runtime_acceptance': 'pending'}
@@ -256,10 +274,10 @@ def seal(root, apk, output, source, version, fingerprint, verified_libraries):
     return receipt
 
 
-def build(source, version, output):
+def build(source, version, output, profile='private'):
     if output.exists() or output.is_symlink() or output.is_relative_to(ROOT) or not output.parent.is_dir():
         raise BuildError('Use a new output directory outside the checkout with an existing parent')
-    defines = dart_defines(version, os.environ.get('AQARI_PRIVATE_IAP_AUDIENCE', ''))
+    defines = dart_defines(version, os.environ.get('AQARI_PRIVATE_IAP_AUDIENCE', ''), profile)
     tools = sdk_tools(os.environ)
     # Avoid sending the signing and provider inputs to dependency resolution.
     secret_prefixes = ('AQER_RELEASE_', 'AQER_UAT_KEYSTORE_', 'AQER_UAT_GOOGLE_', 'AQARI_PRIVATE_IAP_')
@@ -280,7 +298,7 @@ def build(source, version, output):
                 'ORG_GRADLE_PROJECT_AQER_APP_LINK_HOST': HOST,
                 'ORG_GRADLE_PROJECT_AQER_APP_LINK_AUTO_VERIFY': 'true'})
     with build_checkout(source) as checkout:
-        reviewed_source(checkout, source)
+        reviewed_source(checkout, source, profile)
         mobile = checkout / 'mobile_app'
         lock_hash = sha256(mobile / 'pubspec.lock')
         run(['flutter', 'pub', 'get', '--enforce-lockfile'], cwd=mobile, env=public_env,
@@ -312,21 +330,25 @@ def build(source, version, output):
         if [value.lower() for value in pins] != [pin]:
             raise BuildError('APK does not have the single approved release signer')
         run([tools / 'zipalign', '-c', '-P', '16', '4', apk], stage='APK ZIP alignment')
-        libraries = verify_archive(apk, firebase)
-        return seal(checkout, apk, output, source, version, pin, libraries)
+        libraries = verify_archive(apk, firebase, profile)
+        return seal(checkout, apk, output, source, version, pin, libraries, profile)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('preflight', 'build'))
     parser.add_argument('--source', required=True, help='Full SHA of the reviewed checkout')
+    parser.add_argument('--profile', choices=('private', 'public'), default='private')
     parser.add_argument('--version-code', type=int)
     parser.add_argument('--output-dir', type=Path)
     args = parser.parse_args()
     try:
-        reviewed_source(ROOT, args.source)
+        reviewed_source(ROOT, args.source, args.profile)
         if args.action == 'preflight':
-            print(json.dumps({'source_commit': args.source, 'component_trees': TREES, 'api': API_URL,
+            print(json.dumps({'source_commit': args.source,
+                              'component_trees': PUBLIC_TREES if args.profile == 'public' else TREES,
+                              'api': PUBLIC_API_URL if args.profile == 'public' else API_URL,
+                              'entry_profile': args.profile,
                               'package': PACKAGE, 'legacy_package': OFFLINE_PACKAGE,
                               'sdk_packages': SDK_PACKAGES, 'runtime_acceptance': 'pending'}, indent=2))
         else:
@@ -334,7 +356,7 @@ def main():
                 raise BuildError('Build requires --version-code and --output-dir')
             if args.output_dir.is_symlink():
                 raise BuildError('The build output directory must not be a symlink')
-            print(json.dumps(build(args.source, args.version_code, args.output_dir.resolve()), indent=2))
+            print(json.dumps(build(args.source, args.version_code, args.output_dir.resolve(), args.profile), indent=2))
     except (BuildError, IdentityError, SigningError) as error:
         print(str(error), file=sys.stderr)
         raise SystemExit(1) from None

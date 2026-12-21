@@ -1,5 +1,7 @@
 import 'dart:developer' as developer;
 
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../platform/uat_network_trace.dart';
@@ -29,6 +31,10 @@ class ApiEnvironmentConfig {
     'APP_SHARE_BASE_URL',
   );
   static const _productionOrigin = 'https://aqariye.com';
+  static const androidPublicOrigin =
+      'https://aqari-android-api-focs2w5m6q-ww.a.run.app';
+  static const _androidPublicEntry =
+      bool.fromEnvironment('AQARI_ANDROID_PUBLIC_API');
 
   static bool get isUat => environment.trim().toLowerCase() == 'uat';
   static bool get isProduction =>
@@ -49,10 +55,14 @@ class ApiEnvironmentConfig {
     }
 
     if (env == 'production') {
-      if (uri.origin != _productionOrigin) {
-        throw StateError('Aqari production requires https://aqariye.com/api.');
+      final origin = _androidPublicEntry && !kIsWeb &&
+              defaultTargetPlatform == TargetPlatform.android
+          ? androidPublicOrigin
+          : _productionOrigin;
+      if (uri.origin != origin) {
+        throw StateError('Production API origin does not match the reviewed application profile.');
       }
-      return '$_productionOrigin/api';
+      return '$origin/api';
     }
 
     if (env != 'local') {
