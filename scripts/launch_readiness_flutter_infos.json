@@ -5,7 +5,7 @@
   "files": {
     "lib/core/widgets/ai_privacy_actions.dart": {"blob": "7b269169fd907fc883047bf46b532dcc46421845", "infos": [[73, 15, "curly_braces_in_flow_control_structures"], [141, 9, "curly_braces_in_flow_control_structures"]]},
     "lib/features/account/presentation/access_control_screen.dart": {"blob": "47283a7434c03e24251afe358bd013b8e62e27a1", "infos": [[402, 13, "deprecated_member_use"]]},
-    "lib/features/account/presentation/account_screen.dart": {"blob": "0c554988eb3128afe00844c7350dbfd6b5d57c80", "infos": [[447, 19, "deprecated_member_use"], [450, 19, "deprecated_member_use"]]},
+    "lib/features/account/presentation/account_screen.dart": {"blob": "64f7d61e763f37d341f864ef6838b7f61bdc29ca", "infos": [[447, 19, "deprecated_member_use"], [450, 19, "deprecated_member_use"]]},
     "lib/features/account/presentation/account_verification_admin_screen.dart": {"blob": "eda454ab46f0d634b1a5ac7579a5a715d12500de", "infos": [[72, 29, "deprecated_member_use"], [109, 29, "deprecated_member_use"]]},
     "lib/features/account/presentation/account_verification_screen.dart": {"blob": "67fa76e8591d745acc559969c346f48d83dcb385", "infos": [[299, 9, "deprecated_member_use"]]},
     "lib/features/admin/presentation/general_manager_assistant_panel.dart": {"blob": "066c385bb7ab54e1e58b391b002516e4a6a44a61", "infos": [[100, 9, "curly_braces_in_flow_control_structures"]]},
