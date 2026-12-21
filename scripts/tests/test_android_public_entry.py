@@ -6,6 +6,11 @@ PHP=os.environ.get('AQARI_TEST_PHP','php')
 POLICY=ROOT/'infra/doha/android-public-api/path-policy.php'
 
 class PublicEntryTest(unittest.TestCase):
+    def test_API_only_root_preserves_Laravel_bearer_authorization(self):
+        conf=(ROOT/'infra/doha/android-public-api/apache.conf').read_text()
+        self.assertIn('SetEnvIfNoCase Authorization "(.+)" HTTP_AUTHORIZATION=$1',conf)
+        self.assertIn('AllowOverride None',conf)
+
     def allowed(self,paths):
         # Send test paths over stdin; never execute a shell or bootstrap Laravel.
         code='require '+json.dumps(str(POLICY).replace('\\','/'))+'; echo json_encode(array_map("aqariPublicAndroidPathAllowed",json_decode(stream_get_contents(STDIN),true)));'
