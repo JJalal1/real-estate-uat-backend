@@ -410,7 +410,9 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
         ) ??
         false;
     if (!confirmed || !context.mounted || !scope.isCurrent ||
-        _deleting.contains(item.id)) return;
+        _deleting.contains(item.id)) {
+      return;
+    }
 
     setState(() => _deleting.add(item.id));
     try {
