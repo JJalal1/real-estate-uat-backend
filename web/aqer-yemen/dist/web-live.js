@@ -878,21 +878,31 @@
   async function mountHome() {
     const target = document.getElementById('home-uat-feed');
     const governorate = ui().homeCity?.() ?? '';
-    const key = governorate;
+    const filters = chooseFilters({governorate, types:ui().homeTypes?.() ?? []});
+    const query = appendFilters(new URLSearchParams({page:'1',per_page:'6'}), filters);
+    const key = query.toString();
     if (!target || target.closest?.('[hidden]') || (target.dataset.filled === key) || target.dataset.loading === key) return;
     const revision = ++homeRequest;
+    delete target.dataset.filled;
     target.dataset.loading = key;
-    target.innerHTML = web.notice('جارٍ تحميل الإعلانات المنشورة…');
+    target.dataset.homeState = 'loading';
+    target.innerHTML = '<div class="web-cards home-feed-placeholders" role="status" aria-label="جارٍ تحميل العقارات"><div></div><div></div><div></div></div>';
     try {
-      const query = new URLSearchParams({page:'1',per_page:'6',sort:'latest',...(governorate ? {governorate} : {})});
       const items = normalizeRows(await request('/properties?' + query)).slice(0, 6);
       if (revision !== homeRequest || !target.isConnected) return;
+      target.dataset.homeState = items.length ? 'ready' : 'empty';
       target.innerHTML = items.length ? `<div class="web-cards">${items.map(item => card(item)).join('')}</div>`
-        : web.notice('لا توجد إعلانات منشورة للعرض حاليًا.');
+        : `<div class="home-empty">
+            <img src="assets/android/no_data_found_illustrator.svg" alt="" width="186" height="186">
+            <h2>لا توجد عقارات في هذه المنطقة الآن</h2>
+            <p>استكشف الخريطة أو اختر منطقة أخرى.</p>
+            <button type="button" class="primary" data-regions>تغيير المنطقة</button>
+          </div>`;
       target.dataset.filled = key;
       updateFavoriteButtons();
     } catch {
       if (revision !== homeRequest || !target.isConnected) return;
+      target.dataset.homeState = 'error';
       target.innerHTML = web.notice('تعذّر تحميل أحدث الإعلانات الآن.')
         + '<button type="button" class="secondary" data-web-action="live-home-retry">أعد المحاولة</button>';
     } finally {

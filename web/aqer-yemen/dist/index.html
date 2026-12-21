@@ -124,6 +124,10 @@
         <img src="assets/aqer-mark.svg" alt="صورة توضيحية لمنزل في صنعاء" width="640" height="390" fetchpriority="high">
       </picture>
     </section>
+    <form class="home-search" id="home-search" role="search">
+      <input type="search" name="home_query" maxlength="120" placeholder="ابحث عن عقار أو منطقة…" aria-label="ابحث عن عقار أو منطقة">
+      <button type="submit" aria-label="ابحث"><i data-art="material-search" data-size="21"></i></button>
+    </form>
     <div class="home-tools home-rotation" data-home-rotation aria-label="بطاقات الرئيسية">
       <div class="home-rotation-slides">
         <button class="home-assistant" type="button" id="quick-search" data-home-slide>
@@ -140,8 +144,15 @@
         </div>
       </div>
     </div>
+    <section class="home-discovery" aria-labelledby="home-discovery-title">
+      <div class="home-section-head">
+        <h2 id="home-discovery-title">ماذا تبحث عنه؟</h2>
+        <button class="web-link" type="button" data-open-map>رؤية الكل</button>
+      </div>
+      <div class="type-rail" id="home-types" role="group" aria-label="أنواع العقارات"></div>
+    </section>
     <section class="home-latest" aria-labelledby="home-latest-title">
-      <div class="home-section-head"><div><h2 id="home-latest-title">أحدث الإعلانات المنشورة</h2><p>إعلانات عقاري حسب اختيارك</p></div><a class="web-link" href="#server-catalog" data-view="server-catalog">عرض الكل</a></div>
+      <div class="home-section-head"><div><h2 id="home-latest-title">أحدث العقارات</h2><p>إعلانات عقاري حسب اختيارك</p></div><a class="web-link" href="#latest" data-view="latest">عرض الكل</a></div>
       <div id="home-uat-feed" aria-live="polite"><div class="web-cards home-feed-placeholders" aria-hidden="true"><div></div><div></div><div></div></div></div>
     </section>
     <div id="home-feed"></div>
@@ -168,6 +179,17 @@
   <div class="shell nav-inner">
     <a href="#home" data-view="home"><i data-art="home_active" data-size="24"></i><span>الرئيسية</span></a>
     <a href="#categories" data-view="categories"><i data-art="dashboard" data-size="24"></i><span>الأقسام</span></a>
+    <details class="site-menu nav-create">
+      <summary aria-label="إضافة إعلان">
+        <i class="create-shape" data-art="add_shape" data-size="56"></i>
+        <i class="create-plus" data-art="plus_btn" data-size="18"></i>
+      </summary>
+      <button class="nav-create-scrim" type="button" aria-label="إغلاق خيارات الإعلان"></button>
+      <div class="nav-create-actions" aria-label="طريقة إضافة الإعلان">
+        <a href="#listing-create-assisted" data-view="listing-create-assisted"><i data-art="upcoming_projects_icon" data-size="20"></i>ذكاء اصطناعي</a>
+        <a href="#add-listing" data-view="add-listing"><i data-art="properties_icon" data-size="20"></i>تعبئة يدوي</a>
+      </div>
+    </details>
     <a href="#messages" data-view="messages"><i data-art="chat" data-size="24"></i><span>الرسائل</span></a>
     <a href="#account" data-view="account"><i data-art="account" data-size="23"></i><span>حسابي</span></a>
   </div>

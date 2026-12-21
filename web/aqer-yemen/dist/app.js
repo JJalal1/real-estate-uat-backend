@@ -15,6 +15,7 @@
   const connectedRoute = view => workspace.connectedRoute(view);
   const categories = [['شقق', 'apartment'], ['منازل', 'house'], ['فلل', 'villa'], ['عمائر', 'building'],
     ['أراضٍ', 'land'], ['محلات', 'shop'], ['مكاتب', 'office'], ['مزارع', 'farm']];
+  const homeTypes = new Set();
   const cities = ['أمانة العاصمة', 'صنعاء', 'عدن', 'تعز', 'حضرموت', 'إب', 'الحديدة', 'مأرب', 'لحج', 'ذمار',
     'عمران', 'البيضاء', 'أبين', 'شبوة', 'صعدة', 'حجة', 'الجوف', 'المهرة', 'الضالع', 'المحويت', 'ريمة', 'أرخبيل سقطرى'];
   const cityOptions = [['', 'كل المحافظات'], ...cities.map(city => [city, city])];
@@ -198,7 +199,7 @@
     isSaved: id => saves.includes(id), toggleSaved, toggleCompare,
     compared: () => previewEnabled() ? rowsFor(compareIds) : [],
     all: () => previewEnabled() ? listings : [], title: view => views[view], select: selectLabel, cities, cityOptions, typeOptions,
-    view: () => currentView, homeCity: () => homeCity, authNavigation, catalogAddress,
+    view: () => currentView, homeCity: () => homeCity, homeTypes: () => [...homeTypes], authNavigation, catalogAddress,
     openWebRoute: path => documentRoutes.test(path) ? openDocument(path) : go(path),
     goBack,
   };
@@ -237,8 +238,13 @@
 
   function modelHome() {
     byId('header-city').textContent = homeCity;
+    const types = byId('home-types');
+    types.closest('section').hidden = previewEnabled();
+    types.querySelectorAll('[data-home-type]').forEach(button => {
+      button.setAttribute('aria-pressed', String(homeTypes.has(button.dataset.homeType)));
+    });
     if (!previewEnabled()) {
-      byId('home-feed').innerHTML = '<section class="web-page-section"><h2>تصفّح عقاري</h2><div class="web-actions">'
+      byId('home-feed').innerHTML = '<section class="web-page-section home-directory"><h2>تصفّح عقاري</h2><div class="web-actions">'
         + web.anchor('categories','الأقسام','secondary') + web.anchor('live-projects','المشاريع المنشورة','secondary')
         + web.anchor('live-brokers','دليل الدلالين والمكاتب','secondary') + web.anchor('recent','شوهد مؤخرًا','secondary')
         + '</div></section>';
@@ -446,6 +452,7 @@
     const home = currentView === 'home';
     const inAdmin = platform.isAdmin(currentView === 'web-document' ? documentRoute : currentView);
     document.body.classList.toggle('admin-open', inAdmin);
+    document.body.classList.toggle('home-open', home);
     const showTabs = menu.some(view => connectedRoute(view) === currentView);
     const boxed = !home && currentView !== 'account';
     byId('home-bar').hidden = byId('home').hidden = !home;
@@ -464,7 +471,7 @@
     document.querySelector('.float-actions').hidden = !home;
     const navItems = { home: ['home', 'home_active'], categories: ['dashboard', 'dashboard'],
       messages: ['chat', 'chat_active'], account: ['account', 'account'] };
-    document.querySelectorAll('.nav-inner a').forEach(link => {
+    document.querySelectorAll('.nav-inner > a').forEach(link => {
       const view = link.dataset.view;
       const isActive = connectedRoute(view) === currentView;
       if (isActive) link.setAttribute('aria-current', 'page');
@@ -494,7 +501,8 @@
     if (!previewEnabled()) {
       view = connectedRoute(view);
       if (['search','latest','spotlight'].includes(view)) {
-        live.applyFilters(view === 'search' ? connectedFilters(criteria) : {governorate:homeCity,sort:'latest'});
+        live.applyFilters(view === 'search' ? connectedFilters(criteria)
+          : {governorate:homeCity,types:currentView === 'home' ? [...homeTypes] : [],sort:'latest'});
         live.applyMode('grid'); view = 'server-catalog';
       } else if (view === 'map') {
         live.applyFilters(connectedFilters(mapCriteria)); live.applyMode('map'); view = 'server-catalog';
@@ -746,7 +754,9 @@
 
   function openMap(listingId) {
     if (!previewEnabled()) {
-      if (!['server-catalog','categories'].includes(currentView)) live.applyFilters({governorate:homeCity});
+      if (!['server-catalog','categories'].includes(currentView)) {
+        live.applyFilters({governorate:homeCity,types:currentView === 'home' ? [...homeTypes] : []});
+      }
       live.applyMode('map'); go('server-catalog'); return;
     }
     const listing = listings.find(item => item.id === listingId);
@@ -823,8 +833,28 @@
   });
   document.querySelector('.skip').onclick = event => { event.preventDefault(); byId('main').focus(); };
   byId('region-top').onclick = picker;
+  byId('home-types').innerHTML = categories.map(([label, type]) =>
+    `<button class="type-button" type="button" data-home-type="${type}" aria-pressed="false">${art(type, 20)}${esc(label)}</button>`
+  ).join('');
+  byId('home-search').onsubmit = event => {
+    event.preventDefault();
+    const search = String(new FormData(event.currentTarget).get('home_query') ?? '').trim();
+    if (previewEnabled()) {
+      criteria = { ...defaultCriteria, query: search, city: homeCity };
+      go('search');
+    } else {
+      live.applyFilters({search,governorate:homeCity,types:[...homeTypes]});
+      live.applyMode('grid');
+      go('server-catalog');
+    }
+  };
   byId('notifications').onclick = () => go('notifications');
   byId('quick-search').onclick = byId('float-search').onclick = smart;
+  document.querySelector('.nav-create-scrim').onclick = event => {
+    const menu = event.currentTarget.closest('details');
+    menu.open = false;
+    menu.querySelector('summary').focus({ preventScroll: true });
+  };
   byId('back').onclick = () => goBack(pageBackTarget());
   byId('close-panel').onclick = close;
   byId('compare-button').onclick = () => window.AqerPanels.compare();
@@ -876,11 +906,17 @@
   document.addEventListener('click', e => {
     const elements = '[data-view],[data-type],[data-purpose],[data-detail],[data-save],[data-compare],[data-rail-action],[data-open-map],[data-map-listing],'
       + '[data-smart],[data-drafts],[data-new-draft],[data-edit-draft],[data-filter],[data-more],[data-regions],[data-open-broker],'
-      + '[data-project],[data-clear-map],[data-search-city],[data-web-detail],[data-open-compare],[data-web-action],[data-catalog-map],[data-reset-search]';
+      + '[data-project],[data-clear-map],[data-search-city],[data-web-detail],[data-open-compare],[data-web-action],[data-catalog-map],[data-reset-search],[data-home-type]';
     const button = e.target.closest(elements);
     closeMenus(button ? null : e.target.closest('.site-menu'));
     if (!button || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     const data = button.dataset;
+    if (data.homeType && categories.some(([, type]) => type === data.homeType)) {
+      if (!homeTypes.delete(data.homeType)) homeTypes.add(data.homeType);
+      button.setAttribute('aria-pressed', String(homeTypes.has(data.homeType)));
+      void live.mount();
+      return;
+    }
     if ('catalogMap' in data) {
       e.preventDefault();
       live.applyMode('map');

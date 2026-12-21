@@ -340,7 +340,7 @@ def main():
                     expect(page.locator("#other-view table")).to_have_count(0)
 
                 def drafts_and_logout():
-                    go("account")
+                    go("services")
                     page.locator("#other-view [data-view='account-drafts']").click()
                     expect(page.locator("#other-view")).to_contain_text("مسودات")
                     assert any(r["path"] == "/listing-editor-drafts" for r in api.requests)

@@ -351,7 +351,7 @@
     if (editing && (original.is_owner === false || original.can_edit === false)) return surface(options.title || 'تعديل الإعلان',web.notice('هذا الإعلان غير متاح للتحرير من هذا الحساب أو في حالته الحالية.'));
     return surface(options.title || (editing ? 'تعديل إعلان عقاري' : 'إضافة إعلان عقاري'),
       (window.AqerListingDrafts?.decorate?.(ctx,displayed,editing) || '')
-      + form('listing-save',(window.AqerWebListingAssistant?.markup() ?? '') + listingFields(displayed,editing,original)
+      + form('listing-save',(window.AqerWebListingAssistant?.markup(options.assisted) ?? '') + listingFields(displayed,editing,original)
         + (fullAvailable ? '<label class="platform-toggle"><input type="checkbox" name="upgrade_listing_input">أرسل النموذج الكامل بالإصدار الحالي بعد استكمال حقوله</label>' : '')
         + '<p id="listing-save-feedback" class="listing-save-feedback"></p>','احفظ بيانات الإعلان',
         'الحفظ يحفظ بيانات الإعلان وصوره. إرسال الإعلان للمراجعة خطوة مستقلة.'));
@@ -734,13 +734,17 @@
     if (event.target.matches?.('[data-editor-map][open]')) void openPicker(event.target);
   }, true);
 
-  for (const [key,title,editing] of [['listing-create','إضافة إعلان عقاري',false],['listing-edit','تعديل إعلان عقاري',true]]) {
+  for (const [key, title, editing, assisted] of [
+    ['listing-create', 'إضافة إعلان عقاري', false, false],
+    ['listing-create-assisted', 'إضافة إعلان عقاري', false, true],
+    ['listing-edit', 'تعديل إعلان عقاري', true, false],
+  ]) {
     register(key,{
       title,parent:'account-listings',detail:editing,
       async show(ctx) {
         let draft=editing ? await loadEditorProperty(ctx,ctx.id) : {};
         if(window.AqerListingDrafts?.optionalProperty) draft=await window.AqerListingDrafts.optionalProperty(ctx,draft) ?? draft;
-        return renderEditor(ctx,draft,editing,{title});
+        return renderEditor(ctx,draft,editing,{title,assisted});
       },
       after(ctx) { return afterEditor(ctx); },
       submit(ctx,op,input) { return op === 'listing-save' ? saveListing(ctx,input) : null; },
