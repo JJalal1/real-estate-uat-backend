@@ -16,6 +16,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  transport:
+    if: github.repository == 'JJalal1/real-estate-uat-backend' && github.ref == 'refs/heads/work/aqari-doha-ios-simulator-20261221'
+    name: Check Doha links and private transport
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: false
+      - name: Run existing Flutter tests with local TLS
+        working-directory: mobile_app
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
+          flutter test --no-pub --reporter expanded \
+            --dart-define=APP_ENVIRONMENT=uat \
+            --dart-define=API_BASE_URL="$DOHA_ORIGIN/api" \
+            --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN" \
+            test/launch_readiness_wave4_test.dart \
+            test/deep_link_origin_guard_test.dart \
+            test/private_acceptance_transport_test.dart
+        env:
+          DOHA_ORIGIN: https://aqariye.com
+
   simulator:
     if: github.repository == 'JJalal1/real-estate-uat-backend' && github.ref == 'refs/heads/work/aqari-doha-ios-simulator-20261221'
     name: Build, install and launch
@@ -46,23 +77,14 @@ jobs:
           flutter-version: '3.38.10'
           channel: stable
           cache: false
-      - name: Check app links and private transport
-        working-directory: mobile_app
-        run: |
-          set -euo pipefail
-          flutter pub get --enforce-lockfile
-          git diff --exit-code -- pubspec.lock
-          flutter test --no-pub --reporter expanded \
-            --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN" \
-            test/launch_readiness_wave4_test.dart \
-            test/deep_link_origin_guard_test.dart \
-            test/private_acceptance_transport_test.dart
       - name: Resolve native simulator dependencies
         working-directory: mobile_app
         run: |
           set -euo pipefail
           (flutter --version && xcodebuild -version && pod --version) \
             > "$RUNNER_TEMP/aqari-ios-proof/TOOLCHAIN.txt"
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
           test "$(pod --version)" = '1.17.0'
           for attempt in 1 2 3; do
             export CP_HOME_DIR="$RUNNER_TEMP/aqari-ios-cocoapods-$attempt"
