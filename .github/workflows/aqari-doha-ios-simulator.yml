@@ -1,0 +1,108 @@
+name: AQARI Doha iOS Simulator
+
+on:
+  push:
+    branches: [work/aqari-doha-ios-simulator-20261221]
+    paths:
+      - .github/workflows/aqari-doha-ios-simulator.yml
+      - scripts/aqari_doha_ios_simulator.py
+      - infra/doha/pods/FirebaseCoreInternal-11.15.0.podspec.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aqari-doha-ios-simulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    if: github.repository == 'JJalal1/real-estate-uat-backend' && github.ref == 'refs/heads/work/aqari-doha-ios-simulator-20261221'
+    name: Build, install and launch
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      DOHA_ORIGIN: https://aqariye.com
+      IOS_BUNDLE_ID: com.aqer.yemen.ios.uat
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify Doha source and prepare Xcode runner
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/aqari-ios-proof"
+          echo "BUILD_NUMBER=$((2323 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          python3 -B scripts/aqari_doha_ios_simulator.py verify-source
+          xcodebuild -version
+          sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+          test "${sdk%%.*}" -ge 26
+          python3 -B scripts/aqari_doha_ios_simulator.py boot
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: false
+      - name: Check app links and private transport
+        working-directory: mobile_app
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
+          flutter test --no-pub --reporter expanded \
+            --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN" \
+            test/launch_readiness_wave4_test.dart \
+            test/deep_link_origin_guard_test.dart \
+            test/private_acceptance_transport_test.dart
+      - name: Resolve native simulator dependencies
+        working-directory: mobile_app
+        run: |
+          set -euo pipefail
+          (flutter --version && xcodebuild -version && pod --version) \
+            > "$RUNNER_TEMP/aqari-ios-proof/TOOLCHAIN.txt"
+          test "$(pod --version)" = '1.17.0'
+          for attempt in 1 2 3; do
+            export CP_HOME_DIR="$RUNNER_TEMP/aqari-ios-cocoapods-$attempt"
+            if pod repo add-cdn trunk https://cdn.cocoapods.org/; then
+              break
+            fi
+            test "$attempt" -lt 3
+          done
+          echo "CP_HOME_DIR=$CP_HOME_DIR" >> "$GITHUB_ENV"
+          python3 -B ../scripts/aqari_doha_ios_simulator.py configure
+          (cd ios && pod install --repo-update)
+          cp ios/Podfile.lock "$RUNNER_TEMP/aqari-ios-proof/Podfile.lock"
+      - name: Compile the simulator app
+        working-directory: mobile_app
+        run: |
+          set -euo pipefail
+          flutter build ios --simulator --debug --no-codesign --no-pub \
+            --build-number="$BUILD_NUMBER" \
+            --dart-define=APP_BUILD_NUMBER="$BUILD_NUMBER" \
+            --dart-define=APP_PACKAGE_ID="$IOS_BUNDLE_ID" \
+            --dart-define=APP_ENVIRONMENT=uat \
+            --dart-define=API_BASE_URL="$DOHA_ORIGIN/api" \
+            --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN" \
+            --dart-define=AQARI_PRIVATE_IAP=true \
+            --dart-define=AQARI_PRIVATE_IAP_ORIGIN="$DOHA_ORIGIN" \
+            --dart-define=AQARI_PRIVATE_IAP_AUDIENCE=simulator-only.apps.googleusercontent.com \
+            --dart-define=AQARI_PRIVATE_IAP_GOOGLE=true \
+            --dart-define=AQER_RANKED_DISCOVERY=true \
+            --dart-define=AQER_GOOGLE_MAPS_IOS=false \
+            --dart-define=AQER_FIREBASE_TELEMETRY=false \
+            --dart-define=AQER_FIREBASE_APP_CHECK=false \
+            --dart-define=AQER_FIREBASE_APP_CHECK_DEBUG=false \
+            --dart-define=AQER_FIREBASE_ACCEPTANCE_SMOKE=false
+      - name: Verify identity and launch the exact build
+        timeout-minutes: 10
+        run: python3 -B scripts/aqari_doha_ios_simulator.py smoke
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: success() || failure()
+        with:
+          name: aqari-doha-ios-simulator-proof
+          path: ${{ runner.temp }}/aqari-ios-proof/
+          if-no-files-found: ignore
+          retention-days: 14
