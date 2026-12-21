@@ -43,7 +43,7 @@ class AppShellScreen extends ConsumerStatefulWidget {
 
 class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBindingObserver {
   int _index = 0;
-  bool _exitDialogOpen = false, _createMenuOpen = false, _openingEditor = false;
+  bool _exitDialogOpen = false, _createMenuOpen = false;
   String? _lastMode;
   final Set<int> _visitedIndices = <int>{0};
 
@@ -150,7 +150,6 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
   }
 
   void _createListing() {
-    if (_openingEditor) return;
     FocusManager.instance.primaryFocus?.unfocus();
     ref.read(brokerAssistantMenuProvider.notifier).state = false;
     setState(() => _createMenuOpen = !_createMenuOpen);
@@ -160,19 +159,11 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
     if (_createMenuOpen) setState(() => _createMenuOpen = false);
   }
 
-  Future<void> _selectCreationMode(bool assisted) async {
-    if (!_createMenuOpen || _openingEditor) return;
+  void _selectCreationMode(bool assisted) {
+    if (!_createMenuOpen) return;
+    // Close the menu before navigation so a second tap cannot push another editor.
     setState(() => _createMenuOpen = false);
-    await _openListingEditor('/add-property?assistant=${assisted ? 1 : 0}');
-  }
-
-  Future<void> _openListingEditor(String route) async {
-    _openingEditor = true;
-    try {
-      await context.push<void>(route);
-    } finally {
-      _openingEditor = false;
-    }
+    unawaited(context.push<void>('/add-property?assistant=${assisted ? 1 : 0}'));
   }
 
   void _selectTab(int value) {
