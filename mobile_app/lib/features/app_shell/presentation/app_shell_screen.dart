@@ -152,6 +152,10 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen> with WidgetsBin
   void _createListing() {
     FocusManager.instance.primaryFocus?.unfocus();
     ref.read(brokerAssistantMenuProvider.notifier).state = false;
+    if (!_createMenuOpen) {
+      // A confirmation banner can cover the manual choice above the bar.
+      ScaffoldMessenger.maybeOf(context)?.removeCurrentSnackBar();
+    }
     setState(() => _createMenuOpen = !_createMenuOpen);
   }
 
