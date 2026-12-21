@@ -26,7 +26,7 @@ ORIGIN = 'https://aqariye.com'
 HOST = 'aqariye.com'
 API_URL = ORIGIN + '/api'
 TREES = {
-    'mobile_app': '094ab6a80b5e6f6a09a9cf699e55b55e42d19db4',
+    'mobile_app': '85b173a0a0386bca4a232d569adaf9a9b8f1bc4f',
     'backend-api-runtime': 'eb979d3bc63d7cdedd15c8216e5ab109a2227f10',
 }
 ABIS = ('armeabi-v7a', 'arm64-v8a', 'x86_64')

@@ -290,9 +290,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(router.routerDelegate.currentConfiguration.uri.path, '/');
     expect(observer.count, 1);
+    expect(find.text('تم التحقق من البريد بنجاح.'), findsOneWidget);
 
     await _open(tester);
     expect(manual, findsOneWidget, reason: 'The add button must reopen after email verification');
+    expect(manual.hitTestable(), findsOneWidget);
     await tester.tap(manual);
     await tester.pumpAndSettle();
     expect(observer.count, 2);
