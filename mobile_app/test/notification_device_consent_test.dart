@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_estate_mobile/core/local/stage6_secure_session_store.dart';
@@ -77,6 +78,16 @@ void main() {
   testWidgets('missing provider hides controls without requesting permission', (tester) async {
     final push = _Push();
     await _show(tester, push, configured: false);
+    expect(find.text(enable), findsNothing);
+    expect(find.text(disable), findsNothing);
+    expect(push.enables, 0);
+  });
+
+  testWidgets('this Android delivery leaves the iOS preference UI unchanged', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final push = _Push();
+    await _show(tester, push);
     expect(find.text(enable), findsNothing);
     expect(find.text(disable), findsNothing);
     expect(push.enables, 0);

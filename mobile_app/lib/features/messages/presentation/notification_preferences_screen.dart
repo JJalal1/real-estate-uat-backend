@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -182,7 +183,12 @@ class _DevicePushPreferencesState extends ConsumerState<_DevicePushPreferences> 
   }
 
   @override
-  Widget build(BuildContext context) => ref.watch(pushCapabilityProvider).when(
+  Widget build(BuildContext context) {
+    // This delivery authorizes Android only; other platform UIs stay unchanged.
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return const SizedBox.shrink();
+    }
+    return ref.watch(pushCapabilityProvider).when(
     loading: () => const SizedBox.shrink(),
     error: (_, __) => const SizedBox.shrink(),
     data: (configured) => !configured ? const SizedBox.shrink() : AppSurface(
@@ -213,6 +219,7 @@ class _DevicePushPreferencesState extends ConsumerState<_DevicePushPreferences> 
       ]),
     ),
   );
+  }
 }
 
 class _PreferenceCard extends StatelessWidget {
