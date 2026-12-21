@@ -52,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: d853311201eb9eaaf6b4beeb81a6cbd1d39a60ce
+          ref: 0d039aba0c3a76472eade95b6ce2fadd92bca32a
           persist-credentials: false
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a
         with:
@@ -90,12 +90,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      SOURCE_SHA: d853311201eb9eaaf6b4beeb81a6cbd1d39a60ce
+      SOURCE_SHA: 0d039aba0c3a76472eade95b6ce2fadd92bca32a
       AQARI_ANDROID_VERSION_CODE: '2325'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: d853311201eb9eaaf6b4beeb81a6cbd1d39a60ce
+          ref: 0d039aba0c3a76472eade95b6ce2fadd92bca32a
           path: source
           fetch-depth: 1
           persist-credentials: false
