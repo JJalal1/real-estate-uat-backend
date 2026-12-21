@@ -63,7 +63,9 @@ void main() {
   });
 
   testWidgets('account deletion stays inside native account authorization without Google', (tester) async {
+    final previousPlatform = debugDefaultTargetPlatformOverride;
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
     final router = GoRouter(routes: [
       GoRoute(path: '/', builder: (context, _) => Scaffold(body: TextButton(
         onPressed: () => PublicPolicyLinks.open(context, '/account-deletion'),
@@ -82,5 +84,8 @@ void main() {
     expect(find.text('Protected safety content'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+    } finally {
+      debugDefaultTargetPlatformOverride = previousPlatform;
+    }
   });
 }

@@ -32,7 +32,7 @@ TREES = {
 }
 PUBLIC_TREES = {
     **TREES,
-    'mobile_app': '232ba2fd362ac715e2f86a93cb39f7299f0a4bb1',
+    'mobile_app': '9176a3d4c8dbbd9c40bdc3ed8331f3747791e185',
 }
 ABIS = ('armeabi-v7a', 'arm64-v8a', 'x86_64')
 TARGETS = 'android-arm,android-arm64,android-x64'
