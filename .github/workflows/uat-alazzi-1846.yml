@@ -651,7 +651,7 @@ jobs:
             test "$GITHUB_SHA" = "$AQER_SOURCE_SHA"
             git merge-base --is-ancestor "$baseline" HEAD
             changed=$(git diff --name-only "$baseline" HEAD)
-            if grep -Ev '^([.]github/workflows/uat-alazzi-1846[.]yml|docs/AI_PROJECT_STATE[.]md|mobile_app/(lib|test)/.+|backend-api-runtime/(app|tests)/.+)$' <<< "$changed"; then
+            if grep -Ev '^([.]github/workflows/uat-alazzi-1846[.]yml|docs/AI_PROJECT_STATE[.]md|scripts/(import_ci_uat_signing|tests/test_uat_signing_configuration)[.]py|mobile_app/(lib|test)/.+|backend-api-runtime/(app|tests)/.+)$' <<< "$changed"; then
               echo 'Found changes outside the Android 1870 owner update.'
               exit 1
             fi
@@ -828,7 +828,9 @@ jobs:
             signing_importer_sha256='cd9aad3c2a5e8fad5156a7e656508c8abc533d22f34de7f52a274730615ae183'
           elif [ "$AQER_BUILD" = 1853 ]; then
             signing_importer_sha256='1744c2f5cc4729472c00f735541a0b5de0ec26981d1e9eb7c4f14cd1dcd8911a'
-          elif [ "$AQER_BUILD" = 1869 ] || [ "$AQER_BUILD" = 1870 ]; then
+          elif [ "$AQER_BUILD" = 1870 ]; then
+            signing_importer_sha256='b8ceb477300ad321eec0dbf35aa23f51deb49fd6fcd768ec16114824acc87428'
+          elif [ "$AQER_BUILD" = 1869 ]; then
             signing_importer_sha256='04c9cb51f47fc9edef923f8375655ace62b964f9a9f8a2308a93ed542c81a8a5'
           elif [ "$AQER_BUILD" = 1868 ]; then
             signing_importer_sha256='df56791177e1fd73296f3a0fc7740de4582c75450cbb4b3ebfe9d24aa5d8812f'
