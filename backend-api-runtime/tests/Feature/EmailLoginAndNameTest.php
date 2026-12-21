@@ -187,13 +187,12 @@ class EmailLoginAndNameTest extends TestCase
     public function test_five_wrong_attempts_lock_the_challenge_and_resend_invalidates_it(): void
     {
         $start = $this->start();
-        for ($i=0;$i<5;$i++) $this->postJson('/api/auth/email/login',['email'=>self::EMAIL,'code'=>'000000'])->assertUnprocessable();
+        $wrongCode = $start->json('data.debug_code') === '000000' ? '000001' : '000000';
+        for ($i=0;$i<5;$i++) $this->postJson('/api/auth/email/login',['email'=>self::EMAIL,'code'=>$wrongCode])->assertUnprocessable();
         $this->verify($start)->assertUnprocessable();
         $this->assertSame(5,(int)VerificationChallenge::query()->firstOrFail()->attempts);
-        // The existing IP limiter also covers these failed submissions. A resend
-        // waits for that minute window instead of bypassing the live throttle.
-        $this->start()->assertStatus(429);
-        $this->travel(61)->seconds();
+
+        // Resends have their own quota, covered by the destination limit test.
         $next = $this->start()->assertOk();
         $this->assertNotNull(VerificationChallenge::query()->oldest('id')->firstOrFail()->consumed_at);
         $this->verify($next)->assertOk();
