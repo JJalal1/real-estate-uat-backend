@@ -1,22 +1,21 @@
-name: AQARI 296 signed private Android
+name: AQARI Doha Android 2324 private delivery
 on:
   push:
-    branches: [work/aqari-296-android-build-20261221]
+    branches: [work/aqari-doha-android-2324-chat-20261221]
     paths: [.github/workflows/aqari-296-android-private.yml]
-  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: aqari-296-private-android
+  group: aqari-doha-android-2324-private-delivery
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'JJalal1/real-estate-uat-backend' && github.actor == 'JJalal1'
+    if: github.repository == 'JJalal1/real-estate-uat-backend' && github.actor == 'JJalal1' && github.ref == 'refs/heads/work/aqari-doha-android-2324-chat-20261221'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       SOURCE_SHA: 6dbbdf05db72bfbf5d2948c6238ec41e43ccb06c
-      AQARI_ANDROID_VERSION_CODE: '2323'
+      AQARI_ANDROID_VERSION_CODE: '2324'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -66,7 +65,7 @@ jobs:
         run: |
           flutter test --no-pub --reporter expanded \
             --dart-define=APP_ENVIRONMENT=uat \
-            --dart-define=APP_BUILD_NUMBER=2323 \
+            --dart-define=APP_BUILD_NUMBER="$AQARI_ANDROID_VERSION_CODE" \
             --dart-define=API_BASE_URL=https://aqariye.com/api \
             --dart-define=APP_SHARE_BASE_URL=https://aqariye.com \
             --dart-define=APP_LEGACY_SHARE_ORIGINS= \
@@ -95,6 +94,8 @@ jobs:
           AQER_RELEASE_KEY_ALIAS: ${{ secrets.AQER_RELEASE_KEY_ALIAS }}
           AQER_RELEASE_KEY_PASSWORD: ${{ secrets.AQER_RELEASE_KEY_PASSWORD }}
           AQER_UAT_SIGNING_CERT_SHA256: ${{ secrets.AQER_UAT_SIGNING_CERT_SHA256 }}
+          AQARI_CHAT_PUBLIC_CERTIFICATE_B64: 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVSekNDQXErZ0F3SUJBZ0lVSVN6VHQ0cmxCdXJMb2I5WXdLT3VIUGdNc2ZRd0RRWUpLb1pJaHZjTkFRRUwKQlFBd0t6RXBNQ2NHQTFVRUF3d2dRVkZCVWtrZ1FXNWtjbTlwWkNBeU16STBJR05vWVhRZ1pHVnNhWFpsY25rdwpIaGNOTWpZeE1qSXhNVFF4T0RJMldoY05Nall4TWpJME1UUXhPREkyV2pBck1Ta3dKd1lEVlFRRERDQkJVVUZTClNTQkJibVJ5YjJsa0lESXpNalFnWTJoaGRDQmtaV3hwZG1WeWVUQ0NBYUl3RFFZSktvWklodmNOQVFFQkJRQUQKZ2dHUEFEQ0NBWW9DZ2dHQkFNYzA4RXB0RTIrL0F4QktDbXkzL1l1cU1NZ0NXb0FTQ2pxa3haajloOWhRUG94VwpCNVRWV0tjOGFDOW5DUzNQYTJieDhhMm01eWVmNGZpMWVJSXErWEkwaFR3YW1sMThHME05U0xpNGQ2YkVQSHJ2ClM2QVBMUUdBWXZvRW5yZWs0R3RqOVY1OE1QWUdVVnBNYUViNXNqN1BXR0E5QlJtaVMzMnlEV3ZPR0JDUk8zd0YKdlpiMk0yZlhQQmUxajc3ZmtZbko1YW9qY1NWdkNoZmZHTURRTEl3TjBtVEtMdkREM1NLY1l1a0JaTCtXdlZ5WgpETzJwaTA0aTZDNmR2SU1XRmh5YStCblhEY1FHb3g4Rk1tWTdxRGtRdHJpQVNhc0dZSzdBeEVCejVKaytLT1krCmtsaGpSdk4vTVJSa25MQk9yMjN3TTNQeHpETi9FanJwRUgyaGlVQ21uK3BvYXJzbEc1aEZSNEVhS2VWeXhHRjgKTFJjdVZNMFVSTUlna2o2MDkxb1BBRE5UTS9UNW5WOU1TUXhZRmZLNmxabWJNcFdYc2RERkdidGkwZ0s5bWpyTQozYXNxMEQyNHhYU1ZBTUYveUs1em9wVTRvajVhVHVzcjNsL3YxVXFLNGlYakJuZjJERGxtaWsrL0ZEb2FMTVE0CnF6dzlERWRQWFRPTmFHaEN2UUlEQVFBQm8yTXdZVEFkQmdOVkhRNEVGZ1FVUmFYZlByb0d6YW5XWll4UVpKeWcKRUJvV0d5OHdId1lEVlIwakJCZ3dGb0FVUmFYZlByb0d6YW5XWll4UVpKeWdFQm9XR3k4d0R3WURWUjBUQVFILwpCQVV3QXdFQi96QU9CZ05WSFE4QkFmOEVCQU1DQlNBd0RRWUpLb1pJaHZjTkFRRUxCUUFEZ2dHQkFGQ1RHWlFUCkprVlViMXRkemZhbncxbi8zbTMxWFI4ZG8vSVpsRElqcjdLZ3NDRURubkU1blVZR1dBYTRRdDF3L24zNDVDWFcKZkhWY0dWdTdSeHlHSFJTTCt1cUNnWHZCckpWUDRCZUtOeHFqTFBVeEcwSVVKSFppSXE3dXE2RWo5TmlNZXVSTApDV2pzR1lQRU1nWFNaMVlsT2JHWlBCa3MySkhJRWE1cTdxNWt0eVlyRC8xYStTbXcra0pQMTR1TWFBR0RBQmNWClc0cmxyZDFSQS9ad0tXVTNZR2VBaVFpeFQ0UnVxQk1WY1BRV29QNWV4aExVM2pyMGxGVGFtVm5lR3Nsa3kyY2oKUXNxem0xUlFuT25tQ3VuUXptWmpRRG42ZVlxKzdTREYrL0ZudXpUcGJ4NmVFbnlheHlMNkVVMCtnenNVZkFqWgp1RW16cnE1SThWazh6dGlFTGNnOE9sQjVrNGp4RGJ3OXZpcnNKSDZmM2FFVzZkYlV1M2Q3andaNExXSVFGOVdkCmNYZlZwTFRtU0Z5YnFwYi8vSWpyV0dsMUVsSTU2Vk50c2FER211TFE0TmRTZlpESGw4ZGhweDFxUktNVFZMMU8KT1E0MlpYejkwVXFEL1hkcmNka3BsUmoyMGtHZEtaSkdQMlIyZG90RGQ4VHZYYnc5U1UrZjhuaHNBQT09Ci0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K'
+          AQARI_CHAT_PUBLIC_CERTIFICATE_SHA256: 4fcb4f96ca23313913534978bbb76333c2917d3aac440c322a7598c07e2c0973
         run: |
           python3 -B - <<'PY'
           import base64, os, pathlib, subprocess
@@ -150,6 +151,36 @@ jobs:
                       raise recipe.BuildError('Signed build failed; recipient-encrypted redacted diagnostic saved')
                   return result.stdout
               recipe.run = diagnosed_run
+              owner_seal = recipe.seal
+
+              def seal_for_chat(root, apk, owner_output, source, version, fingerprint, libraries):
+                  # Keep the repository's approved recipient check. The second
+                  # envelope is specific to this newly built chat delivery.
+                  receipt = owner_seal(root, apk, owner_output, source, version, fingerprint, libraries)
+                  certificate = base64.b64decode(os.environ['AQARI_CHAT_PUBLIC_CERTIFICATE_B64'], validate=True)
+                  recipient_pin = os.environ['AQARI_CHAT_PUBLIC_CERTIFICATE_SHA256']
+                  if hashlib.sha256(certificate).hexdigest() != recipient_pin:
+                      raise recipe.BuildError('Chat recipient certificate does not match this build')
+                  with tempfile.TemporaryDirectory(prefix='aqari-chat-delivery-', dir=owner_output.parent) as directory:
+                      staging = pathlib.Path(directory) / 'chat'
+                      staging.mkdir(mode=0o700)
+                      recipient = pathlib.Path(directory) / 'recipient.pem'
+                      recipient.write_bytes(certificate)
+                      sealed = staging / 'installer.cms'
+                      recipe.run(
+                          ['openssl', 'cms', '-encrypt', '-binary', '-aes-256-gcm', '-outform', 'DER',
+                           '-recip', str(recipient), '-keyopt', 'rsa_padding_mode:oaep',
+                           '-keyopt', 'rsa_oaep_md:sha256', '-in', str(apk), '-out', str(sealed)],
+                          stage='chat delivery encryption', timeout=180, env={'PATH': os.environ['PATH']},
+                      )
+                      receipt = {**receipt, 'encrypted_sha256': recipe.sha256(sealed),
+                                 'recipient_sha256': recipient_pin, 'workflow_commit': os.environ['GITHUB_SHA'],
+                                 'workflow_run_id': os.environ['GITHUB_RUN_ID']}
+                      (staging / 'BUILD_RECEIPT.json').write_text(json.dumps(receipt, indent=2) + '\n')
+                      staging.rename(owner_output.with_name('chat'))
+                  return receipt
+
+              recipe.seal = seal_for_chat
               recipe.reviewed_source(recipe.ROOT, os.environ['SOURCE_SHA'])
               receipt = recipe.build(os.environ['SOURCE_SHA'],
                   int(os.environ['AQARI_ANDROID_VERSION_CODE']),
@@ -158,23 +189,24 @@ jobs:
           finally:
               key.unlink(missing_ok=True)
           PY
-      - name: Upload recipient-encrypted delivery only
-        uses: actions/upload-artifact@v4
+      - name: Upload chat-recipient-encrypted delivery and receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: AQARI-296-Android-2323-encrypted
+          name: AQARI-DOHA-ANDROID-2324-private-chat
           path: |
-            private-delivery/output/AQARI-DOHA-ANDROID.apk.cms
-            private-delivery/output/BUILD_RECEIPT.json
+            private-delivery/chat/installer.cms
+            private-delivery/chat/BUILD_RECEIPT.json
           if-no-files-found: error
-          retention-days: 14
+          compression-level: 0
+          retention-days: 7
 
 
 
       - name: Preserve recipient-encrypted failure diagnostic only
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: AQARI-296-Android-2323-encrypted-diagnostic
+          name: AQARI-DOHA-ANDROID-2324-encrypted-diagnostic
           path: private-delivery/BUILD_FAILURE.txt.cms
           if-no-files-found: ignore
           retention-days: 7
