@@ -15,12 +15,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      SOURCE_SHA: 1d74363a56f1dd6148c04490161e4ea6ae151afa
+      SOURCE_SHA: 6dbbdf05db72bfbf5d2948c6238ec41e43ccb06c
       AQARI_ANDROID_VERSION_CODE: '2323'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 1d74363a56f1dd6148c04490161e4ea6ae151afa
+          ref: 6dbbdf05db72bfbf5d2948c6238ec41e43ccb06c
           path: source
           fetch-depth: 1
           persist-credentials: false
@@ -82,7 +82,8 @@ jobs:
             test/firebase_debug_app_check_test.dart \
             test/notification_device_consent_test.dart \
             test/push_registration_guard_test.dart \
-            test/notification_preferences_test.dart
+            test/notification_preferences_test.dart \
+            test/account_tools_integration_test.dart
       - name: Build, verify and encrypt signed APK from pinned source
         working-directory: source
         env:
@@ -120,7 +121,7 @@ jobs:
                   if result.returncode:
                       safe = result.stdout + '\n' + result.stderr
                       values = [v for k,v in os.environ.items()
-                          if k.startswith(('AQER_', 'AQARI_PRIVATE_IAP_')) and len(v)>3]
+                          if (k.startswith(('AQER_', 'AQARI_PRIVATE_IAP_')) or re.search(r'(?i)TOKEN|SECRET|PASSWORD|CREDENTIAL|API_KEY',k)) and len(v)>3]
                       def strings(item):
                           if isinstance(item, dict):
                               return [s for v in item.values() for s in strings(v)]
@@ -132,7 +133,7 @@ jobs:
                       for value in sorted(set(values),key=len,reverse=True):
                           safe = safe.replace(value, '[REDACTED]')
                       safe = re.sub(r'AIza[A-Za-z0-9_-]{35}', '[REDACTED_API_KEY]', safe)
-                      safe = re.sub(r'(?i)Bearer\\s+[^\\s]+', 'Bearer [REDACTED]', safe)
+                      safe = re.sub(r'(?i)Bearer\s+[^\s]+', 'Bearer [REDACTED]', safe)
                       policy = json.loads((recipe.ROOT/'docs/PUBLIC_UAT_DELIVERY.json').read_text())
                       recipient = recipe.ROOT/policy['recipient_certificate']
                       assert recipe.sha256(recipient) == policy['recipient_sha256']
