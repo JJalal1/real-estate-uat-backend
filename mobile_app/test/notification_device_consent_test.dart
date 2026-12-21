@@ -18,6 +18,9 @@ class _Auth extends AuthController {
   Future<AuthUser?> build() async => AuthUser.fromJson({
     'id': 6, 'name': 'Synthetic device test', 'roles': ['registered_user'],
   });
+  void changeActor() => state = AsyncData(AuthUser.fromJson({
+    'id': 7, 'name': 'Another synthetic account', 'roles': ['registered_user'],
+  }));
 }
 
 class _Push extends PushRegistrationRepository {
@@ -40,13 +43,14 @@ class _Push extends PushRegistrationRepository {
   Future<void> disable() async { disables++; }
 }
 
-Future<void> _show(WidgetTester tester, _Push push, {bool configured = true}) async {
+Future<void> _show(WidgetTester tester, _Push push,
+    {bool configured = true, _Auth? auth}) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(ProviderScope(overrides: [
-    authControllerProvider.overrideWith(_Auth.new),
+    authControllerProvider.overrideWith(() => auth ?? _Auth()),
     notificationPreferencesProvider.overrideWith((_) async =>
       NotificationPreferences.fromJson(const {})),
     pushCapabilityProvider.overrideWith((_) async => configured),
@@ -130,6 +134,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('تعذر تحديث إشعارات الجهاز. حاول مجددًا.'), findsOneWidget);
     expect(find.textContaining('synthetic private failure'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a late device receipt cannot appear in another account screen', (tester) async {
+    final auth = _Auth();
+    final push = _Push()..pending = Completer<bool>();
+    await _show(tester, push, auth: auth);
+    await tester.ensureVisible(find.text(enable));
+    await tester.tap(find.text(enable));
+    await tester.pump();
+    auth.changeActor();
+    await tester.pump();
+    push.pending!.complete(true);
+    await tester.pumpAndSettle();
+    expect(find.text('تم تفعيل إشعارات هذا الجهاز.'), findsNothing);
+    expect(push.enables, 1);
     expect(tester.takeException(), isNull);
   });
 }
