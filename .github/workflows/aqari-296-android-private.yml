@@ -1,25 +1,101 @@
-name: AQARI Doha Android 2324 private delivery
+name: AQARI Doha email activation and Android 2325
 on:
   push:
-    branches: [work/aqari-doha-android-2324-chat-20261221]
+    branches: [work/aqari-doha-android-2325-email-chat-20261221]
     paths: [.github/workflows/aqari-296-android-private.yml]
 permissions:
   contents: read
 concurrency:
-  group: aqari-doha-android-2324-private-delivery
+  group: aqari-doha-android-2325-email-activation
   cancel-in-progress: false
 jobs:
-  android:
-    if: github.repository == 'JJalal1/real-estate-uat-backend' && github.actor == 'JJalal1' && github.ref == 'refs/heads/work/aqari-doha-android-2324-chat-20261221'
+  backend:
+    if: github.repository == 'JJalal1/real-estate-uat-backend' && github.actor == 'JJalal1' && github.ref == 'refs/heads/work/aqari-doha-android-2325-email-chat-20261221'
+    name: Account and publication contracts (${{ matrix.database }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, pgsql]
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_DB: real_estate_audit
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d real_estate_audit"
+          --health-interval 5s --health-timeout 5s --health-retries 15
     env:
-      SOURCE_SHA: 6dbbdf05db72bfbf5d2948c6238ec41e43ccb06c
-      AQARI_ANDROID_VERSION_CODE: '2324'
+      APP_ENV: testing
+      DB_CONNECTION: ${{ matrix.database }}
+      DB_DATABASE: ${{ matrix.database == 'pgsql' && 'real_estate_audit' || ':memory:' }}
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_USERNAME: postgres
+      DB_PASSWORD: ''
+      DB_URL: ''
+      DB_SEARCH_PATH: public,extensions
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      MAIL_MAILER: array
+      QUEUE_CONNECTION: sync
+      ASSET_STORAGE_ENABLED: 'false'
+      PUSH_NOTIFICATIONS_ENABLED: 'false'
+      AQER_REMINDERS_VIA_SCHEDULER: 'true'
+    defaults:
+      run:
+        working-directory: backend-api-runtime
+        shell: bash
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 6dbbdf05db72bfbf5d2948c6238ec41e43ccb06c
+          ref: d853311201eb9eaaf6b4beeb81a6cbd1d39a60ce
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a
+        with:
+          php-version: '8.4'
+          extensions: bcmath, curl, dom, exif, fileinfo, gd, intl, mbstring, pdo_pgsql, pdo_sqlite, sqlite3
+          coverage: none
+      - name: Install locked PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Prepare local database access
+        run: |
+          set -euo pipefail
+          key="$(php -r 'echo base64_encode(random_bytes(32));')"
+          printf 'APP_KEY=base64:%s\n' "$key" > .env
+          if [ "$DB_CONNECTION" = pgsql ]; then
+            psql -h 127.0.0.1 -U postgres -d real_estate_audit -v ON_ERROR_STOP=1 \
+              -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;' \
+              -c 'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;'
+          fi
+      - name: Test email activation, account isolation and listing submission
+        run: >-
+          php artisan test tests/Feature
+          --filter 'EmailLoginAndNameTest|Wave3MarketplaceApiTest|Stage6IdentityApiTest|Stage9ListingReviewApiTest|AndroidRestoreCredentialsTest|ListingVideoContractTest'
+          --display-warnings --fail-on-warning --fail-on-risky
+      - name: Test restricted image and video workers
+        if: matrix.database == 'pgsql'
+        run: |
+          set -euo pipefail
+          php artisan migrate --force
+          php artisan test tests/Postgres --filter 'CloudMediaWorkerRolePostgresTest|AiPropertyReadRolePostgresTest' \
+            --display-warnings --fail-on-warning --fail-on-risky --fail-on-skipped
+
+  android:
+    if: github.repository == 'JJalal1/real-estate-uat-backend' && github.actor == 'JJalal1' && github.ref == 'refs/heads/work/aqari-doha-android-2325-email-chat-20261221'
+    needs: backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SOURCE_SHA: d853311201eb9eaaf6b4beeb81a6cbd1d39a60ce
+      AQARI_ANDROID_VERSION_CODE: '2325'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: d853311201eb9eaaf6b4beeb81a6cbd1d39a60ce
           path: source
           fetch-depth: 1
           persist-credentials: false
@@ -60,7 +136,7 @@ jobs:
       - name: Analyze Flutter
         working-directory: source/mobile_app
         run: flutter analyze --no-pub --no-fatal-infos
-      - name: Test transport, sessions, links and Firebase safeguards
+      - name: Test email publication access, transport, sessions and links
         working-directory: source/mobile_app
         run: |
           flutter test --no-pub --reporter expanded \
@@ -82,7 +158,11 @@ jobs:
             test/notification_device_consent_test.dart \
             test/push_registration_guard_test.dart \
             test/notification_preferences_test.dart \
-            test/account_tools_integration_test.dart
+            test/account_tools_integration_test.dart \
+            test/compact_cards_email_login_test.dart \
+            test/stage6_auth_user_test.dart \
+            test/owner_auth_boundary_test.dart \
+            test/uat_listing_publish_viewing_flow_test.dart
       - name: Build, verify and encrypt signed APK from pinned source
         working-directory: source
         env:
@@ -94,8 +174,8 @@ jobs:
           AQER_RELEASE_KEY_ALIAS: ${{ secrets.AQER_RELEASE_KEY_ALIAS }}
           AQER_RELEASE_KEY_PASSWORD: ${{ secrets.AQER_RELEASE_KEY_PASSWORD }}
           AQER_UAT_SIGNING_CERT_SHA256: ${{ secrets.AQER_UAT_SIGNING_CERT_SHA256 }}
-          AQARI_CHAT_PUBLIC_CERTIFICATE_B64: 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVSekNDQXErZ0F3SUJBZ0lVSVN6VHQ0cmxCdXJMb2I5WXdLT3VIUGdNc2ZRd0RRWUpLb1pJaHZjTkFRRUwKQlFBd0t6RXBNQ2NHQTFVRUF3d2dRVkZCVWtrZ1FXNWtjbTlwWkNBeU16STBJR05vWVhRZ1pHVnNhWFpsY25rdwpIaGNOTWpZeE1qSXhNVFF4T0RJMldoY05Nall4TWpJME1UUXhPREkyV2pBck1Ta3dKd1lEVlFRRERDQkJVVUZTClNTQkJibVJ5YjJsa0lESXpNalFnWTJoaGRDQmtaV3hwZG1WeWVUQ0NBYUl3RFFZSktvWklodmNOQVFFQkJRQUQKZ2dHUEFEQ0NBWW9DZ2dHQkFNYzA4RXB0RTIrL0F4QktDbXkzL1l1cU1NZ0NXb0FTQ2pxa3haajloOWhRUG94VwpCNVRWV0tjOGFDOW5DUzNQYTJieDhhMm01eWVmNGZpMWVJSXErWEkwaFR3YW1sMThHME05U0xpNGQ2YkVQSHJ2ClM2QVBMUUdBWXZvRW5yZWs0R3RqOVY1OE1QWUdVVnBNYUViNXNqN1BXR0E5QlJtaVMzMnlEV3ZPR0JDUk8zd0YKdlpiMk0yZlhQQmUxajc3ZmtZbko1YW9qY1NWdkNoZmZHTURRTEl3TjBtVEtMdkREM1NLY1l1a0JaTCtXdlZ5WgpETzJwaTA0aTZDNmR2SU1XRmh5YStCblhEY1FHb3g4Rk1tWTdxRGtRdHJpQVNhc0dZSzdBeEVCejVKaytLT1krCmtsaGpSdk4vTVJSa25MQk9yMjN3TTNQeHpETi9FanJwRUgyaGlVQ21uK3BvYXJzbEc1aEZSNEVhS2VWeXhHRjgKTFJjdVZNMFVSTUlna2o2MDkxb1BBRE5UTS9UNW5WOU1TUXhZRmZLNmxabWJNcFdYc2RERkdidGkwZ0s5bWpyTQozYXNxMEQyNHhYU1ZBTUYveUs1em9wVTRvajVhVHVzcjNsL3YxVXFLNGlYakJuZjJERGxtaWsrL0ZEb2FMTVE0CnF6dzlERWRQWFRPTmFHaEN2UUlEQVFBQm8yTXdZVEFkQmdOVkhRNEVGZ1FVUmFYZlByb0d6YW5XWll4UVpKeWcKRUJvV0d5OHdId1lEVlIwakJCZ3dGb0FVUmFYZlByb0d6YW5XWll4UVpKeWdFQm9XR3k4d0R3WURWUjBUQVFILwpCQVV3QXdFQi96QU9CZ05WSFE4QkFmOEVCQU1DQlNBd0RRWUpLb1pJaHZjTkFRRUxCUUFEZ2dHQkFGQ1RHWlFUCkprVlViMXRkemZhbncxbi8zbTMxWFI4ZG8vSVpsRElqcjdLZ3NDRURubkU1blVZR1dBYTRRdDF3L24zNDVDWFcKZkhWY0dWdTdSeHlHSFJTTCt1cUNnWHZCckpWUDRCZUtOeHFqTFBVeEcwSVVKSFppSXE3dXE2RWo5TmlNZXVSTApDV2pzR1lQRU1nWFNaMVlsT2JHWlBCa3MySkhJRWE1cTdxNWt0eVlyRC8xYStTbXcra0pQMTR1TWFBR0RBQmNWClc0cmxyZDFSQS9ad0tXVTNZR2VBaVFpeFQ0UnVxQk1WY1BRV29QNWV4aExVM2pyMGxGVGFtVm5lR3Nsa3kyY2oKUXNxem0xUlFuT25tQ3VuUXptWmpRRG42ZVlxKzdTREYrL0ZudXpUcGJ4NmVFbnlheHlMNkVVMCtnenNVZkFqWgp1RW16cnE1SThWazh6dGlFTGNnOE9sQjVrNGp4RGJ3OXZpcnNKSDZmM2FFVzZkYlV1M2Q3andaNExXSVFGOVdkCmNYZlZwTFRtU0Z5YnFwYi8vSWpyV0dsMUVsSTU2Vk50c2FER211TFE0TmRTZlpESGw4ZGhweDFxUktNVFZMMU8KT1E0MlpYejkwVXFEL1hkcmNka3BsUmoyMGtHZEtaSkdQMlIyZG90RGQ4VHZYYnc5U1UrZjhuaHNBQT09Ci0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K'
-          AQARI_CHAT_PUBLIC_CERTIFICATE_SHA256: 4fcb4f96ca23313913534978bbb76333c2917d3aac440c322a7598c07e2c0973
+          AQARI_CHAT_PUBLIC_CERTIFICATE_B64: 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVSekNDQXErZ0F3SUJBZ0lVYnhpeXF1WDc2Z1QvY1RNSzdRSjB0NEJ4YzV3d0RRWUpLb1pJaHZjTkFRRUwKQlFBd0t6RXBNQ2NHQTFVRUF3d2dRVkZCVWtrZ1FXNWtjbTlwWkNBeU16STFJR05vWVhRZ1pHVnNhWFpsY25rdwpIaGNOTWpZeE1qSXhNVFV4TURJMldoY05Nall4TWpJME1UVXhNREkyV2pBck1Ta3dKd1lEVlFRRERDQkJVVUZTClNTQkJibVJ5YjJsa0lESXpNalVnWTJoaGRDQmtaV3hwZG1WeWVUQ0NBYUl3RFFZSktvWklodmNOQVFFQkJRQUQKZ2dHUEFEQ0NBWW9DZ2dHQkFKcy9wZWFBYVJvWEM4SFZyckxvOTY3T21PcTI5Z3BQajVNSGMyWnNLSTVJU2I5RwpuaUo1TWx0VXNVZjZ6eDN5M0x5OTJIdmk3aTAwZElqcFptRlg5S1orQ2w4ZUEwOTEyN05zenpoZDlnVDliRXNrCnhRcTU5S1MrL3pzMHRFMDRWRnZuQjR2WHVaWi80N3NocEQyWWtJMTQ4dkJGS2tDWmE0NGh5a0RiK1MzOE9QTWUKUTJlMWxjOFZ0UXBNeUFlNUJFMWhLQ1ZTOEVnRkJXRFJSQmtBOVJNRFpqNThNVnF4S3FmNkJjcGFTRHRqampFSApZc0ZMTkc5cjh1aExueVY3V0lmYU9zajFyTnY5TXVIZHJjVHJKeThFZ0NnaFFuTitURzZ1ZWl1Q0Exb25xbDdGCmlhZlRSSUxFQWxEL1k2Z2d5c2YwdzI1NmdGcVRhMmVxL21nSnEvUFhyNHBCczJKZUkrek1vTE9FbHQzKzdWcm8KSm5YcGNnN1BzdCtwQlA0b0RyRFFraGdkNWJIMDdEMXJjeUJaTndKT2Z5cUtwY2VMTFNVSU9rbUNVY3orT295ZAo5cjV2K1krbDE1eUFLRlJhc0tkODFjdkRLT2xyVHVtMGx3ZWlDTlR5ZXRNSGRyTEU3dmpKTWtudzcwTXRqSGRXCjhkLzFkUTBQZW51S3B6OEQ5d0lEQVFBQm8yTXdZVEFkQmdOVkhRNEVGZ1FVUmUrcnpSeVplMlZrZFY3UEZqMWkKNy9lbnFUQXdId1lEVlIwakJCZ3dGb0FVUmUrcnpSeVplMlZrZFY3UEZqMWk3L2VucVRBd0R3WURWUjBUQVFILwpCQVV3QXdFQi96QU9CZ05WSFE4QkFmOEVCQU1DQlNBd0RRWUpLb1pJaHZjTkFRRUxCUUFEZ2dHQkFGWTJvaG5KCjA4R1NrUnFybU9jYzlDbjQwWEhNbXMvM2ZCd1pQdFJ3bzdBTVc3RTZSbU5ueXZHTldEVnNMeEJjb1V2bGFXTUYKUTVCQVRmUEN4VGk0OUxBeThwSmQ4QmZEQVN4VXdlQVJlWVduNjR0aHJTaEhzOUplOWhQUXZSSGJaS0MzWXlDSAorYk1UcFh0NENlN21rMy9PdVhFbzVzeHNIR09jcDF6UEsvdkd1WFFqODBoMFhvK2NsbC9veGxPcDAwK0o1OURNCjkzWnQydmxFR25NSWZNa0F2MGJPMXVHNSsrTVdHdHprVlZBTG5mRjVEaE1Jc0dLVnM1L2I5dmpES0NFUlBjcVUKVW0wV1hZSVVvSmRkTVBabDM2K252VUJUZ1JRM3FNdTZuOW5ROFlnVmdKN05oRWlqd1FoU3Y0L3RLeFJ6eUpOZAo0UjBwdC9uWDNSYmdNUjducTd4bGNtcERndUcraktFcExoRDAwaURIdlAwWTh5a2U3aDN2aUR3WWJIMFZ5TldQCmtwSGMvYzVPRnRkeWhoR2ZpT3ZiSWJseGptbkUyWVlIczExSEJMazNKODhYUm05M2hTbm9yQ3pmWG80Wksya2sKNlcrZFVrWE15SGl5bGJWZjExZzgyeUY3ZDI2Y2ZZaktDTTJwOG5wY1MyVkdNa1ZldXQrMjk0eS9nZz09Ci0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K'
+          AQARI_CHAT_PUBLIC_CERTIFICATE_SHA256: 456c01c50e566d768d07cb19ea6e9804b67fbf249f2170c678959d1821556383
         run: |
           python3 -B - <<'PY'
           import base64, os, pathlib, subprocess
@@ -192,7 +272,7 @@ jobs:
       - name: Upload chat-recipient-encrypted delivery and receipt
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: AQARI-DOHA-ANDROID-2324-private-chat
+          name: AQARI-DOHA-ANDROID-2325-private-chat
           path: |
             private-delivery/chat/installer.cms
             private-delivery/chat/BUILD_RECEIPT.json
@@ -206,7 +286,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: AQARI-DOHA-ANDROID-2324-encrypted-diagnostic
+          name: AQARI-DOHA-ANDROID-2325-encrypted-diagnostic
           path: private-delivery/BUILD_FAILURE.txt.cms
           if-no-files-found: ignore
           retention-days: 7
