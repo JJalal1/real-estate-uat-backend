@@ -338,6 +338,12 @@ jobs:
           test/approved_android_1870_ui_test.dart
           test/my_listings_layout_20261126_test.dart
           test/listing_commission_cap_acceptance_test.dart
+          test/account_erasure_session_test.dart
+          test/owner_c_achievements_test.dart
+          test/owner_c_contracts_test.dart
+          test/owner_c_home_cards_test.dart
+          test/my_listings_pagination_test.dart
+          test/app_language_1869_test.dart
       - name: Test listing updates, sale/rent outcomes and broker activity
         working-directory: mobile_app
         run: >-
@@ -517,7 +523,7 @@ jobs:
           test/financial_v1_contract_test.dart
           test/broker_experience_ui_test.dart
       - name: Verify the owner-requested Android 1869 flows
-        if: fromJSON(env.AQER_BUILD) >= 1869
+        if: env.AQER_BUILD == '1869'
         working-directory: mobile_app
         run: >-
           flutter test --no-pub --reporter expanded
