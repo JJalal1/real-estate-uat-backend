@@ -68,7 +68,7 @@ void main() {
   setUpAll(loadUxFixtures);
   for (final example in _examples) {
     for (final scale in [1.0, 2.0]) {
-      testWidgets('${example.type} in all consumer lists matches My Listings All at scale $scale', (tester) async {
+      testWidgets('${example.type} in all consumer lists matches My Listings at scale $scale', (tester) async {
         final json = <String, dynamic>{
           'id': 42, 'title': example.title, 'address': _address,
           'purpose': 'sale', 'type': example.type, 'status': 'published',

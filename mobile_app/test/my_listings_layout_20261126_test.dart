@@ -20,6 +20,7 @@ PropertyDetails _listing(
   String availability = 'available',
   String? reason,
   bool canEdit = true,
+  bool? canDelete,
 }) =>
     PropertyDetails(
       id: id,
@@ -42,7 +43,7 @@ PropertyDetails _listing(
       availabilityStatus: availability,
       lastReviewReason: reason,
       canEdit: canEdit,
-      canDelete: canEdit,
+      canDelete: canDelete ?? canEdit,
       canSubmit: review == 'returned_for_correction',
       proofDocumentCount: 2,
     );
@@ -142,7 +143,8 @@ void main() {
     await _open(tester, [_listing(1, 'منزل للبيع')], textScale: 1.6);
     tester.view.physicalSize = const Size(320, 760);
     await tester.pumpAndSettle();
-    expect(_filter('all').hitTestable(), findsOneWidget);
+    expect(_filter('all'), findsNothing);
+    expect(_filter('published').hitTestable(), findsOneWidget);
     await tester.ensureVisible(_drafts);
     await tester.pumpAndSettle();
     expect(_drafts.hitTestable(), findsOneWidget);
@@ -160,11 +162,11 @@ void main() {
       _listing(3, 'مسودة سابقة', status: 'draft', review: 'draft'),
       _listing(4, 'عقار منشور'),
       _listing(5, 'إعلان ينتظر القرار',
-          status: 'pending', review: 'submitted', canEdit: false),
+          status: 'pending', review: 'submitted', canEdit: false, canDelete: true),
     ]);
 
+    expect(_filter('all'), findsNothing);
     final chips = [
-      _filter('all'),
       _filter('published'),
       _filter('review'),
       _filter('rejected'),
@@ -179,7 +181,7 @@ void main() {
         ));
     expect(tester.getRect(_drafts).left, greaterThanOrEqualTo(0));
     final outlines = [
-      _filter('all'), _filter('published'), _filter('review'), _filter('rejected'), _drafts,
+      _filter('published'), _filter('review'), _filter('rejected'), _drafts,
     ].map((finder) => tester.getRect(find.descendant(of: finder, matching: find.byType(Ink)))).toList();
     expect(outlines.map((rect) => rect.height).toSet(), hasLength(1));
     for (var i = 1; i < outlines.length; i++) {
@@ -207,6 +209,12 @@ void main() {
     expect(find.text('بانتظار فريق المراجعة'), findsNothing);
     expect(find.text('2 إثبات'), findsNothing);
     expect(find.text('عرض'), findsNothing);
+    await tester.tap(find.descendant(of: _card(5), matching: find.byTooltip('خيارات البطاقة')));
+    await tester.pumpAndSettle();
+    expect(find.text('حذف الإعلان'), findsOneWidget);
+    expect(find.text('تعديل'), findsNothing);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('إعلان ينتظر القرار'));
     await tester.pumpAndSettle();
     expect(find.text('تفاصيل العقار 5'), findsOneWidget);
@@ -230,7 +238,7 @@ void main() {
         status: 'rejected',
         review: 'rejected_duplicate',
         reason: 'يتطابق مع إعلان سابق',
-        canEdit: false);
+        canEdit: false, canDelete: true);
     await _open(tester, [editable, locked]);
     await tester.tap(_filter('rejected'));
     await tester.pumpAndSettle();
@@ -258,7 +266,7 @@ void main() {
     await tester.tap(find.descendant(of: _card(1), matching: find.byTooltip('خيارات البطاقة')));
     await tester.pumpAndSettle();
     expect(find.text('تعديل'), findsOneWidget);
-    expect(find.text('حذف'), findsOneWidget);
+    expect(find.text('حذف الإعلان'), findsOneWidget);
     await tester.tapAt(const Offset(5, 5)); await tester.pumpAndSettle();
     expect(
         find.descendant(
@@ -267,6 +275,10 @@ void main() {
         findsOneWidget);
     expect(find.descendant(of: _card(2), matching: find.text('تعديل الإعلان')),
         findsNothing);
+    await tester.tap(find.descendant(of: _card(2), matching: find.byTooltip('خيارات البطاقة')));
+    await tester.pumpAndSettle();
+    expect(find.text('حذف الإعلان'), findsOneWidget);
+    expect(find.text('تعديل'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -308,7 +320,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('إعادة الإرسال'), findsNothing);
     expect(find.text('تعديل'), findsOneWidget);
-    expect(find.text('حذف'), findsOneWidget);
+    expect(find.text('حذف الإعلان'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

@@ -125,7 +125,11 @@ class Stage9ListingReviewApiTest extends TestCase
         )->assertOk()->assertJsonPath('data.review_status', 'rejected_blocked');
 
         $this->assertDatabaseHas('property_publication_blocks', ['purpose' => 'sale', 'is_active' => 1]);
-        $this->withHeaders($a)->deleteJson("/api/properties/$id")->assertStatus(409);
+        $this->withHeaders($a)->deleteJson("/api/properties/$id")->assertOk();
+        $this->assertDatabaseHas('properties', [
+            'id' => $id, 'status' => 'archived', 'review_status' => 'rejected_blocked',
+        ]);
+        $this->assertDatabaseHas('property_publication_blocks', ['purpose' => 'sale', 'is_active' => 1]);
         $this->withHeaders($b)->postJson('/api/properties', $this->payload(['title' => 'Bypass attempt']))->assertStatus(409);
         $this->withHeaders($b)->postJson('/api/properties', $this->payload([
             'title' => 'Rent allowed',

@@ -387,7 +387,8 @@ class _BrokerDealsListState extends ConsumerState<BrokerDealsList> {
           AppText(deal.transactionType == 'rent'
             ? 'الإيجار الشهري: ${brokerMoney(deal.amount, deal.currency)}'
             : brokerMoney(deal.amount, deal.currency)),
-          AppButton(label: 'عرض النتيجة', onPressed: () => _openResult(deal)),
+          const SizedBox(height: 8),
+          AppButton(label: 'عرض النتيجة', compact: true, onPressed: () => _openResult(deal)),
         ]))),
         if (_loading) const AppLoadingState(),
         if (_error != null) AppErrorState(message: _error!, onRetry: () => _load()),
@@ -992,8 +993,9 @@ class _BrokerReceivableCard extends ConsumerWidget {
         if (deadline != null)
           AppText('موعد السداد: ${localizations.formatCompactDate(deadline)} · '
               '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(deadline))}'),
-        if (status == 'open' || status == 'overdue')
-          AppButton(label: 'سداد مستحقات المنصة', onPressed: () async {
+        if (status == 'open' || status == 'overdue') ...[
+          const SizedBox(height: 8),
+          AppButton(label: 'سداد مستحقات المنصة', compact: true, onPressed: () async {
             final scope = ref.read(accountRequestScopeProvider);
             if (!scope.isCurrent) return;
             await Navigator.of(context).push(MaterialPageRoute<bool>(
@@ -1007,6 +1009,7 @@ class _BrokerReceivableCard extends ConsumerWidget {
             ));
             if (context.mounted && scope.isCurrent) refreshBrokerData(ref);
           }),
+        ],
       ])),
     );
   }

@@ -1990,6 +1990,7 @@ const englishUi = <String, String>{
   'حذف إعلان': 'Delete a declaration',
   'حذف الإعلان المحفوظ؟': 'Delete the reserved declaration?',
   'حذف الإعلان؟': 'Delete the declaration?',
+  'حذف الإعلان': 'Delete listing',
   'حذف البحث': 'Delete research',
   'حذف البحث المحفوظ؟': 'Delete the search reserved?',
   'حذف التعليق؟': 'Delete the comment?',

@@ -122,7 +122,7 @@ class EbrokerText extends StatelessWidget {
 class EbrokerButton extends StatelessWidget {
   const EbrokerButton({required this.onPressed, required this.child,
     this.icon, this.style, this.outlined = false, this.tonal = false,
-    this.loading = false, this.expand = false, super.key});
+    this.loading = false, this.expand = false, this.compact = false, super.key});
   final VoidCallback? onPressed;
   final Widget child;
   final Widget? icon;
@@ -131,6 +131,7 @@ class EbrokerButton extends StatelessWidget {
   final bool tonal;
   final bool loading;
   final bool expand;
+  final bool compact;
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -142,8 +143,10 @@ class EbrokerButton extends StatelessWidget {
     return MaterialButton(
       focusElevation: 0, hoverElevation: 0, highlightElevation: 0,
       minWidth: expand ? double.infinity : null,
-      height: 52,
-      padding: style?.padding?.resolve(states) ?? const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      height: compact ? 48 : 52,
+      padding: style?.padding?.resolve(states) ?? (compact
+          ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
+          : const EdgeInsets.symmetric(horizontal: 18, vertical: 12)),
       shape: RoundedRectangleBorder(
         side: outlined ? BorderSide(color: scheme.primary) : BorderSide.none,
         borderRadius: BorderRadius.circular(AppRadii.control),

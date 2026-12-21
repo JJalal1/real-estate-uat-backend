@@ -157,7 +157,7 @@ class Property extends Model
 
     public function ownerCanDelete(): bool
     {
-        return $this->ownerCanEdit();
+        return $this->status !== 'archived' && !$this->isCompleted();
     }
 
     public function isPubliclyAvailable(): bool

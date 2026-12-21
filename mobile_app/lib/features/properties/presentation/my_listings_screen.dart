@@ -10,6 +10,7 @@ import '../../../core/widgets/app_components.dart';
 import '../../../core/widgets/ebroker_card_actions.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import '../../../router/app_deep_links.dart';
+import '../../account/data/account_request_scope.dart';
 import '../../account/data/auth_controller.dart';
 import '../../broker/presentation/broker_workspaces.dart';
 import '../../financial/data/financial_repository.dart';
@@ -43,9 +44,10 @@ class MyListingsScreen extends ConsumerStatefulWidget {
 class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
   late _ListingFilter _filter = widget.initiallyShowCorrections
       ? _ListingFilter.rejected
-      : _ListingFilter.all;
+      : _ListingFilter.published;
   late bool _onlyCorrections = widget.initiallyShowCorrections;
   final Set<int> _updating = {};
+  final Set<int> _deleting = {};
 
   Future<void> _updateListing(PropertyDetails item) async {
     if (_updating.contains(item.id)) return;
@@ -78,7 +80,8 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
   Widget build(BuildContext context) {
     final listings = ref.watch(myListingsPagesProvider);
     final controller = ref.read(myListingsPagesProvider.notifier);
-    final items = listings.items.where((item) => item.reviewStatus != 'draft' && !item.isCompleted)
+    final items = listings.items.where((item) => item.reviewStatus != 'draft' &&
+        item.status != 'archived' && !item.isCompleted)
         .toList(growable: false);
 
     return AppDirectionality(
@@ -172,7 +175,6 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
                   return _ListingCard(
                     key: ValueKey('owner-listing-${item.id}'),
                     property: item,
-                    showStatus: _filter == _ListingFilter.all,
                     onOpen: () =>
                         context.push('/properties/${item.id}'),
                     onEdit: item.canEdit
@@ -184,7 +186,7 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
                     onSubmit: item.canSubmit
                         ? () => _submit(context, ref, item)
                         : null,
-                    onDelete: item.canDelete
+                    onDelete: item.canDelete && !_deleting.contains(item.id)
                         ? () => _delete(context, ref, item)
                         : null,
                     onAttest: item.saiAttestationRequired
@@ -229,8 +231,9 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
       return items.where(_needsCorrection).toList(growable: false);
     }
     return switch (_filter) {
-      _ListingFilter.all => items,
-      _ListingFilter.published => items.where(_published).toList(growable: false),
+      _ListingFilter.published => items
+          .where((item) => item.status == 'published' && item.reviewStatus == 'approved')
+          .toList(growable: false),
       _ListingFilter.review => items.where(_inReview).toList(growable: false),
       _ListingFilter.rejected => items
           .where((item) => _rejected(item) || _needsCorrection(item))
@@ -384,11 +387,15 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
     WidgetRef ref,
     PropertyDetails item,
   ) async {
+    if (_deleting.contains(item.id)) return;
+    final scope = ref.read(accountRequestScopeProvider);
+    if (!scope.isCurrent) return;
     final confirmed = await AppDialog.show<bool>(
           context,
           title: 'حذف الإعلان؟',
           content: const AppText(
-            'سيتم حذف الإعلان وملفاته. لا يمكن حذف إعلان أثناء المراجعة أو بعد رفض نهائي محظور.',
+            'سيُزال هذا الإعلان من عقاراتي.',
+            english: 'This listing will be removed from My Listings.',
           ),
           actions: [
             TextButton(
@@ -402,24 +409,30 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
           ],
         ) ??
         false;
-    if (!confirmed || !context.mounted) return;
+    if (!confirmed || !context.mounted || !scope.isCurrent ||
+        _deleting.contains(item.id)) {
+      return;
+    }
 
+    setState(() => _deleting.add(item.id));
     try {
       await ref.read(propertyRepositoryProvider).deleteListing(item.id);
+      if (!context.mounted || !scope.isCurrent) return;
       ref.read(propertyDataRevisionProvider.notifier).state++;
       _reloadListings(ref);
     } catch (error) {
-      if (context.mounted) {
+      if (context.mounted && scope.isCurrent) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(friendlyApiError(error))),
         );
       }
+    } finally {
+      if (mounted) setState(() => _deleting.remove(item.id));
     }
   }
 }
 
 enum _ListingFilter {
-  all('الكل', 5),
   published('منشورة', 6),
   review('قيد المراجعة', 10),
   rejected('مرفوضة', 6);
@@ -446,8 +459,8 @@ class _LifecycleFilterBar extends StatelessWidget {
       padding: const EdgeInsetsDirectional.fromSTEB(8, 8, 8, 6),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final labelScale = MediaQuery.textScalerOf(context).scale(12) / 12;
-          final rowWidth = (352 * labelScale)
+          final labelScale = MediaQuery.textScalerOf(context).scale(13) / 13;
+          final rowWidth = (300 * labelScale)
               .clamp(constraints.maxWidth, double.infinity)
               .toDouble();
           return SingleChildScrollView(
@@ -515,11 +528,11 @@ class _ListingFilterChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppRadii.pill),
           onTap: onTap,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
+            constraints: const BoxConstraints(minHeight: 48),
             child: Center(
               child: Ink(
                 width: double.infinity,
-                height: MediaQuery.textScalerOf(context).scale(18) + 16,
+                height: MediaQuery.textScalerOf(context).scale(20) + 16,
                 decoration: BoxDecoration(
                   color: selected ? scheme.primaryContainer : scheme.surface,
                   borderRadius: BorderRadius.circular(AppRadii.pill),
@@ -536,11 +549,11 @@ class _ListingFilterChip extends StatelessWidget {
                       Text(context.uiText(label),
                           style: theme.textTheme.labelMedium?.copyWith(
                             color: foreground,
-                            fontSize: 12,
+                            fontSize: 13,
                           )),
                       if (icon != null) ...[
                         const SizedBox(width: 4),
-                        Icon(icon, size: 14, color: foreground),
+                        Icon(icon, size: 16, color: foreground),
                       ],
                     ],
                   ),
@@ -557,7 +570,6 @@ class _ListingFilterChip extends StatelessWidget {
 class _ListingCard extends StatelessWidget {
   const _ListingCard({
     required this.property,
-    required this.showStatus,
     required this.onOpen,
     required this.onEdit,
     this.onReducePrice,
@@ -570,23 +582,21 @@ class _ListingCard extends StatelessWidget {
   });
 
   final PropertyDetails property;
-  final bool showStatus;
   final VoidCallback onOpen;
   final VoidCallback? onEdit, onReducePrice, onSubmit, onDelete, onAttest;
   final VoidCallback? onUpdate, onShare;
 
   List<EbrokerCardAction> _actions() {
-    if (_inReview(property)) return const [];
+    final delete = EbrokerCardAction('حذف الإعلان', onDelete,
+        icon: Icons.delete_outline);
+    if (_inReview(property)) return [if (onDelete != null) delete];
     if (_needsCorrection(property) || _rejected(property)) {
-      // Laravel capabilities and review state remain authoritative. A confirmed
-      // duplicate/final rejection is not converted into a correction flow.
-      if (!_needsCorrection(property) &&
-          !const {'legacy_rejected', 'rejected'}.contains(property.reviewStatus)) {
-        return const [];
-      }
+      final correctable = _needsCorrection(property) ||
+          const {'legacy_rejected', 'rejected'}.contains(property.reviewStatus);
       return [
-        if (onEdit != null) EbrokerCardAction('تعديل', onEdit, icon: Icons.edit_outlined),
-        if (onDelete != null) EbrokerCardAction('حذف', onDelete, icon: Icons.delete_outline),
+        if (correctable && onEdit != null)
+          EbrokerCardAction('تعديل', onEdit, icon: Icons.edit_outlined),
+        if (onDelete != null) delete,
       ];
     }
     final published = property.status == 'published';
@@ -609,16 +619,14 @@ class _ListingCard extends StatelessWidget {
         EbrokerCardAction('تعديل', onEdit, icon: Icons.edit_outlined),
       if (onReducePrice != null)
         EbrokerCardAction('تخفيض السعر', onReducePrice, icon: Icons.price_change_outlined),
-      if (onDelete != null)
-        EbrokerCardAction('حذف', onDelete, icon: Icons.delete_outline),
+      if (onDelete != null) delete,
     ];
   }
 
   @override
   Widget build(BuildContext context) {
     final correction = _needsCorrection(property);
-    final state = showStatus || correction || _rejected(property) || _inReview(property)
-        ? _listingState(property) : null;
+    final state = _listingState(property);
     final reviewIssue = correction || _rejected(property);
     final reason = reviewIssue ? property.lastReviewReason?.trim() : null;
     final actions = _actions();

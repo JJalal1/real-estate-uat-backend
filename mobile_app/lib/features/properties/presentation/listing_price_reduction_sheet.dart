@@ -9,6 +9,7 @@ import '../../../core/network/api_error_message.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../account/data/auth_controller.dart';
 import '../data/property_repository.dart';
+import '../domain/arabic_price_words.dart';
 import '../domain/property_details.dart';
 import '../domain/property_price_reduction.dart';
 
@@ -30,6 +31,7 @@ class _ListingPriceReductionSheetState
   bool _saving = false;
   bool _quoting = false;
   String? _error;
+  String? _enteredAmount;
   PropertyPriceReduction? _quote;
 
   bool get _sameAccount => mounted &&
@@ -53,6 +55,7 @@ class _ListingPriceReductionSheetState
     final valid = amount != null && amount > 0 && amount < _current &&
         RegExp(r'^\d{1,13}(?:\.\d{1,2})?$').hasMatch(normalized);
     setState(() {
+      _enteredAmount = valid ? normalized : null;
       _quote = null;
       _quoting = valid;
       _error = valid || input.trim().isEmpty
@@ -118,6 +121,14 @@ class _ListingPriceReductionSheetState
     final currency = widget.listing.currency;
     final theme = Theme.of(context);
     final quote = _quote;
+    final entered = _enteredAmount;
+    const maxWholeAmount = 9999999999999;
+    final words = entered == null ? null
+        : AqariLocalizations.of(context).isEnglish
+            ? englishListingAmountInWords(
+                entered, currency: currency, maxWholeAmount: maxWholeAmount)
+            : arabicRiyalAmountInWords(
+                entered, currency: currency, maxWholeAmount: maxWholeAmount);
     return PopScope(
       canPop: !_saving,
       child: SingleChildScrollView(
@@ -146,6 +157,16 @@ class _ListingPriceReductionSheetState
                 errorMaxLines: 3,
               ),
             ),
+            if (words != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  words,
+                  key: const ValueKey('listing-new-price-in-words'),
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+              ),
             if (_quoting) const Padding(
               padding: EdgeInsets.only(top: 12),
               child: LinearProgressIndicator(),
@@ -153,7 +174,7 @@ class _ListingPriceReductionSheetState
             if (quote != null) ...[
               const SizedBox(height: 16),
               AppText('السعي ومستحقات المنصة', style: theme.textTheme.titleMedium),
-              _amounts(quote),
+              _amounts(context, quote),
               const SizedBox(height: 8),
               const AppText('يُحدّث السعر فورًا ويبقى الإعلان منشورًا.'),
             ],
@@ -174,8 +195,18 @@ class _ListingPriceReductionSheetState
     );
   }
 
-  Widget _amounts(PropertyPriceReduction quote) {
-    Widget amount(double? value) => Text(value == null ? '—' : moneyLabel(value, quote.currency));
+  Widget _amounts(BuildContext context, PropertyPriceReduction quote) {
+    final style = Theme.of(context).textTheme.bodyMedium;
+    final currency = context.uiText(currencyLabel(quote.currency));
+    Widget amount(double? value) {
+      if (value == null) return Text('—', style: style);
+      final formatted = formatMoneyAmount(value, englishDigits: true);
+      final decimal = formatted.indexOf('.');
+      final number = decimal == -1
+          ? formatted
+          : formatted.padRight(decimal + 3, '0');
+      return Text('$number $currency', style: style);
+    }
     return Table(
       columnWidths: const {0: FlexColumnWidth(1.25), 1: FlexColumnWidth(), 2: FlexColumnWidth()},
       defaultVerticalAlignment: TableCellVerticalAlignment.middle,

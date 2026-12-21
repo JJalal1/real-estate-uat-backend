@@ -63,8 +63,19 @@ void main() {
       previousPrice: 100000,
       currency: 'YER',
     ))));
-    final before = tester.widget<Text>(find.text('١٠٠٬٠٠٠ ريال'));
-    expect(before.style?.decoration, TextDecoration.lineThrough);
+    final stroke = find.byKey(const ValueKey('listing-previous-price'));
+    expect(find.descendant(of: stroke, matching: find.text('١٠٠٬٠٠٠')), findsOneWidget);
+    final size = tester.getSize(stroke);
+    final primary = Theme.of(tester.element(stroke)).colorScheme.primary;
+    final center = size.height * .52;
+    final rise = (size.width * .035).clamp(0.0, size.height * .20).toDouble();
+    final strokeWidth = (Paint()..strokeWidth = 1.15).strokeWidth;
+    expect(stroke, paints..line(
+      p1: Offset(0, center + rise),
+      p2: Offset(size.width, center - rise),
+      color: primary,
+      strokeWidth: strokeWidth,
+    ));
     expect(find.text('٩٠٬٠٠٠ ريال', findRichText: true), findsOneWidget);
   });
 }
