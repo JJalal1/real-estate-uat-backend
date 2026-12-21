@@ -88,10 +88,12 @@ void main() {
     });
     await pumpWave6(tester, const MyListingsScreen(),
         properties: _RentalWorkspace(listing));
+    await tester.tap(find.byKey(const ValueKey('my-listings-filter-rejected')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('خيارات البطاقة'));
     await tester.pumpAndSettle();
     expect(find.text('إعادة الإرسال'), findsNothing);
-    expect(find.text('حذف'), findsOneWidget);
+    expect(find.text('حذف الإعلان'), findsOneWidget);
     await tester.tap(find.text('تعديل'));
     await tester.pumpAndSettle();
     final editor = tester.widget<AddPropertyWizardScreen>(find.byType(AddPropertyWizardScreen));

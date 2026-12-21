@@ -330,6 +330,14 @@ jobs:
       - name: Analyze the exact Flutter source
         working-directory: mobile_app
         run: python3 -B ../scripts/check_v3_analysis.py
+      - name: Verify the approved Android 1870 interface
+        if: env.AQER_BUILD == '1870'
+        working-directory: mobile_app
+        run: >-
+          flutter test --no-pub --reporter expanded
+          test/approved_android_1870_ui_test.dart
+          test/my_listings_layout_20261126_test.dart
+          test/listing_commission_cap_acceptance_test.dart
       - name: Test listing updates, sale/rent outcomes and broker activity
         working-directory: mobile_app
         run: >-
@@ -519,13 +527,6 @@ jobs:
           test/owner_c_home_cards_test.dart
           test/my_listings_pagination_test.dart
           test/app_language_1869_test.dart
-      - name: Verify the approved Android 1870 interface
-        if: env.AQER_BUILD == '1870'
-        working-directory: mobile_app
-        run: >-
-          flutter test --no-pub --reporter expanded
-          test/approved_android_1870_ui_test.dart
-          test/my_listings_layout_20261126_test.dart
       - name: Verify the counterpart profile and listing recovery
         if: fromJSON(env.AQER_BUILD) >= 1859
         working-directory: mobile_app
