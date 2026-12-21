@@ -15,7 +15,7 @@ class CloudMediaWorkerRolePostgresTest extends IsolatedAiPostgresTestCase
         $owner = $this->insert('users', [
             'name' => 'Synthetic media owner', 'email' => $this->prefix.'@example.test',
             'password' => 'synthetic-unusable', 'account_status' => 'active',
-            'identity_policy_version' => 2, 'profile_completed_at' => now(), 'phone_verified_at' => now(),
+            'identity_policy_version' => 2, 'profile_completed_at' => now(), 'email_verified_at' => now(),
             'created_at' => now(), 'updated_at' => now(),
         ]);
         $key = (string) Str::uuid();
@@ -32,7 +32,7 @@ class CloudMediaWorkerRolePostgresTest extends IsolatedAiPostgresTestCase
             'created_at' => now(), 'updated_at' => now(),
         ]);
         $worker = $this->roles['worker'];
-        $this->grantRead('worker', 'users', ['id', 'account_status', 'phone_verified_at',
+        $this->grantRead('worker', 'users', ['id', 'account_status', 'phone_verified_at', 'email_verified_at',
             'identity_policy_version', 'profile_completed_at', 'support_publication_hold_case_id']);
         $this->grantRead('worker', 'support_moderation_actions', [
             'id', 'user_id', 'scope', 'restriction_kind', 'lifted_at', 'expires_at',
@@ -61,6 +61,7 @@ class CloudMediaWorkerRolePostgresTest extends IsolatedAiPostgresTestCase
             $this->denied(fn () => $connection->table('public.listing_editor_drafts')->value('updated_at'));
             $this->denied(fn () => $connection->table('public.listing_editor_drafts')->where('id', $draft)->update(['payload' => '{}']));
             $this->denied(fn () => $connection->table('public.users')->value('password'));
+            $this->denied(fn () => $connection->table('public.users')->value('email'));
             app(ListingMediaIntake::class)->prepare($id);
             app(ListingMediaIntake::class)->prepare($id);
         });

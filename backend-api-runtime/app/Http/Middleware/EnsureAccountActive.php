@@ -20,7 +20,7 @@ class EnsureAccountActive
         if (TemporaryAccountSuspension::forRequest($request) === null
             && !$user->isActive() && !app(PaymentOnlyAccountAccess::class)->allows($request, $user)) {
             return new JsonResponse([
-                'message'=>'Verify your phone before using protected listing operations.',
+                'message'=>'Verify your email or phone to activate your account.',
                 'code'=>'ACCOUNT_NOT_ACTIVE',
                 'account_status'=>$user->account_status,
             ],403);

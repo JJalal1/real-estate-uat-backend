@@ -24,7 +24,7 @@ import 'package:real_estate_mobile/features/properties/presentation/property_sum
 const _name = 'أحمد علي محمد صالح';
 AuthUser _user() => AuthUser.fromJson({'id':9,'name':_name,'email':'person@example.test','phone':null,
   'email_verified_at':'2026-10-20T00:00:00Z','profile_completed_at':'2026-10-20T00:00:00Z',
-  'account_status':'pending_verification','roles':['registered_user'],'permissions':[]});
+  'account_status':'active','roles':['registered_user'],'permissions':[]});
 class _Auth extends AuthController {
   String? channel, name, destination;
   Completer<void>? hold;
@@ -141,9 +141,13 @@ void main() {
     final pending = ProviderScope.containerOf(context).read(whatsAppAuthPendingProvider);
     expect(pending?.registrationTerms?.id, terms.id);
   });
-  test('verified email does not satisfy the phone or publishing gates',() {
-    final user=_user(); expect(user.isEmailVerified,isTrue); expect(user.isActive,isFalse);
-    expect(user.needsPhoneVerification,isTrue); expect(user.canCreateListing,isFalse);
+  test('verified email can publish with an active account and no verified phone', () {
+    final user = _user();
+    expect(user.isEmailVerified, isTrue);
+    expect(user.isPhoneVerified, isFalse);
+    expect(user.isActive, isTrue);
+    expect(user.needsContactVerification, isFalse);
+    expect(user.canCreateListing, isTrue);
   });
   test('repository preserves the name and email channel, stores a token only after OTP verification',() async {
     final calls=<RequestOptions>[], writes=<String>[];

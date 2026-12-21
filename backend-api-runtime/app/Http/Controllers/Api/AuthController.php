@@ -110,9 +110,12 @@ class AuthController extends Controller
         $phone=$this->normalizePhone((string)$v['phone']);
         $accountType=(string)($v['account_type'] ?? User::ACCOUNT_TYPE_REGULAR);
         $createdNow=false;
+        $user=User::query()->where('phone',$phone)->first();
+        if ($user && !$this->canAuthenticateByPhone($user)) {
+            throw ValidationException::withMessages(['phone'=>['أكّد رقم واتساب من الملف الشخصي بعد الدخول بالبريد.']]);
+        }
 
         if($intent==='continue'){
-            $user=User::query()->where('phone',$phone)->first();
             if(!$user){
                 $this->registrationTerms->requireDecision($request);
                 $createdNow=true;
@@ -135,7 +138,6 @@ class AuthController extends Controller
         }elseif($intent==='register'){
             $name=trim((string)($v['name']??''));
             $this->validateFullName($name,$accountType);
-            $user=User::query()->where('phone',$phone)->first();
             if($user){
                 if($user->account_type!==$accountType){
                     throw ValidationException::withMessages(['account_type'=>['رقم واتساب مسجل بنوع حساب مختلف.']]);
@@ -167,7 +169,6 @@ class AuthController extends Controller
                 });
             }
         }else{
-            $user=User::query()->where('phone',$phone)->first();
             if(!$user){
                 throw ValidationException::withMessages(['phone'=>['لا يوجد حساب بهذا الرقم. أنشئ حساباً جديداً أولاً.']]);
             }
@@ -224,7 +225,8 @@ class AuthController extends Controller
         ]);
         $phone=$this->normalizePhone((string)$v['phone']);
         $user=User::query()->where('phone',$phone)->first();
-        if(!$user || (array_key_exists('account_type',$v) && $user->account_type!==(string)$v['account_type'])){
+        if(!$user || !$this->canAuthenticateByPhone($user)
+            || (array_key_exists('account_type',$v) && $user->account_type!==(string)$v['account_type'])){
             throw ValidationException::withMessages(['code'=>['رمز التحقق غير صالح أو انتهت صلاحيته.']]);
         }
         if($user->account_status===User::STATUS_SUSPENDED){
@@ -240,6 +242,9 @@ class AuthController extends Controller
         $this->verification->verify($user,VerificationChallenge::PURPOSE_PHONE,$phone,(string)$v['code']);
         return DB::transaction(function () use ($user,$phone,$v,$request,$registration): JsonResponse {
             $user=$this->lockAvailableUser($user,phone:$phone);
+            if (!$this->canAuthenticateByPhone($user)) {
+                throw ValidationException::withMessages(['code'=>['رمز التحقق غير صالح أو انتهت صلاحيته.']]);
+            }
             if ($this->awaitsFirstIdentityProof($user)) $this->registrationTerms->record($user, $registration);
             $this->completeLoginName($user, $v['name'] ?? null);
             $user->forceFill([
@@ -364,10 +369,11 @@ class AuthController extends Controller
                     $user->phone = $phone;
                     $user->phone_verified_at = null;
                     $changed[]='phone';
-                    if (! in_array($user->account_status,[User::STATUS_BANNED,User::STATUS_SUSPENDED],true)) {
-                        $user->account_status = User::STATUS_PENDING_VERIFICATION;
-                    }
                 }
+            }
+            if ($user->isDirty(['email', 'phone']) && $user->account_status === User::STATUS_ACTIVE
+                && !$user->hasVerifiedContact()) {
+                $user->account_status = User::STATUS_PENDING_VERIFICATION;
             }
             $user->save();
             $this->audit->record($user,'account.profile_updated',$user,['changed_fields'=>$changed],$request,$user->id);
@@ -380,7 +386,7 @@ class AuthController extends Controller
         /** @var User $user */
         $user = $request->user();
         if ($user->phone === null) throw ValidationException::withMessages(['phone'=>['Add a phone number first.']]);
-        if ($user->isActive()) return response()->json(['message'=>'Phone is already verified.','data'=>['debug_code'=>null]]);
+        if ($user->phone_verified_at !== null && $user->isActive()) return response()->json(['message'=>'Phone is already verified.','data'=>['debug_code'=>null]]);
         $created = $this->verification->create($user,VerificationChallenge::PURPOSE_PHONE,$user->phone);
         $this->whatsapp->sendCode($user->phone,(string)$created['code']);
         $this->audit->record($user,'auth.phone_verification_requested',$user,[],$request,$user->id);
@@ -501,8 +507,8 @@ class AuthController extends Controller
             $user=$this->lockAvailableUser($user,email:$user->email);
             if ($this->awaitsFirstIdentityProof($user)) $this->registrationTerms->record($user, $registration);
             $this->completeLoginName($user, $v['name'] ?? null);
-            // Email proof does not verify a phone, activate publishing or grant a role.
-            $user->forceFill(['email_verified_at'=>now(), 'last_login_at'=>now()])->save();
+            $this->confirmVerifiedEmail($user);
+            $user->forceFill(['last_login_at'=>now()])->save();
             $token = $this->tokens->issue($user, $request);
             $this->audit->record($user, 'auth.email_verified_login', $user, [], $request, $user->id);
             return response()->json(['message'=>'تم التحقق من البريد.', 'data'=>[
@@ -534,10 +540,19 @@ class AuthController extends Controller
         $this->verification->verify($user, VerificationChallenge::PURPOSE_EMAIL, $user->email, (string)$v['code']);
         return DB::transaction(function () use ($user,$request): JsonResponse {
             $user=$this->lockAvailableUser($user,email:$user->email);
-            $user->forceFill(['email_verified_at'=>now()])->save();
+            $this->confirmVerifiedEmail($user);
+            $user->save();
             $this->audit->record($user, 'account.email_verified', $user, [], $request, $user->id);
             return response()->json(['message'=>'تم تأكيد البريد.', 'data'=>['user'=>$this->userData($user->fresh())]]);
         });
+    }
+
+    private function confirmVerifiedEmail(User $user): void
+    {
+        $user->email_verified_at = now();
+        if ($user->account_status === User::STATUS_PENDING_VERIFICATION) {
+            $user->account_status = User::STATUS_ACTIVE;
+        }
     }
 
     private function sendEmailChallenge(User $user, string $purpose): array
@@ -576,7 +591,14 @@ class AuthController extends Controller
     private function awaitsFirstIdentityProof(User $user): bool
     {
         return $user->account_status === User::STATUS_PENDING_VERIFICATION
-            && $user->phone_verified_at === null && $user->email_verified_at === null;
+            && !$user->hasVerifiedContact();
+    }
+
+    private function canAuthenticateByPhone(User $user): bool
+    {
+        // An added number becomes a sign-in credential only after confirmation
+        // from the already authenticated email account.
+        return $user->email_verified_at === null || $user->phone_verified_at !== null;
     }
 
     private function completeLoginName(User $user, ?string $name): void

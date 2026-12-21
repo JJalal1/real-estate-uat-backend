@@ -154,6 +154,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/auth',
         builder: (context, state) => AuthScreen(
           startWithRegister: state.uri.queryParameters['register'] == '1',
+          startWithEmail: state.uri.queryParameters['email'] == '1',
         ),
       ),
       GoRoute(

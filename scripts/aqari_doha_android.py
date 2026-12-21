@@ -26,15 +26,15 @@ ORIGIN = 'https://aqariye.com'
 HOST = 'aqariye.com'
 API_URL = ORIGIN + '/api'
 TREES = {
-    'mobile_app': 'cc6a2f8665478544a9232422e170dc5b358a2eaf',
-    'backend-api-runtime': '610ecb268421730d52379c9e07702655e8e9529b',
+    'mobile_app': 'fb37d2fef9119dc3327c8c00ed1caca22b09c9e3',
+    'backend-api-runtime': 'eb979d3bc63d7cdedd15c8216e5ab109a2227f10',
 }
 ABIS = ('armeabi-v7a', 'arm64-v8a', 'x86_64')
 TARGETS = 'android-arm,android-arm64,android-x64'
 SDK_PACKAGES = ('platforms;android-36', 'build-tools;36.0.0', 'ndk;28.1.13356709')
 BUILD_TOOLS = '36.0.0'
 SDK_VERSION = ('3.38.10', '3.10.9')
-LAST_APPROVED_BETA_BUILD = 2322
+LAST_APPROVED_BETA_BUILD = 2324
 LEGACY_HOSTS = (b'real-estate-uat-api-frankfurt.onrender.com', b'app.aqariye.com')
 EXPECTED_OVERLAY = 'mobile_app/android/settings.gradle'
 FLUTTER_METADATA = {

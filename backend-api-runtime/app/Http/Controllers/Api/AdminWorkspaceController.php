@@ -54,7 +54,7 @@ class AdminWorkspaceController extends Controller
         return response()->json(['data'=>[
             'users'=>[
                 'total'=>$canUsers ? User::query()->where('account_status','<>',User::STATUS_DELETED)->where('email','<>','stage5-owner@local.invalid')->count() : 0,
-                'active'=>$canUsers ? User::query()->where('account_status',User::STATUS_ACTIVE)->whereNotNull('phone_verified_at')->count() : 0,
+                'active'=>$canUsers ? User::query()->where('account_status',User::STATUS_ACTIVE)->withVerifiedContact()->count() : 0,
             ],
             'listings'=>['pending_review'=>$pendingListings,'published'=>$publishedListings],
             'support'=>['open'=>$openSupport,'tickets_open'=>$openTickets,'reports_open'=>$openReports,'overdue'=>$overdue],

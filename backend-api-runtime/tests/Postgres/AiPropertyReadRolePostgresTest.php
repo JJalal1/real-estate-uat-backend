@@ -49,7 +49,7 @@ class AiPropertyReadRolePostgresTest extends IsolatedAiPostgresTestCase
         $users = ['id','account_status','phone_verified_at','identity_policy_version','profile_completed_at','support_publication_hold_case_id'];
         foreach (['worker', 'video'] as $scope) {
             $this->grantRead($scope, 'properties', $scope === 'worker' ? DohaPropertyReadContract::WORKER : DohaPropertyReadContract::VIDEO);
-            $this->grantRead($scope, 'users', $users);
+            $this->grantRead($scope, 'users', $scope === 'video' ? [...$users, 'email_verified_at'] : $users);
             $this->grantRead($scope, 'support_moderation_actions',
                 ['id','user_id','scope', $scope === 'worker' ? 'property_id' : 'listing_video_id',
                     'restriction_kind','lifted_at','expires_at']);
@@ -134,6 +134,8 @@ class AiPropertyReadRolePostgresTest extends IsolatedAiPostgresTestCase
 
     public function test_video_claim_reaches_storage_through_its_real_restricted_property_read(): void
     {
+        $this->admin->table('public.users')->where('id', $this->owner)
+            ->update(['phone_verified_at'=>null,'email_verified_at'=>now()]);
         $property = $this->property(['status' => 'draft', 'review_status' => 'draft', 'draft_expires_at' => now()->addDay()]);
         [$id, $event] = $this->video($property);
         $this->mock(CloudAssetStorageService::class)->shouldReceive('downloadListingIntake')->once()

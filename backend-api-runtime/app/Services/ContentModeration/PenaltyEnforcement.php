@@ -44,7 +44,7 @@ final class PenaltyEnforcement
     public function reconcile(int $userId, ?int $violationId = null): void
     {
         DB::transaction(function () use ($userId, $violationId): void {
-            $user = User::query()->lockForUpdate()->find($userId, ['id', 'account_status', 'phone_verified_at', 'is_platform_owner']);
+            $user = User::query()->lockForUpdate()->find($userId, ['id', 'account_status', 'phone_verified_at', 'email_verified_at', 'is_platform_owner']);
             if (!$user) return;
 
             $this->settleExisting($user);
@@ -107,7 +107,7 @@ final class PenaltyEnforcement
 
     private function canEnforce(User $user): bool
     {
-        if ($user->account_status !== User::STATUS_ACTIVE || !$user->phone_verified_at || $user->is_platform_owner
+        if ($user->account_status !== User::STATUS_ACTIVE || !$user->hasVerifiedContact() || $user->is_platform_owner
             || array_intersect($user->roleKeys(), ['super_admin', 'support_manager', 'support_agent'])) return false;
 
         $configuredIds = config('content_moderation.synthetic_user_ids', '');
