@@ -52,7 +52,7 @@ class DohaAndroidProfileTest(unittest.TestCase):
 
     def test_profile_requires_a_fresh_version_and_a_google_client_id(self):
         with self.assertRaisesRegex(android.BuildError, 'version code'):
-            android.dart_defines(2321, 'synthetic-client.apps.googleusercontent.com')
+            android.dart_defines(2322, 'synthetic-client.apps.googleusercontent.com')
         with self.assertRaisesRegex(android.BuildError, 'audience'):
             android.dart_defines(2400, 'https://app.aqariye.com')
 
