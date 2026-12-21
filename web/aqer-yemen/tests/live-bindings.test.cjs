@@ -184,5 +184,8 @@ test('home requests the selected governorate and a failure offers retry without 
   assert.equal(new URL(paths[0]).searchParams.get('governorate'),'صنعاء');
   assert.equal(new URL(paths[0]).searchParams.get('per_page'),'6');
   offline=false;env.window.AqerLive.action('live-home-retry',{});await flush();
-  assert.match(env.home.innerHTML,/لا توجد إعلانات منشورة/);assert.equal(paths.length,2);
+  assert.equal(env.home.dataset.homeState,'empty');
+  assert.match(env.home.innerHTML,/لا توجد عقارات في هذه المنطقة الآن/);
+  assert.match(env.home.innerHTML,/data-regions>تغيير المنطقة/);
+  assert.equal(paths.length,2);
 });

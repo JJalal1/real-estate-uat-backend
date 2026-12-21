@@ -201,7 +201,8 @@ class SyntheticApi:
                 return reply({}, 403)
             if term == "limited":
                 return reply({}, 429, {"Retry-After": "50"})
-            rows = [] if term == "empty" else [self.listing()]
+            home_types = query.get("types[]", query.get("type", [])) if query.get("per_page") == ["6"] else []
+            rows = [] if term == "empty" or (home_types and "house" not in home_types) else [self.listing()]
             meta = {"total": len(rows), "current_page": 1, "last_page": 1}
             if query.get("representation") == ["markers"]:
                 meta["map_contract"] = 1
@@ -276,6 +277,63 @@ def main():
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
                 page.screenshot(path=str(output / f"{name}-home.png"), full_page=True)
 
+            def phone_home_filters():
+                types = page.locator("#home-types")
+                expect(page.locator("#home-feed .home-directory")).to_be_hidden()
+                villa = types.get_by_role("button", name="فلل")
+                house = types.get_by_role("button", name="منازل")
+                villa.click()
+                expect(villa).to_have_attribute("aria-pressed", "true")
+                expect(page.locator("#home-uat-feed")).to_have_attribute("data-home-state", "empty")
+                expect(page.locator("#home-uat-feed").get_by_role("button", name="تغيير المنطقة")).to_be_visible()
+                house.click()
+                expect(house).to_have_attribute("aria-pressed", "true")
+                expect(page.locator("#home-uat-feed")).to_contain_text("منزل القبول الاصطناعي")
+                assert any(r["path"] == "/properties" and r["query"].get("types[]") == ["house", "villa"]
+                           and r["query"].get("governorate") == ["صنعاء"] and not r["authorized"] for r in api.requests)
+                field = page.get_by_role("searchbox", name="ابحث عن عقار أو منطقة")
+                field.fill("صنعاء")
+                field.press("Enter")
+                expect(page.locator("[data-live-content='list']")).to_contain_text("منزل القبول الاصطناعي")
+                assert urlsplit(page.url).fragment.startswith("server-catalog?")
+                assert any(r["path"] == "/properties" and r["query"].get("search") == ["صنعاء"]
+                           and r["query"].get("types[]") == ["house", "villa"] for r in api.requests)
+                go("home")
+                villa.click()
+                house.click()
+                expect(house).to_have_attribute("aria-pressed", "false")
+                expect(page.locator("#home-uat-feed")).to_contain_text("منزل القبول الاصطناعي")
+
+            def phone_creation_menu():
+                go("home")
+                nav = page.locator("#bottom-nav")
+                menu = nav.locator(".nav-create")
+                summary = menu.locator("summary")
+                summary.click()
+                expect(menu.get_by_role("link", name="تعبئة يدوي")).to_be_visible()
+                page.keyboard.press("Escape")
+                expect(menu.get_by_role("link", name="تعبئة يدوي")).to_be_hidden()
+                for label, target in [("تعبئة يدوي", "listing-create"), ("ذكاء اصطناعي", "listing-create-assisted")]:
+                    summary.click()
+                    menu.get_by_role("link", name=label).click()
+                    expect(page.locator("#other-view")).to_contain_text("سجّل الدخول للمتابعة")
+                    assert urlsplit(page.url).fragment == target
+                    go("home")
+                    expect(summary).to_be_visible()
+
+            def phone_assisted_editor():
+                go("home")
+                menu = page.locator("#bottom-nav .nav-create")
+                menu.locator("summary").click()
+                menu.get_by_role("link", name="ذكاء اصطناعي").click()
+                expect(page.locator("[data-listing-assistant][open]")).to_be_visible()
+                go("home")
+                menu.locator("summary").click()
+                menu.get_by_role("link", name="تعبئة يدوي").click()
+                expect(page.locator("[data-listing-assistant]")).to_be_visible()
+                expect(page.locator("[data-listing-assistant][open]")).to_have_count(0)
+                go("account")
+
             def gallery():
                 go("server-catalog")
                 expect(page.locator("[data-live-content='list']")).to_contain_text("منزل القبول الاصطناعي")
@@ -292,7 +350,7 @@ def main():
                 page.locator(".catalog-filter").evaluate("element => element.open = true")
                 page.locator("[name='search']").fill("فيلا TEST")
                 page.locator("[name='min_price']").fill("100")
-                page.locator("[data-web-form='live-search'] button[type='submit']").click()
+                page.locator(".catalog-filter .filter-actions button[type='submit']").click()
                 expect(page.locator("[data-live-content='list']")).to_contain_text("منزل القبول الاصطناعي")
                 assert any(r["query"].get("search") == ["فيلا test"] and r["query"].get("min_price") == ["100"] for r in api.requests)
 
@@ -685,6 +743,9 @@ def main():
                 assert page.evaluate("JSON.stringify([localStorage, sessionStorage]).includes('نسخة مستقلة بعد انتهاء المسودة')") is False
 
             check("home RTL and responsive width", home)
+            if name == "phone":
+                check("mobile home carries selected types into browse and search", phone_home_filters)
+                check("mobile listing choices use the existing guest login gate", phone_creation_menu)
             check("public catalog and all twelve detail images", gallery)
             check("search sends normalized query and filters", search)
             check("empty results", lambda: error_state("empty", "لا توجد عقارات"))
@@ -696,6 +757,8 @@ def main():
             check("synthetic OTP rejection and login", auth)
             check("account signed-in grouping, themes and registration link replacement", account_signed_in)
             check("every account option opens functional content or a specific empty state", account_destinations)
+            if name == "phone":
+                check("mobile manual and assisted choices open the same authorized editor", phone_assisted_editor)
             check("multipart upload and preserved work after 422", upload)
             check("private document and 403 versus 401", documents)
             check("workspace listings second page", paging)

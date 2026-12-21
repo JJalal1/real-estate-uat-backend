@@ -88,6 +88,8 @@ class RouteApi(FIXTURE.SyntheticApi):
                 self.favorite = request.method == "PUT"
             return reply({"data": {"property_id": 42, "is_favorited": self.favorite}})
         if path == "/messages/threads":
+            if record["query"].get("unread_only") == ["1"]:
+                return reply({"data": []})
             return reply({"data": [{"id": 71, "title": "محادثة الحساب الاصطناعية", "last_message": {"body": "رسالة من الخادم الاصطناعي"}}]})
         if path == "/notifications":
             return reply({"data": [{"id": 81, "title": "إشعار الحساب الاصطناعي", "body": "تنبيه من الخادم الاصطناعي", "read_at": None}]})
@@ -180,7 +182,7 @@ def main():
                     expect(page.locator("[data-web-form='live-search']")).to_be_visible()
                     page.locator("[name='search']").fill("حدة")
                     page.locator("[name='governorate']").select_option("عدن")
-                    page.locator("[data-web-form='live-search'] button[type='submit']").click()
+                    page.locator(".catalog-filter .filter-actions button[type='submit']").click()
                     expect(page.locator("[data-live-content]")).to_contain_text("منزل القبول الاصطناعي")
                     page.locator("[data-web-action='live-mode/map']").click()
                     expect(page.locator(".leaflet-container")).to_be_visible()
@@ -211,6 +213,13 @@ def main():
 
                 def private_routes():
                     go("messages")
+                    expect(page.locator("#other-view")).to_contain_text("محادثة الحساب الاصطناعية")
+                    unread = page.get_by_role("button", name="غير المقروء فقط")
+                    unread.click()
+                    expect(unread).to_have_attribute("aria-pressed", "true")
+                    expect(page.locator(".inbox-empty")).to_contain_text("ما عندك رسائل غير مقروءة")
+                    assert any(r["path"] == "/messages/threads" and r["query"].get("unread_only") == ["1"] for r in api.requests)
+                    page.get_by_role("button", name="كل الحالات").click()
                     expect(page.locator("#other-view")).to_contain_text("محادثة الحساب الاصطناعية")
                     go("notifications")
                     expect(page.locator("#other-view")).to_contain_text("إشعار الحساب الاصطناعي")
@@ -286,7 +295,7 @@ def main():
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
                     assert page.locator(".catalog-filter").evaluate("element => element.scrollWidth <= element.clientWidth + 2")
                     page.screenshot(path=str(output / f"{name}-advanced-filters.png"), full_page=True)
-                    page.locator("[data-web-form='live-search'] button[type='submit']").click()
+                    page.locator(".catalog-filter .filter-actions button[type='submit']").click()
                     expect(page.locator("[data-live-content]")).to_contain_text("منزل القبول الاصطناعي")
                     page.locator("[data-web-action='live-save-search']").click()
                     expect(page.locator("[data-web-form='platform:save-account-search']")).to_be_visible()
@@ -317,7 +326,7 @@ def main():
                     if not page.locator(".catalog-filter").evaluate("element => element.open"):
                         page.locator(".catalog-filter > summary").click()
                     page.locator("[name='max_price']").fill("4000000")
-                    page.locator("[data-web-form='live-search'] button[type='submit']").click()
+                    page.locator(".catalog-filter .filter-actions button[type='submit']").click()
                     page.locator("[data-web-action='live-save-search']").click()
                     expect(page.locator("#other-view")).to_contain_text("تحديث البحث")
                     page.locator("[data-web-form='platform:save-account-search'] button[type='submit']").click()
@@ -340,7 +349,7 @@ def main():
                     expect(page.locator("#other-view table")).to_have_count(0)
 
                 def drafts_and_logout():
-                    go("account")
+                    go("services")
                     page.locator("#other-view [data-view='account-drafts']").click()
                     expect(page.locator("#other-view")).to_contain_text("مسودات")
                     assert any(r["path"] == "/listing-editor-drafts" for r in api.requests)

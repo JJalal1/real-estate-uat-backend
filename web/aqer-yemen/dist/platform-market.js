@@ -303,19 +303,16 @@
   function listingFields(draft, editing, original = draft) {
     const values = schema.initial(draft,editing);
     const fields = keys => keys.map(key=>listingField(key,values,draft,editing,original)).join('');
+    const grid = keys => '<div class="platform-listing-fields">'+fields(keys)+'</div>';
+    const section = (key, title, content) => `<section class="listing-editor-section" aria-labelledby="listing-section-${key}">
+      <h3 id="listing-section-${key}">${title}</h3>${content}</section>`;
     const oldRent = editing && original.purpose === 'rent' && !positiveRent(original.monthly_rent);
     const rentProposal = oldRent && schema.rentProjectionKnown(original) && positiveRent(values.monthly_rent);
-    return '<div class="platform-listing-fields">'
-      + fields(['title','type','purpose','governorate','address','price','monthly_rent','currency','area_value','area_unit','latitude','longitude'])
-      + '</div><p class="web-meta">اختر وحدة المساحة مع قيمتها. يبقى الموقع المحدد على الخريطة مرجع موقع الإعلان.</p>'
+    const identity = grid(['purpose','type','title']);
+    const location = grid(['governorate','address','latitude','longitude'])
       + '<details class="platform-disclosure" data-editor-address><summary>تفاصيل العنوان وطريقة كتابته</summary>'
       + '<p class="web-meta">في نمط النص الكامل يُحفظ العنوان كله في تفاصيل الشارع، مع بقاء الجغرافيا التي أدخلتها. لا نستنتج المحافظة أو المدينة من النص. في النمط المفصل تعدّل الحقول التالية ويُحدّث العنوان الكامل منها.</p>'
-      + fields(['address_mode'])+'<div class="platform-listing-fields">'+fields(schema.addressKeys.filter(key=>key !== 'governorate'))+'</div></details>'
-      + (oldRent && !schema.rentProjectionKnown(original)
-        ? web.notice('لم يُعد الخادم بيانات الإيجار اللازمة. تبقى أي قيمة مستعادة في مسودة الحساب فقط؛ تُحفظ التعديلات الأخرى دون تغيير مبلغ العقار.')
-        : oldRent ? web.notice('لا يوجد إيجار شهري صالح مسجل لهذا الإعلان. يمكنك حفظ التعديلات الوصفية، أو إدخال إيجار شهري صريح عند تعديل البيانات المالية.') : '')
-      + (rentProposal ? '<label class="platform-toggle"><input type="checkbox" name="confirm_monthly_rent">اعتمد الإيجار الشهري المقترح في المسودة لهذا الإعلان</label>' : '')
-      + `<label>وصف العقار<textarea name="description" maxlength="5000" rows="4">${esc(values.description)}</textarea></label>`
+      + fields(['address_mode'])+grid(schema.addressKeys.filter(key=>key !== 'governorate'))+'</details>'
       + '<details class="platform-disclosure" data-editor-map><summary>اختر الموقع وحدود الأرض على الخريطة</summary>'
       + '<p class="web-meta">اضغط على الخريطة لتثبيت الموقع. لرسم الحدود، اختر وضع الحدود ثم أضف ثلاث زوايا على الأقل.</p>'
       + '<div class="web-actions"><button type="button" class="secondary" data-map-boundary>ابدأ رسم الحدود</button>'
@@ -324,19 +321,29 @@
       + (window.AqerGoogleMaps?.placesMarkup() ?? '')
       + '<p role="status" data-map-message></p><div class="platform-pin-map" data-pin-map aria-label="تحديد موقع العقار"></div></details>'
       + `<input type="hidden" name="land_boundary_geojson" value="${esc(values.land_boundary_geojson)}">`
+      + '<label>مستندات العقار عند الحاجة<input name="proof_documents" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>';
+    const specifications = grid(['area_value','area_unit'])
+      + '<p class="web-meta">اختر وحدة المساحة مع قيمتها.</p>'
       + `<input type="hidden" name="unit_occupies_entire_floor" value="${esc(values.unit_occupies_entire_floor)}">`
-      + '<details class="platform-disclosure" open><summary>مواصفات العقار والملكية</summary><div class="platform-listing-fields">'
-      + fields(['tenure_type','building_facade','has_parking','parking_spaces','bedrooms','bathrooms','floor_number','unit_number','building_reference',
+      + '<details class="platform-disclosure" open><summary>مواصفات العقار والملكية</summary>'
+      + grid(['tenure_type','building_facade','has_parking','parking_spaces','bedrooms','bathrooms','floor_number','unit_number','building_reference',
         'floors_count','units_per_floor','shop_openings','section_elevator','has_separate_majlis','has_majlis_bathroom','has_yard','land_use','street_width_m',
-        'office_rooms','farm_water_source','farm_crop_type','contact_phone','contact_whatsapp',
+        'office_rooms','farm_water_source','farm_crop_type',
         'ownership_document_type','document_owner_name','owner_relationship_type','owner_relationship_note'])
-      + '</div>' + (values.unit_occupies_entire_floor === '1' ? '<p class="web-meta">نطاق الدور محفوظ كما سُجل في الإعلان السابق.</p>' : '') + '</details>'
-      + `<details class="platform-disclosure" data-listing-rental${values.purpose === 'rent' ? ' open' : ' hidden'}><summary>شروط الإيجار</summary><div class="platform-listing-fields">`
-      + fields(['rental_term_months','advance_months','rental_guarantor','rental_deposit','rental_special_0','rental_special_1','rental_special_2','rental_special_3'])
-      + '</div><p class="web-meta">الشروط الفارغة غير مختارة. يمكن إزالة شرط اختياري بإفراغه.</p></details>'
+      + (values.unit_occupies_entire_floor === '1' ? '<p class="web-meta">نطاق الدور محفوظ كما سُجل في الإعلان السابق.</p>' : '') + '</details>'
+      + `<label>وصف العقار<textarea name="description" maxlength="5000" rows="4">${esc(values.description)}</textarea></label>`
       + '<label>صور العقار<input name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>'
-      + '<label>مستندات العقار عند الحاجة<input name="proof_documents" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>'
       + (editing ? '<label class="platform-toggle"><input type="checkbox" name="replace_images">استبدل الصور الحالية بالصور المختارة</label>' : '');
+    const pricing = grid(['price','monthly_rent','currency','contact_phone','contact_whatsapp'])
+      + (oldRent && !schema.rentProjectionKnown(original)
+        ? web.notice('لم يُعد الخادم بيانات الإيجار اللازمة. تبقى أي قيمة مستعادة في مسودة الحساب فقط؛ تُحفظ التعديلات الأخرى دون تغيير مبلغ العقار.')
+        : oldRent ? web.notice('لا يوجد إيجار شهري صالح مسجل لهذا الإعلان. يمكنك حفظ التعديلات الوصفية، أو إدخال إيجار شهري صريح عند تعديل البيانات المالية.') : '')
+      + (rentProposal ? '<label class="platform-toggle"><input type="checkbox" name="confirm_monthly_rent">اعتمد الإيجار الشهري المقترح في المسودة لهذا الإعلان</label>' : '')
+      + `<details class="platform-disclosure" data-listing-rental${values.purpose === 'rent' ? ' open' : ' hidden'}><summary>شروط الإيجار</summary>`
+      + grid(['rental_term_months','advance_months','rental_guarantor','rental_deposit','rental_special_0','rental_special_1','rental_special_2','rental_special_3'])
+      + '<p class="web-meta">الشروط الفارغة غير مختارة. يمكن إزالة شرط اختياري بإفراغه.</p></details>';
+    return section('identity','نوع الإعلان والعقار',identity) + section('location','موقع العقار والمستندات',location)
+      + section('specifications','المواصفات والصور',specifications) + section('pricing','السعر والتواصل',pricing);
   }
 
   function renderEditor(ctx, draft = {}, editing = false, options = {}) {
@@ -351,7 +358,7 @@
     if (editing && (original.is_owner === false || original.can_edit === false)) return surface(options.title || 'تعديل الإعلان',web.notice('هذا الإعلان غير متاح للتحرير من هذا الحساب أو في حالته الحالية.'));
     return surface(options.title || (editing ? 'تعديل إعلان عقاري' : 'إضافة إعلان عقاري'),
       (window.AqerListingDrafts?.decorate?.(ctx,displayed,editing) || '')
-      + form('listing-save',(window.AqerWebListingAssistant?.markup() ?? '') + listingFields(displayed,editing,original)
+      + form('listing-save',(window.AqerWebListingAssistant?.markup(options.assisted) ?? '') + listingFields(displayed,editing,original)
         + (fullAvailable ? '<label class="platform-toggle"><input type="checkbox" name="upgrade_listing_input">أرسل النموذج الكامل بالإصدار الحالي بعد استكمال حقوله</label>' : '')
         + '<p id="listing-save-feedback" class="listing-save-feedback"></p>','احفظ بيانات الإعلان',
         'الحفظ يحفظ بيانات الإعلان وصوره. إرسال الإعلان للمراجعة خطوة مستقلة.'));
@@ -734,13 +741,17 @@
     if (event.target.matches?.('[data-editor-map][open]')) void openPicker(event.target);
   }, true);
 
-  for (const [key,title,editing] of [['listing-create','إضافة إعلان عقاري',false],['listing-edit','تعديل إعلان عقاري',true]]) {
+  for (const [key, title, editing, assisted] of [
+    ['listing-create', 'إضافة إعلان عقاري', false, false],
+    ['listing-create-assisted', 'إضافة إعلان عقاري', false, true],
+    ['listing-edit', 'تعديل إعلان عقاري', true, false],
+  ]) {
     register(key,{
       title,parent:'account-listings',detail:editing,
       async show(ctx) {
         let draft=editing ? await loadEditorProperty(ctx,ctx.id) : {};
         if(window.AqerListingDrafts?.optionalProperty) draft=await window.AqerListingDrafts.optionalProperty(ctx,draft) ?? draft;
-        return renderEditor(ctx,draft,editing,{title});
+        return renderEditor(ctx,draft,editing,{title,assisted});
       },
       after(ctx) { return afterEditor(ctx); },
       submit(ctx,op,input) { return op === 'listing-save' ? saveListing(ctx,input) : null; },

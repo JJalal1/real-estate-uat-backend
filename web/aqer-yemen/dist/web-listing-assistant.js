@@ -9,8 +9,8 @@
   ];
   const factKeys = ['type', 'purpose', 'area_value', 'area_unit', ...specifications];
 
-  function markup() {
-    return `<details class="platform-disclosure" data-listing-assistant>
+  function markup(open = false) {
+    return `<details class="platform-disclosure" data-listing-assistant${open ? ' open' : ''}>
       <summary>مساعد تجهيز الإعلان</summary>
       <p class="web-meta">حدّد نوع العقار وغرضه أولًا. اذكر المواصفات وتجنّب الأسماء وأرقام التواصل والوثائق.</p>
       <label>مواصفات العقار<textarea data-assistant-notes rows="3" maxlength="5000"></textarea></label>
@@ -88,6 +88,7 @@
       if (host.open) window.AqerWebVoice?.bind(host, notes, current);
       else invalidate();
     });
+    if (host.open) window.AqerWebVoice?.bind(host, notes, current);
     cancel.onclick = () => { invalidate(); status.textContent = 'أُلغي الطلب.'; };
 
     function render(data, mode) {
