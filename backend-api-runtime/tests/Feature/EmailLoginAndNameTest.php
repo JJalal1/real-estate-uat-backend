@@ -38,7 +38,7 @@ class EmailLoginAndNameTest extends TestCase
             ->assertOk()->assertJsonPath('data.user.name', self::NAME);
     }
 
-    public function test_email_code_creates_a_normal_session_without_verifying_phone_or_publishing(): void
+    public function test_email_code_activates_listing_access_without_verifying_phone(): void
     {
         $start = $this->start();
         $user = User::query()->where('email',self::EMAIL)->firstOrFail();
@@ -47,15 +47,57 @@ class EmailLoginAndNameTest extends TestCase
         $this->postJson('/api/auth/email/login', ['email'=>self::EMAIL,'code'=>'000000','name'=>self::NAME])->assertUnprocessable();
         $this->assertNull($user->fresh()->email_verified_at);
         $login = $this->verify($start)->assertOk()->assertJsonPath('data.user.name',self::NAME)
-            ->assertJsonPath('data.user.phone_verified_at',null)->assertJsonPath('data.user.account_status','pending_verification')
-            ->assertJsonPath('data.user.account_type','regular');
+            ->assertJsonPath('data.user.phone_verified_at',null)->assertJsonPath('data.user.account_status','active')
+            ->assertJsonPath('data.user.account_type','regular')->assertJsonPath('data.user.can_create_listing',true);
         $this->assertNotNull($user->fresh()->email_verified_at);
-        $this->assertFalse($user->fresh()->isActive());
+        $this->assertTrue($user->fresh()->isActive());
+        $this->assertFalse($user->fresh()->hasPermission('listings.moderate'));
         $headers = ['Authorization'=>'Bearer '.$login->json('data.token')];
         $this->withHeaders($headers)->getJson('/api/auth/me')->assertOk();
-        $this->withHeaders($headers)->postJson('/api/properties',[])->assertForbidden();
+        $this->withHeaders($headers)->getJson('/api/listing-access')->assertOk()
+            ->assertJsonPath('data.can_create',true);
         $this->verify($start)->assertUnprocessable();
         $this->assertSame(1,$user->apiTokens()->count());
+    }
+
+    public function test_existing_pending_email_account_can_activate_with_a_fresh_code(): void
+    {
+        $user = User::factory()->create([
+            'email'=>self::EMAIL,'email_verified_at'=>now(),'phone'=>null,'phone_verified_at'=>null,
+            'name'=>self::NAME,'profile_completed_at'=>now(),'identity_policy_version'=>2,
+            'account_status'=>User::STATUS_PENDING_VERIFICATION,
+        ]);
+
+        $start = $this->postJson('/api/auth/email/start', ['intent'=>'login','email'=>self::EMAIL])->assertOk();
+        $this->postJson('/api/auth/email/login', ['email'=>self::EMAIL,'code'=>$start->json('data.debug_code')])
+            ->assertOk()->assertJsonPath('data.user.id',$user->id)
+            ->assertJsonPath('data.user.account_status',User::STATUS_ACTIVE)
+            ->assertJsonPath('data.user.can_create_listing',true);
+        $this->assertNull($user->fresh()->phone_verified_at);
+    }
+
+    public function test_changing_contact_details_only_requires_reverification_when_no_proof_remains(): void
+    {
+        $user = User::factory()->create([
+            'email'=>self::EMAIL,'email_verified_at'=>now(),'phone'=>null,'phone_verified_at'=>null,
+            'name'=>self::NAME,'profile_completed_at'=>now(),'identity_policy_version'=>2,
+            'account_status'=>User::STATUS_ACTIVE,
+        ]);
+        $headers = $this->authHeaders($user);
+
+        $this->withHeaders($headers)->patchJson('/api/auth/profile', ['phone'=>'+967700000988'])
+            ->assertOk()->assertJsonPath('data.user.account_status',User::STATUS_ACTIVE)
+            ->assertJsonPath('data.user.phone_verified_at',null);
+        $this->postJson('/api/auth/whatsapp/start', ['intent'=>'login','phone'=>'+967700000988'])
+            ->assertUnprocessable()->assertJsonValidationErrors('phone');
+        $this->withHeaders($headers)->postJson('/api/auth/phone/request')
+            ->assertOk()->assertJsonStructure(['data'=>['expires_in_minutes']]);
+
+        $this->withHeaders($headers)->patchJson('/api/auth/profile', ['email'=>'new-email@example.test'])
+            ->assertOk()->assertJsonPath('data.user.account_status',User::STATUS_PENDING_VERIFICATION)
+            ->assertJsonPath('data.user.email_verified_at',null);
+        $this->withHeaders($headers)->getJson('/api/listing-access')->assertForbidden()
+            ->assertJsonPath('code','ACCOUNT_NOT_ACTIVE');
     }
 
     public function test_existing_whatsapp_account_logs_in_without_a_name_or_a_duplicate_account(): void
@@ -145,13 +187,12 @@ class EmailLoginAndNameTest extends TestCase
     public function test_five_wrong_attempts_lock_the_challenge_and_resend_invalidates_it(): void
     {
         $start = $this->start();
-        for ($i=0;$i<5;$i++) $this->postJson('/api/auth/email/login',['email'=>self::EMAIL,'code'=>'000000'])->assertUnprocessable();
+        $wrongCode = $start->json('data.debug_code') === '000000' ? '000001' : '000000';
+        for ($i=0;$i<5;$i++) $this->postJson('/api/auth/email/login',['email'=>self::EMAIL,'code'=>$wrongCode])->assertUnprocessable();
         $this->verify($start)->assertUnprocessable();
         $this->assertSame(5,(int)VerificationChallenge::query()->firstOrFail()->attempts);
-        // The existing IP limiter also covers these failed submissions. A resend
-        // waits for that minute window instead of bypassing the live throttle.
-        $this->start()->assertStatus(429);
-        $this->travel(61)->seconds();
+
+        // Resends have their own quota, covered by the destination limit test.
         $next = $this->start()->assertOk();
         $this->assertNotNull(VerificationChallenge::query()->oldest('id')->firstOrFail()->consumed_at);
         $this->verify($next)->assertOk();
