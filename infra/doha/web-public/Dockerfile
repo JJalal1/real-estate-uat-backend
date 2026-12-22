@@ -26,9 +26,12 @@ COPY backend-api-runtime/routes/ ./routes/
 COPY backend-api-runtime/resources/ ./resources/
 COPY backend-api-runtime/composer.json backend-api-runtime/composer.lock ./
 COPY backend-api-runtime/public/infrastructure-invitation.html backend-api-runtime/public/infrastructure-invitation.js ./public/
-COPY --chmod=0444 web/aqer-yemen/dist/ ./public/
+COPY web/aqer-yemen/dist/ ./public/
 COPY --chmod=0444 index.template.html /opt/aqari-beta/index.template.html
 COPY --chmod=0444 infra/doha/web-public/runtime.js ./public/aqari-beta-runtime.js
 COPY --chmod=0555 infra/doha/web-public/entrypoint.sh /opt/aqari-public/entrypoint.sh
-RUN apache2ctl -t && php -l /opt/aqari-beta/inject.php && sh -n /opt/aqari-public/entrypoint.sh
-ENTRYPOINT ["/opt/aqari-public/entrypoint.sh"]
+RUN find public -type d -exec chmod 0755 {} + \
+    && find public -type f -exec chmod 0644 {} + \
+    && php -r 'exit(str_contains(file_get_contents("/opt/aqari-public/entrypoint.sh"), "\r") ? 1 : 0);' \
+    && apache2ctl -t && php -l /opt/aqari-beta/inject.php && sh -n /opt/aqari-public/entrypoint.sh
+ENTRYPOINT ["/bin/sh", "/opt/aqari-public/entrypoint.sh"]
