@@ -30,7 +30,11 @@ final class InfrastructureSources
     private function read(string $base,string $path,string $token,array $query=[]): ?array
     {
         try {
-            $response=Http::withToken($token)->acceptJson()->withoutRedirecting()->connectTimeout(3)->timeout(12)->get($base.$path,$query);
+            $request=Http::withToken($token)->acceptJson()->withoutRedirecting()->connectTimeout(3)->timeout(12);
+            if (str_ends_with((string)parse_url($base,PHP_URL_HOST),'.googleapis.com')) {
+                $request=$request->withHeaders(['X-Goog-User-Project'=>'aqer-yemen']);
+            }
+            $response=$request->get($base.$path,$query);
             if (!$response->successful()) {
                 $this->problems[]=match($response->status()){401,403=>'BILLING_OR_RESOURCE_READ_REQUIRED',429=>'PROVIDER_RATE_LIMITED',default=>'PROVIDER_UNAVAILABLE'};
                 return null;
@@ -130,14 +134,23 @@ final class InfrastructureSources
         $table=(string)config('infrastructure.google.billing_table');
         if (!preg_match('/^[a-z][a-z0-9-]{4,61}\.[a-zA-Z_][a-zA-Z0-9_]{0,100}\.[a-zA-Z_][a-zA-Z0-9_]{0,200}$/D',$table)) { $this->unavailable('BILLING_EXPORT_REFERENCE_REQUIRED'); return; }
         $projects=array_values(array_filter([$project,(string)config('infrastructure.google.gemini_project')]));
-        $query='SELECT DATE(usage_start_time) AS day, project.id AS project_id, service.id AS service_id, service.description AS service_name, sku.id AS sku_id, currency, usage.unit AS unit, SUM(usage.amount) AS quantity, SUM(cost) AS cost, SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c),0)) AS credit, MAX(export_time) AS updated_at FROM `'.$table.'` WHERE project.id IN UNNEST(@projects) AND usage_start_time >= TIMESTAMP(@since) AND usage_start_time < TIMESTAMP(@until) GROUP BY 1,2,3,4,5,6,7';
-        $body=['query'=>$query,'useLegacySql'=>false,'parameterMode'=>'NAMED','maximumBytesBilled'=>(string)config('infrastructure.google.maximum_bytes_billed'),
+        $parts=explode('.',$table);
+        if ($parts[0]!=='aqer-yemen' || $parts[1]!=='aqari_billing_export') { $this->unavailable('BILLING_EXPORT_TARGET_REJECTED'); return; }
+        $meta=$this->read('https://bigquery.googleapis.com','/bigquery/v2/projects/'.$parts[0].'/datasets/'.$parts[1].'/tables/'.$parts[2],$token);
+        if ($meta===null) return;
+        if (($meta['location']??null)!=='me-central1') { $this->unavailable('BILLING_EXPORT_LOCATION_REJECTED'); return; }
+        // An empty first export is pending, never proof that usage or payment is zero.
+        if (!isset($meta['numRows']) || (int)$meta['numRows']===0) { $this->unavailable('BILLING_EXPORT_PENDING'); return; }
+        $partition=isset($meta['timePartitioning']) && empty($meta['timePartitioning']['field'])
+            ? ' AND (_PARTITIONTIME >= TIMESTAMP(@since) OR _PARTITIONTIME IS NULL)' : '';
+        $query='SELECT DATE(usage_start_time) AS day, project.id AS project_id, service.id AS service_id, service.description AS service_name, sku.id AS sku_id, currency, usage.unit AS unit, SUM(usage.amount) AS quantity, SUM(cost) AS cost, SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c),0)) AS credit, MAX(export_time) AS updated_at FROM `'.$table.'` WHERE project.id IN UNNEST(@projects) AND usage_start_time >= TIMESTAMP(@since) AND usage_start_time < TIMESTAMP(@until)'.$partition.' GROUP BY 1,2,3,4,5,6,7';
+        $body=['query'=>$query,'useLegacySql'=>false,'location'=>'me-central1','parameterMode'=>'NAMED','maximumBytesBilled'=>'10485760',
             'queryParameters'=>[['name'=>'projects','parameterType'=>['type'=>'ARRAY','arrayType'=>['type'=>'STRING']],'parameterValue'=>['arrayValues'=>array_map(fn($v)=>['value'=>$v],$projects)]],
                 ['name'=>'since','parameterType'=>['type'=>'STRING'],'parameterValue'=>['value'=>$this->from]],
                 ['name'=>'until','parameterType'=>['type'=>'STRING'],'parameterValue'=>['value'=>Carbon::parse($this->until)->addDay()->toDateString()]]]];
         $endpoint='https://bigquery.googleapis.com/bigquery/v2/projects/'.$project.'/queries';
         $dry=Http::withToken($token)->withoutRedirecting()->connectTimeout(3)->timeout(15)->post($endpoint,$body+['dryRun'=>true]);
-        if (!$dry->successful() || (int)$dry->json('totalBytesProcessed',PHP_INT_MAX)>(int)config('infrastructure.google.maximum_bytes_billed')) { $this->unavailable('BILLING_QUERY_PERMISSION_OR_BUDGET_REQUIRED'); return; }
+        if (!$dry->successful() || $dry->json('totalBytesProcessed')===null || !is_numeric($dry->json('totalBytesProcessed')) || (int)$dry->json('totalBytesProcessed')>10485760) { $this->unavailable('BILLING_QUERY_PERMISSION_OR_BUDGET_REQUIRED'); return; }
         $response=Http::withToken($token)->withoutRedirecting()->connectTimeout(3)->timeout(15)->post($endpoint,$body+['timeoutMs'=>10000]);
         if (!$response->successful() || !$response->json('jobComplete')) { $this->unavailable('BILLING_EXPORT_PENDING'); return; }
         $names=array_column($response->json('schema.fields',[]),'name');

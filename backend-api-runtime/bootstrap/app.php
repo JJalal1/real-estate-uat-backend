@@ -29,6 +29,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // original scheme; forwarded client IP/host/port remain untrusted.
         $middleware->trustProxies(at: '*', headers: Request::HEADER_X_FORWARDED_PROTO);
         $middleware->prepend(FastRenderHealthProbe::class);
+        $middleware->prepend(\App\Http\Middleware\PublicWebsiteEntry::class);
         $middleware->appendToGroup('api', \App\Http\Middleware\CanonicalGovernorate::class);
         $middleware->appendToGroup('api', \App\Http\Middleware\ContentModerationResponse::class);
         $middleware->append(\App\Http\Middleware\RestrictCloudWorkerRoutes::class);

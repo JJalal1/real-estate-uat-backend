@@ -17,6 +17,9 @@ final class EnsureInfrastructureReader
         $user=$request->user();
         abort_unless($user && $user->hasPermission('infrastructure.billing.read') &&
             ($user->isActive() || $request->attributes->get(InfrastructureReadScope::ATTRIBUTE)),403);
+        if (config('infrastructure.iap_required')) {
+            app(\App\Services\IapSignedIdentity::class)->subject($request->header('X-Goog-IAP-JWT-Assertion'));
+        }
         abort_if(preg_match('/Android|iPhone|iPad|Mobile/i',(string)$request->userAgent())===1
             || $request->header('Sec-CH-UA-Mobile')==='?1',403,'هذه اللوحة لويب الإدارة على الكمبيوتر.');
         $response=$next($request);

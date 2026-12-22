@@ -66,6 +66,16 @@ class InfrastructureBillingTest extends TestCase
         [$token]=$this->credential($this->user(true),'ios');
         $this->browser('',null,['Authorization'=>'Bearer '.$token])->assertForbidden();
     }
+    public function test_public_entry_requires_signed_iap_even_for_an_owner_cookie(): void
+    {
+        config(['infrastructure.iap_required'=>true,
+            'infrastructure.iap_audience'=>'/projects/982331876719/global/backendServices/6009233418557877852']);
+        [, $cookie]=$this->credential($this->user(true));
+        $this->browser('',$cookie)->assertUnauthorized();
+        Http::fake(['www.gstatic.com/*'=>Http::response(['keys'=>[]])]);
+        $this->browser('',$cookie,['X-Goog-IAP-JWT-Assertion'=>'unsigned.proof.invalid',
+            'X-Goog-Authenticated-User-Email'=>'accounts.google.com:synthetic@example.test'])->assertUnauthorized();
+    }
     public function test_mobile_browser_does_not_receive_console_data(): void
     {
         [, $cookie]=$this->credential($this->user(true));
