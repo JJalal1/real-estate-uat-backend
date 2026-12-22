@@ -91,12 +91,23 @@ class _Stage6AuthGateState extends ConsumerState<Stage6AuthGate> {
                       ? '/support/moderation/$noticeId' : '/notifications'),
                 );
               }
+              if (user.isEmailVerified && user.accountStatus == 'pending_verification') {
+                return _GateMessage(
+                  icon: Icons.verified_user_outlined,
+                  title: 'أعد تسجيل الدخول بالبريد',
+                  message: 'أدخل رمز البريد لتفعيل جلستك والعودة إلى حسابك.',
+                  button: 'الدخول بالبريد',
+                  onPressed: () => context.push('/auth?email=1'),
+                );
+              }
+              final canConfirmEmail = user.phone == null && user.email.isNotEmpty &&
+                  !user.email.endsWith('.invalid');
               return _GateMessage(
                 icon: Icons.verified_user_outlined,
-                title: 'تحقق من رقم واتساب',
+                title: canConfirmEmail ? 'تحقق من بريدك الإلكتروني' : 'تحقق من رقم واتساب',
                 message: 'أكمل التحقق لتتمكن من إدارة حسابك.',
                 button: 'التحقق الآن',
-                onPressed: () => context.push('/verify-phone'),
+                onPressed: () => context.push(canConfirmEmail ? '/profile' : '/verify-phone'),
               );
             }
             final holdId = user.publicationHoldCaseId;

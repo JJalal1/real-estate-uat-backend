@@ -1,12 +1,14 @@
-name: AQARI Doha iOS Simulator
+name: AQARI Doha iOS Parity Simulator
 
 on:
   push:
-    branches: [work/aqari-doha-ios-simulator-20261221]
+    branches: [work/aqari-doha-ios-parity-20261222]
     paths:
       - .github/workflows/aqari-doha-ios-simulator.yml
       - scripts/aqari_doha_ios_simulator.py
       - infra/doha/pods/FirebaseCoreInternal-11.15.0.podspec.json
+      - mobile_app/lib/**
+      - mobile_app/test/**
 
 permissions:
   contents: read
@@ -17,8 +19,8 @@ concurrency:
 
 jobs:
   transport:
-    if: github.repository == 'JJalal1/real-estate-uat-backend' && github.ref == 'refs/heads/work/aqari-doha-ios-simulator-20261221'
-    name: Check Doha links and private transport
+    if: github.repository == 'JJalal1/real-estate-uat-backend' && github.ref == 'refs/heads/work/aqari-doha-ios-parity-20261222'
+    name: Check email, listing entry and Doha transport
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -30,7 +32,7 @@ jobs:
           flutter-version: '3.38.10'
           channel: stable
           cache: false
-      - name: Run existing Flutter tests with local TLS
+      - name: Run Flutter regression checks
         working-directory: mobile_app
         shell: bash
         run: |
@@ -43,12 +45,16 @@ jobs:
             --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN" \
             test/launch_readiness_wave4_test.dart \
             test/deep_link_origin_guard_test.dart \
-            test/private_acceptance_transport_test.dart
+            test/private_acceptance_transport_test.dart \
+            test/compact_cards_email_login_test.dart \
+            test/owner_auth_boundary_test.dart \
+            test/stage6_auth_user_test.dart \
+            test/template_creation_menu_test.dart
         env:
           DOHA_ORIGIN: https://aqariye.com
 
   simulator:
-    if: github.repository == 'JJalal1/real-estate-uat-backend' && github.ref == 'refs/heads/work/aqari-doha-ios-simulator-20261221'
+    if: github.repository == 'JJalal1/real-estate-uat-backend' && github.ref == 'refs/heads/work/aqari-doha-ios-parity-20261222'
     name: Build, install and launch
     runs-on: macos-26-intel
     timeout-minutes: 60
@@ -66,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/aqari-ios-proof"
-          echo "BUILD_NUMBER=$((2323 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$((2325 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
           python3 -B scripts/aqari_doha_ios_simulator.py verify-source
           xcodebuild -version
           sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
