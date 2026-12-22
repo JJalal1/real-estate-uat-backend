@@ -22,7 +22,7 @@ final class ExternalListingClosureService
             ->where('property_id', $property->id)
             ->where('started_by_user_id', '<>', $advertiser->id)
             ->whereIn('started_by_user_id', User::query()->select('id')
-                ->where('account_status', User::STATUS_ACTIVE)->whereNotNull('phone_verified_at'))
+                ->where('account_status', User::STATUS_ACTIVE)->withVerifiedContact())
             ->whereHas('participants', fn ($participants) => $participants->where('user_id', $advertiser->id))
             ->whereHas('participants', fn ($participants) => $participants->whereColumn('user_id', 'message_threads.started_by_user_id'))
             ->orderByRaw('case when last_message_at is null then 1 else 0 end')

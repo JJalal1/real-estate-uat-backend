@@ -20,6 +20,7 @@
       ['admin-audit','سجل النشاط الإداري'],
     ]],
     ['المنصة والتقارير',[
+      ['admin-infrastructure','الخدمات والتكاليف','البنية المشغلة للمنصة والمزودون والفواتير'],
       ['admin-regions','الخريطة والمناطق'],['admin-platform-settings','إعدادات المنصة'],
       ['admin-reports','التقارير'],['admin-journey','رحلة العقار'],
       ['admin-service-offers','الخدمات'],['admin-service-orders','طلبات الخدمات والمدفوعات'],

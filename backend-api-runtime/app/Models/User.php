@@ -114,7 +114,7 @@ class User extends Authenticatable
 
     public function paymentOnlyRestriction(): ?SupportModerationAction
     {
-        if ($this->account_status !== self::STATUS_ACTIVE || $this->phone_verified_at === null) return null;
+        if ($this->account_status !== self::STATUS_ACTIVE || !$this->hasVerifiedContact()) return null;
         $active = $this->moderationActions()->where('scope', 'account')->effective()
             ->where(fn (Builder $query) => $query->whereNull('restriction_kind')
                 ->orWhere('restriction_kind', '<>', SupportModerationAction::AUTOMATIC_KIND))->limit(2)->get();
@@ -129,9 +129,21 @@ class User extends Authenticatable
         return $this->moderationActions()->where('scope', 'publication')->effective()->exists();
     }
 
+    public function hasVerifiedContact(): bool
+    {
+        return $this->phone_verified_at !== null || $this->email_verified_at !== null;
+    }
+
+    public function scopeWithVerifiedContact(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $contact) => $contact
+            ->whereNotNull($contact->qualifyColumn('phone_verified_at'))
+            ->orWhereNotNull($contact->qualifyColumn('email_verified_at')));
+    }
+
     public function isActive(): bool
     {
-        return $this->account_status === self::STATUS_ACTIVE && $this->phone_verified_at !== null
+        return $this->account_status === self::STATUS_ACTIVE && $this->hasVerifiedContact()
             && $this->supportAccountRestriction() === null;
     }
 

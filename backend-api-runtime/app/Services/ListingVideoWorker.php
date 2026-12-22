@@ -111,7 +111,7 @@ final class ListingVideoWorker
     private function owner(int $id): ?User
     {
         return User::query()->find($id, [
-            'id', 'account_status', 'phone_verified_at', 'identity_policy_version',
+            'id', 'account_status', 'phone_verified_at', 'email_verified_at', 'identity_policy_version',
             'profile_completed_at', 'support_publication_hold_case_id',
         ]);
     }

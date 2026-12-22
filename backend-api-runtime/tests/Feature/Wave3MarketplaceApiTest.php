@@ -23,6 +23,20 @@ class Wave3MarketplaceApiTest extends TestCase
         Storage::fake('local');
     }
 
+    public function test_email_verified_account_can_submit_a_listing_without_a_verified_phone(): void
+    {
+        [$owner, $headers] = $this->actor('email-only-publisher', 'owner');
+        $owner->accountVerificationProfile()->delete();
+        $owner->forceFill(['phone'=>null,'phone_verified_at'=>null,'email_verified_at'=>now()])->save();
+
+        $id = $this->create($headers, ['contact_phone'=>'+967700000987']);
+        $this->withHeaders($headers)->postJson("/api/properties/$id/submit")
+            ->assertOk()->assertJsonPath('data.review_status', 'submitted');
+        $this->assertQueuedForReview($id);
+        $this->assertNull($owner->fresh()->phone_verified_at);
+        $this->assertFalse($owner->fresh()->hasPermission('listings.moderate'));
+    }
+
     public function test_regular_user_can_prepare_multiple_drafts_and_enroll_only_at_second_publication(): void
     {
         [$owner, $headers] = $this->actor('personal', 'owner');
