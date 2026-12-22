@@ -39,6 +39,7 @@ void main(){
   final cases=<String,(AuthUser?,bool,bool,String)>{
     'guest':(null,false,false,'سجّل الدخول أولاً'),
     'phone':(_user(1,changes:{'account_status':'pending_verification','phone_verified_at':null}),false,false,'تحقق من رقم واتساب'),
+    'email before activation':(_user(1,changes:{'account_status':'pending_verification','phone_verified_at':null,'email_verified_at':'2026-10-26T00:00:00Z'}),true,false,'أعد تسجيل الدخول بالبريد'),
     'profile':(_user(1,changes:{'name':'مستخدم جديد','profile_completed_at':null}),true,false,'أكمل الاسم الرباعي أولاً'),
     'professional':(_user(1),false,true,'أدوات الدلال'),
   };
@@ -55,6 +56,16 @@ void main(){
     await _mount(t, _Auth(_user(1)), const Stage6AuthGate(
       requireListingEligible: true, child: Scaffold(body: Text('Listing editor'))));
     expect(find.text('Listing editor'), findsOneWidget);
+  });
+  testWidgets('verified email opens the listing editor without a phone', (t) async {
+    final auth = _Auth(_user(1, changes: {
+      'email_verified_at': '2026-10-26T00:00:00Z',
+      'phone_verified_at': null,
+    }));
+    await _mount(t, auth, const Stage6AuthGate(
+      requireListingEligible: true, child: Scaffold(body: Text('Listing editor'))));
+    expect(find.text('Listing editor'), findsOneWidget);
+    expect(find.text('تحقق من رقم واتساب'), findsNothing);
   });
   for (final (automatic, allowed, visible) in [
     (true, true, true), (true, false, false), (false, true, false),

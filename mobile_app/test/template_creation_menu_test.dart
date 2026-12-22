@@ -12,7 +12,10 @@ import 'package:real_estate_mobile/core/widgets/app_components.dart';
 import 'package:real_estate_mobile/core/widgets/ebroker_widgets.dart';
 import 'package:real_estate_mobile/features/account/data/auth_controller.dart';
 import 'package:real_estate_mobile/features/account/domain/auth_user.dart';
+import 'package:real_estate_mobile/features/account/domain/registration_terms.dart';
 import 'package:real_estate_mobile/features/account/presentation/auth_gate.dart';
+import 'package:real_estate_mobile/features/account/presentation/auth_screen.dart';
+import 'package:real_estate_mobile/features/account/presentation/phone_verification_screen.dart';
 import 'package:real_estate_mobile/features/app_shell/presentation/app_shell_screen.dart';
 import 'package:real_estate_mobile/features/app_shell/presentation/listing_creation_menu.dart';
 import 'package:real_estate_mobile/features/broker/data/broker_repository.dart';
@@ -30,6 +33,38 @@ class _UserAuth extends AuthController {
   Future<AuthUser?> build() async => user;
 }
 
+class _EmailAuth extends _UserAuth {
+  _EmailAuth() : super(null);
+
+  @override
+  Future<WhatsAppAuthPending> startEmail({
+    required String email,
+    String? name,
+    RegistrationTerms? registrationTerms,
+  }) async {
+    final pending = WhatsAppAuthPending(phone: '', email: email, isNewAccount: false);
+    ref.read(whatsAppAuthPendingProvider.notifier).state = pending;
+    return pending;
+  }
+
+  @override
+  Future<AuthResult> verifyWhatsApp(String code) async {
+    expect(code, '123456');
+    final pending = ref.read(whatsAppAuthPendingProvider)!;
+    final verifiedUser = AuthUser.fromJson({
+      'id': 1,
+      'name': 'مستخدم اختبار',
+      'email': pending.email,
+      'email_verified_at': '2026-10-12T00:00:00Z',
+      'account_status': 'active',
+      'profile_completed_at': '2026-10-12T00:00:00Z',
+    });
+    ref.read(whatsAppAuthPendingProvider.notifier).state = null;
+    state = AsyncData(verifiedUser);
+    return AuthResult(user: verifiedUser, legacyListingsClaimed: 0);
+  }
+}
+
 class _EditorPushes extends NavigatorObserver {
   int count = 0;
   @override
@@ -42,6 +77,7 @@ class _EditorPushes extends NavigatorObserver {
 Future<GoRouter> _pump(WidgetTester tester, {
   AuthUser? user, double scale = 1, Size size = const Size(412, 915),
   bool reducedMotion = false, GlobalKey? boundary, _EditorPushes? observer,
+  _UserAuth? auth,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -52,11 +88,12 @@ Future<GoRouter> _pump(WidgetTester tester, {
     GoRoute(name: 'editor', path: '/add-property', builder: (_, state) => Stage6AuthGate(
       requireListingEligible: true, child: Scaffold(appBar: AppBar(),
         body: Text('editor-assistant=${state.uri.queryParameters['assistant']}')))),
-    GoRoute(path: '/auth', builder: (_, __) => const Scaffold(body: Text('auth'))),
+    GoRoute(path: '/auth', builder: (_, __) => const AuthScreen()),
+    GoRoute(path: '/verify-phone', builder: (_, __) => const PhoneVerificationScreen()),
   ]);
   addTearDown(router.dispose);
   await tester.pumpWidget(ProviderScope(overrides: [
-    authControllerProvider.overrideWith(() => _UserAuth(user)),
+    authControllerProvider.overrideWith(() => auth ?? _UserAuth(user)),
     brokerRepositoryProvider.overrideWithValue(BrokerTestRepository()),
     marketplaceRepositoryProvider.overrideWithValue(Wave3MarketplaceFake()),
     homeLocationAttemptedProvider.overrideWith((_) => true),
@@ -228,6 +265,42 @@ void main() {
       });
     }
   }
+
+  testWidgets('add listing reopens after guest verifies email and returns home', (tester) async {
+    final observer = _EditorPushes();
+    final router = await _pump(tester, auth: _EmailAuth(), observer: observer);
+    await _open(tester);
+    final manual = find.byKey(const ValueKey('create-listing-manual'));
+    await tester.tap(manual);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('تسجيل الدخول'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('auth-channel-email')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('auth-email')), 'person@example.test');
+    final submit = find.byKey(const ValueKey('auth-submit'));
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(find.text('رمز التحقق عبر البريد'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '123456');
+    await tester.tap(find.text('تأكيد والدخول'));
+    await tester.pumpAndSettle();
+    expect(router.routerDelegate.currentConfiguration.uri.path, '/');
+    expect(observer.count, 1);
+    expect(find.text('تم التحقق من البريد بنجاح.'), findsOneWidget);
+
+    await _open(tester);
+    expect(manual, findsOneWidget, reason: 'The add button must reopen after email verification');
+    expect(manual.hitTestable(), findsOneWidget);
+    await tester.tap(manual);
+    await tester.pumpAndSettle();
+    expect(observer.count, 2);
+    expect(find.text('editor-assistant=0'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('large Arabic keeps both actions separate and tappable', (tester) async {
     final key = GlobalKey();

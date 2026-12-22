@@ -109,10 +109,10 @@ class AccountScreen extends ConsumerWidget {
                       child: const Text('عرض إشعار الإيقاف'),
                     ),
                     const SizedBox(height: AppSpacing.s12),
-                  ] else if (!user.isActive) ...[
-                    AppInlineMessage(
-                      title: 'الحساب يحتاج تحقق الهاتف',
-                      message: user.phone ?? 'أكمل تحقق الهاتف للمتابعة.',
+                  ] else if (user.needsContactVerification) ...[
+                    const AppInlineMessage(
+                      title: 'الحساب يحتاج التحقق',
+                      message: 'أكمل التحقق من البريد أو واتساب لتفعيل الحساب.',
                       tone: AppStatusTone.warning,
                     ),
                     const SizedBox(height: AppSpacing.s12),

@@ -44,7 +44,7 @@ String friendlyApiError(Object error, {DateTime? now}) {
     if (code == 403) {
       if (data is Map<String, dynamic> &&
           data['code']?.toString() == 'ACCOUNT_NOT_ACTIVE') {
-        return 'تحقق من رقم الهاتف لتفعيل حسابك ثم حاول مرة أخرى.';
+        return 'أكمل التحقق من حسابك ثم حاول مرة أخرى.';
       }
       if (mappedMessage != null) {
         return mappedMessage;

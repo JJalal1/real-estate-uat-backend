@@ -13,9 +13,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 IOS = ROOT / "mobile_app/ios"
-SOURCE = "6dbbdf05db72bfbf5d2948c6238ec41e43ccb06c"
+IOS_BASELINE = "d53482ca4cac350fb1c0c9e7327a3e50d24d7553"
+FLUTTER_SOURCE = "01292477d65d2477e524f551b267769875cfcc83"
 SOURCE_TREES = {
-    "mobile_app": "cc6a2f8665478544a9232422e170dc5b358a2eaf",
+    "mobile_app": "85b173a0a0386bca4a232d569adaf9a9b8f1bc4f",
     "backend-api-runtime": "610ecb268421730d52379c9e07702655e8e9529b",
     "web": "545f0b2d7e58e5079e0712e35776fae5e9d71d1b",
 }
@@ -39,7 +40,7 @@ def verify_source():
     for path, expected in SOURCE_TREES.items():
         if command("git", "rev-parse", f"HEAD:{path}") != expected:
             raise SystemExit(f"Unexpected Doha source tree for {path}")
-    print(f"Verified app, backend and web source trees from {SOURCE}")
+    print(f"Verified simulator trees from iOS baseline {IOS_BASELINE} and Flutter source {FLUTTER_SOURCE}")
 
 
 def insert_after(content, anchor, addition, count=1):
@@ -139,7 +140,9 @@ def smoke():
     command("xcrun", "simctl", "io", udid, "screenshot", screenshot)
 
     receipt = {
-        "source_commit": SOURCE,
+        "source_commit": command("git", "rev-parse", "HEAD"),
+        "ios_baseline_commit": IOS_BASELINE,
+        "flutter_update_source_commit": FLUTTER_SOURCE,
         "source_trees": SOURCE_TREES,
         "workflow_commit": command("git", "rev-parse", "HEAD"),
         "workflow_run_id": os.environ["GITHUB_RUN_ID"],

@@ -24,7 +24,7 @@ void main() {
       'phone_verified_at': '2026-08-19T00:00:00+00:00',
     });
     expect(user.isActive, isTrue);
-    expect(user.needsPhoneVerification, isFalse);
+    expect(user.needsContactVerification, isFalse);
   });
 
   test('pending account requires verification', () {
@@ -37,6 +37,6 @@ void main() {
       'phone_verified_at': null,
     });
     expect(user.isActive, isFalse);
-    expect(user.needsPhoneVerification, isTrue);
+    expect(user.needsContactVerification, isTrue);
   });
 }
