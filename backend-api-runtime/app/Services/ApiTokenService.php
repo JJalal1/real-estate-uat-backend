@@ -60,7 +60,7 @@ class ApiTokenService
         $token = ApiToken::query()->with('user')
             ->where('token_hash',hash('sha256',$plain))->first();
 
-        if (! $token || ! $token->user || ($cookieAuthentication && $token->name !== WebSessionService::TOKEN_NAME)) {
+        if (! $token || ! $token->user || ($cookieAuthentication && !in_array($token->name,[WebSessionService::TOKEN_NAME, InfrastructureReadScope::TOKEN_NAME],true))) {
             if ($required) throw new HttpException(401,'Invalid authentication token.');
             return null;
         }
@@ -71,6 +71,7 @@ class ApiTokenService
             return null;
         }
 
+        app(InfrastructureReadScope::class)->enforce($request,$token);
         $user = $token->user;
         if ($user->account_status === User::STATUS_DELETED) {
             $token->delete();

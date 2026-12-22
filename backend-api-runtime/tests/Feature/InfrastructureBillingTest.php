@@ -1,0 +1,135 @@
+<?php
+namespace Tests\Feature;
+
+use App\Models\ApiToken;
+use App\Models\InfrastructureProvider;
+use App\Models\InfrastructureRecord;
+use App\Models\Role;
+use App\Models\User;
+use App\Services\ApiTokenService;
+use App\Services\InfrastructureStore;
+use App\Services\WebSessionService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class InfrastructureBillingTest extends TestCase
+{
+    use RefreshDatabase;
+    private const ORIGIN='https://app.example.test';
+    protected function setUp(): void
+    {
+        parent::setUp(); Http::preventStrayRequests();
+        config(['infrastructure.enabled'=>true,'web_session.enabled'=>true,'web_session.origins'=>[self::ORIGIN],
+            'web_session.site_domain'=>'example.test','app.key'=>'base64:'.base64_encode(str_repeat('x',32))]);
+        app(InfrastructureStore::class)->providers();
+    }
+    private function user(bool $owner=false,string $role='registered_user'): User
+    {
+        $u=User::factory()->create(['phone'=>'711000'.random_int(100,999),'phone_verified_at'=>now(),'account_status'=>'active','is_platform_owner'=>$owner]);
+        $u->roles()->attach(Role::where('key',$owner?'super_admin':$role)->value('id'),['created_at'=>now()]); return $u;
+    }
+    private function credential(User $u,string $name='web-session'): array
+    {
+        $plain=app(ApiTokenService::class)->issue($u,Request::create(self::ORIGIN),$name)['plain_text_token'];
+        $token=ApiToken::where('token_hash',hash('sha256',$plain))->firstOrFail();
+        return [$plain,app(WebSessionService::class)->cookie($plain,$token)->getValue()];
+    }
+    private function browser(string $path,?string $cookie=null,array $headers=[])
+    {
+        $this->flushHeaders(); $this->defaultCookies=[]; $this->unencryptedCookies=[];
+        if($cookie!==null)$this->withUnencryptedCookie(WebSessionService::COOKIE_NAME,$cookie);
+        return $this->withCredentials()->getJson(self::ORIGIN.'/api/admin/infrastructure'.$path,['Origin'=>self::ORIGIN]+$headers);
+    }
+    private function row(string $key,string $external,array $extra=[]): InfrastructureRecord
+    {
+        $p=InfrastructureProvider::where('key',$key)->firstOrFail();
+        app(InfrastructureStore::class)->records($p,[array_merge(['kind'=>'cost','external_id'=>$external,'title'=>'Synthetic operating cost','source'=>'synthetic official export fixture',
+            'environment'=>'doha','platform'=>'shared','period_start'=>'2026-12-01','period_end'=>'2026-12-01','currency'=>'USD','cost'=>'1.25','credit'=>'-0.25'],$extra)]);
+        return InfrastructureRecord::where('provider_id',$p->id)->where('external_id',$external)->firstOrFail();
+    }
+    public function test_owner_cookie_reads_cached_data_without_provider_calls(): void
+    {
+        [, $cookie]=$this->credential($this->user(true)); $this->row('google-cloud','one');
+        $response=$this->browser('?from=2026-12-01&until=2026-12-22',$cookie)->assertOk()->assertJsonPath('data.totals.0.cost','1.25000000');
+        $this->assertStringContainsString('no-store',$response->headers->get('Cache-Control')); Http::assertNothingSent();
+    }
+    public function test_support_regular_and_guest_are_rejected(): void
+    {
+        foreach(['support_agent','registered_user'] as $role){[, $cookie]=$this->credential($this->user(false,$role));$this->browser('',$cookie)->assertForbidden();}
+        $this->browser('')->assertUnauthorized();
+    }
+    public function test_native_bearer_cannot_read_even_for_owner(): void
+    {
+        [$token]=$this->credential($this->user(true),'ios');
+        $this->browser('',null,['Authorization'=>'Bearer '.$token])->assertForbidden();
+    }
+    public function test_mobile_browser_does_not_receive_console_data(): void
+    {
+        [, $cookie]=$this->credential($this->user(true));
+        $this->browser('',$cookie,['User-Agent'=>'iPhone Mobile'])->assertForbidden();
+    }
+    public function test_shared_google_cost_is_counted_once_and_unknown_remains_unknown(): void
+    {
+        [, $cookie]=$this->credential($this->user(true));$this->row('google-cloud','a');
+        $this->row('google-cloud','invoice',['kind'=>'invoice','cost'=>'25','invoice_due'=>'10','credit'=>null]);
+        $data=$this->browser('?from=2026-12-01&until=2026-12-22',$cookie)->assertOk();
+        $data->assertJsonPath('data.totals.0.cost','1.25000000')->assertJsonPath('data.items.2.billing_parent','google-cloud');
+        $this->assertSame('google-cloud',InfrastructureProvider::where('key','gemini')->value('billing_parent'));
+        $this->browser('/providers/cloudflare?from=2026-12-01&until=2026-12-22',$cookie)->assertJsonPath('data.totals',[]);
+        $this->expectException(\Illuminate\Validation\ValidationException::class);$this->row('firebase','duplicate');
+    }
+    public function test_platform_environment_period_and_currency_are_not_merged(): void
+    {
+        [, $cookie]=$this->credential($this->user(true));
+        $this->row('google-cloud','shared');$this->row('google-cloud','web',['platform'=>'web','cost'=>'2']);
+        $this->row('google-cloud','old',['environment'=>'frankfurt','platform'=>'web','cost'=>'5']);
+        $this->row('google-cloud','yer',['platform'=>'web','currency'=>'YER','cost'=>'100']);
+        $data=$this->browser('?from=2026-12-01&until=2026-12-22&platform=web&environment=doha',$cookie)->assertOk()->json('data.totals');
+        $this->assertCount(2,$data);$map=array_column($data,'cost','currency');$this->assertSame('2.00000000',$map['USD']);$this->assertSame('100.00000000',$map['YER']);
+        $this->browser('?from=2027-01-01&until=2027-01-02',$cookie)->assertJsonPath('data.totals',[]);
+    }
+    public function test_reconciliation_updates_same_source_line_without_duplication(): void
+    {
+        $one=$this->row('google-cloud','late');$two=$this->row('google-cloud','late',['cost'=>'3']);
+        $this->assertSame($one->id,$two->id);$this->assertSame(1,InfrastructureRecord::count());$this->assertSame('3.00000000',$two->cost);
+    }
+    public function test_late_older_snapshot_cannot_replace_a_corrected_source_line(): void
+    {
+        $current=$this->row('google-cloud','late',['cost'=>'3','source_updated_at'=>'2026-12-22T10:00:00Z']);
+        $this->row('google-cloud','late',['cost'=>'1','source_updated_at'=>'2026-12-21T10:00:00Z']);
+        $this->row('google-cloud','late',['cost'=>'0','source_updated_at'=>null]);
+        $this->assertSame('3.00000000',$current->fresh()->cost);
+        $this->assertSame(1,InfrastructureRecord::count());
+        $this->row('google-cloud','late',['cost'=>'4','source_updated_at'=>'2026-12-22T11:00:00Z']);
+        $this->assertSame('4.00000000',$current->fresh()->cost);
+    }
+    public function test_receipt_is_private_and_other_provider_id_is_not_a_bypass(): void
+    {
+        Storage::fake('local');[, $cookie]=$this->credential($this->user(true));
+        $record=$this->row('cloudflare','invoice',['kind'=>'invoice']);
+        $path='infrastructure/'.$record->provider_id.'/receipts/11111111-1111-4111-8111-111111111111';
+        Storage::disk('local')->put($path,"%PDF-1.4\nSynthetic receipt");
+        $record->update(['receipt_disk'=>'asset-private','receipt_path'=>$path,'receipt_mime'=>'application/pdf','receipt_sha256'=>hash('sha256',"%PDF-1.4\nSynthetic receipt")]);
+        $this->browser('/providers/cloudflare/records/'.$record->id.'/receipt',$cookie)->assertOk()->assertHeader('X-Content-Type-Options','nosniff');
+        $this->browser('/providers/google-cloud/records/'.$record->id.'/receipt',$cookie)->assertNotFound();
+        [, $support]=$this->credential($this->user(false,'support_agent'));
+        $this->browser('/providers/cloudflare/records/'.$record->id.'/receipt',$support)->assertForbidden();
+    }
+    public function test_invalid_filters_and_unsafe_receipt_paths_are_rejected(): void
+    {
+        [, $cookie]=$this->credential($this->user(true));
+        $this->browser('?platform=other',$cookie)->assertUnprocessable();
+        $this->browser('?from=2025-01-01&until=2026-12-01',$cookie)->assertUnprocessable();
+        $record=$this->row('cloudflare','unsafe',['kind'=>'invoice']);$record->update(['receipt_disk'=>'local','receipt_path'=>'../.env']);
+        $this->browser('/providers/cloudflare/records/'.$record->id.'/receipt',$cookie)->assertNotFound();
+    }
+    public function test_unknown_money_is_not_reported_as_a_payment_or_zero(): void
+    {
+        [, $cookie]=$this->credential($this->user(true));
+        $row=$this->row('cloudflare','paid-label',['kind'=>'subscription','status'=>'Paid','cost'=>null,'credit'=>null]);
+        $this->browser('/providers/cloudflare/records/'.$row->id,$cookie)->assertOk()->assertJsonPath('data.record.paid',null)->assertJsonPath('data.record.cost',null);
+    }
+}

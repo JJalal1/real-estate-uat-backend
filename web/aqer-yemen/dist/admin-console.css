@@ -131,3 +131,11 @@ body:has(#site-navigation[open]){overflow:hidden}
   .admin-table td .admin-pill{justify-self:start}
   .admin-actions :is(button,a){min-height:44px}
 }
+/* Platform operating costs reuse the administration shell and table styles. */
+.infra-nav{display:flex;flex-wrap:wrap;gap:.75rem;margin-block-end:1rem;padding-block:.75rem;border-block-end:1px solid var(--line,#dce3e0)}
+.admin-main-content [data-web-form="platform:infrastructure-filter"]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;align-items:end}
+.admin-main-content [data-web-form="platform:infrastructure-filter"]>button{justify-self:start;min-width:9rem}
+.infra-chart{margin:1rem 0;padding:1rem;border:1px solid var(--line,#dce3e0);border-radius:1rem;direction:ltr}
+.infra-chart figcaption{direction:rtl;font-weight:650;margin-block-end:.5rem}.infra-chart svg{width:100%;max-height:230px}
+.infra-line{stroke:var(--brand,#176b50);stroke-width:3;stroke-linejoin:round}.infra-chart circle{fill:var(--brand,#176b50)}.infra-axis{stroke:var(--line,#dce3e0)}
+@media(max-width:999px){.infra-nav,.infra-chart{display:none}}

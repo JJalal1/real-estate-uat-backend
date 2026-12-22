@@ -14,7 +14,7 @@
   const permissions = {
     support:['support.handle_reports','support.manage'],
     administration:['dashboard.view','users.view','audit.view','regions.manage','listings.moderate','accounts.verify_profiles',
-      'brokers.verify_accounts','content.moderate','settings.view','finance.view'],
+      'brokers.verify_accounts','content.moderate','settings.view','finance.view','infrastructure.billing.read'],
   };
   const managerTabs = [
     ['admin-home','الرئيسية','home'], ['admin-market','السوق','search'], ['admin-tools','الإدارة','grid'],
@@ -84,7 +84,7 @@
 
   function register(key,spec) {
     const required = spec.requires ?? ['@access'];
-    const allowed = () => has(...required);
+    const allowed = () => has(...required) && (!spec.desktopOnly || window.matchMedia('(min-width: 1000px)').matches);
     screens.set(key,{ ...spec, allowed });
     p.register(key,{ ...spec, admin:true, allowed, after(ctx,slot) {
       spec.after?.(ctx,slot);
@@ -260,8 +260,13 @@
 
   function clearPreview() {
     previewVersion += 1;
+    const hadPrivateContent = previewObjects.length > 0;
     for (const url of previewObjects) URL.revokeObjectURL(url);
     previewObjects = [];
+    if (hadPrivateContent) {
+      document.querySelector('#panel .admin-preview')?.replaceChildren();
+      window.aqUI.dismissPanel?.(false);
+    }
   }
   document.querySelector('#panel')?.addEventListener('close',clearPreview);
   auth.onChange?.(clearPreview);

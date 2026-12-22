@@ -1,3 +1,7 @@
+# December 22 services and costs console draft
+
+The draft uses the verified current Web #304 head `174d4d6d9b1beec247c8529bb0a37d03d3b57887` and preserves the approved Laravel #301 runtime at `0d039aba0c3a76472eade95b6ce2fadd92bca32a`. It adds a desktop administration read console, cached provider adapters, private receipts and independently IAP-bound short-lived read invitations. Five authorized Doha staff records were prepared without invented channel verification; private identifying input stays outside Git. Console migrations, runtime flags, provider permissions and deployment remain pending owner review. See [the Arabic handoff](AQARI_SERVICES_COSTS_HANDOFF_AR.md) and [the additive API contract](AQARI_SERVICES_COSTS_API.md). No native code, DNS, production deployment or test-cloud activation belongs to this draft.
+
 # AQARI AI policy and consent experience
 
 This follow-up uses PR #279 at `9f70c3a22d6003369312aee780bc7222f35a7522` and the [December 18 owner decision](https://github.com/JJalal1/real-estate-uat-backend/pull/240#issuecomment-7823801640). Web offers an action beside a blocked feature. Flutter keeps one actionable notice per current session while it is shown. Laravel supplies the purpose disclosure and continues to enforce the current document fingerprint, eligibility and explicit choice. The approved catalog text and public release acceptance are pending. See [the policy reader and consent flow](AQARI_I_MOBILE_POLICY_AR.md).

@@ -25,6 +25,12 @@ final class WebSessionResponse
         if ($request->routeIs('auth.me') && $metadata !== null
             && $response instanceof JsonResponse && $response->getStatusCode() === 200) {
             $data = $response->getData(true);
+            if ($request->attributes->get(\App\Services\InfrastructureReadScope::ATTRIBUTE)) {
+                $data['data']['user']['is_platform_owner']=false;
+                $data['data']['user']['roles']=['infrastructure_reader'];
+                $data['data']['user']['permissions']=['infrastructure.billing.read'];
+                $metadata['scope']='infrastructure.read';
+            }
             $data['data']['web_session'] = $metadata;
             $response->setData($data);
         }

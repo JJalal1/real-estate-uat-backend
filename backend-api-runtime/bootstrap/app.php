@@ -21,6 +21,7 @@ return Application::configure(basePath: dirname(__DIR__))
             Route::middleware('api')->prefix('api')->group(base_path('routes/broker_experience.php'));
             Route::middleware('api')->prefix('api')->group(base_path('routes/financial_v1.php'));
             Route::middleware('api')->prefix('api')->group(base_path('routes/content_moderation.php'));
+            Route::middleware('api')->prefix('api')->group(base_path('routes/infrastructure.php'));
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {

@@ -1,0 +1,113 @@
+name: Aqari infrastructure console contracts
+
+on:
+  push:
+    branches: [work/aqari-admin-services-costs-20261222]
+  pull_request:
+    branches: [work/aqari-web-mobile-parity-20261222, main]
+    paths:
+      - backend-api-runtime/**
+      - web/aqer-yemen/**
+      - .github/workflows/aqari-infrastructure-console.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infrastructure-console-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: Laravel on ${{ matrix.database }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, pgsql]
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_DB: real_estate_audit
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d real_estate_audit"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      APP_ENV: testing
+      APP_DEBUG: 'false'
+      DB_CONNECTION: ${{ matrix.database }}
+      DB_DATABASE: ${{ matrix.database == 'pgsql' && 'real_estate_audit' || ':memory:' }}
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_USERNAME: postgres
+      DB_PASSWORD: ''
+      DB_URL: ''
+      DATABASE_URL: ''
+      DB_SEARCH_PATH: public,extensions
+      DB_PERSISTENT: 'false'
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      MAIL_MAILER: array
+      QUEUE_CONNECTION: sync
+      GEMINI_ENABLED: 'false'
+      GEMINI_API_KEY: ''
+      AQER_CLOUD_EVENTS_DISPATCH: 'false'
+      PUSH_NOTIFICATIONS_ENABLED: 'false'
+      ASSET_STORAGE_ENABLED: 'false'
+    defaults:
+      run:
+        working-directory: backend-api-runtime
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bcmath, curl, dom, exif, fileinfo, gd, intl, mbstring, openssl, pdo_pgsql, pdo_sqlite
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Prepare isolated key and PostgreSQL roles
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGDATABASE: real_estate_audit
+        run: |
+          set -euo pipefail
+          install -m 600 /dev/null .env
+          printf 'APP_KEY=\n' > .env
+          php artisan key:generate --force --no-interaction
+          if [ "$DB_CONNECTION" = pgsql ]; then
+            psql -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions;'
+            psql -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;'
+          fi
+      - name: Administration and session regressions
+        run: >-
+          php artisan test --no-ansi
+          --filter 'Infrastructure|StaffAccountProvisionerTest|IapSignedIdentityTest|WebSessionContractTest|WebSessionCorsTest|EmailLoginAndNameTest|UatAdminSupportWorkspaceApiTest|UatSupportCompletedInboxFlowApiTest'
+          --log-junit infrastructure-tests.xml --fail-on-warning --fail-on-risky
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: infrastructure-${{ matrix.database }}-tests
+          path: backend-api-runtime/infrastructure-tests.xml
+          retention-days: 14
+          if-no-files-found: warn
+  web:
+    name: Web administration contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test web/aqer-yemen/tests/*.test.cjs
