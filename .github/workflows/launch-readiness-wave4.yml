@@ -170,9 +170,25 @@ jobs:
           test/buyer_loading_recovery_test.dart
           test/private_acceptance_transport_test.dart
           --reporter expanded
+      - name: Put the approved Android command-line tools on PATH
+        if: github.event.pull_request.number != 286 && github.head_ref != 'work/uat-acceptance-1830-20261121'
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools
       - name: Install the Android SDK packages used by the UAT build
         if: github.event.pull_request.number != 286 && github.head_ref != 'work/uat-acceptance-1830-20261121'
         run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.1.13356709'
+      - name: Apply the reviewed Kotlin metadata overlay in the disposable CI checkout
+        if: github.event.pull_request.number != 286 && github.head_ref != 'work/uat-acceptance-1830-20261121'
+        run: |
+          python3 -B - <<'PY'
+          import pathlib, sys
+          sys.path.insert(0, 'scripts')
+          from aqari_doha_android import android_build_settings
+          path = pathlib.Path('mobile_app/android/settings.gradle')
+          path.write_text(android_build_settings(path.read_text()))
+          PY
       - name: Build UAT release APK with explicit non-production signing allowance
         if: github.event.pull_request.number != 286 && github.head_ref != 'work/uat-acceptance-1830-20261121'
         working-directory: mobile_app
