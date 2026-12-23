@@ -32,6 +32,7 @@ COPY --chmod=0444 infra/doha/web-public/runtime.js ./public/aqari-beta-runtime.j
 COPY --chmod=0555 infra/doha/web-public/entrypoint.sh /opt/aqari-public/entrypoint.sh
 RUN find public -type d -exec chmod 0755 {} + \
     && find public -type f -exec chmod 0644 {} + \
+    && php -r '$s=file_get_contents("/opt/aqari-beta/index.template.html"); exit(str_contains($s, "<title>".hex2bin("d8b9d982d8a7d8b1d98a")."</title>") ? 0 : 1);' \
     && php -r 'exit(str_contains(file_get_contents("/opt/aqari-public/entrypoint.sh"), "\r") ? 1 : 0);' \
     && apache2ctl -t && php -l /opt/aqari-beta/inject.php && sh -n /opt/aqari-public/entrypoint.sh
 ENTRYPOINT ["/bin/sh", "/opt/aqari-public/entrypoint.sh"]
