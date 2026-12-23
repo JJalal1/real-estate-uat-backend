@@ -30,26 +30,65 @@ test('infrastructure is a desktop administration surface and is absent for suppo
 });
 test('provider view renders missing money as unavailable, escapes names and retains source times',async()=>{
   const env=environment();let requested;
-  const html=await env.registrations.get('admin-infrastructure').show({api:async path=>{requested=path;return {items:[{key:'cloudflare',name:'<script>unsafe</script>',sync_status:'needs_permission',cost_totals:[]}],totals:[]};}});
+  const html=await env.registrations.get('admin-infrastructure').show({api:async path=>{requested=path;return {items:[{key:'cloudflare',name:'<script>unsafe</script>',sync_status:'needs_permission',last_synced_at:'2026-12-23T00:26:51Z',cost_totals:[]}],totals:[]};}});
   assert.match(requested,/^\/admin\/infrastructure\?/);assert.match(html,/تحتاج صلاحية/);assert.match(html,/غير متاح/);assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>unsafe/);
+  assert.match(html,/2026-12-23 00:26/);
 });
-test('common filters persist across provider and subscription pages and validate membership',async()=>{
+test('the provider overview and details both display the pending Google billing export',async()=>{
+  const env=environment();
+  const provider={key:'google-cloud',name:'Google Cloud',sync_status:'partial',status_code:'BILLING_EXPORT_PENDING'};
+  const overview=env.registrations.get('admin-infrastructure');
+  const detail=env.registrations.get('admin-infrastructure-provider');
+  const html=await overview.show({api:async()=>({items:[provider],totals:[{currency:'USD',cost:'5'}]})});
+  assert.match(html,/بانتظار بيانات الفوترة/);
+  assert.match(html,/USD/);
+  const details=await detail.show({id:'google-cloud',raw:async()=>({data:{provider}})});
+  assert.match(details,/بانتظار بيانات الفوترة/);
+});
+test('platform filters persist across sections and the services tab shows shared services explicitly',async()=>{
   const env=environment(),screen=env.registrations.get('admin-infrastructure'),form=new FormData();
-  for(const [k,v] of Object.entries({from:'2026-12-01',until:'2026-12-22',environment:'doha',platform:'web',service:''}))form.set(k,v);
-  screen.submit({},'infrastructure-filter',form);let url;
-  await env.registrations.get('admin-infrastructure-subscriptions').show({raw:async path=>{url=path;return {data:{items:[]}};}});
-  assert.match(url,/environment=doha/);assert.match(url,/platform=web/);assert.match(url,/from=2026-12-01/);
+  for(const [k,v] of Object.entries({from:'2026-12-01',until:'2026-12-22',environment:'doha',service:''}))form.set(k,v);
+  const route='admin-infrastructure-services';
+  const shared={id:9,provider:{key:'firebase',name:'Firebase'},title:'Firebase Cloud Messaging',kind:'service',platform:'shared'};
+  let params;
+  const ctx={route,raw:async path=>{
+    params=new URL(path,'https://aqariye.test').searchParams;
+    return {data:{items:params.get('platform')==='all'?[shared]:[]}};
+  }};
+  for(const platform of ['all','web','android','ios']) {
+    form.set('platform',platform);
+    screen.submit({},'infrastructure-filter',form);
+    const html=await env.registrations.get(route).show(ctx);
+    assert.equal(params.get('kind'),'service');
+    assert.equal(params.get('environment'),'doha');
+    assert.equal(params.get('platform'),platform);
+    assert.equal(params.get('from'),'2026-12-01');
+    assert.match(html,/#admin-infrastructure-services/);
+    if(platform==='all')assert.match(html,/data-label="المنصة">مشتركة<\/td>/);
+    else assert.doesNotMatch(html,/Firebase Cloud Messaging/);
+  }
   form.set('platform','untrusted');assert.throws(()=>screen.submit({},'infrastructure-filter',form));
 });
-test('provider pagination reads raw metadata and next page updates the same cached scope',async()=>{
+test('provider pagination advances within its route and other record lists start at page one',async()=>{
   const env=environment(),screen=env.registrations.get('admin-infrastructure-provider');let url;
-  const ctx={id:'cloudflare',raw:async path=>{url=path;return {data:{provider:{key:'cloudflare',name:'Cloudflare'},items:[],totals:[],series:[]},meta:{current_page:1,last_page:2}};}};
+  const ctx={id:'cloudflare',route:'platform/admin-infrastructure-provider/cloudflare',raw:async path=>{url=path;return {data:{provider:{key:'cloudflare',name:'Cloudflare'},items:[],totals:[],series:[]},meta:{current_page:1,last_page:2}};}};
   const html=await screen.show(ctx);assert.match(html,/التالي/);screen.action(ctx,'next');await screen.show(ctx);assert.match(url,/page=2/);
+  await env.registrations.get('admin-infrastructure-invoices').show({
+    route:'admin-infrastructure-invoices',raw:async path=>{url=path;return {data:{items:[]}};},
+  });
+  assert.match(url,/page=1/);
 });
 test('record detail uses provider and record scope and exposes no invented payment',async()=>{
   const env=environment(),screen=env.registrations.get('admin-infrastructure-record');let url;
   const html=await screen.show({id:'cloudflare--9',api:async path=>{url=path;return {provider:{key:'cloudflare'},record:{id:9,title:'Synthetic invoice',kind:'invoice',paid:null,cost:'2',currency:'USD'},linked:[],receipt_available:false};}});
   assert.equal(url,'/admin/infrastructure/providers/cloudflare/records/9');assert.match(html,/لا يوجد إيصال رسمي/);assert.match(html,/غير متاح/);
+  const payment=await screen.show({id:'cloudflare--10',api:async()=>({
+    provider:{key:'cloudflare'},
+    record:{id:10,title:'Synthetic confirmed payment',kind:'payment',status:'paid',paid:'17',currency:'USD'},
+    linked:[],receipt_available:false,
+  })});
+  const formatted=new Intl.NumberFormat('ar-YE').format(17);
+  assert.ok(payment.includes('المدفوع المثبت: '+formatted+' USD'));
 });
 test('graphs keep unlike currencies separate and include only supplied values',async()=>{
   const env=environment(),screen=env.registrations.get('admin-infrastructure-usage');

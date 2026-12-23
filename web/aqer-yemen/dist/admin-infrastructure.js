@@ -7,6 +7,7 @@
   const providerPattern=/^(cloudflare|google-cloud|firebase|google-maps|gemini|render|supabase)$/;
   const recordPattern=/^(cloudflare|google-cloud|firebase|google-maps|gemini|render|supabase)--([1-9]\d{0,11})$/;
   const state={from:new Date().toISOString().slice(0,7)+'-01',until:new Date().toISOString().slice(0,10),environment:'all',platform:'all',page:1,service:''};
+  let pageRoute;
   const knownServices=new Set();
   const labels={ok:'محدّث',partial:'بيانات جزئية',needs_permission:'تحتاج صلاحية',not_configured:'بانتظار الربط',
     service:'الخدمات',subscription:'الاشتراكات',usage:'حسب الاستخدام',cost:'بنود التكلفة',invoice:'فاتورة',payment:'دفعة',documents:'الفواتير والدفعات',
@@ -17,13 +18,23 @@
     BILLING_QUERY_PERMISSION_OR_BUDGET_REQUIRED:'يلزم فحص صلاحية الاستعلام وحده المالي',
     RENDER_READ_CREDENTIAL_REQUIRED:'مرجع قراءة Render غير مجهّز',SUPABASE_READ_CREDENTIAL_REQUIRED:'مرجع قراءة Supabase غير مجهّز',
     OFFICIAL_INVOICE_IMPORT_REQUIRED:'المستند الرسمي مطلوب لإثبات المصروف',GEMINI_OFFICIAL_COST_SOURCE_REQUIRED:'عدادات Gemini متاحة؛ التكلفة الرسمية تحتاج مصدرها',
-    PROVIDER_UNAVAILABLE:'تعذّرت قراءة المصدر',PROVIDER_RATE_LIMITED:'بلغت القراءة حد المزود المؤقت',BILLING_EXPORT_PENDING:'بانتظار اكتمال تصدير الفوترة',
+    PROVIDER_UNAVAILABLE:'تعذّرت قراءة المصدر',PROVIDER_RATE_LIMITED:'بلغت القراءة حد المزود المؤقت',BILLING_EXPORT_PENDING:'بانتظار بيانات الفوترة',
     MONITORING_PAGINATION_LIMIT:'القياسات جزئية؛ يلزم تضييق الفترة أو استكمال صفحات المصدر'};
-  const names=[['admin-infrastructure','المزودون'],['admin-infrastructure-subscriptions','الاشتراكات'],['admin-infrastructure-usage','حسب الاستخدام'],['admin-infrastructure-invoices','الفواتير والدفعات']];
+  const names=[['admin-infrastructure','المزودون'],['admin-infrastructure-services','الخدمات'],['admin-infrastructure-subscriptions','الاشتراكات'],['admin-infrastructure-usage','حسب الاستخدام'],['admin-infrastructure-invoices','الفواتير والدفعات']];
   const money=(value,currency)=>value===null || value===undefined || !currency?'غير متاح':new Intl.NumberFormat('ar-YE',{maximumFractionDigits:6}).format(Number(value))+' '+currency;
   const date=value=>value?a.prettyDate(value):'غير متاح';
-  const query=()=>new URLSearchParams(state).toString();
+  function query(ctx) {
+    if(ctx.route!==pageRoute) {
+      pageRoute=ctx.route;
+      state.page=1;
+    }
+    return new URLSearchParams(state).toString();
+  }
   const describe=value=>labels[value]??value??'غير متاح';
+  function syncStatus(provider) {
+    const status=provider.status_code==='BILLING_EXPORT_PENDING' ? provider.status_code : provider.sync_status;
+    return (provider.stale?'بيانات قديمة · ':'')+describe(status);
+  }
   const tabs=()=>`<nav class="infra-nav" aria-label="الخدمات والتكاليف">${names.map(([key,title])=>a.routeLink(key,title)).join('')}</nav>`;
   function filters() {
     return form('infrastructure-filter',p.field('من تاريخ','from',{type:'date',value:state.from,required:true})
@@ -88,31 +99,36 @@
   }
   a.register('admin-infrastructure',{...common,title:'الخدمات والتكاليف',parent:'admin-tools',
     async show(ctx) {
-      const data=await ctx.api(base+'?'+query());
+      const data=await ctx.api(base+'?'+query(ctx));
       return tabs()+a.section('الفترة والنطاق',filters())+note()+summary(data.totals)
         +a.section('المزودون',table(data.items??[],[['المزود',x=>a.routeLink('platform/admin-infrastructure-provider/'+x.key,x.name)],
           ['تكلفة الفترة',x=>esc(x.billing_parent?'ضمن Google Cloud':(x.cost_totals?.map(t=>money(t.cost,t.currency)).join('، ')||'غير متاح'))],
-          ['حالة المزامنة',x=>esc(x.stale?'بيانات قديمة':describe(x.sync_status))],['آخر استهلاك',x=>esc(date(x.last_usage_at))],
+          ['حالة المزامنة',x=>esc(syncStatus(x))],['آخر استهلاك',x=>esc(date(x.last_usage_at))],
           ['آخر تحديث للتكلفة',x=>esc(date(x.last_cost_at))],['آخر مزامنة',x=>esc(date(x.last_synced_at))]]));
     },submit:filter,
   });
   a.register('admin-infrastructure-provider',{...common,title:'خدمات المزود',detail:true,keyPattern:providerPattern,
     async show(ctx) {
-      const raw=await ctx.raw(base+'/providers/'+ctx.id+'?'+query());const data=raw.data;
+      const raw=await ctx.raw(base+'/providers/'+ctx.id+'?'+query(ctx));const data=raw.data;
       return tabs()+a.section(data.provider.name,filters()+a.facts(data.provider,[['الحالة',x=>describe(x.sync_status)],['سبب النقص',x=>describe(x.status_code)],['آخر مزامنة',x=>date(x.last_synced_at)]]))
         +note()+summary(data.totals)+a.section('الخدمات والاشتراكات والاستخدام والفواتير',records(data.items??[],data.provider))+a.pager(raw.meta,state)
         +a.section('منحنيات الاستخدام والتكلفة',charts(data.series??[])||web.notice('بانتظار قياسات المصدر.'))
         +(data.series_truncated?web.notice('المنحنى جزئي؛ اختصر الفترة أو اختر خدمة محددة.'): '');
     },submit:filter,action:pager,
   });
-  for(const [key,title,kind] of [['admin-infrastructure-subscriptions','الاشتراكات','subscription'],['admin-infrastructure-invoices','الفواتير والدفعات','documents']]) {
+  for(const [key,title,kind] of [
+    ['admin-infrastructure-services','الخدمات','service'],
+    ['admin-infrastructure-subscriptions','الاشتراكات','subscription'],
+    ['admin-infrastructure-invoices','الفواتير والدفعات','documents'],
+  ]) {
     a.register(key,{...common,title,async show(ctx) {
-      const raw=await ctx.raw(base+'/records?'+query()+'&kind='+kind);
+      const raw=await ctx.raw(base+'/records?'+query(ctx)+'&kind='+kind);
       return tabs()+a.section('الفترة والنطاق',filters())+note()+a.section(title,records(raw.data?.items??[],{}))+a.pager(raw.meta,state);
     },submit:filter,action:pager});
   }
   a.register('admin-infrastructure-usage',{...common,title:'حسب الاستخدام',async show(ctx) {
-    const [data,raw]=await Promise.all([ctx.api(base+'/series?'+query()),ctx.raw(base+'/records?'+query()+'&kind=usage')]);
+    const params=query(ctx);
+    const [data,raw]=await Promise.all([ctx.api(base+'/series?'+params),ctx.raw(base+'/records?'+params+'&kind=usage')]);
     for(const item of data.items??[])if(item.service_key)knownServices.add(item.service_key);
     return tabs()+a.section('الفترة والنطاق',filters())+note()+a.section('الاستخدام المستلم',charts(data.items??[])||web.notice('بانتظار قياسات موثقة.'))
       +(data.truncated?web.notice('اختصر الفترة لعرض بقية القياسات.'):'' )+a.section('سجل الاستخدام',records(raw.data?.items??[],{}))+a.pager(raw.meta,state);
