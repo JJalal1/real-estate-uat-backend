@@ -101,6 +101,42 @@ class InfrastructureBillingTest extends TestCase
         $this->assertCount(2,$data);$map=array_column($data,'cost','currency');$this->assertSame('2.00000000',$map['USD']);$this->assertSame('100.00000000',$map['YER']);
         $this->browser('?from=2027-01-01&until=2027-01-02',$cookie)->assertJsonPath('data.totals',[]);
     }
+    public function test_overview_ranks_costs_and_keeps_document_totals_in_scope(): void
+    {
+        [, $cookie]=$this->credential($this->user(true));
+        $this->row('google-cloud','run',['title'=>'Cloud Run','service_key'=>'run','platform'=>'web','cost'=>'8']);
+        $this->row('google-cloud','sql',['title'=>'Cloud SQL','service_key'=>'sql','platform'=>'web','cost'=>'12']);
+        $this->row('google-cloud','shared-sql',['service_key'=>'sql','cost'=>'100']);
+        $this->row('cloudflare','bill',['kind'=>'invoice','platform'=>'web','cost'=>'20','invoice_due'=>'7','status'=>'open']);
+        $this->row('cloudflare','older-bill',['kind'=>'invoice','platform'=>'web','cost'=>'30','invoice_due'=>null,'status'=>'paid']);
+        $payment=$this->row('cloudflare','settlement',['kind'=>'payment','platform'=>'web','cost'=>null,'paid'=>'4','occurred_at'=>'2026-12-02T08:00:00Z']);
+        $this->row('cloudflare','yer',['kind'=>'payment','platform'=>'web','currency'=>'YER','paid'=>'500']);
+        $this->row('cloudflare','shared-payment',['kind'=>'payment','paid'=>'80','occurred_at'=>'2026-12-03T08:00:00Z']);
+
+        $response=$this->browser('?from=2026-12-01&until=2026-12-22&platform=web',$cookie)->assertOk();
+        $response->assertJsonPath('data.totals.0.cost','20.00000000')
+            ->assertJsonPath('data.overview.daily_costs.0.cost','20.00000000')
+            ->assertJsonPath('data.overview.top_services.0.title','Cloud SQL')
+            ->assertJsonPath('data.overview.top_services.1.title','Cloud Run')
+            ->assertJsonPath('data.overview.document_totals.0.currency','USD')
+            ->assertJsonPath('data.overview.document_totals.0.invoice_due','7.00000000')
+            ->assertJsonPath('data.overview.document_totals.0.paid','4.00000000')
+            ->assertJsonPath('data.overview.document_totals.1.invoice_due',null)
+            ->assertJsonPath('data.overview.document_totals.1.paid','500.00000000')
+            ->assertJsonPath('data.overview.latest_payment.id',$payment->id);
+    }
+    public function test_provider_documents_include_both_document_kinds_without_other_providers(): void
+    {
+        [, $cookie]=$this->credential($this->user(true));
+        $invoice=$this->row('cloudflare','invoice',['kind'=>'invoice']);
+        $payment=$this->row('cloudflare','payment',['kind'=>'payment','paid'=>'2']);
+        $this->row('cloudflare','subscription',['kind'=>'subscription']);
+        $this->row('google-cloud','other-payment',['kind'=>'payment','paid'=>'9']);
+
+        $items=$this->browser('/providers/cloudflare?from=2026-12-01&until=2026-12-22&kind=documents',$cookie)
+            ->assertOk()->assertJsonPath('meta.total',2)->json('data.items');
+        $this->assertSame([$payment->id,$invoice->id],array_column($items,'id'));
+    }
     public function test_reconciliation_updates_same_source_line_without_duplication(): void
     {
         $one=$this->row('google-cloud','late');$two=$this->row('google-cloud','late',['cost'=>'3']);

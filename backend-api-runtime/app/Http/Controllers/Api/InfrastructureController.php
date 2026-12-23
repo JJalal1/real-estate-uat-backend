@@ -18,7 +18,8 @@ final class InfrastructureController extends Controller
             $provider->setAttribute('stale',$provider->last_synced_at?->lt(now()->subHours((int)config('infrastructure.stale_hours')))??false);
             return $provider;
         });
-        return response()->json(['data'=>['items'=>$items,'totals'=>$store->totals($store->query($filters)),'filters'=>$filters,
+        $query=$store->query($filters);
+        return response()->json(['data'=>['items'=>$items,'totals'=>$store->totals($query),'overview'=>$store->overview($query),'filters'=>$filters,
             'shared_attribution'=>'الموارد المشتركة محسوبة مرة واحدة؛ لا تُنسب لمنصة دون دليل.','read_only'=>true]]);
     }
     public function show(Request $request, string $provider, InfrastructureStore $store)
@@ -26,9 +27,9 @@ final class InfrastructureController extends Controller
         $p=InfrastructureProvider::where('key',$provider)->firstOrFail();
         $filters=$store->filters($request->query());
         $kind=$request->query('kind');
-        abort_if($kind!==null && !in_array($kind,InfrastructureStore::KINDS,true),422);
+        abort_if($kind!==null && !in_array($kind,[...InfrastructureStore::KINDS,'documents'],true),422);
         $query=$store->query($filters)->where('provider_id',$p->id);
-        if ($kind) $query->where('kind',$kind);
+        if ($kind) $query->whereIn('kind',$kind==='documents'?['invoice','payment']:[$kind]);
         $records=$query->orderByDesc('period_start')->orderByDesc('id')->paginate(50,['*'],'page',$filters['page']);
         $series=$store->query($filters)->where('provider_id',$p->id)->whereIn('kind',['cost','usage'])
             ->orderBy('period_start')->limit(2001)->get(['period_start','service_key','currency','cost','quantity','unit','estimated','kind']);
