@@ -70,7 +70,7 @@
 
   function getPage(context) {
     if (needsLogin(context)) return web.page(loginPrompt());
-    if (context.spec.allowed && !context.spec.allowed()) return web.page(surface('صلاحيات الإدارة', web.notice('حسابك لا يملك صلاحية الوصول إلى هذه الصفحة.')));
+    if (context.spec.allowed && !context.spec.allowed()) return web.page(surface('صلاحيات الإدارة', web.notice(context.spec.deniedMessage?.() || 'حسابك لا يملك صلاحية الوصول إلى هذه الصفحة.')));
     const content = `<div class="platform-page" data-platform-page="${esc(context.route)}">${pageBody()}</div>`;
     return context.spec.admin ? window.AqerAdmin.chrome(context,content) : web.page(content);
   }

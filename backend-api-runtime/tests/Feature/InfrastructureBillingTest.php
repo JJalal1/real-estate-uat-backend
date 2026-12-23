@@ -66,6 +66,16 @@ class InfrastructureBillingTest extends TestCase
         [$token]=$this->credential($this->user(true),'ios');
         $this->browser('',null,['Authorization'=>'Bearer '.$token])->assertForbidden();
     }
+    public function test_public_entry_requires_signed_iap_even_for_an_owner_cookie(): void
+    {
+        config(['infrastructure.iap_required'=>true,
+            'infrastructure.iap_audience'=>'/projects/982331876719/global/backendServices/6009233418557877852']);
+        [, $cookie]=$this->credential($this->user(true));
+        $this->browser('',$cookie)->assertUnauthorized();
+        Http::fake(['www.gstatic.com/*'=>Http::response(['keys'=>[]])]);
+        $this->browser('',$cookie,['X-Goog-IAP-JWT-Assertion'=>'unsigned.proof.invalid',
+            'X-Goog-Authenticated-User-Email'=>'accounts.google.com:synthetic@example.test'])->assertUnauthorized();
+    }
     public function test_mobile_browser_does_not_receive_console_data(): void
     {
         [, $cookie]=$this->credential($this->user(true));
@@ -131,5 +141,31 @@ class InfrastructureBillingTest extends TestCase
         [, $cookie]=$this->credential($this->user(true));
         $row=$this->row('cloudflare','paid-label',['kind'=>'subscription','status'=>'Paid','cost'=>null,'credit'=>null]);
         $this->browser('/providers/cloudflare/records/'.$row->id,$cookie)->assertOk()->assertJsonPath('data.record.paid',null)->assertJsonPath('data.record.cost',null);
+    }
+    public function test_cloudflare_lowercase_currency_syncs_official_records_idempotently(): void
+    {
+        config(['infrastructure.sync_enabled'=>true,'infrastructure.cloudflare.account_id'=>str_repeat('a',32),
+            'infrastructure.cloudflare.token'=>'synthetic-read-only']);
+        Http::fake([
+            'api.cloudflare.com/client/v4/zones*'=>Http::response(['result'=>[['id'=>'synthetic-zone','name'=>'aqariye.com',
+                'account'=>['id'=>str_repeat('a',32)],'status'=>'active','plan'=>['name'=>'Free']]]]),
+            'api.cloudflare.com/client/v4/accounts/*/subscriptions*'=>Http::response(['result'=>[['id'=>'synthetic-subscription',
+                'zone'=>['id'=>'synthetic-zone'],'state'=>'active','currency'=>'usd','price'=>2,'frequency'=>'monthly']]]),
+            'api.cloudflare.com/client/v4/accounts/*/billing/history*'=>Http::response(['result'=>[
+                ['id'=>'synthetic-invoice','occurred_at'=>'2026-12-02T12:00:00Z','type'=>'charge','status'=>'paid','amount'=>3,'currency'=>'usd'],
+                ['id'=>'synthetic-payment','occurred_at'=>'2026-12-02T12:01:00Z','type'=>'payment','status'=>'paid','receipt_id'=>'synthetic-receipt','amount'=>3,'currency'=>'usd'],
+            ]]),
+            'api.cloudflare.com/*'=>Http::response(['result'=>[]]),
+        ]);
+        for ($i=0;$i<2;$i++) {
+            $this->artisan('infrastructure:sync',['--provider'=>'cloudflare','--from'=>'2026-12-01','--until'=>'2026-12-22'])->assertExitCode(0);
+        }
+        $this->assertDatabaseCount('infrastructure_records',4);
+        $this->assertSame(['USD'],InfrastructureRecord::whereNotNull('currency')->distinct()->pluck('currency')->all());
+        $this->assertSame('3.00000000',InfrastructureRecord::where('external_id','synthetic-payment')->value('paid'));
+        $this->assertNull(InfrastructureRecord::where('external_id','synthetic-invoice')->value('paid'));
+        $provider=InfrastructureProvider::where('key','cloudflare')->firstOrFail();
+        $this->assertSame('ok',$provider->sync_status);
+        $this->assertSame([],app(InfrastructureStore::class)->totals(InfrastructureRecord::where('provider_id',$provider->id)));
     }
 }

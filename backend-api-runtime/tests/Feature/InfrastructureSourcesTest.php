@@ -57,4 +57,41 @@ class InfrastructureSourcesTest extends TestCase
         Http::assertSent(fn($r)=>str_contains($r->url(),'monitoring.googleapis.com')
             && str_contains($r['filter'],'project = "aqer-yemen"') && $r['aggregation.crossSeriesReducer']==='REDUCE_SUM');
     }
+    private function prepareBillingExport(array $meta,array $dry): void
+    {
+        $this->mock(GoogleCloudServiceAccount::class,fn($mock)=>$mock->shouldReceive('token')->once()->andReturn('synthetic-token'));
+        config(['infrastructure.google.billing_table'=>'aqer-yemen.aqari_billing_export.gcp_billing_export_v1_test','infrastructure.google.gemini_project'=>'gen-lang-client-0180534846']);
+        Http::preventStrayRequests();
+        Http::fake(['bigquery.googleapis.com/bigquery/v2/projects/aqer-yemen/datasets/*'=>Http::response($meta),
+            'bigquery.googleapis.com/bigquery/v2/projects/aqer-yemen/queries'=>Http::response($dry),'*'=>Http::response([])]);
+    }
+    public function test_empty_export_is_pending_without_query_or_zero_cost(): void
+    {
+        $this->prepareBillingExport(['location'=>'me-central1','numRows'=>'0'],[]);
+        $r=app(InfrastructureSources::class)->collect('google-cloud','2026-12-01','2026-12-22');
+        $this->assertSame('BILLING_EXPORT_PENDING',$r['code']);$this->assertSame([],$r['records']);
+        Http::assertNotSent(fn($r)=>str_ends_with($r->url(),'/queries'));
+    }
+    public function test_missing_or_oversize_estimate_never_executes_query(): void
+    {
+        foreach ([[],['totalBytesProcessed'=>'10485761']] as $dry) {
+            $this->prepareBillingExport(['location'=>'me-central1','numRows'=>'1'],$dry);
+            $r=app(InfrastructureSources::class)->collect('google-cloud','2026-12-01','2026-12-22');
+            $this->assertSame('BILLING_QUERY_PERMISSION_OR_BUDGET_REQUIRED',$r['code']);
+            Http::assertNotSent(fn($r)=>str_ends_with($r->url(),'/queries') && empty($r['dryRun']));
+        }
+    }
+    public function test_query_pins_doha_projects_partition_and_ten_mib(): void
+    {
+        $this->prepareBillingExport(['location'=>'me-central1','numRows'=>'1','timePartitioning'=>['type'=>'DAY']],['totalBytesProcessed'=>'10485760','jobComplete'=>true,'schema'=>['fields'=>[]],'rows'=>[]]);
+        app(InfrastructureSources::class)->collect('google-cloud','2026-12-01','2026-12-22');
+        Http::assertSent(fn($r)=>!empty($r['dryRun']) && $r['location']==='me-central1' && $r['maximumBytesBilled']==='10485760'
+            && str_contains($r['query'],'_PARTITIONTIME') && $r['queryParameters'][0]['parameterValue']['arrayValues']===[['value'=>'aqer-yemen'],['value'=>'gen-lang-client-0180534846']]);
+    }
+    public function test_wrong_export_location_fails_before_query(): void
+    {
+        $this->prepareBillingExport(['location'=>'US','numRows'=>'1'],[]);
+        $r=app(InfrastructureSources::class)->collect('google-cloud','2026-12-01','2026-12-22');
+        $this->assertSame('BILLING_EXPORT_LOCATION_REJECTED',$r['code']);Http::assertNotSent(fn($r)=>str_ends_with($r->url(),'/queries'));
+    }
 }
