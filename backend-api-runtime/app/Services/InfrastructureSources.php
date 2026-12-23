@@ -72,7 +72,7 @@ final class InfrastructureSources
             if ($zone && !in_array($zone,$zoneIds,true)) continue;
             $this->add('subscription',(string)$item['id'],$item['rate_plan']['public_name']??$item['rate_plan']['id']??'اشتراك Cloudflare','Cloudflare Subscriptions API',[
                 'account_ref'=>$account,'project_ref'=>$zone?'aqer-yemen':null,'status'=>$item['state']??'unknown',
-                'currency'=>$item['currency']??null,'cost'=>$item['price']??null,'billing_method'=>isset($item['price']) && (float)$item['price']===0.0?'free':'mixed',
+                'currency'=>is_string($item['currency']??null)?strtoupper($item['currency']):($item['currency']??null),'cost'=>$item['price']??null,'billing_method'=>isset($item['price']) && (float)$item['price']===0.0?'free':'mixed',
                 'details'=>['frequency'=>$item['frequency']??'غير متاح','renewal_at'=>$item['current_period_end']??'غير متاح',
                     'project_attribution'=>$zone?'نطاق عقاري المثبت':'مورد حساب مشترك؛ لا توزيع على منصة']]);
         }
@@ -102,7 +102,7 @@ final class InfrastructureSources
                     && !empty($item['receipt_id']);
                 $this->add($payment?'payment':'invoice',(string)$item['id'],mb_substr($item['description']??'سجل فوترة Cloudflare',0,240),'Cloudflare Billing History API',[
                     'account_ref'=>$account,'period_start'=>$day,'period_end'=>$day,'occurred_at'=>$item['occurred_at'],
-                    'currency'=>$item['currency']??null,'cost'=>$payment?null:($item['amount']??null),
+                    'currency'=>is_string($item['currency']??null)?strtoupper($item['currency']):($item['currency']??null),'cost'=>$payment?null:($item['amount']??null),
                     'invoice_due'=>$payment?null:($item['amount_to_pay']??null),'paid'=>$payment?abs((float)$item['amount']):null,
                     'status'=>$item['status']??'unknown','details'=>['payment_reference'=>(string)($item['receipt_id']??''),
                         'project_attribution'=>'سجل الحساب الرسمي؛ لا يُنسب لمشروع أو اشتراك دون رابط مصدر مثبت']]);
