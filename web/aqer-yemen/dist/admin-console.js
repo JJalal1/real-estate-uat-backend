@@ -86,7 +86,10 @@
     const required = spec.requires ?? ['@access'];
     const allowed = () => has(...required) && (!spec.desktopOnly || window.matchMedia('(min-width: 1000px)').matches);
     screens.set(key,{ ...spec, allowed });
-    p.register(key,{ ...spec, admin:true, allowed, after(ctx,slot) {
+    p.register(key,{ ...spec, admin:true, allowed,
+      deniedMessage:()=>has(...required) && spec.desktopOnly
+        ? 'هذه اللوحة للكمبيوتر بعرض 1000 بكسل على الأقل. كبّر نافذة المتصفح أو قلّل تكبير الصفحة ثم أعد فتحها.' : '',
+      after(ctx,slot) {
       spec.after?.(ctx,slot);
     }});
   }

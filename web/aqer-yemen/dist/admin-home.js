@@ -208,7 +208,11 @@
           daily = section('مؤشرات الإدارة',web.notice('تعذّر تحميل المؤشرات. يمكنك فتح الأقسام المتاحة لحسابك.'));
         }
       }
-      return daily + groups.filter(([,items])=>items.some(([key])=>a.screens.get(key)?.allowed()))
+      const available=groups.filter(([,items])=>items.some(([key])=>a.screens.get(key)?.allowed()));
+      if (!available.length && a.has('infrastructure.billing.read')) return section('الخدمات والتكاليف',
+        web.notice('لوحة التكاليف مخصصة لمتصفح الكمبيوتر بعرض 1000 بكسل على الأقل. كبّر نافذة المتصفح أو قلّل تكبير الصفحة ثم افتح الخدمات والتكاليف.')
+          + actions(routeLink('admin-infrastructure','الخدمات والتكاليف')));
+      return daily + available
         .map(([label,items])=>section(label,cards(items))).join('');
     },
   });
@@ -217,6 +221,9 @@
     title:'حسابي',group:'admin-account',
     show() {
       const account = auth.account();
+      if (account.roles.includes('infrastructure_reader')) return section('جلسة قراءة الإدارة',
+        web.notice('هذه جلسة مؤقتة لقراءة الخدمات والتكاليف فقط. لإدارة بريد حساب عقاري الشخصي، سجّل الخروج من هذه الجلسة ثم ادخل ببريدك.')
+          + actions(routeLink('admin-infrastructure','الخدمات والتكاليف'),routeLink('login','إدارة الجلسة')));
       const label = a.mode() === 'manager' ? 'المدير العام' : a.mode() === 'support' ? 'الدعم' : 'إدارة المنصة';
       return section('حساب الإدارة',p.details([['الاسم',account.name],['مساحة العمل',label]]) + actions(
         routeLink('account-profile','الملف الشخصي'),routeLink('account-privacy','الأمان والخصوصية'),

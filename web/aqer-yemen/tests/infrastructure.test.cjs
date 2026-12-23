@@ -25,6 +25,8 @@ test('infrastructure is a desktop administration surface and is absent for suppo
     const env=environment(options);assert.equal(env.registrations.get('admin-infrastructure').allowed(),false);
   }
   assert.equal(environment().registrations.get('admin-infrastructure').allowed(),true);
+  assert.match(environment({width:900}).registrations.get('admin-infrastructure').deniedMessage(),/1000/);
+  assert.equal(environment({support:true,owner:false}).registrations.get('admin-infrastructure').deniedMessage(),'');
 });
 test('provider view renders missing money as unavailable, escapes names and retains source times',async()=>{
   const env=environment();let requested;

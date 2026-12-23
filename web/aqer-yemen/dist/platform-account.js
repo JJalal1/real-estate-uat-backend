@@ -9,6 +9,13 @@
     return response?.user ?? response ?? {};
   };
   const verifyLinks = () => links(['verify-phone','تأكيد الجوال'], ['verify-email','تأكيد البريد'], ['account-verification','متابعة التوثيق']);
+  const readOnlyReader = user => user?.roles?.includes('infrastructure_reader') === true;
+  const readerMessage = 'هذه جلسة قراءة مؤقتة للخدمات والتكاليف، وليست جلسة حسابك الشخصي. لا تسمح بتغيير البريد أو الهاتف أو طلب رموز التحقق. سجّل الخروج منها ثم ادخل ببريد حساب عقاري الشخصي لإدارة بياناته.';
+  const readerView = () => surface('جلسة قراءة الإدارة',web.notice(readerMessage)+links(['admin-infrastructure','الخدمات والتكاليف'],['login','إدارة الجلسة']));
+  const emailContact = user => typeof user?.email === 'string' && !/\.invalid\s*$/i.test(user.email) ? user.email.trim() : '';
+  const requirePersonalSession = () => {
+    if (readOnlyReader(window.AqerAuth.account())) throw p.valueError(readerMessage);
+  };
 
   const erasurePages = new WeakMap();
   const dueStates = {open:'مفتوح', overdue:'متأخر', under_review:'قيد المراجعة', disputed:'قيد النزاع'};
@@ -37,17 +44,19 @@
     title: 'الملف الشخصي', parent: 'account',
     async show(ctx) {
       const user = await readUser(ctx);
+      if (readOnlyReader(user)) return readerView();
       return surface('بيانات حسابك', details([
         ['حالة الحساب', user.account_status], ['رقم الجوال', user.phone_verified_at ? 'مؤكّد' : 'بانتظار التحقق'],
         ['البريد الإلكتروني', user.email_verified_at ? 'مؤكّد' : 'بانتظار التحقق'],
       ]) + form('profile-save',
         field('الاسم الكامل','name',{value:user.name,required:true,autocomplete:'name',max:120})
           + field('رقم الجوال مع رمز البلد','phone',{type:'tel',value:user.phone,autocomplete:'tel',max:30})
-          + field('البريد الإلكتروني','email',{type:'email',value:user.email,autocomplete:'email'}),
+          + field('البريد الإلكتروني','email',{type:'email',value:emailContact(user),autocomplete:'email'}),
         'احفظ البيانات', 'قد يتطلب تغيير الهاتف أو البريد تأكيد الوسيلة الجديدة.') + verifyLinks());
     },
     async submit(ctx, op, input) {
       if (op !== 'profile-save') return;
+      requirePersonalSession();
       const name = plain(input,'name'), phone = p.digits(plain(input,'phone')), email = plain(input,'email');
       if (name.length < 2) throw p.valueError('أدخل الاسم الكامل.');
       if (phone && !/^\+?\d{7,18}$/.test(phone)) throw p.valueError('أدخل رقم الجوال مع رمز البلد.');
@@ -66,8 +75,9 @@
       title, parent:'account-profile',
       async show(ctx) {
         const user = await readUser(ctx);
+        if (readOnlyReader(user)) return readerView();
         const verified = user[fieldName + '_verified_at'];
-        const contact = user[fieldName];
+        const contact = kind === 'email' ? emailContact(user) : user[fieldName];
         return surface(title, !contact ? web.notice('أضف بيانات الاتصال في ملفك الشخصي أولًا.') + links(['account-profile','الملف الشخصي'])
           : verified ? web.notice('تم تأكيد هذه الوسيلة على حسابك.') + verifyLinks()
           : details([[kind === 'phone' ? 'الجوال' : 'البريد', contact]])
@@ -76,12 +86,15 @@
       },
       async action(ctx, op) {
         if (op !== 'send-code') return;
+        requirePersonalSession();
+        if (kind === 'email' && !emailContact(await readUser(ctx))) throw p.valueError('احفظ بريدًا صحيحًا في الملف الشخصي أولًا.');
         await ctx.api('/auth/' + kind + '/request',{method:'POST',body:{}});
         requested.add(ctx.root);
         return { reload:true,message:'تم طلب رمز التأكيد.' };
       },
       async submit(ctx, op, input) {
         if (op !== 'verify-code') return;
+        requirePersonalSession();
         const code = p.digits(plain(input,'code'));
         if (!/^\d{6}$/.test(code)) throw p.valueError('أدخل ستة أرقام.');
         await ctx.api('/auth/' + kind + '/verify',{method:'POST',body:{code}});
