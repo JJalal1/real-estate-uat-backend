@@ -20,6 +20,24 @@ function environment({width=1440,owner=true,support=false}={}) {
   for(const file of ['admin-console.js','admin-infrastructure.js'])vm.runInContext(fs.readFileSync(path.join(dist,file),'utf8'),context,{filename:file});
   return {registrations,window,changes};
 }
+test('the protected admin entry selects the registered console and preserves deep links',()=>{
+  const env=environment();
+  const runtime=fs.readFileSync(path.join(__dirname,'../../../infra/doha/web-public/runtime.js'),'utf8');
+  const origin='https://aqariye.com';
+  for(const [path,hash] of [
+    ['/admin.html','#admin-infrastructure'],
+    ['/admin.html#platform/admin-infrastructure','#admin-infrastructure'],
+    ['/admin.html#platform/admin-infrastructure-provider/firebase','#platform/admin-infrastructure-provider/firebase'],
+    ['/#server-catalog','#server-catalog'],
+    ['/',''],
+  ]) {
+    const location=new URL(path,origin);
+    const history={state:null,replaceState:(state,title,target)=>{location.hash=target;}};
+    vm.runInNewContext(runtime,{window:{},location,history});
+    assert.equal(location.hash,hash);
+    if(hash==='#admin-infrastructure')assert.equal(env.registrations.get(hash.slice(1)).allowed(),true);
+  }
+});
 test('infrastructure is a desktop administration surface and is absent for support and small screens',()=>{
   for(const options of [{width:390},{support:true,owner:false}]) {
     const env=environment(options);assert.equal(env.registrations.get('admin-infrastructure').allowed(),false);
