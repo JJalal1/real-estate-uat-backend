@@ -6,8 +6,8 @@ Every read needs the existing authenticated **web cookie**, active account plus 
 
 | Method | Path | Contract |
 |---|---|---|
-| GET | `/` | `data.items` providers, separate-currency `data.totals`, source freshness/status |
-| GET | `/providers/{key}` | cached records, `meta` pagination, cost totals, series and `series_truncated` |
+| GET | `/` | `data.items` providers, separate-currency `data.totals`, source freshness/status, and `data.overview` cards and charts |
+| GET | `/providers/{key}` | cached records, optional `kind` (including `documents`), `meta` pagination, cost totals, series and `series_truncated` |
 | GET | `/records` | cached `kind=service/subscription/usage/cost/invoice/payment/documents`, with provider identity |
 | GET | `/series` | daily series separated by kind/service/currency/unit; explicit truncation |
 | GET | `/providers/{key}/records/{id}` | same-provider record and explicitly linked subscription records |
@@ -17,6 +17,8 @@ Every read needs the existing authenticated **web cookie**, active account plus 
 Filters: `from`, `until` (`YYYY-MM-DD`, maximum 366-day difference), `environment=all/doha/frankfurt/shared`, `platform=all/web/android/ios/shared`, exact `service`, `page`. Dates are inclusive. Data retains source currency, unit, source update time, and attribution. Platform filters include only explicitly attributed records; shared records appear under shared/all, not under every client.
 
 Provider keys: `cloudflare`, `google-cloud`, `firebase`, `google-maps`, `gemini`, `render`, `supabase`. `cost`, `credit`, `invoice_due`, `paid`, `quantity` are independent nullable decimal strings. A known zero is `"0.00000000"`; missing data is `null`. Payment cannot be inferred from subscription state. Firebase/Maps/Gemini child providers cannot import cost/paid lines into the Google total again; their source project remains attached to the Google billing line. Official receipt attachment requires operator import and never accepts a provider-supplied arbitrary fetch URL.
+
+`data.overview` uses the same filters as the provider list. It returns daily cost aggregates, the five highest service costs per currency, nullable invoice-due and confirmed-payment totals per currency, and the latest recorded payment in scope. Costs and applied credits remain in `data.totals`. Each measure reads its own record kind from the billing cache.
 
 Operator commands:
 

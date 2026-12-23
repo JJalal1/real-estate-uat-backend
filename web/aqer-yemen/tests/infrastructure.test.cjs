@@ -127,3 +127,51 @@ test('usage chart retains its measurement unit when a record also has a currency
   assert.match(html,/<figcaption>synthetic-service — request<\/figcaption>/);
   assert.doesNotMatch(html,/<figcaption>synthetic-service — USD<\/figcaption>/);
 });
+
+test('overview renders four independent measures, cumulative cost and ranked services',async()=>{
+  const env=environment();
+  const data={
+    items:[{id:1,key:'cloudflare',name:'Cloudflare'}],
+    totals:[{currency:'USD',cost:'27',credit:'-8'}],
+    overview:{
+      document_totals:[{currency:'USD',invoice_due:'12',paid:'7'},{currency:'YER',invoice_due:null,paid:'20'}],
+      daily_costs:[{currency:'USD',period_start:'2026-12-01',cost:'10'},{currency:'USD',period_start:'2026-12-05',cost:'17'}],
+      top_services:[{currency:'USD',provider_id:1,service_key:'workers',title:'Workers',cost:'17'}],
+      latest_payment:{id:31,provider:{key:'cloudflare',name:'Cloudflare'},period_start:'2026-12-05',paid:'7',currency:'USD'},
+    },
+  };
+  const html=await env.registrations.get('admin-infrastructure').show({api:async()=>data});
+  for(const [label,amount] of [['تكلفة الاستخدام',27],['غطّاه الرصيد',-8],['المستحق حسب الفواتير',12],['المدفوع فعليًا',7]]) {
+    const formatted=new Intl.NumberFormat('ar-YE',{maximumFractionDigits:6}).format(amount);
+    assert.ok(html.includes(`<h2>${label}</h2><strong><bdi>${formatted} USD</bdi></strong>`));
+  }
+  const formatted=new Intl.NumberFormat('ar-YE').format(27);
+  assert.ok(html.includes(`<title>2026-12-05: ${formatted} USD</title>`));
+  assert.match(html,/<h2>أعلى الخدمات تكلفة<\/h2>/);
+  assert.match(html,/<meter [^>]+value="17"/);
+  assert.match(html,/admin-infrastructure-record\/cloudflare--31/);
+  const empty=await env.registrations.get('admin-infrastructure').show({api:async()=>({items:[]})});
+  assert.equal([...empty.matchAll(/infra-metric-empty/g)].length,4);
+  assert.doesNotMatch(empty,/<svg/);
+});
+
+test('provider tabs keep the selected provider and filter records before pagination',async()=>{
+  const env=environment();
+  const provider={key:'cloudflare',name:'Cloudflare'};
+  for(const [page,kind] of [['subscriptions','subscription'],['services','service'],['usage','usage'],['invoices','documents']]) {
+    const key='admin-infrastructure-provider-'+page;
+    const screen=env.registrations.get(key);
+    assert.equal(screen.allowed(),true);
+    assert.equal(environment({owner:false,support:true}).registrations.get(key).allowed(),false);
+    let requested;
+    const html=await screen.show({id:provider.key,route:`platform/${key}/${provider.key}`,raw:async path=>{
+      requested=new URL(path,'https://aqariye.test');
+      return {data:{provider,items:[]}};
+    }});
+    assert.equal(requested.pathname,'/admin/infrastructure/providers/cloudflare');
+    assert.equal(requested.searchParams.get('kind'),kind);
+    assert.equal(requested.searchParams.get('page'),'1');
+    assert.match(html,/admin-infrastructure-provider-subscriptions\/cloudflare/);
+    assert.match(html,/admin-infrastructure-provider-usage\/cloudflare/);
+  }
+});

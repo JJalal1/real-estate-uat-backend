@@ -4,7 +4,7 @@ on:
   push:
     branches: [work/aqari-admin-services-costs-20261222]
   pull_request:
-    branches: [work/aqari-web-mobile-parity-20261222, main]
+    branches: [work/aqari-web-mobile-parity-20261222, work/aqari-web-public-costs-20261223, main]
     paths:
       - backend-api-runtime/**
       - web/aqer-yemen/**

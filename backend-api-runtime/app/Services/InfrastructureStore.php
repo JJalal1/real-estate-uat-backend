@@ -51,6 +51,38 @@ final class InfrastructureStore
             ->groupBy('currency')->get()->map(fn($r)=>['currency'=>$r->currency,'cost'=>$r->cost,'credit'=>$r->credit,'known_cost_lines'=>(int)$r->known_cost_lines])->all();
     }
 
+    public function overview($query): array
+    {
+        $costs = (clone $query)->where('kind', 'cost')->whereNotNull('currency')->whereNotNull('cost');
+        $dailyCosts = (clone $costs)->select('period_start', 'currency')
+            ->selectRaw('SUM(cost) AS cost')
+            ->groupBy('period_start', 'currency')->orderBy('period_start')->get();
+
+        $topServices = (clone $costs)->whereNotNull('service_key')
+            ->select('currency', 'provider_id', 'service_key')
+            ->selectRaw('MAX(title) AS title, SUM(cost) AS cost')
+            ->groupBy('currency', 'provider_id', 'service_key')
+            ->orderByDesc('cost')->orderBy('provider_id')->orderBy('service_key')
+            ->get()->groupBy('currency')->flatMap(fn ($rows) => $rows->take(5))->values();
+
+        $documentTotals = (clone $query)->whereIn('kind', ['invoice', 'payment'])
+            ->whereNotNull('currency')->select('currency')
+            ->selectRaw('SUM(CASE WHEN kind = ? THEN invoice_due END) AS invoice_due, SUM(CASE WHEN kind = ? THEN paid END) AS paid', ['invoice', 'payment'])
+            ->groupBy('currency')->orderBy('currency')->get();
+
+        $latestPayment = (clone $query)->where('kind', 'payment')->whereNotNull('currency')
+            ->where('paid', '>', 0)->with('provider:id,key,name')
+            ->orderByRaw('COALESCE(occurred_at, period_start) DESC')->orderByDesc('id')
+            ->first(['id', 'provider_id', 'period_start', 'occurred_at', 'currency', 'paid']);
+
+        return [
+            'daily_costs' => $dailyCosts,
+            'top_services' => $topServices,
+            'document_totals' => $documentTotals,
+            'latest_payment' => $latestPayment,
+        ];
+    }
+
     public function records(InfrastructureProvider $provider, array $records): int
     {
         return DB::transaction(function () use ($provider,$records): int {
