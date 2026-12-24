@@ -1,7 +1,9 @@
 import copy
+import base64
 import hashlib
 import importlib.util
 import os
+import plistlib
 from pathlib import Path
 import tempfile
 import unittest
@@ -62,6 +64,44 @@ class SimulatorAcceptanceGuards(unittest.TestCase):
     def test_repeated_binding_does_not_duplicate_google_callback(self):
         one = ios.google_plist({"CFBundleURLTypes": [{"CFBundleURLSchemes": ["realestate"]}]}, self.config())
         self.assertEqual(ios.google_plist(one, self.config()), one)
+
+    def service_values(self):
+        client = {"BUNDLE_ID": "com.aqer.yemen.ios.uat", "PROJECT_ID": "aqer-yemen",
+                  "GCM_SENDER_ID": "982331876719", "GOOGLE_APP_ID": "1:982331876719:ios:synthetic",
+                  "API_KEY": "AIza" + "x" * 35}
+        return {"AQER_UAT_GOOGLE_SERVICE_INFO_PLIST_BASE64": base64.b64encode(plistlib.dumps(client)).decode(),
+                "AQER_UAT_GOOGLE_MAPS_IOS_KEY": "AIza" + "y" * 35}, client
+
+    def test_existing_firebase_and_maps_references_bind_only_the_approved_bundle(self):
+        values, _ = self.service_values()
+        configuration = ios.service_configuration(values)
+        self.assertEqual(plistlib.loads(configuration["firebase_bytes"])["BUNDLE_ID"], "com.aqer.yemen.ios.uat")
+        self.assertEqual(configuration["maps_key"], values["AQER_UAT_GOOGLE_MAPS_IOS_KEY"])
+
+    def test_missing_firebase_reference_fails_without_disclosing_values(self):
+        values, _ = self.service_values()
+        with self.assertRaisesRegex(SystemExit, "AQER_UAT_GOOGLE_SERVICE_INFO_PLIST_BASE64"):
+            ios.service_configuration({"AQER_UAT_GOOGLE_MAPS_IOS_KEY": values["AQER_UAT_GOOGLE_MAPS_IOS_KEY"]})
+
+    def test_firebase_for_another_bundle_or_project_is_rejected(self):
+        values, original = self.service_values()
+        for field, wrong in (("BUNDLE_ID", "com.example.other"), ("PROJECT_ID", "other-project"),
+                             ("GCM_SENDER_ID", "123456"), ("GOOGLE_APP_ID", "1:123456:ios:other")):
+            with self.subTest(field=field):
+                changed = {**original, field: wrong}
+                with self.assertRaisesRegex(SystemExit, "approved iOS Firebase identity"):
+                    ios.service_configuration({**values, "AQER_UAT_GOOGLE_SERVICE_INFO_PLIST_BASE64": base64.b64encode(plistlib.dumps(changed)).decode()})
+
+    def test_missing_or_malformed_maps_key_fails_closed(self):
+        values, _ = self.service_values()
+        for key in ("", "placeholder", "AIza" + "x" * 35 + "\nINJECTED=1"):
+            with self.assertRaisesRegex(SystemExit, "AQER_UAT_GOOGLE_MAPS_IOS_KEY"):
+                ios.service_configuration({**values, "AQER_UAT_GOOGLE_MAPS_IOS_KEY": key})
+
+    def test_invalid_firebase_encoding_is_rejected_without_printing_input(self):
+        values, _ = self.service_values()
+        with self.assertRaisesRegex(SystemExit, "Invalid approved Firebase plist reference"):
+            ios.service_configuration({**values, "AQER_UAT_GOOGLE_SERVICE_INFO_PLIST_BASE64": "not-a-plist"})
 
     def test_built_app_missing_callback_is_rejected(self):
         info = {"GIDClientID": self.native, "GIDServerClientID": self.server, "CFBundleURLTypes": [{"CFBundleURLSchemes": ["realestate"]}]}

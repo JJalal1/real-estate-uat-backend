@@ -1,6 +1,8 @@
 """Build-time iOS simulator overlays and startup evidence for the Doha source."""
 
 import argparse
+import base64
+import binascii
 import hashlib
 import json
 import os
@@ -16,7 +18,7 @@ IOS = ROOT / "mobile_app/ios"
 IOS_BASELINE = "d53482ca4cac350fb1c0c9e7327a3e50d24d7553"
 FLUTTER_SOURCE = "01292477d65d2477e524f551b267769875cfcc83"
 SOURCE_TREES = {
-    "mobile_app": "85b173a0a0386bca4a232d569adaf9a9b8f1bc4f",
+    "mobile_app": "78be4b68667252f81378aede1e09b6810fe5e15c",
     "backend-api-runtime": "610ecb268421730d52379c9e07702655e8e9529b",
     "web": "545f0b2d7e58e5079e0712e35776fae5e9d71d1b",
 }
@@ -28,6 +30,29 @@ PODSPEC_SOURCE = (
 )
 IOS_OAUTH_SHA256 = "c7446d11ea7fed58229a61a0da80988083fcad68230edb2e00978174a4dc9d47"
 IAP_AUDIENCE_SHA256 = "326a5493b29b550688e82a4701b002025bc712417dff847c336cdb9780e32ec1"
+
+
+def service_configuration(environment=None):
+    values = os.environ if environment is None else environment
+    encoded = values.get("AQER_UAT_GOOGLE_SERVICE_INFO_PLIST_BASE64", "")
+    if not encoded or len(encoded) > 131072:
+        raise SystemExit("Missing approved configuration reference: AQER_UAT_GOOGLE_SERVICE_INFO_PLIST_BASE64")
+    try:
+        raw = base64.b64decode("".join(encoded.split()), validate=True)
+        if len(raw) > 65536:
+            raise ValueError("oversized plist")
+        client = plistlib.loads(raw)
+    except (binascii.Error, ValueError, plistlib.InvalidFileException):
+        raise SystemExit("Invalid approved Firebase plist reference") from None
+    if (not isinstance(client, dict) or client.get("BUNDLE_ID") != "com.aqer.yemen.ios.uat" or
+            client.get("PROJECT_ID") != "aqer-yemen" or client.get("GCM_SENDER_ID") != "982331876719" or
+            not str(client.get("GOOGLE_APP_ID", "")).startswith("1:982331876719:ios:") or
+            not re.fullmatch(r"AIza[A-Za-z0-9_-]{35}", str(client.get("API_KEY", "")))):
+        raise SystemExit("The client does not match the approved iOS Firebase identity")
+    maps_key = values.get("AQER_UAT_GOOGLE_MAPS_IOS_KEY", "")
+    if not re.fullmatch(r"AIza[A-Za-z0-9_-]{35}", maps_key):
+        raise SystemExit("Missing or invalid approved configuration reference: AQER_UAT_GOOGLE_MAPS_IOS_KEY")
+    return {"firebase_bytes": raw, "maps_key": maps_key}
 
 
 def sha256_file(path):
@@ -109,6 +134,7 @@ def insert_after(content, anchor, addition, count=1):
 
 def configure():
     configuration = oauth_configuration()
+    services = service_configuration()
     spec = ROOT / PODSPEC
     actual = hashlib.sha256(spec.read_bytes()).hexdigest()
     if actual != PODSPEC_SHA:
@@ -141,14 +167,24 @@ def configure():
         )
     )
     domain = os.environ["DOHA_ORIGIN"].removeprefix("https://")
+    inputs = proof_directory().parent / "aqari-ios-private-inputs"
+    inputs.mkdir(mode=0o700)
+    firebase = inputs / "GoogleService-Info.plist"
+    firebase.write_bytes(services["firebase_bytes"])
+    firebase.chmod(0o600)
     (IOS / "Flutter/Aqer.local.xcconfig").write_text(
         f"AQER_IOS_ASSOCIATED_DOMAIN = {domain}\n"
-        "AQER_IOS_FIREBASE_PLIST =\n"
-        "AQER_IOS_MAPS_API_KEY =\n"
+        f"AQER_IOS_FIREBASE_PLIST = {firebase}\n"
+        f"AQER_IOS_MAPS_API_KEY = {services['maps_key']}\n"
     )
     info = IOS / "Runner/Info.plist"
     identity = google_plist(plistlib.loads(info.read_bytes()), configuration)
     info.write_bytes(plistlib.dumps(identity, sort_keys=False))
+    expected = {"bundle_id": "com.aqer.yemen.ios.uat", "project_id": "aqer-yemen",
+                "firebase_plist_sha256": sha256_file(firebase),
+                "maps_key_sha256": hashlib.sha256(services["maps_key"].encode()).hexdigest(),
+                "OAuth_and_IAP_bindings_changed": False, "APNs_delivery_tested": False}
+    (proof_directory() / "SERVICE_CONFIGURATION.json").write_text(json.dumps(expected, indent=2) + "\n")
 
 
 def boot():
@@ -229,8 +265,14 @@ def smoke():
         if identity.get(key) != value:
             raise SystemExit(f"Simulator app has an unexpected {key}")
     verify_google_plist(identity, configuration)
-    if (app / "embedded.mobileprovision").exists() or (app / "GoogleService-Info.plist").exists():
-        raise SystemExit("Simulator app unexpectedly contains a device profile or Firebase client")
+    if (app / "embedded.mobileprovision").exists():
+        raise SystemExit("Simulator app unexpectedly contains a device profile")
+    services = json.loads((proof / "SERVICE_CONFIGURATION.json").read_text())
+    firebase = app / "GoogleService-Info.plist"
+    if not firebase.is_file() or sha256_file(firebase) != services["firebase_plist_sha256"]:
+        raise SystemExit("Built Firebase client does not match the approved build input")
+    if hashlib.sha256(str(identity.get("AqerGoogleMapsAPIKey", "")).encode()).hexdigest() != services["maps_key_sha256"]:
+        raise SystemExit("Built Maps reference does not match the approved build input")
     kernel = next(app.rglob("kernel_blob.bin"), None)
     if kernel is None or api_url.encode() not in kernel.read_bytes():
         raise SystemExit("Build does not contain the Doha API setting")
@@ -268,6 +310,10 @@ def smoke():
         "native_google_client_sha256": IOS_OAUTH_SHA256,
         "iap_audience_sha256": IAP_AUDIENCE_SHA256,
         "native_google_callback_verified": True,
+        "firebase_client_configuration_verified": True,
+        "native_maps_key_configuration_verified": True,
+        "firebase_plist_sha256": services["firebase_plist_sha256"],
+        "maps_key_sha256": services["maps_key_sha256"],
         "simulator_archive_sha256": sha256_file(archive),
         "encrypted_archive_sha256": sha256_file(encrypted),
         "installed_bundle_manifest_sha256": manifest,
