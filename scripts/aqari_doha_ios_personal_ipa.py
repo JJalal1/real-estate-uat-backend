@@ -1,0 +1,153 @@
+"""Package the unchanged approved iOS source for local Personal Team signing."""
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import subprocess
+
+RECIPE = Path(__file__).resolve().parents[1]
+SOURCE = '97e37e60b53bbc487a29638b6e13620eb759ffdc'
+BRANCH = 'work/aqari-ios311-personal-ipa-20261224'
+BUNDLE = 'com.aqer.yemen.ios.uat'
+ORIGIN = 'https://aqariye.com'
+POD_LOCK = 'infra/doha/ios311/Podfile.2332.lock'
+POD_LOCK_SHA = '6f1dc6743487e596ebaE6229855bcc95da8babd861d39a79a25325fc8e2ddba6'.lower()
+
+def require(condition, reason):
+    if not condition:
+        raise SystemExit(reason)
+
+def sha(path):
+    with Path(path).open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+def git(directory, *args):
+    return subprocess.check_output(['git', '-C', str(directory), *args], text=True, timeout=60).strip()
+
+def core_module(source):
+    specification = importlib.util.spec_from_file_location('aqari_approved_ios_recipe', source/'scripts/aqari_doha_ios_simulator.py')
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    return module
+
+def validate_build(value):
+    require(bool(re.fullmatch(r'[1-9][0-9]{3,8}', value)) and int(value)>2332, 'Invalid physical build number')
+    return value
+
+def validate_identity(identity, build):
+    for key, expected in {'CFBundleIdentifier':BUNDLE, 'CFBundleVersion':build,
+                          'CFBundleSupportedPlatforms':['iPhoneOS'], 'CFBundlePackageType':'APPL'}.items():
+        require(identity.get(key)==expected, 'Unexpected physical bundle '+key)
+
+def validate_native(cpus, platform):
+    require(cpus==['arm64'], 'An iPhoneOS arm64 binary is required')
+    require('IOSSIMULATOR' not in platform and not re.search(r'platform\s+7\b',platform), 'Simulator binary is forbidden')
+    require(bool(re.search(r'platform\s+(?:IOS|2)\s',platform)) or 'LC_VERSION_MIN_IPHONEOS' in platform,
+            'The binary must target iPhoneOS')
+
+def preflight(source, require_clean=True):
+    require(source.resolve()!=RECIPE.resolve(), 'Recipe and application checkouts must be separate')
+    require(git(source,'rev-parse','HEAD')==SOURCE, 'Application source must remain the approved #311 SHA')
+    require(os.environ.get('GITHUB_REPOSITORY')=='JJalal1/real-estate-uat-backend', 'Unapproved repository')
+    require(os.environ.get('GITHUB_REF')=='refs/heads/'+BRANCH, 'Unapproved recipe ref')
+    require(os.environ.get('DOHA_ORIGIN')==ORIGIN and os.environ.get('IOS_BUNDLE_ID')==BUNDLE, 'Unapproved Doha origin or bundle')
+    if require_clean:
+        require(not git(source,'status','--porcelain=v1'), 'The approved application checkout must be clean')
+    require(sha(RECIPE/POD_LOCK)==POD_LOCK_SHA, 'The accepted native dependency lock changed')
+    core=core_module(source)
+    core.verify_source()
+    core.verify_configuration()
+    return core
+
+def configure(source):
+    core=preflight(source)
+    core.proof_directory().mkdir(parents=True, exist_ok=True)
+    core.configure()
+    shutil.copyfile(RECIPE/POD_LOCK, source/'mobile_app/ios/Podfile.lock')
+    print('Approved #311 inputs and native lock restored; no Apple credentials are used in CI')
+
+def native_manifest(app):
+    result=[]
+    magic=(b'\xce\xfa\xed\xfe',b'\xcf\xfa\xed\xfe',b'\xfe\xed\xfa\xce',b'\xfe\xed\xfa\xcf',b'\xca\xfe\xba\xbe',b'\xca\xfe\xba\xbf')
+    for path in sorted(app.rglob('*')):
+        if not path.is_file() or path.is_symlink():continue
+        with path.open('rb') as stream:header=stream.read(4)
+        if header not in magic:continue
+        cpus=subprocess.check_output(['xcrun','lipo','-archs',str(path)],text=True,timeout=30).strip().split()
+        platform=subprocess.check_output(['xcrun','vtool','-show-build',str(path)],text=True,timeout=30)
+        if not re.search(r'platform\s+(?:IOS|2)\s',platform):
+            platform+='\n'+subprocess.check_output(['xcrun','otool','-l',str(path)],text=True,timeout=30)
+        validate_native(cpus,platform)
+        result.append({'path':path.relative_to(app).as_posix(),'architectures':cpus,'platform':'iPhoneOS','sha256':sha(path)})
+    require(any(x['path']=='Runner' for x in result), 'Missing native app executable')
+    require(any(x['path']=='Frameworks/App.framework/App' for x in result), 'Missing release AOT framework')
+    return result
+
+def package(source):
+    core=preflight(source, require_clean=False)
+    build=validate_build(os.environ['BUILD_NUMBER'])
+    proof=core.proof_directory();app=source/'mobile_app/build/ios/iphoneos/Runner.app'
+    identity=plistlib.loads((app/'Info.plist').read_bytes())
+    validate_identity(identity,build)
+    configuration=core.oauth_configuration()
+    core.verify_google_plist(identity,configuration)
+    require(not (app/'embedded.mobileprovision').exists(), 'The package must await local Personal Team signing')
+    require(not (app/'_CodeSignature').exists(), 'Unexpected pre-signed application')
+    services=json.loads((proof/'SERVICE_CONFIGURATION.json').read_text())
+    require(sha(app/'GoogleService-Info.plist')==services['firebase_plist_sha256'], 'Unexpected built Firebase configuration')
+    require(hashlib.sha256(str(identity.get('AqerGoogleMapsAPIKey','')).encode()).hexdigest()==services['maps_key_sha256'], 'Unexpected built Maps configuration')
+    aot=(app/'Frameworks/App.framework/App').read_bytes()
+    require((ORIGIN+'/api').encode() in aot and configuration['audience'].encode() in aot, 'Doha API and approved private audience must be present in release AOT')
+    require(b'simulator-only.apps.googleusercontent.com' not in aot, 'Simulator OAuth fixture is forbidden')
+    require(sha(source/'mobile_app/ios/Podfile.lock')==POD_LOCK_SHA, 'Native dependency lock drifted')
+    changed=set(git(source,'diff','--name-only').splitlines())
+    allowed={'mobile_app/ios/Podfile','mobile_app/ios/Runner/Info.plist',
+             'mobile_app/ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme',
+             'mobile_app/ios/Runner.xcodeproj/project.pbxproj'}
+    require(changed<=allowed, 'Unexpected source mutation during physical build')
+    binaries=native_manifest(app)
+    before=core.bundle_manifest(app)
+    staging=proof.parent/'aqari-iphoneos-payload'
+    payload=staging/'Payload';payload.mkdir(parents=True)
+    subprocess.run(['ditto',str(app),str(payload/'Runner.app')],check=True,timeout=120)
+    require(core.bundle_manifest(payload/'Runner.app')==before, 'Staged application differs from compiled application')
+    ipa=proof.parent/f'AQARI-{build}-iPhoneOS-unsigned.ipa'
+    subprocess.run(['ditto','-c','-k','--sequesterRsrc','--keepParent',str(payload),str(ipa)],check=True,timeout=180)
+    extracted=proof.parent/'aqari-iphoneos-ipa-verification'
+    subprocess.run(['ditto','-x','-k',str(ipa),str(extracted)],check=True,timeout=180)
+    require(core.bundle_manifest(extracted/'Payload/Runner.app')==before, 'Archived application differs from compiled application')
+    validate_identity(plistlib.loads((extracted/'Payload/Runner.app/Info.plist').read_bytes()),build)
+    policy=json.loads((source/'docs/PUBLIC_UAT_DELIVERY.json').read_text())
+    encrypted=proof/f'AQARI-{build}-iPhoneOS-unsigned.ipa.cms'
+    subprocess.run([os.environ['AQARI_OPENSSL_BIN'],'cms','-encrypt','-binary','-aes-256-gcm','-outform','DER',
+                    '-in',str(ipa),'-out',str(encrypted),'-recip',str(source/policy['recipient_certificate']),
+                    '-keyopt','rsa_padding_mode:oaep','-keyopt','rsa_oaep_md:sha256'],check=True,timeout=120)
+    toolchain=json.loads(subprocess.check_output(['flutter','--version','--machine'],text=True,timeout=60))
+    require(toolchain.get('frameworkVersion')=='3.38.10' and toolchain.get('dartSdkVersion','').startswith('3.10.9'), 'Unexpected Flutter or Dart version')
+    receipt={'source_commit':SOURCE,'recipe_commit':git(RECIPE,'rev-parse','HEAD'),'workflow_run_id':os.environ['GITHUB_RUN_ID'],
+             'simulator_reference_run_id':'51491774103','simulator_reference_build':'2332','build_number':build,
+             'bundle_id':BUNDLE,'sdk_platform':'iPhoneOS','architectures':['arm64'],'api_url_embedded':ORIGIN+'/api',
+             'native_google_callback_verified':True,'native_google_client_sha256':core.IOS_OAUTH_SHA256,
+             'iap_audience_sha256':core.IAP_AUDIENCE_SHA256,'firebase_client_configuration_verified':True,
+             'native_maps_key_configuration_verified':True,'dependency_lock_sha256':POD_LOCK_SHA,
+             'ipa_sha256':sha(ipa),'encrypted_ipa_sha256':sha(encrypted),'compiled_and_archived_bundle_manifest_sha256':before,
+             'verified_exact_archived_payload':True,'signing_state':'UNSIGNED_FOR_LOCAL_ALTSTORE_PERSONAL_TEAM',
+             'signed_bundle_identity_verified':False,'installed_on_physical_iphone':False,'physical_journeys_tested':False,
+             'Flutter':toolchain,'source_build_overlays':sorted(changed),'app_extensions':len(list(app.rglob('*.appex'))),
+             'existing_production_or_DNS_changed':False}
+    for name,value in (('BUILD_RECEIPT.json',receipt),('MACHO_MANIFEST.json',binaries)):
+        (proof/name).write_text(json.dumps(value,indent=2)+'\n')
+    shutil.copyfile(source/'mobile_app/ios/Podfile.lock',proof/'Podfile.lock')
+    print(json.dumps(receipt,indent=2))
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action',choices=('preflight','configure','package'))
+    parser.add_argument('--source-dir',required=True,type=Path)
+    args=parser.parse_args()
+    {'preflight':preflight,'configure':configure,'package':package}[args.action](args.source_dir.resolve())

@@ -1,0 +1,44 @@
+import importlib.util
+from pathlib import Path
+import unittest
+
+PATH=Path(__file__).resolve().parents[1]/'aqari_doha_ios_personal_ipa.py'
+spec=importlib.util.spec_from_file_location('physical_recipe',PATH)
+recipe=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(recipe)
+
+class PhysicalIdentityTests(unittest.TestCase):
+    def identity(self,**overrides):
+        return {'CFBundleIdentifier':recipe.BUNDLE,'CFBundleVersion':'2333',
+                'CFBundleSupportedPlatforms':['iPhoneOS'],'CFBundlePackageType':'APPL',**overrides}
+    def test_real_device_identity(self):recipe.validate_identity(self.identity(),'2333')
+    def test_simulator_bundle_rejected(self):
+        with self.assertRaises(SystemExit):recipe.validate_identity(self.identity(CFBundleSupportedPlatforms=['iPhoneSimulator']),'2333')
+    def test_other_bundle_rejected(self):
+        with self.assertRaises(SystemExit):recipe.validate_identity(self.identity(CFBundleIdentifier='com.example.other'),'2333')
+    def test_other_build_rejected(self):
+        with self.assertRaises(SystemExit):recipe.validate_identity(self.identity(CFBundleVersion='2332'),'2333')
+    def test_framework_instead_of_app_rejected(self):
+        with self.assertRaises(SystemExit):recipe.validate_identity(self.identity(CFBundlePackageType='FMWK'),'2333')
+    def test_new_build_number(self):self.assertEqual(recipe.validate_build('2333'),'2333')
+    def test_old_build_number_rejected(self):
+        with self.assertRaises(SystemExit):recipe.validate_build('2332')
+    def test_untrusted_build_argument_rejected(self):
+        with self.assertRaises(SystemExit):recipe.validate_build('2333 --other')
+
+class NativePlatformTests(unittest.TestCase):
+    def test_device_arm64(self):recipe.validate_native(['arm64'],' platform IOS\n minos 15.5\n')
+    def test_numeric_device_platform(self):recipe.validate_native(['arm64'],' platform 2\n')
+    def test_legacy_device_load_command(self):recipe.validate_native(['arm64'],'LC_VERSION_MIN_IPHONEOS')
+    def test_intel_simulator_rejected(self):
+        with self.assertRaises(SystemExit):recipe.validate_native(['x86_64'],' platform IOSSIMULATOR\n')
+    def test_arm_simulator_rejected(self):
+        with self.assertRaises(SystemExit):recipe.validate_native(['arm64'],' platform IOSSIMULATOR\n')
+    def test_mixed_architecture_rejected(self):
+        with self.assertRaises(SystemExit):recipe.validate_native(['arm64','x86_64'],' platform IOS\n')
+    def test_macos_binary_rejected(self):
+        with self.assertRaises(SystemExit):recipe.validate_native(['arm64'],' platform MACOS\n')
+    def test_unknown_platform_rejected(self):
+        with self.assertRaises(SystemExit):recipe.validate_native(['arm64'],'')
+
+if __name__=='__main__':unittest.main()
