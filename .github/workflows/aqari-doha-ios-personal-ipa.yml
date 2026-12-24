@@ -1,0 +1,136 @@
+name: AQARI approved iPhoneOS Personal Team package
+
+on:
+  push:
+    branches: [work/aqari-ios311-personal-ipa-20261224]
+    paths:
+      - .github/workflows/aqari-doha-ios-personal-ipa.yml
+      - scripts/aqari_doha_ios_personal_ipa.py
+      - scripts/tests/test_aqari_doha_ios_personal_ipa.py
+      - infra/doha/ios311/Podfile.2332.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aqari-ios-personal-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guards:
+    if: github.repository == 'JJalal1/real-estate-uat-backend' && github.ref == 'refs/heads/work/aqari-ios311-personal-ipa-20261224' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      DOHA_ORIGIN: https://aqariye.com
+      IOS_BUNDLE_ID: com.aqer.yemen.ios.uat
+      AQARI_IOS_OAUTH_CLIENT_ID: ${{ vars.AQARI_IOS_OAUTH_CLIENT_ID }}
+      AQARI_DOHA_IAP_AUDIENCE: ${{ vars.AQARI_DOHA_IAP_AUDIENCE }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: recipe
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 97e37e60b53bbc487a29638b6e13620eb759ffdc
+          path: source
+          persist-credentials: false
+      - name: Test physical-package safety guards
+        run: python3 -B -m unittest discover -s recipe/scripts/tests -p test_aqari_doha_ios_personal_ipa.py -v
+      - name: Verify exact approved application source and existing input pins
+        run: python3 -B recipe/scripts/aqari_doha_ios_personal_ipa.py preflight --source-dir source
+
+  iphoneos:
+    needs: guards
+    name: Build arm64 IPA for local AltStore signing
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      DOHA_ORIGIN: https://aqariye.com
+      IOS_BUNDLE_ID: com.aqer.yemen.ios.uat
+      AQARI_IOS_OAUTH_CLIENT_ID: ${{ vars.AQARI_IOS_OAUTH_CLIENT_ID }}
+      AQARI_DOHA_IAP_AUDIENCE: ${{ vars.AQARI_DOHA_IAP_AUDIENCE }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: recipe
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 97e37e60b53bbc487a29638b6e13620eb759ffdc
+          path: source
+          persist-credentials: false
+      - name: Verify source and iPhoneOS SDK
+        run: |
+          set -euo pipefail
+          python3 -B recipe/scripts/aqari_doha_ios_personal_ipa.py preflight --source-dir source
+          echo "BUILD_NUMBER=$((2332 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          test "${sdk%%.*}" -ge 26
+          openssl_binary="$(brew --prefix openssl@3)/bin/openssl"
+          test -x "$openssl_binary"
+          echo "AQARI_OPENSSL_BIN=$openssl_binary" >> "$GITHUB_ENV"
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: false
+      - name: Restore the accepted Firebase, Maps and native lock
+        working-directory: source/mobile_app
+        env:
+          AQER_UAT_GOOGLE_MAPS_IOS_KEY: ${{ secrets.AQER_UAT_GOOGLE_MAPS_IOS_KEY }}
+          AQER_UAT_GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.AQER_UAT_GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/aqari-ios-proof"
+          (flutter --version && xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version && pod --version) > "$RUNNER_TEMP/aqari-ios-proof/TOOLCHAIN.txt"
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
+          test "$(pod --version)" = '1.17.0'
+          for attempt in 1 2 3; do
+            export CP_HOME_DIR="$RUNNER_TEMP/aqari-ios-cocoapods-$attempt"
+            if pod repo add-cdn trunk https://cdn.cocoapods.org/; then break; fi
+            test "$attempt" -lt 3
+          done
+          echo "CP_HOME_DIR=$CP_HOME_DIR" >> "$GITHUB_ENV"
+          python3 -B ../../recipe/scripts/aqari_doha_ios_personal_ipa.py configure --source-dir ..
+          (cd ios && pod install --deployment)
+      - name: Build the approved application for iPhoneOS arm64
+        working-directory: source/mobile_app
+        run: |
+          set -euo pipefail
+          flutter build ios --release --no-codesign --no-pub \
+            --build-number="$BUILD_NUMBER" \
+            --dart-define=APP_BUILD_NUMBER="$BUILD_NUMBER" \
+            --dart-define=APP_PACKAGE_ID="$IOS_BUNDLE_ID" \
+            --dart-define=APP_ENVIRONMENT=uat \
+            --dart-define=API_BASE_URL="$DOHA_ORIGIN/api" \
+            --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN" \
+            --dart-define=AQARI_PRIVATE_IAP=true \
+            --dart-define=AQARI_PRIVATE_IAP_ORIGIN="$DOHA_ORIGIN" \
+            --dart-define=AQARI_PRIVATE_IAP_AUDIENCE="$AQARI_DOHA_IAP_AUDIENCE" \
+            --dart-define=AQARI_PRIVATE_IAP_GOOGLE=true \
+            --dart-define=AQER_RANKED_DISCOVERY=true \
+            --dart-define=AQER_GOOGLE_MAPS_IOS=true \
+            --dart-define=AQER_FIREBASE_TELEMETRY=false \
+            --dart-define=AQER_FIREBASE_APP_CHECK=false \
+            --dart-define=AQER_FIREBASE_APP_CHECK_DEBUG=false \
+            --dart-define=AQER_FIREBASE_ACCEPTANCE_SMOKE=false
+      - name: Preserve encrypted compiled app before post-build validation
+        run: python3 -B recipe/scripts/aqari_doha_ios_personal_ipa.py preserve --source-dir source
+      - name: Verify the exact IPA payload and encrypt private delivery
+        run: python3 -B recipe/scripts/aqari_doha_ios_personal_ipa.py package --source-dir source
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: aqari-iphoneos-private-proof
+          path: ${{ runner.temp }}/aqari-ios-proof/
+          if-no-files-found: ignore
+          retention-days: 14
