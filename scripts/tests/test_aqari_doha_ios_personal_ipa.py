@@ -63,5 +63,12 @@ class GeneratedFileBoundaryTests(unittest.TestCase):
         with self.assertRaises(SystemExit):recipe.validate_generated_change_kind('mobile_app/macos/Podfile',True)
     def test_arbitrary_macos_config_content_is_not_discarded(self):
         with self.assertRaises(SystemExit):recipe.validate_generated_header('mobile_app/macos/Flutter/Flutter-Debug.xcconfig','unknown project data')
+    def test_only_pinned_sdk_include_may_change_tracked_macos_config(self):
+        original='#include "ephemeral/Flutter-Generated.xcconfig"\n'
+        current='#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"\n'+original
+        recipe.validate_tracked_macos_delta('mobile_app/macos/Flutter/Flutter-Debug.xcconfig',original,current)
+    def test_other_tracked_macos_delta_is_rejected(self):
+        original='#include "ephemeral/Flutter-Generated.xcconfig"\n'
+        with self.assertRaises(SystemExit):recipe.validate_tracked_macos_delta('mobile_app/macos/Flutter/Flutter-Debug.xcconfig',original,original+'OTHER_SETTING=YES\n')
 
 if __name__=='__main__':unittest.main()

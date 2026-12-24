@@ -86,7 +86,13 @@ def validate_generated_header(path, content):
                 'Non-target file is not an SDK-generated registration file')
 
 def validate_generated_change_kind(path, tracked):
-    require(not (tracked and path in SDK_MACOS_SCAFFOLDS), 'Refusing to replace an accepted tracked macOS scaffold')
+    require(not (tracked and path=='mobile_app/macos/Podfile'), 'Refusing to replace an accepted tracked macOS Podfile')
+
+def validate_tracked_macos_delta(path, original, current):
+    mode='debug' if path.endswith('/Flutter-Debug.xcconfig') else 'release'
+    include=f'#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.{mode}.xcconfig"'
+    require(current.strip()==(include+'\n'+original.strip()).strip(),
+            'Tracked macOS configuration changed beyond the pinned SDK CocoaPods include')
 
 def restore_non_target_generated(source):
     require(not git(source,'diff','--cached','--name-only'), 'Unexpected staged source mutation')
@@ -98,7 +104,11 @@ def restore_non_target_generated(source):
         actual=source/path
         require(not actual.is_symlink() and actual.resolve().is_relative_to(source.resolve()), 'Generated file escapes the approved checkout')
         validate_generated_header(path,actual.read_text(encoding='utf-8'))
-        if path in tracked:validate_generated_header(path,git(source,'show',SOURCE+':'+path))
+        if path in tracked:
+            original=git(source,'show',SOURCE+':'+path)
+            validate_generated_header(path,original)
+            if path in SDK_MACOS_SCAFFOLDS:
+                validate_tracked_macos_delta(path,original,actual.read_text(encoding='utf-8'))
     if tracked:
         subprocess.run(['git','-C',str(source),'restore','--source='+SOURCE,'--worktree','--',*tracked],check=True,timeout=60)
     for path in untracked:
