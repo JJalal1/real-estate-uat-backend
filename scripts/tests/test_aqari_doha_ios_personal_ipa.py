@@ -71,4 +71,12 @@ class GeneratedFileBoundaryTests(unittest.TestCase):
         original='#include "ephemeral/Flutter-Generated.xcconfig"\n'
         with self.assertRaises(SystemExit):recipe.validate_tracked_macos_delta('mobile_app/macos/Flutter/Flutter-Debug.xcconfig',original,original+'OTHER_SETTING=YES\n')
 
+class CocoaPodsWorkspaceTests(unittest.TestCase):
+    def test_only_runner_and_locked_pods_are_allowed(self):
+        recipe.validate_workspace('<Workspace><FileRef location="group:Runner.xcodeproj"/><FileRef location="group:Pods/Pods.xcodeproj"/></Workspace>')
+    def test_missing_pods_is_rejected(self):
+        with self.assertRaises(SystemExit):recipe.validate_workspace('<Workspace><FileRef location="group:Runner.xcodeproj"/></Workspace>')
+    def test_unapproved_project_is_rejected(self):
+        with self.assertRaises(SystemExit):recipe.validate_workspace('<Workspace><FileRef location="group:Runner.xcodeproj"/><FileRef location="group:Other.xcodeproj"/></Workspace>')
+
 if __name__=='__main__':unittest.main()

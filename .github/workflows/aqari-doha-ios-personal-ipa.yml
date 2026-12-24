@@ -123,6 +123,8 @@ jobs:
             --dart-define=AQER_FIREBASE_APP_CHECK=false \
             --dart-define=AQER_FIREBASE_APP_CHECK_DEBUG=false \
             --dart-define=AQER_FIREBASE_ACCEPTANCE_SMOKE=false
+      - name: Preserve encrypted compiled app before post-build validation
+        run: python3 -B recipe/scripts/aqari_doha_ios_personal_ipa.py preserve --source-dir source
       - name: Verify the exact IPA payload and encrypt private delivery
         run: python3 -B recipe/scripts/aqari_doha_ios_personal_ipa.py package --source-dir source
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

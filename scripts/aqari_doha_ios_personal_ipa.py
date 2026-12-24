@@ -9,6 +9,7 @@ import plistlib
 import re
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
 
 RECIPE = Path(__file__).resolve().parents[1]
 SOURCE = '97e37e60b53bbc487a29638b6e13620eb759ffdc'
@@ -65,6 +66,13 @@ def validate_native(cpus, platform):
     require('IOSSIMULATOR' not in platform and not re.search(r'platform\s+7\b',platform), 'Simulator binary is forbidden')
     require(bool(re.search(r'platform\s+(?:IOS|2)\s',platform)) or 'LC_VERSION_MIN_IPHONEOS' in platform,
             'The binary must target iPhoneOS')
+
+def validate_workspace(content):
+    root=ET.fromstring(content)
+    require(root.tag=='Workspace' and len(root)==2 and
+            all(child.tag=='FileRef' for child in root) and
+            {child.get('location') for child in root}=={'group:Runner.xcodeproj','group:Pods/Pods.xcodeproj'},
+            'Unexpected CocoaPods build workspace references')
 
 def validate_generated_paths(paths):
     require(set(paths)<=GENERATED_NON_TARGET,
@@ -157,6 +165,30 @@ def native_manifest(app):
     require(any(x['path']=='Frameworks/App.framework/App' for x in result), 'Missing release AOT framework')
     return result
 
+def encrypt_private_file(core, source, plaintext, encrypted):
+    policy=json.loads((source/'docs/PUBLIC_UAT_DELIVERY.json').read_text())
+    subprocess.run([os.environ['AQARI_OPENSSL_BIN'],'cms','-encrypt','-binary','-aes-256-gcm','-outform','DER',
+                    '-in',str(plaintext),'-out',str(encrypted),'-recip',str(source/policy['recipient_certificate']),
+                    '-keyopt','rsa_padding_mode:oaep','-keyopt','rsa_oaep_md:sha256'],check=True,timeout=120)
+
+def preserve(source):
+    core=preflight(source,require_clean=False)
+    build=validate_build(os.environ['BUILD_NUMBER']);proof=core.proof_directory()
+    app=source/'mobile_app/build/ios/iphoneos/Runner.app'
+    require(app.is_dir() and (app/'Info.plist').is_file(), 'No compiled application to preserve')
+    manifest=core.bundle_manifest(app)
+    archive=proof.parent/f'AQARI-{build}-unverified-compiled-app.zip'
+    encrypted=proof/f'AQARI-{build}-unverified-compiled-app.zip.cms'
+    subprocess.run(['ditto','-c','-k','--sequesterRsrc','--keepParent',str(app),str(archive)],check=True,timeout=180)
+    encrypt_private_file(core,source,archive,encrypted)
+    record={'source_commit':SOURCE,'recipe_commit':git(RECIPE,'rev-parse','HEAD'),
+            'workflow_run_id':os.environ['GITHUB_RUN_ID'],'build_number':build,
+            'status':'UNVERIFIED_COMPILED_APP_NOT_READY_FOR_INSTALL',
+            'archive_sha256':sha(archive),'encrypted_archive_sha256':sha(encrypted),
+            'bundle_manifest_sha256':manifest,'validation_passed':False,'installed':False}
+    (proof/'UNVERIFIED_COMPILED_APP.json').write_text(json.dumps(record,indent=2)+'\n')
+    print('Encrypted compiled app retained before post-build validation; no acceptance is claimed')
+
 def package(source):
     core=preflight(source, require_clean=False)
     build=validate_build(os.environ['BUILD_NUMBER'])
@@ -177,8 +209,10 @@ def package(source):
     changed=set(git(source,'diff','--name-only').splitlines())
     allowed={'mobile_app/ios/Podfile','mobile_app/ios/Runner/Info.plist',
              'mobile_app/ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme',
-             'mobile_app/ios/Runner.xcodeproj/project.pbxproj'}
+             'mobile_app/ios/Runner.xcodeproj/project.pbxproj',
+             'mobile_app/ios/Runner.xcworkspace/contents.xcworkspacedata'}
     require(changed<=allowed, 'Unexpected source mutation during physical build')
+    validate_workspace((source/'mobile_app/ios/Runner.xcworkspace/contents.xcworkspacedata').read_bytes())
     binaries=native_manifest(app)
     before=core.bundle_manifest(app)
     staging=proof.parent/'aqari-iphoneos-payload'
@@ -191,11 +225,8 @@ def package(source):
     subprocess.run(['ditto','-x','-k',str(ipa),str(extracted)],check=True,timeout=180)
     require(core.bundle_manifest(extracted/'Payload/Runner.app')==before, 'Archived application differs from compiled application')
     validate_identity(plistlib.loads((extracted/'Payload/Runner.app/Info.plist').read_bytes()),build)
-    policy=json.loads((source/'docs/PUBLIC_UAT_DELIVERY.json').read_text())
     encrypted=proof/f'AQARI-{build}-iPhoneOS-unsigned.ipa.cms'
-    subprocess.run([os.environ['AQARI_OPENSSL_BIN'],'cms','-encrypt','-binary','-aes-256-gcm','-outform','DER',
-                    '-in',str(ipa),'-out',str(encrypted),'-recip',str(source/policy['recipient_certificate']),
-                    '-keyopt','rsa_padding_mode:oaep','-keyopt','rsa_oaep_md:sha256'],check=True,timeout=120)
+    encrypt_private_file(core,source,ipa,encrypted)
     toolchain=json.loads(subprocess.check_output(['flutter','--version','--machine'],text=True,timeout=60))
     require(toolchain.get('frameworkVersion')=='3.38.10' and toolchain.get('dartSdkVersion','').startswith('3.10.9'), 'Unexpected Flutter or Dart version')
     receipt={'source_commit':SOURCE,'recipe_commit':git(RECIPE,'rev-parse','HEAD'),'workflow_run_id':os.environ['GITHUB_RUN_ID'],
@@ -212,11 +243,15 @@ def package(source):
     for name,value in (('BUILD_RECEIPT.json',receipt),('MACHO_MANIFEST.json',binaries)):
         (proof/name).write_text(json.dumps(value,indent=2)+'\n')
     shutil.copyfile(source/'mobile_app/ios/Podfile.lock',proof/'Podfile.lock')
+    for fallback in (proof/f'AQARI-{build}-unverified-compiled-app.zip.cms',proof/'UNVERIFIED_COMPILED_APP.json'):
+        if fallback.exists():
+            require(fallback.resolve().is_relative_to(proof.resolve()), 'Invalid diagnostic cleanup path')
+            fallback.unlink()
     print(json.dumps(receipt,indent=2))
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action',choices=('preflight','configure','package'))
+    parser.add_argument('action',choices=('preflight','configure','preserve','package'))
     parser.add_argument('--source-dir',required=True,type=Path)
     args=parser.parse_args()
-    {'preflight':preflight,'configure':configure,'package':package}[args.action](args.source_dir.resolve())
+    {'preflight':preflight,'configure':configure,'preserve':preserve,'package':package}[args.action](args.source_dir.resolve())
