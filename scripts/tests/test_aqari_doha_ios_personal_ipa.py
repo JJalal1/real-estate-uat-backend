@@ -56,5 +56,12 @@ class GeneratedFileBoundaryTests(unittest.TestCase):
         with self.assertRaises(SystemExit):recipe.validate_generated_header('mobile_app/windows/flutter/generated_plugins.cmake','ordinary user source')
     def test_sdk_generated_header_is_accepted(self):
         recipe.validate_generated_header('mobile_app/windows/flutter/generated_plugins.cmake','# Generated file, do not edit.\n')
+    def test_new_sdk_macos_config_is_classified(self):
+        recipe.validate_generated_paths(['mobile_app/macos/Flutter/Flutter-Debug.xcconfig','mobile_app/macos/Podfile'])
+        recipe.validate_generated_header('mobile_app/macos/Flutter/Flutter-Debug.xcconfig','#include "ephemeral/Flutter-Generated.xcconfig"\n')
+    def test_existing_tracked_macos_config_is_not_discarded(self):
+        with self.assertRaises(SystemExit):recipe.validate_generated_change_kind('mobile_app/macos/Podfile',True)
+    def test_arbitrary_macos_config_content_is_not_discarded(self):
+        with self.assertRaises(SystemExit):recipe.validate_generated_header('mobile_app/macos/Flutter/Flutter-Debug.xcconfig','unknown project data')
 
 if __name__=='__main__':unittest.main()

@@ -17,7 +17,12 @@ BUNDLE = 'com.aqer.yemen.ios.uat'
 ORIGIN = 'https://aqariye.com'
 POD_LOCK = 'infra/doha/ios311/Podfile.2332.lock'
 POD_LOCK_SHA = '6f1dc6743487e596ebaE6229855bcc95da8babd861d39a79a25325fc8e2ddba6'.lower()
-GENERATED_NON_TARGET = {
+SDK_MACOS_SCAFFOLDS = {
+    'mobile_app/macos/Flutter/Flutter-Debug.xcconfig',
+    'mobile_app/macos/Flutter/Flutter-Release.xcconfig',
+    'mobile_app/macos/Podfile',
+}
+GENERATED_NON_TARGET = SDK_MACOS_SCAFFOLDS | {
     'mobile_app/linux/flutter/generated_plugin_registrant.cc',
     'mobile_app/linux/flutter/generated_plugin_registrant.h',
     'mobile_app/linux/flutter/generated_plugins.cmake',
@@ -66,11 +71,22 @@ def validate_generated_paths(paths):
             'Unexpected source changes after Flutter pub get: '+', '.join(sorted(set(paths)-GENERATED_NON_TARGET)))
 
 def validate_generated_header(path, content):
-    if path.endswith('/.metadata'):
+    if path in SDK_MACOS_SCAFFOLDS:
+        if path.endswith('/Podfile'):
+            require('flutter_macos_podfile_setup' in content and 'flutter_install_all_macos_pods' in content,
+                    'Unexpected SDK macOS Podfile scaffold')
+        else:
+            require('ephemeral/Flutter-Generated.xcconfig' in content and
+                    all(not line.strip() or line.lstrip().startswith(('#include','//')) for line in content.splitlines()),
+                    'Unexpected SDK macOS xcconfig scaffold')
+    elif path.endswith('/.metadata'):
         require('This file tracks properties' in content, 'Unexpected Flutter metadata format')
     else:
         require(bool(re.search(r'generated file[.,]?\s+do not edit',content[:1000],re.I)),
                 'Non-target file is not an SDK-generated registration file')
+
+def validate_generated_change_kind(path, tracked):
+    require(not (tracked and path in SDK_MACOS_SCAFFOLDS), 'Refusing to replace an accepted tracked macOS scaffold')
 
 def restore_non_target_generated(source):
     require(not git(source,'diff','--cached','--name-only'), 'Unexpected staged source mutation')
@@ -78,6 +94,7 @@ def restore_non_target_generated(source):
     untracked=git(source,'ls-files','--others','--exclude-standard').splitlines()
     validate_generated_paths(tracked+untracked)
     for path in tracked+untracked:
+        validate_generated_change_kind(path,path in tracked)
         actual=source/path
         require(not actual.is_symlink() and actual.resolve().is_relative_to(source.resolve()), 'Generated file escapes the approved checkout')
         validate_generated_header(path,actual.read_text(encoding='utf-8'))
