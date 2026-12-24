@@ -52,5 +52,9 @@ class GeneratedFileBoundaryTests(unittest.TestCase):
         with self.assertRaises(SystemExit):recipe.validate_generated_paths(['mobile_app/lib/core/network/api_client.dart'])
     def test_other_platform_source_is_blocked(self):
         with self.assertRaises(SystemExit):recipe.validate_generated_paths(['mobile_app/windows/runner/main.cpp'])
+    def test_generated_header_is_required_before_discarding_untracked_file(self):
+        with self.assertRaises(SystemExit):recipe.validate_generated_header('mobile_app/windows/flutter/generated_plugins.cmake','ordinary user source')
+    def test_sdk_generated_header_is_accepted(self):
+        recipe.validate_generated_header('mobile_app/windows/flutter/generated_plugins.cmake','# Generated file, do not edit.\n')
 
 if __name__=='__main__':unittest.main()

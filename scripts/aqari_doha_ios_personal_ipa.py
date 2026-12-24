@@ -65,24 +65,30 @@ def validate_generated_paths(paths):
     require(set(paths)<=GENERATED_NON_TARGET,
             'Unexpected source changes after Flutter pub get: '+', '.join(sorted(set(paths)-GENERATED_NON_TARGET)))
 
+def validate_generated_header(path, content):
+    if path.endswith('/.metadata'):
+        require('This file tracks properties' in content, 'Unexpected Flutter metadata format')
+    else:
+        require(bool(re.search(r'generated file[.,]?\s+do not edit',content[:1000],re.I)),
+                'Non-target file is not an SDK-generated registration file')
+
 def restore_non_target_generated(source):
     require(not git(source,'diff','--cached','--name-only'), 'Unexpected staged source mutation')
-    require(not git(source,'ls-files','--others','--exclude-standard'), 'Unexpected untracked source file')
-    paths=git(source,'diff','--name-only').splitlines()
-    validate_generated_paths(paths)
-    for path in paths:
-        original=git(source,'show',SOURCE+':'+path)
-        current=(source/path).read_text(encoding='utf-8')
-        if path.endswith('/.metadata'):
-            require('This file tracks properties' in original and 'This file tracks properties' in current,
-                    'Unexpected Flutter metadata format')
-        else:
-            for content in (original,current):
-                require(bool(re.search(r'generated file[.,]?\s+do not edit',content[:1000],re.I)),
-                        'Non-target file is not an SDK-generated registration file')
-    if paths:
-        subprocess.run(['git','-C',str(source),'restore','--source='+SOURCE,'--worktree','--',*paths],check=True,timeout=60)
-        print(json.dumps({'restored_non_target_SDK_generated_files':paths,'application_source_unchanged':True}))
+    tracked=git(source,'diff','--name-only').splitlines()
+    untracked=git(source,'ls-files','--others','--exclude-standard').splitlines()
+    validate_generated_paths(tracked+untracked)
+    for path in tracked+untracked:
+        actual=source/path
+        require(not actual.is_symlink() and actual.resolve().is_relative_to(source.resolve()), 'Generated file escapes the approved checkout')
+        validate_generated_header(path,actual.read_text(encoding='utf-8'))
+        if path in tracked:validate_generated_header(path,git(source,'show',SOURCE+':'+path))
+    if tracked:
+        subprocess.run(['git','-C',str(source),'restore','--source='+SOURCE,'--worktree','--',*tracked],check=True,timeout=60)
+    for path in untracked:
+        (source/path).unlink()
+    if tracked or untracked:
+        print(json.dumps({'restored_tracked_non_target_generated_files':tracked,
+                          'discarded_untracked_non_target_generated_files':untracked,'application_source_unchanged':True}))
     require(not git(source,'status','--porcelain=v1'), 'Application checkout did not return to exact approved source')
 
 def preflight(source, require_clean=True):
