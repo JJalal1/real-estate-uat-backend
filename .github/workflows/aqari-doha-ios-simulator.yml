@@ -1,8 +1,9 @@
 name: AQARI Doha iOS Parity Simulator
 
 on:
+  workflow_dispatch:
   push:
-    branches: [work/aqari-doha-ios-parity-20261222, work/aqari-ios305-acceptance-20261222]
+    branches: [work/aqari-doha-ios-parity-20261222, work/aqari-ios305-acceptance-20261222, work/aqari-ios306-parity-20261224]
     paths:
       - .github/workflows/aqari-doha-ios-simulator.yml
       - scripts/aqari_doha_ios_simulator.py
@@ -21,8 +22,8 @@ concurrency:
 
 jobs:
   transport:
-    if: github.repository == 'JJalal1/real-estate-uat-backend' && (github.ref == 'refs/heads/work/aqari-doha-ios-parity-20261222' || github.ref == 'refs/heads/work/aqari-ios305-acceptance-20261222')
-    name: Check email, listing entry and Doha transport
+    if: github.repository == 'JJalal1/real-estate-uat-backend' && (github.ref == 'refs/heads/work/aqari-doha-ios-parity-20261222' || github.ref == 'refs/heads/work/aqari-ios305-acceptance-20261222' || github.ref == 'refs/heads/work/aqari-ios306-parity-20261224')
+    name: Check Flutter parity and Doha transport
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -43,22 +44,16 @@ jobs:
           set -euo pipefail
           flutter pub get --enforce-lockfile
           git diff --exit-code -- pubspec.lock
+          flutter analyze --no-pub --no-fatal-infos
           flutter test --no-pub --reporter expanded \
             --dart-define=APP_ENVIRONMENT=uat \
             --dart-define=API_BASE_URL="$DOHA_ORIGIN/api" \
-            --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN" \
-            test/launch_readiness_wave4_test.dart \
-            test/deep_link_origin_guard_test.dart \
-            test/private_acceptance_transport_test.dart \
-            test/compact_cards_email_login_test.dart \
-            test/owner_auth_boundary_test.dart \
-            test/stage6_auth_user_test.dart \
-            test/template_creation_menu_test.dart
+            --dart-define=APP_SHARE_BASE_URL="$DOHA_ORIGIN"
         env:
           DOHA_ORIGIN: https://aqariye.com
 
   simulator:
-    if: github.repository == 'JJalal1/real-estate-uat-backend' && (github.ref == 'refs/heads/work/aqari-doha-ios-parity-20261222' || github.ref == 'refs/heads/work/aqari-ios305-acceptance-20261222')
+    if: github.repository == 'JJalal1/real-estate-uat-backend' && (github.ref == 'refs/heads/work/aqari-doha-ios-parity-20261222' || github.ref == 'refs/heads/work/aqari-ios305-acceptance-20261222' || github.ref == 'refs/heads/work/aqari-ios306-parity-20261224')
     name: Build, install and launch
     runs-on: macos-26-intel
     timeout-minutes: 60
@@ -95,6 +90,9 @@ jobs:
           cache: false
       - name: Resolve native simulator dependencies
         working-directory: mobile_app
+        env:
+          AQER_UAT_GOOGLE_MAPS_IOS_KEY: ${{ secrets.AQER_UAT_GOOGLE_MAPS_IOS_KEY }}
+          AQER_UAT_GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.AQER_UAT_GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
         run: |
           set -euo pipefail
           (flutter --version && xcodebuild -version && pod --version) \
@@ -129,7 +127,7 @@ jobs:
             --dart-define=AQARI_PRIVATE_IAP_AUDIENCE="$AQARI_DOHA_IAP_AUDIENCE" \
             --dart-define=AQARI_PRIVATE_IAP_GOOGLE=true \
             --dart-define=AQER_RANKED_DISCOVERY=true \
-            --dart-define=AQER_GOOGLE_MAPS_IOS=false \
+            --dart-define=AQER_GOOGLE_MAPS_IOS=true \
             --dart-define=AQER_FIREBASE_TELEMETRY=false \
             --dart-define=AQER_FIREBASE_APP_CHECK=false \
             --dart-define=AQER_FIREBASE_APP_CHECK_DEBUG=false \
