@@ -18,7 +18,7 @@ IOS = ROOT / "mobile_app/ios"
 IOS_BASELINE = "d53482ca4cac350fb1c0c9e7327a3e50d24d7553"
 FLUTTER_SOURCE = "01292477d65d2477e524f551b267769875cfcc83"
 SOURCE_TREES = {
-    "mobile_app": "85b173a0a0386bca4a232d569adaf9a9b8f1bc4f",
+    "mobile_app": "78be4b68667252f81378aede1e09b6810fe5e15c",
     "backend-api-runtime": "610ecb268421730d52379c9e07702655e8e9529b",
     "web": "545f0b2d7e58e5079e0712e35776fae5e9d71d1b",
 }

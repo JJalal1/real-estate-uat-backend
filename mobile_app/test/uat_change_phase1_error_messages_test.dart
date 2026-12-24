@@ -49,13 +49,15 @@ void main() {
     expect(message, 'لا يمكنك بدء محادثة مع نفسك.');
   });
 
-  test('Phase 1 maps account activation errors to Arabic', () {
+  test('account activation errors do not require a specific contact channel', () {
     final message = friendlyApiError(
       responseError(403, {
         'code': 'ACCOUNT_NOT_ACTIVE',
         'message': 'Account not active.',
       }),
     );
-    expect(message, contains('تحقق من رقم الهاتف'));
+    expect(message, 'أكمل التحقق من حسابك ثم حاول مرة أخرى.');
+    expect(message, isNot(contains('رقم الهاتف')));
+    expect(message, isNot(contains('Account not active')));
   });
 }
