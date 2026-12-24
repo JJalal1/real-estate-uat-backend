@@ -17,6 +17,17 @@ BUNDLE = 'com.aqer.yemen.ios.uat'
 ORIGIN = 'https://aqariye.com'
 POD_LOCK = 'infra/doha/ios311/Podfile.2332.lock'
 POD_LOCK_SHA = '6f1dc6743487e596ebaE6229855bcc95da8babd861d39a79a25325fc8e2ddba6'.lower()
+GENERATED_NON_TARGET = {
+    'mobile_app/linux/flutter/generated_plugin_registrant.cc',
+    'mobile_app/linux/flutter/generated_plugin_registrant.h',
+    'mobile_app/linux/flutter/generated_plugins.cmake',
+    'mobile_app/macos/Flutter/GeneratedPluginRegistrant.swift',
+    'mobile_app/windows/flutter/generated_plugin_registrant.cc',
+    'mobile_app/windows/flutter/generated_plugin_registrant.h',
+    'mobile_app/windows/flutter/generated_plugins.cmake',
+    'mobile_app/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java',
+    'mobile_app/.metadata',
+}
 
 def require(condition, reason):
     if not condition:
@@ -50,6 +61,30 @@ def validate_native(cpus, platform):
     require(bool(re.search(r'platform\s+(?:IOS|2)\s',platform)) or 'LC_VERSION_MIN_IPHONEOS' in platform,
             'The binary must target iPhoneOS')
 
+def validate_generated_paths(paths):
+    require(set(paths)<=GENERATED_NON_TARGET,
+            'Unexpected source changes after Flutter pub get: '+', '.join(sorted(set(paths)-GENERATED_NON_TARGET)))
+
+def restore_non_target_generated(source):
+    require(not git(source,'diff','--cached','--name-only'), 'Unexpected staged source mutation')
+    require(not git(source,'ls-files','--others','--exclude-standard'), 'Unexpected untracked source file')
+    paths=git(source,'diff','--name-only').splitlines()
+    validate_generated_paths(paths)
+    for path in paths:
+        original=git(source,'show',SOURCE+':'+path)
+        current=(source/path).read_text(encoding='utf-8')
+        if path.endswith('/.metadata'):
+            require('This file tracks properties' in original and 'This file tracks properties' in current,
+                    'Unexpected Flutter metadata format')
+        else:
+            for content in (original,current):
+                require(bool(re.search(r'generated file[.,]?\s+do not edit',content[:1000],re.I)),
+                        'Non-target file is not an SDK-generated registration file')
+    if paths:
+        subprocess.run(['git','-C',str(source),'restore','--source='+SOURCE,'--worktree','--',*paths],check=True,timeout=60)
+        print(json.dumps({'restored_non_target_SDK_generated_files':paths,'application_source_unchanged':True}))
+    require(not git(source,'status','--porcelain=v1'), 'Application checkout did not return to exact approved source')
+
 def preflight(source, require_clean=True):
     require(source.resolve()!=RECIPE.resolve(), 'Recipe and application checkouts must be separate')
     require(git(source,'rev-parse','HEAD')==SOURCE, 'Application source must remain the approved #311 SHA')
@@ -65,7 +100,8 @@ def preflight(source, require_clean=True):
     return core
 
 def configure(source):
-    core=preflight(source)
+    core=preflight(source,require_clean=False)
+    restore_non_target_generated(source)
     core.proof_directory().mkdir(parents=True, exist_ok=True)
     core.configure()
     shutil.copyfile(RECIPE/POD_LOCK, source/'mobile_app/ios/Podfile.lock')

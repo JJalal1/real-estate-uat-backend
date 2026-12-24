@@ -41,4 +41,16 @@ class NativePlatformTests(unittest.TestCase):
     def test_unknown_platform_rejected(self):
         with self.assertRaises(SystemExit):recipe.validate_native(['arm64'],'')
 
+class GeneratedFileBoundaryTests(unittest.TestCase):
+    def test_only_non_target_generated_registration_is_allowed(self):
+        recipe.validate_generated_paths(['mobile_app/windows/flutter/generated_plugins.cmake',
+                                         'mobile_app/macos/Flutter/GeneratedPluginRegistrant.swift',
+                                         'mobile_app/.metadata'])
+    def test_ios_native_change_is_blocked(self):
+        with self.assertRaises(SystemExit):recipe.validate_generated_paths(['mobile_app/ios/Runner/GeneratedPluginRegistrant.m'])
+    def test_application_logic_change_is_blocked(self):
+        with self.assertRaises(SystemExit):recipe.validate_generated_paths(['mobile_app/lib/core/network/api_client.dart'])
+    def test_other_platform_source_is_blocked(self):
+        with self.assertRaises(SystemExit):recipe.validate_generated_paths(['mobile_app/windows/runner/main.cpp'])
+
 if __name__=='__main__':unittest.main()
