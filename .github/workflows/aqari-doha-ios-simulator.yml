@@ -56,7 +56,7 @@ jobs:
     if: github.repository == 'JJalal1/real-estate-uat-backend' && (github.ref == 'refs/heads/work/aqari-doha-ios-parity-20261222' || github.ref == 'refs/heads/work/aqari-ios305-acceptance-20261222' || github.ref == 'refs/heads/work/aqari-ios306-parity-20261224')
     name: Build, install and launch
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -135,13 +135,21 @@ jobs:
       - name: Verify identity and launch the exact build
         timeout-minutes: 10
         run: python3 -B scripts/aqari_doha_ios_simulator.py smoke
+      - name: Preserve the encrypted exact simulator archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: aqari-doha-ios-simulator-proof
+          path: ${{ runner.temp }}/aqari-ios-proof/
+          if-no-files-found: error
+          retention-days: 14
       - name: Verify native Google account entry UI
         timeout-minutes: 7
         run: python3 -B scripts/aqari_doha_ios_simulator.py google-ui-probe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: success() || failure()
+        if: always()
         with:
           name: aqari-doha-ios-simulator-proof
           path: ${{ runner.temp }}/aqari-ios-proof/
           if-no-files-found: ignore
           retention-days: 14
+          overwrite: true
