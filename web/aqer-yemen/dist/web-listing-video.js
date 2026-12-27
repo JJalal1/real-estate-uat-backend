@@ -197,8 +197,13 @@
     if (!root || !row?.video_limits || !uuid.test(row.key) || !actor) return;
     const path = '/listing-editor-drafts/' + row.key + '/video', key = actor + ':' + row.key;
     const stage = node('div'), status = node('p'), input = node('input'), progress = node('progress');
-    const label = node('label','اختر فيديو الإعلان'); input.type = 'file'; input.accept = mime.join(',');
-    input.removeAttribute('name'); label.append(input);
+    input.type = 'file'; input.accept = mime.join(','); input.hidden = true;
+    input.setAttribute('aria-label','اختر فيديو الإعلان');
+    const choices = node('div'); choices.className = 'web-actions listing-video-choices';
+    choices.append(button('اختر فيديو', () => { input.removeAttribute('capture'); input.click(); }));
+    if ('capture' in input) choices.append(button('صوّر فيديو', () => { input.setAttribute('capture','environment'); input.click(); }));
+    const limits = node('p', `مقطع واحد حتى ${row.video_limits.max_seconds} ثانية و${Math.round(row.video_limits.max_bytes / 1048576)} MiB بعد التجهيز.`);
+    limits.className = 'web-meta';
     progress.hidden = true; progress.max = 1; status.setAttribute('role','status');
     let clip, remote = row.video, objectUrl, transfer, preparation, disposed, recovering = true;
     const trim = [node('input'),node('input')], trimControls = node('div');
@@ -312,7 +317,7 @@
       } catch { say('بقي الأصل في المسودة. تعذّر تجهيز النسخة؛ أعد المحاولة أو اختر ملفًا مناسبًا.'); }
       finally { if (controller === preparation) preparation = null; progress.hidden = true; }
     }));
-    root.replaceChildren(node('h3','فيديو الإعلان'), label, stage, trimControls, progress, status,
+    root.replaceChildren(node('h3','فيديو الإعلان'), limits, choices, input, stage, trimControls, progress, status,
       button('رفع أو استئناف', upload), button('إيقاف الرفع أو التجهيز', () => { transfer?.abort(); preparation?.abort(); }),
       button('تحديث الحالة', safeRefresh), button('إعادة المعالجة', async () => {
         if (!remote || remote.state !== 'failed' || !current()) return;

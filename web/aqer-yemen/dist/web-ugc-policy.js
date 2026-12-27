@@ -48,8 +48,12 @@
     return node;
   }
 
-  function prompt(policy, scope) {
-    checkedAt = 0;
+  function invalidate(scope) {
+    if (checkedScope === scope) checkedAt = 0;
+  }
+
+  function prompt(policy, scope, onAccepted) {
+    invalidate(scope);
     const terms = https(policy?.terms_url), rules = https(policy?.rules_url);
     if (window.AqerAuth.scope() !== scope || !terms || !rules ||
         !/^[a-f0-9]{64}$/.test(policy?.id ?? '') ||
@@ -96,6 +100,11 @@
         if (control.signal.aborted) return;
         checkedScope = scope;
         checkedAt = Date.now();
+        if (onAccepted) {
+          dialog.close();
+          void onAccepted();
+          return;
+        }
         status.textContent = 'تم تسجيل الموافقة. أعد المحاولة لإرسال المحتوى.';
         accept.remove();
         later.textContent = 'إغلاق';
@@ -109,5 +118,5 @@
     dialog.showModal();
   }
 
-  window.AqerUgc = Object.freeze({ beforeWrite, prompt });
+  window.AqerUgc = Object.freeze({ beforeWrite, prompt, invalidate });
 })();

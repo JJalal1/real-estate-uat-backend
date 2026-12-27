@@ -42,7 +42,7 @@
 .aq-detail-category {display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:10px}
 .aq-detail-category>span:first-child {display:inline-flex;align-items:center;gap:10px;font-size:14px}
 .aq-detail-category>.aq-purpose {padding:4px 12px;font-size:14px;font-weight:600;line-height:1.3}
-.aq-detail .aq-detail-title {margin-top:8px;font-size:16px;font-weight:800;line-height:1.3}
+.aq-detail .aq-detail-title {margin-top:8px;font-size:var(--text-title);font-weight:var(--weight-control);line-height:var(--line-heading)}
 .aq-detail .aq-detail-price {margin-top:6px;color:var(--aq-teal);font-size:22px;font-weight:700;line-height:1.3}
 .aq-detail-price span {color:var(--aq-ink);font-size:14px;font-weight:400}
 .aq-detail .aq-location {display:flex;align-items:center;gap:6px;margin-top:12px;font-size:15px;font-weight:400;line-height:1.3}
@@ -87,6 +87,34 @@
   mask:url(assets/android/chat.svg) center/contain no-repeat;
 }
 #panel:has(.aq-photo-viewer) #dialog-body {padding:0}
+
+#panel.smart-search .dialog-top{background:var(--surface)}
+#panel.smart-search [data-detail-toolbar]{margin-inline-start:auto}
+#panel.smart-search #dialog-body{padding:16px 18px 24px}
+.smart-form{display:grid;gap:14px;width:min(100%,600px);margin-inline:auto}
+.smart-intro h3{font-size:var(--text-screen);line-height:var(--line-heading);margin-bottom:5px}
+.smart-intro p,.smart-card>p{font-size:var(--text-body)}
+.smart-card{display:grid;gap:10px;min-width:0;padding:15px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.smart-card textarea{
+  width:100%;min-height:74px;resize:vertical;padding:12px;border:1px solid var(--line);border-radius:10px;
+  color:var(--ink);background:var(--page);text-align:start;overflow-wrap:anywhere;
+}
+.smart-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.smart-controls>.primary{grid-column:1/-1;grid-row:1;min-height:52px}
+.smart-controls:has([data-voice-check]:not([hidden]))>.primary{grid-column:1}
+.smart-controls [data-web-voice],.smart-controls [data-web-voice]>.web-actions{display:contents}
+.smart-controls [data-web-voice] :is(button,p,[data-voice-review]),.smart-controls>[data-smart-cancel],.smart-controls>[data-smart-status]{grid-column:1/-1;min-width:0}
+.smart-controls [data-web-voice] [data-voice-check]{
+  grid-column:2;grid-row:1;display:grid;place-items:center;width:44px;height:44px;
+  min-height:44px;padding:0;border-radius:50%;background:var(--mint);color:var(--dark);border-color:transparent;
+}
+.smart-controls .web-status:empty{display:none}
+.smart-examples{background:var(--mint);border-radius:12px}
+.smart-examples summary{display:flex;gap:8px;align-items:center;min-height:var(--tap-target);padding:8px 13px;font-weight:var(--weight-heading);cursor:pointer}
+.smart-examples summary svg:last-child{margin-inline-start:auto}
+.smart-examples[open] summary svg:last-child{transform:rotate(180deg)}
+.smart-examples>div{display:grid;gap:6px;padding:0 9px 9px}
+.smart-examples button{justify-content:flex-start;background:var(--surface)}
 .aq-photo-viewer {background:#142a40;color:white}
 .aq-full-photo {
   display:block;width:100%;overflow:hidden;cursor:zoom-in;line-height:0;padding:0;

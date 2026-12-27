@@ -164,6 +164,7 @@
     const slot = root.querySelector('[data-platform-body]');
     const page = addContext(root, context);
     slot.setAttribute('aria-busy', 'true');
+    if (context.spec.loading) slot.innerHTML = context.spec.loading(page);
     try {
       await auth.ready?.();
       if (!page.active()) return;
@@ -175,7 +176,7 @@
     } catch (error) {
       if (!page.active()) return;
       slot.innerHTML = error.status === 401 ? loginPrompt()
-        : surface('تعذّر فتح الصفحة', web.notice(errorMessage(error)) + '<div class="web-actions">'
+        : context.spec.failed?.(page,error) ?? surface('تعذّر فتح الصفحة', web.notice(errorMessage(error)) + '<div class="web-actions">'
           + restrictionLink(error) + button('reload', 'أعد المحاولة') + '</div>');
     } finally {
       slot.removeAttribute('aria-busy');

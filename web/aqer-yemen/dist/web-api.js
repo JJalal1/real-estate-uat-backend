@@ -198,19 +198,40 @@
       + (error.moderationReason ? ' السبب '+error.moderationReason : '');
   };
 
-  let videoModule;
-  function loadListingVideo() {
-    if (window.AqariVideo) return Promise.resolve(window.AqariVideo);
-    videoModule ??= new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = new URL('web-listing-video.js', document.baseURI).href;
-      script.onload = () => resolve(window.AqariVideo);
-      script.onerror = () => { script.remove(); reject(new Error('Video controls unavailable.')); };
-      document.head.appendChild(script);
-    }).catch(() => { videoModule = null; return null; });
-    return videoModule;
+  const assets = new Map();
+  const assetVersion = typeof document !== 'undefined' && document.currentScript?.src
+    ? new URL(document.currentScript.src).searchParams.get('aqari_build') : '';
+  function loadAsset(name) {
+    if (!assets.has(name)) {
+      const load = new Promise((resolve, reject) => {
+        const css = name.endsWith('.css');
+        const element = document.createElement(css ? 'link' : 'script');
+        const source = new URL(name, document.baseURI);
+        if (assetVersion) source.searchParams.set('aqari_build',assetVersion);
+        if (css) {
+          element.rel = 'stylesheet';
+          element.href = source.href;
+        } else {
+          element.async = false;
+          element.src = source.href;
+        }
+        element.onload = resolve;
+        element.onerror = () => {
+          element.remove();
+          reject(new Error('Unable to load ' + name));
+        };
+        document.head.appendChild(element);
+      }).catch(error => { assets.delete(name); throw error; });
+      assets.set(name, load);
+    }
+    return assets.get(name);
   }
 
-  window.AqerApi = Object.freeze({ baseUrl, webSession, privateAcceptance, apiFetch, publicPolicyUrl, publicListingUrl, loadListingVideo, mediaUrl, mediaAttributes, failure, validationText, retryMessage, restrictionMessage,
+  function loadListingVideo() {
+    if (window.AqariVideo) return Promise.resolve(window.AqariVideo);
+    return loadAsset('web-listing-video.js').then(() => window.AqariVideo).catch(() => null);
+  }
+
+  window.AqerApi = Object.freeze({ baseUrl, webSession, privateAcceptance, apiFetch, publicPolicyUrl, publicListingUrl, loadAsset, loadListingVideo, mediaUrl, mediaAttributes, failure, validationText, retryMessage, restrictionMessage,
     moderationMessage, maskedNotice, restrictionScopeLabel });
 })();

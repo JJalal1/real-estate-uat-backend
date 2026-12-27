@@ -28,8 +28,6 @@
   <link rel="stylesheet" href="web-pages.css">
   <link rel="stylesheet" href="experience.css">
   <link rel="stylesheet" href="platform.css">
-  <link rel="stylesheet" href="account-drafts.css">
-  <link rel="stylesheet" href="admin-console.css">
   <link rel="stylesheet" href="auth-layout.css">
   <link rel="stylesheet" href="account-layout.css">
   <script defer src="icons.js"></script>
@@ -46,28 +44,18 @@
   <script defer src="web-auth.js"></script>
   <script defer src="web-ugc-policy.js"></script>
   <script defer src="web-ai-privacy.js"></script>
-  <script defer src="web-voice.js"></script>
   <script defer src="web-platform.js"></script>
   <script defer src="web-push.js"></script>
   <script defer src="platform-account.js"></script>
   <script defer src="account-view.js"></script>
   <script defer src="web-listing-schema.js"></script>
   <script defer src="web-listing-sai.js"></script>
-  <script defer src="web-listing-assistant.js"></script>
   <script defer src="web-private-media.js"></script>
   <script defer src="platform-market.js"></script>
   <script defer src="platform-discovery.js"></script>
-  <script defer src="web-account-drafts.js"></script>
   <script defer src="platform-messages.js"></script>
   <script defer src="platform-work.js"></script>
   <script defer src="admin-console.js"></script>
-  <script defer src="web-content-moderation.js"></script>
-  <script defer src="admin-home.js"></script>
-  <script defer src="admin-infrastructure.js"></script>
-  <script defer src="admin-accounts.js"></script>
-  <script defer src="admin-listings.js"></script>
-  <script defer src="admin-support.js"></script>
-  <script defer src="admin-finance.js"></script>
   <script defer src="site-navigation.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -119,7 +107,7 @@
       <div class="home-rotation-slides">
         <button class="home-assistant" type="button" id="quick-search" data-home-slide>
           <span><strong>المساعد الذكي</strong><small>ابحث عن عقار أو جهّز إعلانك</small></span>
-          <img src="assets/home-smart-assistant.webp" alt="" width="176" loading="lazy" decoding="async">
+          <img src="assets/home-smart-assistant.webp" alt="" width="368" height="197" fetchpriority="high" decoding="async">
           <i data-art="material-left" data-size="22"></i>
         </button>
         <button class="home-assistant" type="button" data-home-slide data-open-map aria-hidden="true" inert>
@@ -138,13 +126,15 @@
       </div>
       <div class="type-rail" id="home-types" role="group" aria-label="أنواع العقارات"></div>
     </section>
-    <section class="home-latest" aria-labelledby="home-latest-title">
-      <div class="home-section-head"><h2 id="home-latest-title">أحدث العقارات</h2><a class="web-link" href="#latest" data-view="latest">عرض الكل</a></div>
-      <div id="home-uat-feed" aria-live="polite"><div class="web-cards home-feed-placeholders" aria-hidden="true"><div></div><div></div><div></div></div></div>
-    </section>
-    <div class="home-shortcuts" role="group" aria-label="أدوات البحث">
-      <button type="button" data-open-map><i data-art="material-map" data-size="22"></i><span>البحث على الخريطة</span></button>
-      <button type="button" id="float-search"><img src="assets/android/robot.svg" alt="" width="26" height="26"><span>بحث ذكي</span></button>
+    <div class="home-feed-actions">
+      <section class="home-latest" aria-labelledby="home-latest-title">
+        <div class="home-section-head"><h2 id="home-latest-title">أحدث العقارات</h2><a class="web-link" href="#latest" data-view="latest">عرض الكل</a></div>
+        <div id="home-uat-feed" aria-live="polite"><div class="web-cards home-feed-placeholders" aria-hidden="true"><div></div><div></div><div></div></div></div>
+      </section>
+      <div class="home-shortcuts" role="group" aria-label="أدوات البحث">
+        <button type="button" data-open-map aria-label="البحث على الخريطة"><i data-art="material-map" data-size="22"></i><span>البحث على الخريطة</span></button>
+        <button type="button" id="float-search" aria-label="البحث الذكي"><img src="assets/android/robot.svg" alt="" width="26" height="26" decoding="async"><span>بحث ذكي</span></button>
+      </div>
     </div>
     <div id="home-feed"></div>
   </div>

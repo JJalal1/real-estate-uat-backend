@@ -421,7 +421,7 @@
     return result?.data;
   }
 
-  async function request(path, { method = 'GET', body, authorized = false, scope, signal, onFrame } = {}) {
+  async function request(path, { method = 'GET', body, authorized = false, scope, signal, onFrame, policyPrompt = true } = {}) {
     const snapshot = authorized && signedIn() ? session : null;
     const captured = epoch;
     if (authorized && scope !== undefined && scope !== captured) throw sessionChanged();
@@ -449,7 +449,8 @@
       }
       if (snapshot?.csrf && snapshot === session && error.status === 419) snapshot.recheck = true;
       if (snapshot && snapshot === session && error.code === 'ugc_policy_acceptance_required') {
-        window.AqerUgc?.prompt(error.policy,captured);
+        window.AqerUgc?.invalidate(captured);
+        if (policyPrompt) window.AqerUgc?.prompt(error.policy,captured);
       }
       throw error;
     }

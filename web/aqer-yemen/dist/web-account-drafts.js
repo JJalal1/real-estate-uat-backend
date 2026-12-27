@@ -188,7 +188,7 @@
       } catch (error) {
         if (controller.signal.aborted) return;
         this.onPhoto(key, 'failed');
-        if (error.code === 'draft_revision_conflict' || error.status === 401) throw error;
+        if (error.code === 'draft_revision_conflict' || [401,419,428,429].includes(error.status)) throw error;
         throw uploadError(error.inputMessage || p.errorMessage?.(error) || 'تعذّر رفع الصورة. بقي الملف هنا لإعادة المحاولة.');
       } finally {
         this.transfers.delete(key);
@@ -242,7 +242,7 @@
             if (onlyKey && key !== onlyKey) continue;
             try { await this.uploadDirect(key, file, checkpoint); }
             catch (error) {
-              if (error.status === 401 || error.code === 'draft_revision_conflict') throw error;
+              if ([401,419,428,429].includes(error.status) || error.code === 'draft_revision_conflict') throw error;
               uploadFailure ||= error;
             }
             continue;
@@ -356,8 +356,11 @@
   function makeState(ctx, row = null, property = {}) {
     const state = { ctx, property, files: new Map(), selected: new Map(), removed: new Set(), replacement: new Map(),
       progress: new Map(), busy: false, dirty: false, changes: 0, latest: null };
-    state.session = new DraftSession({ api: ctx.api, scope: ctx.scope ?? auth.scope(), currentScope: auth.scope,
+    state.api = (path, options = {}) => ctx.api(path, { ...options, policyPrompt:false });
+    state.session = new DraftSession({ api: state.api, scope: ctx.scope ?? auth.scope(), currentScope: auth.scope,
       active: ctx.active, onPhoto: (key, status, fraction) => updatePhoto(state, key, status, fraction), row });
+    const actor = auth.accountId?.();
+    if (actor) state.storageKey = actor + ':' + ctx.route;
     states.set(ctx.root, state); mounted.add(state);
     return state;
   }
@@ -374,7 +377,7 @@
     if (schema.retainsLegacyFloor(state.property,values)) values.floor_number = String(state.property.floor_number);
     const payload = toPayload(values, state.session.row?.payload || {});
     const propertyImages = Array.isArray(state.property.images) ? state.property.images : [];
-    const original = state.session.row?.payload.image_order || propertyImages.map(image => 'property-' + image.id);
+    const original = state.recoveredOrder ?? state.session.row?.payload.image_order ?? propertyImages.map(image => 'property-' + image.id);
     const replace = form.querySelector('[name="replace_images"]')?.checked === true;
     const inputFiles = [...(form.querySelector('[name="images"]')?.files || [])];
     if (replace && !inputFiles.length) throw failure('اختر الصور البديلة قبل طلب الاستبدال. لم تتغير الصور الحالية أو المسودة.', 422, 'draft_empty_replacement');
@@ -387,8 +390,19 @@
       if (!state.removed.has(key) && !order.includes(key)) order.push(key);
     }
     payload.image_order = [...new Set(order)];
-    payload.proof_needs_reselection = Boolean(form.querySelector('[name="proof_documents"]')?.files.length) || Boolean(payload.proof_needs_reselection);
+    payload.proof_needs_reselection = Boolean(form.querySelector('[name="proof_documents"]')?.files.length)
+      || Boolean(payload.proof_needs_reselection || state.deviceProofNeedsReselection);
     return payload;
+  }
+  function readStateForRecovery(state,form) {
+    try { return readState(state,form); }
+    catch {
+      // An incomplete or invalid field must not prevent local recovery.
+      for (const file of form.elements.namedItem('images')?.files ?? []) {
+        if (!state.selected.has(file)) state.selected.set(file,newKey());
+      }
+      return null;
+    }
   }
   function feedback(state, message, kind) {
     if (!state.ctx.active()) return;
@@ -399,6 +413,114 @@
     }
     const conflictSlot = state.ctx.root.querySelector('[data-draft-resolution]');
     if (conflictSlot) conflictSlot.hidden = !state.session.problem && !state.forkRequired;
+    const review = state.ctx.root.querySelector('[data-draft-op="review-policy"]');
+    if (review) review.hidden = !state.pendingPolicy;
+  }
+
+  function recoveryRequest(operation, key, value) {
+    return new Promise((resolve, reject) => {
+      if (!key || !window.indexedDB) { reject(new Error('Device storage unavailable')); return; }
+      const opening = window.indexedDB.open('aqari-listing-recovery', 1);
+      opening.onupgradeneeded = () => opening.result.createObjectStore('drafts');
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const db = opening.result;
+        const transaction = db.transaction('drafts', operation === 'get' ? 'readonly' : 'readwrite');
+        const store = transaction.objectStore('drafts');
+        const request = operation === 'put' ? store.put(value, key) : store.get(key);
+        if (operation === 'delete') {
+          request.onsuccess = () => {
+            if (request.result?.id === value) store.delete(key);
+          };
+        }
+        transaction.oncomplete = () => { db.close(); resolve(request.result); };
+        transaction.onabort = () => { db.close(); reject(transaction.error); };
+      };
+    });
+  }
+
+  async function clearDevice(state) {
+    if (!state.deviceSnapshot) return;
+    try { await recoveryRequest('delete', state.storageKey, state.deviceSnapshot); }
+    catch { /* The account receipt is still valid if device storage is unavailable. */ }
+  }
+
+  async function saveDevice(state, form, payload) {
+    if (!state.storageKey || !state.ctx.active() || !form.isConnected) return false;
+    const values = [...form.elements].filter(control => control.name && control.type !== 'file')
+      .map(control => [control.name, control.type === 'checkbox' ? control.checked : control.value]);
+    const selected = [...(form.elements.namedItem('images')?.files ?? [])].slice(0,12)
+      .map(file => [state.selected.get(file), file]);
+    const imageKeys = new Set(payload?.image_order ?? state.recoveredOrder ?? []);
+    const files = new Map([...state.files].filter(([key]) => imageKeys.has(key)));
+    for (const [key,file] of selected) files.set(key,file);
+    const images = [...files].filter(([key,file]) => UUID.test(key)
+      && ['image/jpeg','image/png','image/webp'].includes(file.type) && file.size > 0 && file.size <= 8 * 1024 * 1024);
+    const recoverable = {
+      id:newKey(), savedAt:Date.now(), values, images, selected:selected.map(([key]) => key),
+      order:payload?.image_order ?? state.recoveredOrder,
+      removed:[...state.removed], key:state.session.key, revision:state.session.revision,
+      pending:state.session.pending, proofNeedsReselection:state.deviceProofNeedsReselection
+        || Boolean(form.elements.namedItem('proof_documents')?.files?.length),
+    };
+    try {
+      await recoveryRequest('put',state.storageKey,recoverable);
+      state.deviceSnapshot = recoverable.id;
+      return true;
+    }
+    catch { return false; }
+  }
+
+  async function restoreDevice(state, form) {
+    let stored;
+    try { stored = await recoveryRequest('get',state.storageKey); } catch { return; }
+    if (!stored || state.changes || !state.ctx.active() || !form.isConnected) return;
+    if (Date.now() - stored.savedAt >= 7 * 86400000) {
+      await recoveryRequest('delete',state.storageKey,stored.id).catch(() => {});
+      return;
+    }
+    if (!UUID.test(stored.key) || state.session.row && state.session.key !== stored.key) return;
+    if (state.session.row && state.session.revision !== stored.revision) {
+      feedback(state, 'تغيّرت نسخة الحساب منذ آخر حفظ على الجهاز. افتح أحدث نسخة قبل استعادة الإدخال.', 'error');
+      return;
+    }
+    for (const [name,value] of stored.values) {
+      const control = form.elements.namedItem(name);
+      if (!control || control.type === 'file') continue;
+      if (control.type === 'checkbox') control.checked = value === true;
+      else control.value = value;
+    }
+    state.session.key = stored.key;
+    state.session.revision = stored.revision;
+    state.session.pending = stored.pending ?? {kind:'checkpoint'};
+    state.recoveredOrder = stored.order;
+    state.removed = new Set(stored.removed);
+    state.deviceProofNeedsReselection = stored.proofNeedsReselection;
+    state.deviceSnapshot = stored.id;
+    const images = stored.images.filter(([key,file]) => UUID.test(key) && file instanceof File);
+    for (const [key,file] of images) state.files.set(key,file);
+    const input = form.elements.namedItem('images');
+    if (input && images.length && typeof DataTransfer !== 'undefined') {
+      const transfer = new DataTransfer();
+      const selected = images.filter(([key]) => stored.selected.includes(key));
+      for (const [,file] of selected) transfer.items.add(file);
+      input.files = transfer.files;
+      [...input.files].forEach((file,index) => state.selected.set(file,selected[index][0]));
+    }
+    state.restoring = true;
+    form.elements.namedItem('images')?.dispatchEvent(new Event('change',{bubbles:true}));
+    state.restoring = false;
+    state.dirty = true;
+    state.deviceSaved = true;
+    feedback(state, 'استُعيد الإدخال من هذا الجهاز. احفظه في حسابك عند توفر الاتصال.'
+      + (stored.proofNeedsReselection ? ' أعد اختيار المستندات الخاصة.' : ''), 'device');
+  }
+
+  function reportSaveError(state, error) {
+    if (error.code === 'ugc_policy_acceptance_required' && error.policy) state.pendingPolicy = error.policy;
+    const description = state.pendingPolicy ? 'راجع شروط النشر لاستكمال الحفظ في الحساب.'
+      : error.inputMessage || p.errorMessage?.(error) || 'تعذّر الحفظ في الحساب. تحقق من الاتصال وأعد المحاولة.';
+    feedback(state, description + (state.deviceSaved ? ' مدخلاتك محفوظة على هذا الجهاز.' : ''), state.pendingPolicy ? 'policy' : 'error');
   }
   const photoLabel = {
     issued: 'بانتظار استئناف الصورة', uploading: 'جارٍ رفع الصورة', received: 'استُلمت الصورة',
@@ -446,14 +568,21 @@
   }
   async function checkpoint(state, form, onlyKey = null) {
     if (state.busy) throw p.valueError('الحفظ جارٍ. انتظر اكتماله ثم تابع.');
+    if (state.pendingPolicy) {
+      reportSaveError(state, {});
+      return null;
+    }
     state.busy = true;
+    clearTimeout(state.deviceTimer);
     const saveButton = state.ctx.root.querySelector('[data-draft-op="save"]');
     saveButton?.setAttribute('aria-disabled', 'true');
     const version = state.changes;
     feedback(state, 'جارٍ حفظ المسودة والصور في حسابك…', 'saving');
     try {
       const payload = readState(state, form);
+      state.deviceSaved = await saveDevice(state,form,payload);
       const row = await state.session.save(payload, state.files, state.property.id, onlyKey);
+      state.recoveredOrder = undefined;
       state.forkRequired = false;
       state.dirty = state.changes !== version;
       const ready = payload.image_order.every(key => key.startsWith('property-') || row.images.some(image => image.key === key));
@@ -461,16 +590,22 @@
       feedback(state, `${ready ? 'حُفظت مسودة الحساب — ' : ''}المراجعة ${row.revision}. ${state.dirty ? 'لديك تعديلات أحدث في النموذج تحتاج حفظًا.' : message}`, state.dirty || !ready ? 'dirty' : 'saved');
       photos(state);
       mountVideo(state);
+      if (ready && !state.dirty) await clearDevice(state);
+      else state.deviceSaved = await saveDevice(state,form,payload);
       return row;
     } catch (error) {
       if (error.code === 'draft_replacement_capacity') state.forkRequired = true;
-      feedback(state, error.inputMessage || p.errorMessage?.(error) || 'تعذّر الحفظ. بقيت البيانات والصور هنا؛ تحقق من الاتصال وأعد المحاولة.', 'error');
+      if (state.ctx.active()) {
+        const payload = readStateForRecovery(state,form);
+        state.deviceSaved = await saveDevice(state,form,payload);
+      }
+      reportSaveError(state,error);
       photos(state);
       throw error;
     } finally {
       state.busy = false;
       saveButton?.removeAttribute('aria-disabled');
-      if (state.saveRemoval && state.ctx.active()) {
+      if (state.saveRemoval && state.ctx.active() && !state.pendingPolicy) {
         state.saveRemoval = false;
         await checkpoint(state, form);
       }
@@ -513,6 +648,7 @@
       <p class="web-meta">احفظ الإدخال غير المكتمل في حسابك لتكمله لاحقًا دون إرسال الإعلان للمراجعة. مدة المسودة سبعة أيام من أول حفظ. المستندات الخاصة تحتاج إعادة اختيار عند الاستعادة.</p>
       <div class="web-actions"><button type="button" class="secondary" data-draft-op="save" aria-describedby="account-draft-feedback">احفظ التقدم في حسابي</button>${p.documentLink('account-drafts','افتح مسودات الحساب')}</div>
       <p id="account-draft-feedback" data-draft-feedback role="status" aria-atomic="true"></p>
+      <button type="button" class="secondary" data-draft-op="review-policy" hidden>مراجعة الشروط</button>
       <div data-draft-resolution hidden><button type="button" class="secondary" data-draft-op="inspect">راجع أحدث نسخة</button>
       <button type="button" class="secondary" data-draft-op="restore">استخدم النسخة التي راجعتها</button>
       <button type="button" class="secondary" data-draft-op="restart">ابدأ مسودة مستقلة بهذه الحقول</button><p data-draft-latest></p></div>
@@ -520,7 +656,12 @@
   }
   function mountVideo(state) {
     const row = state.session.row, slot = state.ctx.root.querySelector('[data-draft-video]');
-    if (!row?.video_limits || !slot || state.videoKey === row.key) return;
+    if (!slot) return;
+    if (!row) {
+      slot.innerHTML = '<p class="web-meta">احفظ مسودة الحساب لتفعيل اختيار الفيديو ومعالجته.</p><button type="button" class="secondary" data-draft-op="save-for-video">احفظ المسودة لاختيار فيديو</button>';
+      return;
+    }
+    if (!row.video_limits || state.videoKey === row.key) return;
     state.videoKey = row.key;
     state.videoBlocks = true;
     void window.AqerApi.loadListingVideo().then(module => {
@@ -536,21 +677,47 @@
     const state = states.get(ctx.root);
     if (!state || state.boundForm === form) return;
     state.boundForm = form;
+    const remotePhotos = ctx.root.querySelector('[data-draft-photos]');
+    const video = ctx.root.querySelector('[data-draft-video]');
+    if (remotePhotos) form.querySelector('[data-listing-remote-photos]')?.append(remotePhotos);
+    if (video) form.querySelector('[data-listing-video-editor]')?.append(video);
+    state.controls?.abort();
+    state.controls = new AbortController();
     const changed = () => {
+      if (state.restoring) return;
       if (!state.dirty && !state.busy && !state.session.problem && !state.forkRequired) {
         feedback(state, 'لديك تعديلات لم تُحفظ في مسودة الحساب بعد.', 'dirty');
       }
       state.dirty = true;
       state.changes += 1;
+      clearTimeout(state.deviceTimer);
+      state.deviceTimer = setTimeout(async () => {
+        if (!state.dirty) return;
+        const version = state.changes;
+        const payload = readStateForRecovery(state,form);
+        state.deviceSaved = await saveDevice(state,form,payload);
+        if (state.deviceSaved && version === state.changes && !state.busy && !state.pendingPolicy && !state.session.problem) {
+          feedback(state,'حُفظ الإدخال على هذا الجهاز. احفظه في حسابك لاستعادته من جهاز آخر.','device');
+        }
+      }, 350);
     };
     form.addEventListener('input', changed); form.addEventListener('change', changed);
-    ctx.root.querySelector('.account-draft-tools')?.addEventListener('click', async event => {
+    const handleAction = async event => {
       const action = event.target.closest('[data-draft-op]'), remove = event.target.closest('[data-draft-remove]');
       const photo = event.target.closest('[data-draft-photo-action]');
       const direct = state.session.row?.direct_uploads === true;
       if ((!action && !remove && !photo) || (state.busy && !(direct && remove)) || !ctx.active()) return;
       event.preventDefault();
       try {
+        if (action?.dataset.draftOp === 'review-policy' && state.pendingPolicy) {
+          window.AqerUgc?.prompt(state.pendingPolicy,state.session.scope,async () => {
+            if (!ctx.active() || !form.isConnected) return;
+            state.pendingPolicy = null;
+            try { await checkpoint(state,form); }
+            catch (error) { reportSaveError(state,error); }
+          });
+          return;
+        }
         if (remove) {
           const key = remove.dataset.draftRemove;
           if (direct) state.session.abortImage(key);
@@ -569,7 +736,7 @@
           else await checkpoint(state, form, photo.dataset.draftPhotoAction);
           return;
         }
-        if (action.dataset.draftOp === 'save') {
+        if (['save','save-for-video'].includes(action.dataset.draftOp)) {
           await checkpoint(state, form);
           if (state.forkNeedsReopen) reopenFork(state);
         }
@@ -594,7 +761,7 @@
           const preserved = { key: newKey(), revision: 1, payload, images: [], property_id: capacityCopy ? state.session.row?.property_id || state.property.id || null : null };
           state.forkNeedsReopen = true;
           state.session.dispose();
-          state.session = new DraftSession({ api: ctx.api, scope: ctx.scope ?? auth.scope(), currentScope: auth.scope,
+          state.session = new DraftSession({ api: state.api, scope: ctx.scope ?? auth.scope(), currentScope: auth.scope,
             active: ctx.active, onPhoto: (key, status, fraction) => updatePhoto(state, key, status, fraction), key: preserved.key });
           // Keep the safe field snapshot without claiming a saved revision.
           state.session.row = { ...preserved, revision: 0 };
@@ -604,9 +771,12 @@
           reopenFork(state);
         }
       } catch (error) {
-        feedback(state, error.inputMessage || p.errorMessage?.(error) || 'تعذّر الوصول إلى المسودة. تحقق من الاتصال وحاول مجددًا.', 'error');
+        reportSaveError(state,error);
       }
-    });
+    };
+    for (const container of [ctx.root.querySelector('.account-draft-tools'),remotePhotos,video]) {
+      container?.addEventListener('click',handleAction,{signal:state.controls.signal});
+    }
     if (state.session.row?.payload.proof_needs_reselection) {
       feedback(state, 'استُعيدت مسودة الحساب. أعد اختيار المستندات الخاصة قبل إرسال الإعلان للمراجعة.', 'dirty');
     } else if (state.session.row?.revision > 0) {
@@ -614,6 +784,7 @@
     }
     photos(state);
     mountVideo(state);
+    void restoreDevice(state,form);
   }
   function reopenFork(state) {
     if (state.dirty) throw p.valueError('تغيّر الإدخال أثناء الرفع. بقيت تعديلاتك هنا؛ احفظ التقدم مرة أخرى قبل فتح النسخة المستقلة.');
@@ -623,8 +794,8 @@
     let state = states.get(ctx.root);
     if (!state) return upload; // Existing published listing: preserve its normal partial update.
     const signature = JSON.stringify(window.AqerListingEditor.read(form)), version = state.changes;
-    await checkpoint(state, form);
-    const row = state.session.row;
+    const row = await checkpoint(state, form);
+    if (!row) return false;
     if (state.videoBlocks) throw p.valueError('أكمل معالجة الفيديو أو أزله قبل إرسال الإعلان.');
     if (row.direct_uploads && row.payload.image_order.some(key => !key.startsWith('property-') && !row.images.some(image => image.key === key))) {
       throw p.valueError('أكمل رفع الصور ومعالجتها أو أزل الصور المتعثرة قبل إرسال الإعلان.');
@@ -642,7 +813,13 @@
   }
   async function saved(ctx) {
     const state = states.get(ctx.root);
-    if (state) { state.dirty = false; state.files.clear(); state.selected.clear(); state.session.promotionPending = false; }
+    if (!state) return;
+    clearTimeout(state.deviceTimer);
+    state.dirty = false;
+    state.files.clear();
+    state.selected.clear();
+    state.session.promotionPending = false;
+    await clearDevice(state);
   }
   const pages = new WeakMap();
   p.register('account-drafts', {
@@ -679,7 +856,7 @@
     submit: (ctx, op, input) => op === 'listing-save' ? window.AqerListingEditor.save(ctx, input) : undefined,
   });
   function clear() {
-    for (const state of mounted) { state.files.clear(); state.selected.clear(); state.latest = null; state.session.dispose(); state.progress.clear(); state.dirty = false; }
+    for (const state of mounted) { clearTimeout(state.deviceTimer); state.controls?.abort(); state.files.clear(); state.selected.clear(); state.latest = null; state.session.dispose(); state.progress.clear(); state.dirty = false; }
     mounted.clear();
   }
   auth.onChange(clear);

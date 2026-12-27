@@ -94,6 +94,7 @@
             getNorth: () => bounds.getNorthEast().lat(), getEast: () => bounds.getNorthEast().lng() };
         },
         setView(coords, zoom) { map.setCenter(point(Array.isArray(coords) ? coords : [coords.lat, coords.lng])); map.setZoom(zoom); },
+        setLayer(layer) { map.setMapTypeId(layer); },
         fitBounds(coords, { padding = [20, 20], maxZoom } = {}) {
           const latitudes = coords.map(value => value[0]);
           const longitudes = coords.map(value => value[1]);
