@@ -2163,7 +2163,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       if (sale) ...[
         _validationField('currency', DropdownButtonFormField<String>(
           key: const ValueKey('listing-sale-currency'),
-          value: _currency,
+          initialValue: _currency,
           isExpanded: true,
           items: [
             if (!listingCurrencyPhrases.containsKey(_currency))
