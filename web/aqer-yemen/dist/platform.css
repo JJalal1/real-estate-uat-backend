@@ -3,11 +3,12 @@
 [data-platform-status]:empty{display:none}
 [data-platform-status]{color:var(--dark);background:var(--mint);padding:8px 11px;border-radius:9px;font-weight:700}
 .platform-surface{display:grid;gap:12px;min-width:0}
-.platform-surface h2{font-size:20px;color:var(--dark)}
+.platform-surface h2{font-size:var(--text-section);color:var(--dark);overflow-wrap:anywhere}
 .platform-surface p{overflow-wrap:anywhere}
 .platform-surface .web-row small{display:block}
 .platform-links,.platform-form{min-width:0}
 .platform-links:is(.web-actions){flex-wrap:wrap}
+.platform-links :is(a,button){max-width:100%;overflow-wrap:anywhere}
 .platform-form :is(input,select,textarea){min-width:0;max-width:100%}
 .platform-form button[type=submit]{justify-self:start}
 .platform-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px;margin:0}
@@ -69,6 +70,7 @@
 .listing-editor-section .platform-toggle input{width:20px;min-height:20px;accent-color:var(--teal)}
 .listing-editor-surface{min-width:0}
 .listing-editor-header{display:flex;align-items:center;gap:8px}
+.listing-editor-back{display:none}
 .listing-editor-header h2{flex:1;font-size:var(--text-screen);line-height:var(--line-heading)}
 .listing-editor-header bdi{color:var(--teal);font-weight:var(--weight-control)}
 .listing-editor-surface .listing-editor-section{
@@ -103,8 +105,17 @@
 .listing-video-choices>.secondary{min-height:var(--tap-target)}
 .listing-editor-surface .listing-save-feedback:empty{display:none}
 @media(max-width:899px){
-  .listing-editor-surface{padding:10px 0 70px;border:0;background:transparent}
-  .listing-editor-header{margin-bottom:8px}
+  body:has(#other-view:not([hidden]) .listing-editor-header) .sub-bar{display:none}
+  [data-platform-page="account-listings"] .platform-surface>h2{display:none}
+  .web-page:has(.listing-editor-header){padding-block-start:0}
+  .listing-editor-surface{padding:0 0 70px;border:0;background:transparent}
+  .listing-editor-header{
+    position:sticky;z-index:4;inset-block-start:0;min-height:56px;margin-inline:-18px;
+    padding:env(safe-area-inset-top) 9px 0 16px;background:var(--surface);border-block-end:1px solid var(--line);
+  }
+  .listing-editor-header .square{width:var(--tap-target);height:var(--tap-target)}
+  .listing-editor-back{display:grid;transform:scaleX(-1)}
+  .listing-editor-section h3{scroll-margin-top:max(66px,3.75rem)}
   .listing-editor-navigation{
     position:fixed;z-index:5;inset:auto 0 0;margin:0;padding:9px 16px calc(9px + env(safe-area-inset-bottom));
     background:var(--surface);border-top:1px solid var(--line);

@@ -90,7 +90,7 @@
       const id = button.dataset.webAction.split('/')[1];
       const active = valid && (favoriteStates.get(id) ?? favoriteIds?.has(id)) === true;
       button.setAttribute('aria-pressed',String(active));
-      button.textContent = active ? 'إزالة من المفضلة' : 'احفظ في المفضلة';
+      updateActionLabel(button, active ? 'إزالة من المفضلة' : 'احفظ في المفضلة');
     });
   }
 
@@ -139,7 +139,7 @@
       favoriteStates.set(id,!active);
       if (favoriteIds) { if (active) favoriteIds.delete(id); else favoriteIds.add(id); }
       trigger.setAttribute('aria-pressed',String(!active));
-      trigger.textContent = active ? 'احفظ في المفضلة' : 'إزالة من المفضلة';
+      updateActionLabel(trigger, active ? 'احفظ في المفضلة' : 'إزالة من المفضلة');
       updateFavoriteButtons();
       ui().toast(active ? 'أُزيل العقار من مفضلة حسابك.' : 'حُفظ العقار في حسابك.');
     } catch (error) {
@@ -464,16 +464,28 @@
       id: String(item.id), title: item.title, purpose: item.purpose,
       type: typeNames.get(item.type) || 'عقار', address: typeof item.address === 'string' ? item.address : '',
       price: item.display_price ?? item.price, currency: currencies.get(item.currency) || item.currency || 'ريال',
+      previousPrice: window.AqerPriceReductionApi?.previousDisplayPrice?.(item),
       bedrooms: item.bedrooms, bathrooms: item.bathrooms, area: item.area_m2, photos, cardThumbnail, galleryPhotos, thumbnailPhotos,
       galleryImageIds: galleryImages.map(image => image.id), location: approximateCoordinates(item),
       description: typeof item.description === 'string' ? item.description : '',
     };
   }
 
+  function formatPrice(value, currency, monthly = false) {
+    return `<bdi>${number.format(Number(value))}</bdi> ${esc(currencies.get(currency) || currency || 'ريال')}${monthly ? ' شهريًا' : ''}`;
+  }
+
   function amount(item) {
     if (item.price === null || item.price === undefined || !Number.isFinite(Number(item.price))) return 'السعر حسب الإعلان';
-    return `${number.format(Number(item.price))} ${esc(item.currency)}${item.purpose === 'rent' ? ' شهريًا' : ''}`;
+    const previous = Number(item.previousPrice);
+    const format = value => formatPrice(value, item.currency, item.purpose === 'rent');
+    return (Number.isFinite(previous) && previous > Number(item.price)
+      ? `<del class="previous-listing-price" aria-label="السعر السابق ${esc(number.format(previous))}">${format(previous)}</del>` : '')
+      + format(item.price);
   }
+
+  const propertyPrice = item => amount({ price:item?.display_price ?? item?.price, currency:item?.currency,
+    purpose:item?.purpose, previousPrice:window.AqerPriceReductionApi?.previousDisplayPrice?.(item) });
 
   function measure(value, unit = '') {
     return Number(value) > 0 ? number.format(Number(value)) + unit : '—';
@@ -517,10 +529,15 @@
       <span class="web-row-title"><strong>${esc(item.title)}</strong><small>${amount(item)}</small></span></a>`;
   }
 
+  function updateActionLabel(button, text) {
+    (button.querySelector?.('[data-live-label]') || button).textContent = text;
+  }
+
   function toggleButton(item, key, label, checkedLabel) {
     const active = key === 'saved' ? favoriteScope === accountScope() && (favoriteStates.get(item.id) ?? favoriteIds?.has(item.id)) === true
       : stored(key).some(record => record.id === item.id);
-    return `<button type="button" data-web-action="live-${key}/${esc(item.id)}" aria-pressed="${active}">${active ? checkedLabel : label}</button>`;
+    return `<button type="button" class="live-action-${key}" data-web-action="live-${key}/${esc(item.id)}" aria-pressed="${active}">
+      ${icon(key === 'saved' ? 'heart' : 'compare', 18)}<span data-live-label>${active ? checkedLabel : label}</span></button>`;
   }
 
   function card(item, options = {}) {
@@ -538,7 +555,7 @@
         <div><span class="web-listing-price">${amount(item)}</span>${facts.length ? `<div class="live-facts">${facts.map(esc).join(' · ')}</div>` : ''}</div>
       </a>
       ${options.actions === false ? '' : `<div class="live-card-actions">
-        ${toggleButton(item,'saved','احفظ','محفوظ')}${toggleButton(item,'compare','قارن','مضاف للمقارنة')}
+        ${toggleButton(item,'saved','احفظ في المفضلة','إزالة من المفضلة')}${toggleButton(item,'compare','قارن','مضاف للمقارنة')}
       </div>`}
     </article>`;
   }
@@ -852,10 +869,12 @@
         <h2>${esc(item.title)}</h2>
         <p class="web-listing-price">${amount(item)}</p>
         ${item.address ? `<p class="live-detail-location">${icon('pin', 21)}<span>${esc(item.address)}</span></p>` : ''}
-        ${platform.links(['platform/contact-property/' + item.id, 'تواصل مع المعلن', 'primary live-detail-contact'])}
+        <div class="live-card-actions live-detail-cta">
+          ${platform.links(['platform/contact-property/' + item.id, 'تواصل مع المعلن', 'primary live-detail-contact'])}
+          ${toggleButton(item,'compare','أضف للمقارنة','مضاف للمقارنة')}
+        </div>
         <div class="live-card-actions">
           ${toggleButton(item,'saved','احفظ في المفضلة','إزالة من المفضلة')}
-          ${toggleButton(item,'compare','أضف للمقارنة','مضاف للمقارنة')}
           <button type="button" data-web-action="live-share/${item.id}">${icon('share', 17)}شارك الإعلان</button>
         </div>
         <div class="live-share-fallback" data-live-share-fallback></div>
@@ -1098,8 +1117,20 @@
       const kept = latest.filter(item => checked.has(item.id) && visible.has(item.id));
       remember(view, latest.filter(item => !checked.has(item.id) || visible.has(item.id)));
       for (const id of checked) if (!visible.has(id)) displayed.delete(id);
-      rememberDisplayed(kept);
-      target.innerHTML = view === 'compare' ? drawComparison(kept)
+      const current = view === 'compare' && window.AqerPriceReductionApi?.previousDisplayPrice
+        ? await Promise.all(kept.map(async item => {
+          try {
+            const fresh = await fetchData('/properties/' + item.id);
+            const listing = normalize(fresh.data?.data);
+            return listing?.id === item.id ? listing : null;
+          } catch (error) {
+            if ([403, 404, 410].includes(error.status)) return null;
+            throw error;
+          }
+        })) : kept;
+      if (!target.isConnected) return;
+      const available = rememberDisplayed(current.filter(Boolean));
+      target.innerHTML = view === 'compare' ? drawComparison(available)
         : kept.length ? `<div class="live-cards">${kept.map(item => card(item)).join('')}</div>`
           : web.notice('لا توجد إعلانات متاحة في سجل المشاهدة.');
     } catch {
@@ -1153,8 +1184,8 @@
       : (exists ? 'أُزيل العقار من المفضلة.' : 'حُفظ العقار في المفضلة.'));
     if (ui().view() === 'server-catalog' || ui().view() === 'compare' || ui().view() === 'saved') return true;
     trigger.setAttribute('aria-pressed', String(!exists));
-    trigger.textContent = view === 'compare' ? (exists ? 'أضف للمقارنة' : 'مضاف للمقارنة')
-      : (exists ? 'احفظ في المفضلة' : 'إزالة من المفضلة');
+    updateActionLabel(trigger, view === 'compare' ? (exists ? 'أضف للمقارنة' : 'مضاف للمقارنة')
+      : (exists ? 'احفظ في المفضلة' : 'إزالة من المفضلة'));
     const tray = trigger.closest('.web-listing-body')?.querySelector('.live-compare-tray');
     if (view === 'compare' && tray) tray.outerHTML = compareTray();
     else if (view === 'compare') trigger.closest('.web-surface')?.insertAdjacentHTML('beforeend', compareTray());
@@ -1225,6 +1256,7 @@
     get mode() { return mode; }, filters:() => ({...parameters,types:[...parameters.types]}),
     catalogRoute, restoreRoute, refineSearch, cancelSemantic, cancelPageLoad,
     useSemanticQuery: value => { semanticQuery = value; }, clearAccount, changeFilter, savedFilters, filterSummary, readRouteFilters, invalidSavedEnums,
+    formatPrice, propertyPrice,
     cards:rows=>rememberDisplayed(rows.map(normalize).filter(Boolean)).map(item=>card(item)).join(''),
     routeForFilters:input=>{const query=appendFilters(new URLSearchParams(),chooseFilters(input),false); return 'server-catalog'+(query.size?'?'+query:'');} };
 })();

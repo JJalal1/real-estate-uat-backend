@@ -267,6 +267,7 @@
   const sai = window.AqerListingSai;
   const editorContexts = new WeakMap();
   const publicationStates = new WeakMap();
+  const editorPolicies = new WeakMap();
   let listingErrorId = 0;
 
   function editorValues(editor) {
@@ -369,6 +370,7 @@
     if (editing && !id(draft.id)) return surface(options.title || 'تعديل الإعلان',web.notice('تعذّر تحديد الإعلان. أعد فتحه من إعلانات حسابك.'));
     if (editing && (original.is_owner === false || original.can_edit === false)) return surface(options.title || 'تعديل الإعلان',web.notice('هذا الإعلان غير متاح للتحرير من هذا الحساب أو في حالته الحالية.'));
     return `<section class="web-surface platform-surface listing-editor-surface"><header class="listing-editor-header">
+      <button type="button" class="square flat listing-editor-back" data-listing-back aria-label="الرجوع إلى الصفحة السابقة">${icon('arrow-left', 20)}</button>
       <h2>${esc(options.title || (editing ? 'تعديل إعلان عقاري' : 'إضافة عقار'))}</h2>
       <button type="button" class="square flat" data-listing-missing aria-label="نواقص الإعلان" title="نواقص الإعلان">${icon('list', 22)}</button>
       <bdi data-listing-progress aria-live="polite" aria-label="الخطوة 1 من 4">1/4</bdi></header>`
@@ -377,6 +379,7 @@
       + form('listing-save',listingFields(displayed,editing,original,options.assisted)
         + (fullAvailable ? '<label class="platform-toggle listing-upgrade" hidden><input type="checkbox" name="upgrade_listing_input">أرسل النموذج الكامل بالإصدار الحالي بعد استكمال حقوله</label>' : '')
         + `<p id="listing-save-feedback" class="listing-save-feedback" role="status"></p>
+           <button type="button" class="primary" data-listing-review-policy hidden>مراجعة الشروط</button>
            <div class="listing-editor-navigation"><button type="button" class="secondary" data-listing-prev>السابق</button>
            <button type="button" class="primary" data-listing-next>التالي</button></div>`,'احفظ بيانات الإعلان') + '</section>';
   }
@@ -390,6 +393,7 @@
     const next = navigation.querySelector('[data-listing-next]');
     const progress = surface.querySelector('[data-listing-progress]');
     const upgrade = editor.querySelector('.listing-upgrade');
+    surface.querySelector('[data-listing-back]').onclick = () => document.getElementById('back').click();
     let active = 0;
     navigation.append(submit);
     editor.noValidate = true;
@@ -624,6 +628,7 @@
   async function saveListing(ctx,input) {
     const editor=ctx.root.querySelector('[data-web-form="platform:listing-save"]');
     const feedback = editor?.querySelector('#listing-save-feedback');
+    if (editorPolicies.has(editor)) return null;
     editor?.querySelectorAll('[aria-invalid="true"]').forEach(clearListingError);
     const snapshot=listingEditorSnapshots.get(ctx.root);
     if(!snapshot && ctx.id) throw p.valueError('أعد فتح الإعلان لتحميل بياناته قبل الحفظ.');
@@ -638,12 +643,12 @@
     try {
       let upload=serializeListing(ctx,input);
       const prepared=await window.AqerListingDrafts?.beforeSave?.(ctx,editor,upload);
-      if(prepared === false) return null;
+      if(prepared === false) { ctx.status?.(''); return null; }
       if(prepared instanceof FormData) upload=prepared;
       if(ctx.active && !ctx.active()) return null;
       if (upload.has('rental_conditions')) rentalConditions=JSON.parse(upload.get('rental_conditions'));
       unlock=lockEditor(editor);
-      const data=await ctx.api('/properties'+(snapshot?.propertyId ? '/'+snapshot.propertyId : ''),{method:'POST',body:upload});
+      const data=await ctx.api('/properties'+(snapshot?.propertyId ? '/'+snapshot.propertyId : ''),{method:'POST',body:upload,policyPrompt:false});
       const saved=id(data?.property?.id ?? data?.id);
       if(!saved || snapshot?.propertyId && saved !== snapshot.propertyId) throw p.valueError(uncertainSave);
       await window.AqerListingDrafts?.saved?.(ctx,{property_id:saved,data});
@@ -652,6 +657,22 @@
       unlock();
       const failure=error.uncertainResponse ? p.valueError(uncertainSave) : error;
       if (ctx.active?.() !== false) {
+        const review = editor?.querySelector('[data-listing-review-policy]');
+        if (review && error.code === 'ugc_policy_acceptance_required' && window.AqerUgc?.canPrompt(error.policy)) {
+          editorPolicies.set(editor,error.policy);
+          ctx.status?.('');
+          feedback.dataset.state = 'policy';
+          feedback.textContent = 'راجع شروط النشر لتتمكن من حفظ بيانات الإعلان.';
+          review.hidden = false;
+          review.onclick = () => window.AqerUgc.prompt(editorPolicies.get(editor),ctx.scope,() => {
+            if (!ctx.active() || !editor.isConnected) return;
+            editorPolicies.delete(editor);
+            review.hidden = true;
+            feedback.textContent = 'تم تسجيل الموافقة. راجع بيانات إعلانك ثم احفظها.';
+            editor.querySelector('button[type=submit]').focus();
+          });
+          return null;
+        }
         focusListingError(editor,failure,rentalConditions);
         if (feedback) {
           feedback.dataset.state = 'error';
@@ -864,22 +885,49 @@
   const completionLabels={all:'الكل',sold:'تم البيع',rented:'تم التأجير'};
   const reviewLabels={returned_for_correction:'مرفوض',rejected_blocked:'مرفوض',rejected_duplicate:'مرفوض',
     legacy_rejected:'مرفوض',submitted:'قيد المراجعة',under_review:'قيد المراجعة'};
+  const listingLabels={published:'منشور',draft:'مسودة',paused:'متوقف',archived:'مؤرشف'};
   const isComplete = item => ['sold','rented'].includes(item?.availability_status);
   const canCorrect = item => item?.review_status === 'returned_for_correction' && item.is_owner !== false && item.can_edit === true && !isComplete(item);
-  const canDeleteReturned = item => canCorrect(item) && item.can_delete === true;
+  const publishedOwner = item => item?.is_owner === true && item.status === 'published' && item.availability_status === 'available';
+  function canReduce(item) {
+    const adapter = window.AqerPriceReductionApi;
+    return publishedOwner(item) && Boolean(sai.basis(item)) && adapter?.allows?.(item) === true
+      && typeof adapter.preview === 'function' && typeof adapter.commit === 'function';
+  }
+  const canDelete = item => (canCorrect(item) || canReduce(item)) && item.can_delete === true;
   const accountListingPages = new WeakMap();
+  const managedProperties = new WeakMap();
+  const reductionButton = key => `<button type="button" class="secondary price-reduction-action" data-web-action="platform:reduce-price/${key}">${icon('price-down',18)}تخفيض السعر</button>`;
+  const managedPrice = (item, key) => `<span class="managed-listing-price" data-managed-price="${key}">${window.AqerLive.propertyPrice(item)}</span>`;
+
+  async function reducePrice(ctx, item, key) {
+    if (!canReduce(item)) return;
+    await window.AqerApi.loadAsset('web-price-reduction.js');
+    if (!ctx.active()) return;
+    await window.AqerPriceReduction.open(ctx, key, window.AqerPriceReductionApi, canReduce, property => {
+      const price = ctx.root.querySelector('[data-managed-price="'+key+'"]');
+      if (price) price.innerHTML = window.AqerLive.propertyPrice(property);
+      ctx.status('تم تخفيض السعر.');
+    });
+    requestAnimationFrame(() => {
+      if (ctx.active()) ctx.root.querySelector('[data-web-action="platform:reduce-price/'+key+'"]')?.focus({preventScroll:true});
+    });
+  }
 
   function accountPropertyCard(item) {
     const key=id(item.id), title=text(item.title,'إعلان');
-    const status=completionLabels[item.availability_status] ?? reviewLabels[item.review_status] ?? text(item.status,item.lifecycle_status);
+    const status=completionLabels[item.availability_status] ?? reviewLabels[item.review_status]
+      ?? listingLabels[item.status] ?? text(item.status,item.lifecycle_status);
     const reason=reviewLabels[item.review_status] === 'مرفوض' ? text(item.last_review_reason) : '';
     if(!key) return row(title,status);
     const photo=item.images?.find(image=>image.is_primary) ?? item.images?.[0] ?? item.main_image ?? item.image_urls?.[0];
-    const operations=canCorrect(item) ? `<details class="listing-card-operations"><summary class="secondary" aria-label="إجراءات ${esc(title)}">⋯</summary>
-      <div class="web-actions">${p.documentLink('platform/listing-edit/'+key,'تعديل','secondary')}${canDeleteReturned(item)?button('erase-listing/'+key,'حذف'):''}</div></details>` : '';
+    const edit=canCorrect(item) || publishedOwner(item) && item.can_edit === true;
+    const reduce=canReduce(item);
+    const operations=edit || reduce ? `<details class="listing-card-operations"><summary class="secondary" aria-label="إجراءات ${esc(title)}">${icon('more', 20)}</summary>
+      <div class="web-actions">${edit ? p.documentLink('platform/listing-edit/'+key,'تعديل','secondary') : ''}${reduce ? reductionButton(key) : ''}${canDelete(item) ? button('erase-listing/'+key,'حذف') : ''}</div></details>` : '';
     const link=`<a class="web-row account-listing-row" href="#platform/listing-status/${key}" data-web-detail="platform/listing-status/${key}">`
       +(window.AqerPrivateMedia?.markup(photo,title) || '')
-      +`<span><strong>${esc(title)}</strong><small>${esc(status)}</small>${reason ? '<small>'+esc(reason)+'</small>' : ''}</span></a>`;
+      +`<span><strong>${esc(title)}</strong><small>${esc(status)}</small>${item.status === 'published' ? managedPrice(item,key) : ''}${reason ? '<small>'+esc(reason)+'</small>' : ''}</span></a>`;
     return operations ? '<div class="listing-card-with-actions">'+link+operations+'</div>' : link;
   }
 
@@ -926,14 +974,16 @@
           state.completion=completion;state.page=1;
           return {reload:true};
         }
+        const reduction=/^reduce-price\/([1-9]\d{0,11})$/.exec(op)?.[1];
+        if (collection==='active' && reduction) return reducePrice(ctx,state.items?.get(reduction),reduction);
         const property=/^erase-listing\/([1-9]\d{0,11})$/.exec(op)?.[1];
         const shown=state.items?.get(property);
-        if (collection!=='active' || !property || !canDeleteReturned(shown)) return;
+        if (collection!=='active' || !property || !canDelete(shown)) return;
         p.confirmRemoval(ctx,{
           title:'حذف الإعلان',label:'تأكيد حذف الإعلان',description:'سيُحذف إعلان «'+text(shown.title,'العقار')+'».',
           async perform() {
             const raw=await ctx.api('/properties/'+property),current=raw?.property ?? raw;
-            if (id(current?.id)!==property || current.is_owner!==true || !canDeleteReturned(current)) {
+            if (id(current?.id)!==property || current.is_owner!==true || !canDelete(current)) {
               throw p.valueError('تغيّرت حالة الإعلان. أغلق النافذة وحدّث عقاراتي قبل المتابعة.');
             }
             const receipt=await ctx.raw('/properties/'+property,{method:'DELETE'});
@@ -950,6 +1000,7 @@
     async show(ctx) {
       const raw=await ctx.api('/properties/'+ctx.id);
       const property=raw?.property ?? raw;
+      managedProperties.set(ctx.root,property);
       const state=text(property?.status,property?.lifecycle_status), review=text(property?.review_status);
       const reviewLabel={
         submitted:'أُرسل الإعلان للمراجعة.',
@@ -969,17 +1020,20 @@
         ]) : null,
       ]);
       if(!rules) publicationStates.delete(ctx.root);
-      return surface(text(property?.title,'حالة الإعلان'),details([['الحالة',state],['السعر',property?.price],['المحافظة',property?.governorate]])
+      return surface(text(property?.title,'حالة الإعلان'),details([['الحالة',listingLabels[state] ?? state],
+        ['السعر',property?.price,() => managedPrice(property,ctx.id)],['المحافظة',property?.governorate]])
         + (reviewLabel ? web.notice(reviewLabel) : '')
         + (reviewLabel && property.is_owner === true && property.last_review_reason ? web.notice(text(property.last_review_reason)) : '')
         + links(...(property.can_edit === false ? [] : [['platform/listing-edit/'+ctx.id,'تعديل الإعلان']]),
           ['platform/listing-decision/'+ctx.id,'ملاحظات المراجعة'])
+        + (canReduce(property) ? '<div class="web-actions">'+reductionButton(ctx.id)+'</div>' : '')
         + list(proofs).filter(doc=>id(doc.id)).map(doc=>button('view-proof/'+id(doc.id),text(doc.original_name,'فتح مستند العقار'))).join('')
         + (rules ? publicationForm(ctx,property,...rules) : ''));
     },
     after:afterPublication,
     async action(ctx,op) {
       if(op === 'reload-sai') return {reload:true};
+      if(op === 'reduce-price/'+ctx.id) return reducePrice(ctx,managedProperties.get(ctx.root),ctx.id);
       const match=/^view-proof\/([1-9]\d{0,11})$/.exec(op);
       if(match) await window.AqerAdmin.filePreview(ctx,'/listing-documents/'+match[1],'مستند العقار');
     },

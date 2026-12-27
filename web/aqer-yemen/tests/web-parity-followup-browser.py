@@ -1,0 +1,443 @@
+"""Local web acceptance. The price server adapter below is a synthetic fixture."""
+
+import argparse
+import importlib.util
+import json
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+sys.dont_write_bytecode = True
+SPEC = importlib.util.spec_from_file_location("aqer_ux", Path(__file__).with_name("website-ux-browser.py"))
+UX = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(UX)
+
+ADAPTER = """window.AqerPriceReductionApi = {
+  allows: item => item.synthetic_reduction_allowed === true,
+  previousDisplayPrice: item => item?.synthetic_previous_display_price,
+  preview: (ctx, id, price, signal) => ctx.api('/__fixture/price-reduction/preview', {
+    method:'POST', signal, body:{id,price}
+  }),
+  commit: (ctx, id, token, signal) => ctx.api('/__fixture/price-reduction/commit', {
+    method:'POST', signal, body:{id,token}
+  }),
+};"""
+POLICY = {"id": "b" * 64, "version": "synthetic-2", "terms_url": "https://example.test/terms",
+          "rules_url": "https://example.test/rules"}
+FORM = "[data-web-form='platform:listing-save']"
+SELECT_REDUCTION = "[data-web-action='platform:reduce-price/42']"
+
+
+class FollowupApi(UX.UxApi):
+    def __init__(self, origin):
+        super().__init__(origin)
+        self.owner = True
+        self.allowed = True
+        self.listing_status = "published"
+        self.rent = False
+        self.price = 100000
+        self.previous = None
+        self.calls = []
+        self.quote = None
+        self.hold_preview = False
+        self.commit_error = None
+        self.include_property = False
+        self.preview_fees = (4500, 450)
+        self.bad_policy_receipt = False
+        self.photo_error = None
+        self.photo_posts = 0
+
+    def listing(self, listing_id=42):
+        data = super().listing(listing_id)
+        data.update(is_owner=self.owner, availability_status="available", can_delete=self.owner,
+                    can_submit=False, status=self.listing_status, synthetic_reduction_allowed=self.allowed,
+                    price=self.price, display_price=self.price, synthetic_previous_display_price=self.previous)
+        if self.rent:
+            data.update(purpose="rent", price=300000, monthly_rent=self.price)
+        return data
+
+    def handle(self, route):
+        request = route.request
+        url = urlsplit(request.url)
+        if f"{url.scheme}://{url.netloc}" != self.origin:
+            return super().handle(route)
+
+        def reply(data, code=200):
+            return route.fulfill(status=code, json=data, headers={"Cache-Control": "no-store"})
+
+        if url.path.startswith("/api/property-media/"):
+            return route.fulfill(content_type="image/webp", path=UX.SITE / "dist/assets/photos/sanaa-house.webp")
+        if url.path == "/api/properties/mine/list":
+            return reply({"data": [self.listing()], "meta": {"last_page": 1, "collection": "active"}})
+        if url.path == "/api/ai/privacy":
+            return reply({"data": {"eligible": True, "document": {"version": "synthetic"},
+                                   "purposes": [{"key": "voice", "accepted": True}]}})
+        if url.path.startswith("/api/__fixture/price-reduction/"):
+            assert request.headers.get("authorization") == "Bearer synthetic-browser-acceptance-only"
+            stage = url.path.rsplit("/", 1)[1]
+            body = request.post_data_json
+            self.calls.append((stage, body))
+            if not self.owner or not self.allowed or self.listing_status != "published":
+                return reply({}, 403)
+            if stage == "preview":
+                self.quote = {"id": body["id"], "newPrice": body["price"], "token": "synthetic-quote",
+                              "currency": "YER", "purpose": "rent" if self.rent else "sale", "currentPrice": self.price,
+                              "saiBefore": 5000, "saiAfter": self.preview_fees[0], "duesBefore": 500, "duesAfter": self.preview_fees[1]}
+                if self.hold_preview is True:
+                    self.hold_preview = route
+                    return None
+                return reply({"data": self.quote})
+            assert body == {"id": "42", "token": self.quote["token"]}
+            if self.commit_error == "offline":
+                return route.abort("internetdisconnected")
+            if self.commit_error:
+                return reply({}, self.commit_error)
+            self.previous = self.price
+            self.price = float(self.quote["newPrice"])
+            receipt = {"saved": True}
+            if self.include_property:
+                receipt["property"] = self.listing()
+            return reply({"data": receipt})
+        if self.policy_required and url.path in ("/api/account/ugc-policy", "/api/account/ugc-policy/accept"):
+            self.policy_requests.append(request.method)
+            if request.method == "POST":
+                assert request.post_data_json == {"policy_id": POLICY["id"], "accepted": True}
+                if self.bad_policy_receipt:
+                    return reply({"data": {"policy": {**POLICY, "version": "older"}, "accepted": True}})
+                self.policy_accepted = True
+            return reply({"data": {"policy": POLICY, "accepted": self.policy_accepted}})
+        if url.path.startswith("/api/listing-editor-drafts/") and "/images/" in url.path and request.method == "POST":
+            self.photo_posts += 1
+            if self.photo_error == 428:
+                self.policy_required = True
+                self.policy_accepted = False
+                self.photo_error = None
+                return reply({"code": "ugc_policy_acceptance_required", "policy": POLICY}, 428)
+            if self.photo_error == "offline":
+                self.photo_error = None
+                return route.abort("internetdisconnected")
+        return super().handle(route)
+
+
+def go(page, api, route):
+    UX.go(page, api.origin, route)
+
+
+def open_price(page, api, route="account-listings"):
+    go(page, api, route)
+    if route == "account-listings":
+        page.get_by_label("إجراءات منزل القبول الاصطناعي").click()
+    page.locator(SELECT_REDUCTION).click()
+    panel = page.get_by_role("dialog", name="تخفيض السعر")
+    expect(panel).to_be_visible()
+    return panel
+
+
+def owner_price(page, api, out):
+    UX.login(page, api.origin)
+    go(page, api, "account-listings")
+    menu = page.get_by_label("إجراءات منزل القبول الاصطناعي")
+    menu.focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("link", name="تعديل", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="حذف", exact=True)).to_be_visible()
+    page.screenshot(path=out / "price-owner-menu.png")
+    page.locator(SELECT_REDUCTION).click()
+    panel = page.get_by_role("dialog", name="تخفيض السعر")
+    new_price = panel.get_by_label("السعر الجديد")
+    for invalid in ("", "-5", "صفر", "0", "100000", "100001"):
+        new_price.fill(invalid)
+        panel.get_by_role("button", name="معاينة التخفيض").click()
+        expect(new_price).to_have_attribute("aria-invalid", "true")
+    assert not api.calls
+    new_price.fill("٩٠٬٠٠٠")
+    panel.get_by_role("button", name="معاينة التخفيض").click()
+    confirm = panel.get_by_role("button", name="أكّد تخفيض السعر")
+    expect(confirm).to_be_enabled()
+    for value in api.preview_fees:
+        shown = page.evaluate("n => new Intl.NumberFormat('ar-YE').format(n)", value)
+        expect(panel.get_by_role("table")).to_contain_text(shown)
+    assert [stage for stage, _ in api.calls] == ["preview"]
+    page.screenshot(path=out / "price-owner-preview.png")
+    confirm.click()
+    expect(panel).to_be_hidden()
+    expect(page.locator("[data-platform-status]")).to_contain_text("تم تخفيض السعر")
+    current = page.evaluate("new Intl.NumberFormat('ar-YE').format(90000)")
+    expect(page.locator("[data-managed-price]")).to_contain_text(current)
+    expect(page.locator("[data-managed-price] del")).to_be_visible()
+    assert [stage for stage, _ in api.calls] == ["preview", "commit"]
+    assert any(item["path"] == "/properties/42" for item in api.requests)
+    assert not any(item["path"] == "/properties/42" and item["method"] != "GET" for item in api.requests)
+    go(page, api, "home")
+    expect(page.locator("#home-uat-feed del").first).to_be_visible()
+    page.locator("#home-uat-feed [data-web-action='live-compare/42']").first.click()
+    go(page, api, "compare")
+    expect(page.locator(".live-compare-table tbody del")).to_be_visible()
+    go(page, api, "server-catalog")
+    expect(page.locator("#other-view .live-card del").first).to_be_visible()
+    favorite = page.locator("#other-view [data-web-action='live-saved/42']").first
+    favorite.click()
+    expect(favorite).to_have_attribute("aria-pressed", "true")
+    go(page, api, "saved")
+    expect(page.locator("#other-view .live-card del").first).to_be_visible()
+    go(page, api, "live-property/42")
+    expect(page.locator(".live-detail-summary del")).to_be_visible()
+    expect(page.locator("#toast")).not_to_have_class("on")
+    page.screenshot(path=out / "price-owner-detail.png")
+
+
+def unauthorized_price(page, api, out):
+    go(page, api, "account-listings")
+    expect(page.get_by_role("heading", name="سجّل الدخول للمتابعة")).to_be_visible()
+    expect(page.locator(SELECT_REDUCTION)).to_have_count(0)
+    api.owner = False
+    UX.login(page, api.origin)
+    go(page, api, "account-listings")
+    expect(page.get_by_text("منزل القبول الاصطناعي")).to_be_visible()
+    expect(page.locator(SELECT_REDUCTION)).to_have_count(0)
+    page.screenshot(path=out / "price-unauthorized.png")
+    go(page, api, "platform/listing-status/42")
+    expect(page.get_by_role("heading", name="منزل القبول الاصطناعي")).to_be_visible()
+    expect(page.locator(SELECT_REDUCTION)).to_have_count(0)
+    api.owner, api.allowed = True, False
+    go(page, api, "account-listings")
+    page.get_by_label("إجراءات منزل القبول الاصطناعي").click()
+    expect(page.locator(SELECT_REDUCTION)).to_have_count(0)
+    api.allowed, api.listing_status = True, "draft"
+    go(page, api, "platform/listing-status/42")
+    expect(page.locator("[data-managed-price]")).to_be_visible()
+    expect(page.locator(SELECT_REDUCTION)).to_have_count(0)
+    assert not api.calls
+
+
+def rejected_price(page, api, out):
+    UX.login(page, api.origin)
+    api.rent = True
+    panel = open_price(page, api, "platform/listing-status/42")
+    expect(panel.get_by_text("الإيجار الشهري الحالي")).to_be_visible()
+    price = panel.get_by_label("السعر الجديد")
+    preview = panel.get_by_role("button", name="معاينة التخفيض")
+    confirm = panel.get_by_role("button", name="أكّد تخفيض السعر")
+    api.hold_preview = True
+    price.fill("90000")
+    preview.click()
+    expect(panel.get_by_role("status")).to_contain_text("جارٍ تحميل")
+    price.fill("88000")
+    api.hold_preview.fulfill(json={"data": api.quote})
+    expect(preview).to_be_enabled()
+    expect(confirm).to_be_hidden()
+    preview.click()
+    expect(confirm).to_be_enabled()
+    api.commit_error = "offline"
+    confirm.click()
+    expect(panel.get_by_role("status")).to_contain_text("تعذّر تأكيد حفظ التخفيض")
+    expect(price).to_have_value("88000")
+    expect(preview).to_be_disabled()
+    expect(panel.get_by_role("button", name="إلغاء")).to_be_focused()
+    assert api.price == 100000 and api.previous is None
+    page.screenshot(path=out / "price-save-failure.png")
+    panel.get_by_role("button", name="إلغاء").click()
+    expect(page.locator("[data-platform-status]")).to_be_empty()
+    api.commit_error = 409
+    page.locator(SELECT_REDUCTION).click()
+    price.fill("90000")
+    preview.click()
+    confirm.click()
+    expect(panel.get_by_role("status")).to_contain_text("تغيّرت حالة السجل")
+    expect(preview).to_be_disabled()
+    assert api.price == 100000
+
+
+def direct_receipt(page, api, _out):
+    api.include_property = True
+    api.preview_fees = (4375, 415)
+    UX.login(page, api.origin)
+    panel = open_price(page, api, "platform/listing-status/42")
+    reads = sum(item["path"] == "/properties/42" for item in api.requests)
+    panel.get_by_label("السعر الجديد").fill("90000")
+    panel.get_by_role("button", name="معاينة التخفيض").click()
+    for value in api.preview_fees:
+        shown = page.evaluate("n => new Intl.NumberFormat('ar-YE').format(n)", value)
+        expect(panel.get_by_role("table")).to_contain_text(shown)
+    panel.get_by_role("button", name="أكّد تخفيض السعر").click()
+    expect(page.locator("[data-managed-price] del")).to_be_visible()
+    assert sum(item["path"] == "/properties/42" for item in api.requests) == reads
+
+
+def adapter_missing(page, api, _out):
+    UX.login(page, api.origin)
+    go(page, api, "account-listings")
+    page.get_by_label("إجراءات منزل القبول الاصطناعي").click()
+    expect(page.get_by_role("link", name="تعديل", exact=True)).to_be_visible()
+    expect(page.locator(SELECT_REDUCTION)).to_have_count(0)
+    assert page.locator("script[src*='web-price-reduction.js']").count() == 0
+    assert not api.calls
+
+
+def draft_failure(page, api, out):
+    UX.login(page, api.origin)
+    go(page, api, "listing-create")
+    editor = page.locator(FORM)
+    title = editor.locator("[name=title]")
+    photo = editor.locator("[name=images]")
+    status = page.locator("[data-draft-feedback]")
+    save = page.locator("[data-draft-op=save]")
+    api.photo_error = 428
+    title.fill("مسودة اختبار لفشل رفع الصورة")
+    photo.set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": UX.FIXTURES.FIXTURE.PNG})
+    save.click()
+    expect(status).to_have_attribute("data-state", "policy")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    assert len(api.drafts) == 1 and api.photo_posts == 1
+    review = page.locator("[data-draft-op=review-policy]")
+    review.click()
+    panel = page.get_by_role("dialog")
+    panel.get_by_role("button", name="ليس الآن").click()
+    expect(panel).to_have_count(0)
+    save.click()
+    expect(status).to_have_attribute("data-state", "policy")
+    assert api.photo_posts == 1
+    api.bad_policy_receipt = True
+    review.click()
+    panel.get_by_role("button", name="أوافق وأتابع").click()
+    expect(panel.get_by_role("status")).to_contain_text("تعذّر تسجيل الموافقة")
+    assert api.photo_posts == 1 and not api.policy_accepted
+    api.bad_policy_receipt = False
+    api.photo_error = "offline"
+    panel.get_by_role("button", name="أوافق وأتابع").click()
+    expect(status).to_have_attribute("data-state", "error")
+    expect(status).to_contain_text("محفوظة على هذا الجهاز")
+    expect(status).to_contain_text("تعذّر تأكيد حفظ التقدم في حسابك")
+    assert api.photo_posts == 2 and not next(iter(api.drafts.values()))["images"]
+    expect(page.locator("#toast")).not_to_have_class("on")
+    page.screenshot(path=out / "draft-photo-failure.png")
+    page.reload(wait_until="domcontentloaded")
+    expect(page.get_by_role("heading", name="سجّل الدخول للمتابعة")).to_be_visible()
+    UX.login(page, api.origin)
+    go(page, api, "listing-create")
+    expect(title).to_have_value("مسودة اختبار لفشل رفع الصورة")
+    assert photo.evaluate("input => input.files[0].name") == "synthetic.png"
+    save.click()
+    expect(status).to_have_attribute("data-state", "saved")
+    assert api.photo_posts == 3
+    draft, = api.drafts.values()
+    assert len(draft["images"]) == 1
+
+
+def layout(page, api, out):
+    width = page.viewport_size["width"]
+    go(page, api, "appearance")
+    page.locator("select[name=theme]").select_option("dark")
+    page.get_by_role("button", name="احفظ المظهر").click()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    go(page, api, "profile")
+    font = page.evaluate("getComputedStyle(document.documentElement).fontSize")
+    page.locator("select[name=textSize]").select_option("large")
+    page.get_by_role("button", name="احفظ التفضيلات").click()
+    assert page.evaluate("getComputedStyle(document.documentElement).fontSize") != font
+
+    def check(route, visible):
+        go(page, api, route)
+        expect(page.locator(visible).first).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), route
+        assert page.evaluate("getComputedStyle(document.body).direction") == "rtl", route
+
+    check("home", ".home-shortcuts button")
+    check("categories", ".catalog-more summary")
+    page.locator(".catalog-more summary").click()
+    expect(page.get_by_role("button", name="شارك البحث")).to_be_visible()
+    expect(page.get_by_role("button", name="احفظ البحث")).to_be_visible()
+    check("server-catalog?mode=map", ".map-result-bar")
+    check("live-property/42", ".live-detail-summary")
+    check("services", "#other-view .web-page")
+    check("support", "#other-view .web-page")
+    check("account", ".account-dashboard")
+    expect(page.locator("[data-web-action^='platform:reduce-price']")).to_have_count(0)
+    UX.login(page, api.origin)
+    check("account", ".account-dashboard")
+    check("messages", ".inbox-filters")
+    check("listing-create", "[data-listing-next]")
+    check("account-listings", "[data-managed-price]")
+    if width in (320, 1024, 1280):
+        panel = open_price(page, api)
+        panel.get_by_label("السعر الجديد").fill("90000")
+        panel.get_by_role("button", name="معاينة التخفيض").click()
+        expect(panel.get_by_role("button", name="أكّد تخفيض السعر")).to_be_visible()
+        assert panel.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        assert panel.evaluate("el => getComputedStyle(el).backgroundColor === getComputedStyle(document.querySelector('.platform-surface')).backgroundColor")
+        page.screenshot(path=out / f"price-dark-large-{width}.png")
+
+
+def zoom_and_short_viewport(page, api, _out):
+    UX.login(page, api.origin)
+    panel = open_price(page, api)
+    page.evaluate("document.documentElement.style.fontSize = '200%'")
+    page.set_viewport_size({"width": 320, "height": 440})
+    panel.get_by_label("السعر الجديد").fill("90000")
+    panel.get_by_role("button", name="معاينة التخفيض").click()
+    confirm = panel.get_by_role("button", name="أكّد تخفيض السعر")
+    confirm.scroll_into_view_if_needed()
+    expect(confirm).to_be_in_viewport()
+    assert panel.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    expect(panel.get_by_role("button", name="إلغاء")).to_be_enabled()
+
+
+def voice_permission_denied(page, api, _out):
+    UX.login(page, api.origin)
+    go(page, api, "home")
+    page.evaluate("""() => {
+        navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
+    }""")
+    page.locator("#float-search").click()
+    panel = page.locator("#panel.smart-search")
+    query = panel.get_by_role("textbox", name="وصف العقار المطلوب")
+    query.fill("شقة في صنعاء قرب Avenue 12")
+    panel.get_by_role("button", name="الإدخال الصوتي").click()
+    panel.get_by_role("button", name="سجّل وصفًا صوتيًا").click()
+    expect(panel.locator("[data-voice-status]")).to_contain_text("تحقّق من إذن الميكروفون")
+    expect(query).to_have_value("شقة في صنعاء قرب Avenue 12")
+    assert not any(item["path"] == "/ai/transcribe" for item in api.requests)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--chromium", required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    cases = [("owner-confirm-and-refresh", 390, owner_price), ("non-owner-and-guest", 390, unauthorized_price),
+             ("stale-preview-and-failed-save", 390, rejected_price), ("policy-receipt-and-photo-failure", 390, draft_failure),
+             ("owner-receipt-without-reload", 1280, direct_receipt), ("adapter-missing", 390, adapter_missing),
+             ("zoom-200-short-viewport", 320, zoom_and_short_viewport), ("microphone-denied-preserves-query", 390, voice_permission_denied)]
+    cases += [(f"rtl-dark-large-{width}", width, layout) for width in (320, 360, 390, 430, 1024, 1280)]
+    results = []
+    with UX.serve(UX.SITE) as origin, sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=args.chromium, args=["--no-sandbox"])
+        for name, width, check in cases:
+            api = FollowupApi(origin)
+            with UX.make_context(browser, origin, width, 844, api) as context:
+                if check is not adapter_missing:
+                    context.add_init_script(ADAPTER)
+                page = context.new_page()
+                page.set_default_timeout(5500)
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                try:
+                    check(page, api, args.out)
+                    assert not errors, errors
+                    results.append({"name": name, "passed": True})
+                    print("PASS", name, flush=True)
+                except Exception as error:
+                    page.screenshot(path=args.out / f"failed-{name}.png")
+                    results.append({"name": name, "passed": False, "error": str(error) or repr(error), "route": page.url})
+                    print("FAIL", name, page.url, error or repr(error), flush=True)
+        browser.close()
+    (args.out / "followup-results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2))
+    print(f"{sum(row['passed'] for row in results)}/{len(results)} follow-up cases passed")
+    return 0 if all(row["passed"] for row in results) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

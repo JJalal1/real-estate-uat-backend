@@ -27,6 +27,8 @@
     filter: '<path d="M3.5 4.5h17l-6.6 7.9v6.1l-3.8 1.8v-7.9Z"/>',
     sort: '<path d="M7 4v16m-3.3-3.4L7 20l3.3-3.4M12.5 5h8M12.5 10h6M12.5 15h3.6"/>',
     list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r=".75"/><circle cx="4.5" cy="12" r=".75"/><circle cx="4.5" cy="18" r=".75"/>',
+    more: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+    'price-down': '<path d="m3 6 6 6 4-4 8 9m-6 0h6v-6"/>',
     close: '<path d="m6 6 12 12M18 6 6 18"/>',
     check: '<path d="m4.5 12.5 4.8 4.8L20 6.7"/>',
     "check-circle": '<circle cx="12" cy="12" r="9"/><path d="m7.8 12 2.9 3 5.5-6"/>',
