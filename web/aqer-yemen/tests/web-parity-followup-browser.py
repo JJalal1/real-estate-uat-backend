@@ -1,11 +1,14 @@
-"""Local web acceptance. The price server adapter below is a synthetic fixture."""
+"""Local web acceptance against a synthetic Doha v1 HTTP server."""
 
 import argparse
 import importlib.util
 import json
+import re
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -14,20 +17,11 @@ SPEC = importlib.util.spec_from_file_location("aqer_ux", Path(__file__).with_nam
 UX = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(UX)
 
-ADAPTER = """window.AqerPriceReductionApi = {
-  allows: item => item.synthetic_reduction_allowed === true,
-  previousDisplayPrice: item => item?.synthetic_previous_display_price,
-  preview: (ctx, id, price, signal) => ctx.api('/__fixture/price-reduction/preview', {
-    method:'POST', signal, body:{id,price}
-  }),
-  commit: (ctx, id, token, signal) => ctx.api('/__fixture/price-reduction/commit', {
-    method:'POST', signal, body:{id,token}
-  }),
-};"""
 POLICY = {"id": "b" * 64, "version": "synthetic-2", "terms_url": "https://example.test/terms",
           "rules_url": "https://example.test/rules"}
 FORM = "[data-web-form='platform:listing-save']"
 SELECT_REDUCTION = "[data-web-action='platform:reduce-price/42']"
+PRICE_ENDPOINT = "/api/properties/42/price-reduction"
 
 
 class FollowupApi(UX.UxApi):
@@ -42,9 +36,14 @@ class FollowupApi(UX.UxApi):
         self.previous = None
         self.calls = []
         self.quote = None
+        self.quotes = {}
+        self.receipts = {}
         self.hold_preview = False
-        self.commit_error = None
-        self.include_property = False
+        self.preview_error = None
+        self.drop_replies = 0
+        self.wrong_operation_replies = 0
+        self.replayed = []
+        self.include_property = True
         self.preview_fees = (4500, 450)
         self.bad_policy_receipt = False
         self.photo_error = None
@@ -54,11 +53,69 @@ class FollowupApi(UX.UxApi):
         data = super().listing(listing_id)
         data.update(is_owner=self.owner, availability_status="available", can_delete=self.owner,
                     can_submit=False, status=self.listing_status, review_status=self.review_status,
-                    synthetic_reduction_allowed=self.allowed,
-                    price=self.price, display_price=self.price, synthetic_previous_display_price=self.previous)
+                    price=self.price, display_price=self.price, previous_display_price=self.previous,
+                    previous_price=self.previous * 3 if self.rent and self.previous is not None else self.previous)
+        if self.allowed is not None:
+            data["can_reduce_price"] = self.allowed and self.listing_status == "published"
         if self.rent:
             data.update(purpose="rent", price=300000, monthly_rent=self.price)
         return data
+
+    def price_reduction(self, route, quoting, reply):
+        request = route.request
+        assert request.headers.get("authorization") == "Bearer synthetic-browser-acceptance-only"
+        assert request.method == ("POST" if quoting else "PATCH")
+        body = request.post_data_json
+        self.calls.append(("quote" if quoting else "confirm", body))
+        if not self.owner or not self.allowed:
+            return reply({"code": "PRICE_REDUCTION_FORBIDDEN", "message": "Forbidden"}, 403)
+        if self.listing_status != "published":
+            return reply({"code": "LISTING_NOT_REDUCIBLE", "message": "Listing changed"}, 409)
+
+        if quoting:
+            assert set(body) == {"new_price"} and re.fullmatch(r"\d+\.\d{2}", body["new_price"])
+            if self.preview_error:
+                status, payload = self.preview_error
+                return reply(payload, status)
+            total_sai, platform_share = self.preview_fees
+            self.quote = {"property_id": 42, "new_price": body["new_price"], "current_price": f"{self.price:.2f}",
+                          "preview_id": f"synthetic-preview-{len(self.quotes) + 1}", "operation_id": str(uuid4()),
+                          "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
+                          "currency": "YER", "purpose": "rent" if self.rent else "sale", "sai_term_id": 71,
+                          "before": {"total_sai": "5000.00", "platform_share": "500.00", "broker_share": "4500.00"},
+                          "after": {"total_sai": str(total_sai), "platform_share": str(platform_share),
+                                    "broker_share": str(total_sai - platform_share)}}
+            self.quotes[self.quote["preview_id"]] = self.quote
+            if self.hold_preview is True:
+                self.hold_preview = route
+                return None
+            return reply({"data": self.quote})
+
+        assert set(body) == {"preview_id"}
+        preview_id = body["preview_id"]
+        quote = self.quotes.get(preview_id)
+        if not quote:
+            return reply({"code": "PRICE_PREVIEW_INVALID", "message": "Invalid preview"}, 422)
+        replayed = preview_id in self.receipts
+        if not replayed:
+            if datetime.fromisoformat(quote["expires_at"]) <= datetime.now(timezone.utc):
+                return reply({"code": "PRICE_PREVIEW_EXPIRED", "message": "Expired preview"}, 410)
+            if f"{self.price:.2f}" != quote["current_price"]:
+                return reply({"code": "PRICE_PREVIEW_STALE", "message": "Price changed"}, 409)
+            self.previous = self.price
+            self.price = float(quote["new_price"])
+            self.receipts[preview_id] = {"saved": True, "operation_id": quote["operation_id"], "applied_price": quote["new_price"]}
+        receipt = {**self.receipts[preview_id], "replayed": replayed}
+        self.replayed.append(replayed)
+        if self.include_property:
+            receipt["property"] = self.listing()
+        if self.drop_replies:
+            self.drop_replies -= 1
+            return route.abort("internetdisconnected")
+        if self.wrong_operation_replies:
+            self.wrong_operation_replies -= 1
+            receipt["operation_id"] = str(uuid4())
+        return reply({"data": receipt})
 
     def handle(self, route):
         request = route.request
@@ -76,32 +133,8 @@ class FollowupApi(UX.UxApi):
         if url.path == "/api/ai/privacy":
             return reply({"data": {"eligible": True, "document": {"version": "synthetic"},
                                    "purposes": [{"key": "voice", "accepted": True}]}})
-        if url.path.startswith("/api/__fixture/price-reduction/"):
-            assert request.headers.get("authorization") == "Bearer synthetic-browser-acceptance-only"
-            stage = url.path.rsplit("/", 1)[1]
-            body = request.post_data_json
-            self.calls.append((stage, body))
-            if not self.owner or not self.allowed or self.listing_status != "published":
-                return reply({}, 403)
-            if stage == "preview":
-                self.quote = {"id": body["id"], "newPrice": body["price"], "token": "synthetic-quote",
-                              "currency": "YER", "purpose": "rent" if self.rent else "sale", "currentPrice": self.price,
-                              "saiBefore": 5000, "saiAfter": self.preview_fees[0], "duesBefore": 500, "duesAfter": self.preview_fees[1]}
-                if self.hold_preview is True:
-                    self.hold_preview = route
-                    return None
-                return reply({"data": self.quote})
-            assert body == {"id": "42", "token": self.quote["token"]}
-            if self.commit_error == "offline":
-                return route.abort("internetdisconnected")
-            if self.commit_error:
-                return reply({}, self.commit_error)
-            self.previous = self.price
-            self.price = float(self.quote["newPrice"])
-            receipt = {"saved": True}
-            if self.include_property:
-                receipt["property"] = self.listing()
-            return reply({"data": receipt})
+        if url.path in (PRICE_ENDPOINT + "/quote", PRICE_ENDPOINT):
+            return self.price_reduction(route, url.path.endswith("/quote"), reply)
         if self.policy_required and url.path in ("/api/account/ugc-policy", "/api/account/ugc-policy/accept"):
             self.policy_requests.append(request.method)
             if request.method == "POST":
@@ -138,13 +171,17 @@ def open_price(page, api, route="account-listings"):
 
 
 def owner_price(page, api, out):
+    api.include_property = False
     UX.login(page, api.origin)
+    go(page, api, "home")
+    page.locator("#home-uat-feed [data-web-action='live-compare/42']").first.click()
     go(page, api, "account-listings")
     menu = page.get_by_label("إجراءات منزل القبول الاصطناعي")
     menu.focus()
     page.keyboard.press("Enter")
     expect(page.get_by_role("link", name="تعديل", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="حذف", exact=True)).to_have_count(0)
+    expect(page.locator("#toast")).not_to_have_class("on")
     page.screenshot(path=out / "price-owner-menu.png")
     page.locator(SELECT_REDUCTION).click()
     panel = page.get_by_role("dialog", name="تخفيض السعر")
@@ -161,20 +198,20 @@ def owner_price(page, api, out):
     for value in api.preview_fees:
         shown = page.evaluate("n => new Intl.NumberFormat('ar-YE').format(n)", value)
         expect(panel.get_by_role("table")).to_contain_text(shown)
-    assert [stage for stage, _ in api.calls] == ["preview"]
+    assert api.calls == [("quote", {"new_price": "90000.00"})]
     page.screenshot(path=out / "price-owner-preview.png")
+    reads = sum(item["path"] == "/properties/42" for item in api.requests)
     confirm.click()
     expect(panel).to_be_hidden()
     expect(page.locator("[data-platform-status]")).to_contain_text("تم تخفيض السعر")
     current = page.evaluate("new Intl.NumberFormat('ar-YE').format(90000)")
     expect(page.locator("[data-managed-price]")).to_contain_text(current)
     expect(page.locator("[data-managed-price] del")).to_be_visible()
-    assert [stage for stage, _ in api.calls] == ["preview", "commit"]
-    assert any(item["path"] == "/properties/42" for item in api.requests)
+    assert api.calls[-1] == ("confirm", {"preview_id": api.quote["preview_id"]})
+    assert sum(item["path"] == "/properties/42" for item in api.requests) == reads + 1
     assert not any(item["path"] == "/properties/42" and item["method"] != "GET" for item in api.requests)
     go(page, api, "home")
     expect(page.locator("#home-uat-feed del").first).to_be_visible()
-    page.locator("#home-uat-feed [data-web-action='live-compare/42']").first.click()
     go(page, api, "compare")
     expect(page.locator(".live-compare-table tbody del")).to_be_visible()
     go(page, api, "server-catalog")
@@ -203,7 +240,7 @@ def unauthorized_price(page, api, out):
     go(page, api, "platform/listing-status/42")
     expect(page.get_by_role("heading", name="منزل القبول الاصطناعي")).to_be_visible()
     expect(page.locator(SELECT_REDUCTION)).to_have_count(0)
-    api.owner, api.allowed = True, False
+    api.owner, api.allowed = True, None
     go(page, api, "account-listings")
     page.get_by_label("إجراءات منزل القبول الاصطناعي").click()
     expect(page.locator(SELECT_REDUCTION)).to_have_count(0)
@@ -214,11 +251,9 @@ def unauthorized_price(page, api, out):
     assert not api.calls
 
 
-def rejected_price(page, api, out):
+def changed_preview_input(page, api, _out):
     UX.login(page, api.origin)
-    api.rent = True
-    panel = open_price(page, api, "platform/listing-status/42")
-    expect(panel.get_by_text("الإيجار الشهري الحالي")).to_be_visible()
+    panel = open_price(page, api)
     price = panel.get_by_label("السعر الجديد")
     preview = panel.get_by_role("button", name="معاينة التخفيض")
     confirm = panel.get_by_role("button", name="أكّد تخفيض السعر")
@@ -232,31 +267,124 @@ def rejected_price(page, api, out):
     expect(confirm).to_be_hidden()
     preview.click()
     expect(confirm).to_be_enabled()
-    api.commit_error = "offline"
+    assert api.calls == [("quote", {"new_price": "90000.00"}), ("quote", {"new_price": "88000.00"})]
+
+
+def request_preview(panel):
+    panel.get_by_label("السعر الجديد").fill("90000")
+    panel.get_by_role("button", name="معاينة التخفيض").click()
+    return panel.get_by_role("button", name="أكّد تخفيض السعر")
+
+
+def price_forbidden(page, api, _out):
+    UX.login(page, api.origin)
+    panel = open_price(page, api)
+    status = panel.get_by_role("status")
+    api.allowed = False
+    confirm = request_preview(panel)
+    expect(status).to_contain_text("صلاحية حسابك لا تتيح تخفيض سعر هذا الإعلان")
+    expect(confirm).to_be_hidden()
+    api.allowed = True
+    confirm = request_preview(panel)
+    expect(confirm).to_be_visible()
+    api.allowed = False
     confirm.click()
+    expect(status).to_contain_text("صلاحية حسابك لا تتيح تخفيض سعر هذا الإعلان")
+    expect(panel.get_by_role("button", name="معاينة التخفيض")).to_be_disabled()
+    assert api.price == 100000 and not api.receipts
+    assert [stage for stage, _ in api.calls] == ["quote", "quote", "confirm"]
+
+
+def price_changed(page, api, _out):
+    UX.login(page, api.origin)
+    panel = open_price(page, api)
+    confirm = request_preview(panel)
+    expect(confirm).to_be_visible()
+    api.price = 95000
+    confirm.click()
+    expect(panel.get_by_role("status")).to_contain_text("تغيّر السعر أو السعي")
+    expect(panel.get_by_role("button", name="معاينة التخفيض")).to_be_disabled()
+    assert api.price == 95000 and not api.receipts
+    assert [stage for stage, _ in api.calls] == ["quote", "confirm"]
+
+
+def expired_price_preview(page, api, _out):
+    UX.login(page, api.origin)
+    panel = open_price(page, api)
+    confirm = request_preview(panel)
+    expect(confirm).to_be_visible()
+    expired_id = api.quote["preview_id"]
+    api.quote["expires_at"] = "2000-01-01T00:00:00+00:00"
+    confirm.click()
+    expect(panel.get_by_role("status")).to_contain_text("انتهت صلاحية المعاينة")
+    expect(confirm).to_be_hidden()
+    expect(panel.get_by_label("السعر الجديد")).to_have_value("90000")
+    assert api.price == 100000 and not api.receipts and len(api.quotes) == 1
+    panel.get_by_role("button", name="معاينة التخفيض").click()
+    expect(confirm).to_be_enabled()
+    assert api.quote["preview_id"] != expired_id and not api.receipts
+    confirm.click()
+    expect(panel).to_be_hidden()
+    assert api.price == 90000 and len(api.receipts) == 1
+
+
+def lost_reply_replays_confirmation(page, api, _out):
+    UX.login(page, api.origin)
+    panel = open_price(page, api)
+    api.drop_replies = 1
+    request_preview(panel).click()
+    expect(panel).to_be_hidden()
+    expect(page.locator("[data-platform-status]")).to_contain_text("تم تخفيض السعر")
+    same_confirmation = ("confirm", {"preview_id": api.quote["preview_id"]})
+    assert api.calls == [("quote", {"new_price": "90000.00"}), same_confirmation, same_confirmation]
+    assert api.replayed == [False, True] and len(api.receipts) == 1
+
+
+def verification_requires_matching_receipt(page, api, out):
+    UX.login(page, api.origin)
+    panel = open_price(page, api)
+    api.drop_replies = 2
+    api.wrong_operation_replies = 1
+    request_preview(panel).click()
+    verify = panel.get_by_role("button", name="تحقّق من التخفيض")
+    expect(verify).to_be_focused()
     expect(panel.get_by_role("status")).to_contain_text("تعذّر تأكيد حفظ التخفيض")
-    expect(price).to_have_value("88000")
-    expect(preview).to_be_disabled()
-    expect(panel.get_by_role("button", name="إلغاء")).to_be_focused()
-    assert api.price == 100000 and api.previous is None
+    expect(panel.get_by_label("السعر الجديد")).to_be_disabled()
+    expect(page.locator("[data-managed-price] del")).to_have_count(0)
     page.screenshot(path=out / "price-save-failure.png")
-    panel.get_by_role("button", name="إلغاء").click()
-    expect(page.locator("[data-platform-status]")).to_be_empty()
-    api.commit_error = 409
-    page.locator(SELECT_REDUCTION).click()
-    price.fill("90000")
-    preview.click()
-    confirm.click()
-    expect(panel.get_by_role("status")).to_contain_text("تغيّرت حالة السجل")
-    expect(preview).to_be_disabled()
-    assert api.price == 100000
+
+    verify.click()
+    expect(verify).to_be_focused()
+    expect(panel.get_by_role("status")).to_contain_text("تعذّر تأكيد حفظ التخفيض")
+    expect(page.locator("[data-managed-price] del")).to_have_count(0)
+    verify.click()
+    expect(panel).to_be_hidden()
+    expect(page.locator("[data-managed-price] del")).to_be_visible()
+    assert api.calls == [("quote", {"new_price": "90000.00"})] + [("confirm", {"preview_id": api.quote["preview_id"]})] * 4
+    assert api.replayed == [False, True, True, True] and len(api.receipts) == 1
+
+
+def quote_errors(page, api, _out):
+    UX.login(page, api.origin)
+    panel = open_price(page, api)
+    api.preview_error = (409, {"code": "SAI_TERMS_MISSING", "message": "Missing Sai terms"})
+    confirm = request_preview(panel)
+    expect(panel.get_by_role("status")).to_contain_text("راجع شروط السعي")
+    expect(panel.get_by_role("table")).to_have_count(0)
+    api.preview_error = (422, {"errors": {"new_price": ["السعر الجديد غير مقبول."]}})
+    panel.get_by_role("button", name="معاينة التخفيض").click()
+    expect(panel.get_by_role("status")).to_contain_text("السعر الجديد غير مقبول")
+    expect(panel.get_by_label("السعر الجديد")).to_have_attribute("aria-invalid", "true")
+    expect(confirm).to_be_hidden()
+    assert not api.receipts and len(api.calls) == 2
 
 
 def direct_receipt(page, api, _out):
-    api.include_property = True
+    api.rent = True
     api.preview_fees = (4375, 415)
     UX.login(page, api.origin)
     panel = open_price(page, api, "platform/listing-status/42")
+    expect(panel.get_by_text("الإيجار الشهري الحالي")).to_be_visible()
     reads = sum(item["path"] == "/properties/42" for item in api.requests)
     panel.get_by_label("السعر الجديد").fill("90000")
     panel.get_by_role("button", name="معاينة التخفيض").click()
@@ -264,7 +392,8 @@ def direct_receipt(page, api, _out):
         shown = page.evaluate("n => new Intl.NumberFormat('ar-YE').format(n)", value)
         expect(panel.get_by_role("table")).to_contain_text(shown)
     panel.get_by_role("button", name="أكّد تخفيض السعر").click()
-    expect(page.locator("[data-managed-price] del")).to_be_visible()
+    previous = page.evaluate("new Intl.NumberFormat('ar-YE').format(100000)")
+    expect(page.locator("[data-managed-price] del")).to_contain_text(previous)
     assert sum(item["path"] == "/properties/42" for item in api.requests) == reads
 
 
@@ -281,11 +410,12 @@ def reduction_preserves_delete_eligibility(page, api, _out):
 
     # The server's can_delete flag already exists on published listings.
     assert api.listing()["can_delete"] is True
+    api.allowed = False
     expect_actions(["تعديل"])
     api.listing_status, api.review_status = "draft", "returned_for_correction"
     expect_actions(["تعديل", "حذف"])
 
-    page.evaluate(ADAPTER)
+    api.allowed = True
     expect_actions(["تعديل", "حذف"])
     api.listing_status, api.review_status = "published", "approved"
     expect_actions(["تعديل", "تخفيض السعر"])
@@ -426,7 +556,11 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     cases = [("owner-confirm-and-refresh", 390, owner_price), ("non-owner-and-guest", 390, unauthorized_price),
-             ("stale-preview-and-failed-save", 390, rejected_price), ("policy-receipt-and-photo-failure", 390, draft_failure),
+             ("stale-preview-after-input-change", 390, changed_preview_input), ("price-reduction-forbidden", 390, price_forbidden),
+             ("listing-price-changed-after-quote", 390, price_changed), ("price-preview-expired", 390, expired_price_preview),
+             ("lost-price-confirmation-replays-same-preview", 390, lost_reply_replays_confirmation),
+             ("verification-requires-matching-operation", 390, verification_requires_matching_receipt), ("price-quote-errors", 390, quote_errors),
+             ("policy-receipt-and-photo-failure", 390, draft_failure),
              ("owner-receipt-without-reload", 1280, direct_receipt), ("reduction-preserves-delete-eligibility", 390, reduction_preserves_delete_eligibility),
              ("zoom-200-short-viewport", 320, zoom_and_short_viewport), ("microphone-denied-preserves-query", 390, voice_permission_denied)]
     cases += [(f"rtl-dark-large-{width}", width, layout) for width in (320, 360, 390, 430, 1024, 1280)]
@@ -436,8 +570,6 @@ def main():
         for name, width, check in cases:
             api = FollowupApi(origin)
             with UX.make_context(browser, origin, width, 844, api) as context:
-                if check is not reduction_preserves_delete_eligibility:
-                    context.add_init_script(ADAPTER)
                 page = context.new_page()
                 page.set_default_timeout(5500)
                 errors = []

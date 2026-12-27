@@ -890,11 +890,7 @@
   const canCorrect = item => item?.review_status === 'returned_for_correction' && item.is_owner !== false && item.can_edit === true && !isComplete(item);
   const canDeleteReturned = item => canCorrect(item) && item.can_delete === true;
   const publishedOwner = item => item?.is_owner === true && item.status === 'published' && item.availability_status === 'available';
-  function canReduce(item) {
-    const adapter = window.AqerPriceReductionApi;
-    return publishedOwner(item) && Boolean(sai.basis(item)) && adapter?.allows?.(item) === true
-      && typeof adapter.preview === 'function' && typeof adapter.commit === 'function';
-  }
+  const canReduce = item => item?.is_owner === true && item.can_reduce_price === true;
   const accountListingPages = new WeakMap();
   const managedProperties = new WeakMap();
   const reductionButton = key => `<button type="button" class="secondary price-reduction-action" data-web-action="platform:reduce-price/${key}">${icon('price-down',18)}تخفيض السعر</button>`;
@@ -904,10 +900,15 @@
     if (!canReduce(item)) return;
     await window.AqerApi.loadAsset('web-price-reduction.js');
     if (!ctx.active()) return;
-    await window.AqerPriceReduction.open(ctx, key, window.AqerPriceReductionApi, canReduce, property => {
+    await window.AqerPriceReduction.open(ctx, key, canReduce, property => {
+      window.AqerLive.invalidatePrices();
       const price = ctx.root.querySelector('[data-managed-price="'+key+'"]');
-      if (price) price.innerHTML = window.AqerLive.propertyPrice(property);
-      ctx.status('تم تخفيض السعر.');
+      if (price && property) price.innerHTML = window.AqerLive.propertyPrice(property);
+      if (property && !canReduce(property)) {
+        const control = ctx.root.querySelector('[data-web-action="platform:reduce-price/'+key+'"]');
+        if (control) control.hidden = true;
+      }
+      ctx.status(property ? 'تم تخفيض السعر.' : 'تم تخفيض السعر. حدّث الصفحة لعرض السعر الحالي.');
     });
     requestAnimationFrame(() => {
       if (ctx.active()) ctx.root.querySelector('[data-web-action="platform:reduce-price/'+key+'"]')?.focus({preventScroll:true});

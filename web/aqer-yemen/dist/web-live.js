@@ -464,7 +464,7 @@
       id: String(item.id), title: item.title, purpose: item.purpose,
       type: typeNames.get(item.type) || 'عقار', address: typeof item.address === 'string' ? item.address : '',
       price: item.display_price ?? item.price, currency: currencies.get(item.currency) || item.currency || 'ريال',
-      previousPrice: window.AqerPriceReductionApi?.previousDisplayPrice?.(item),
+      previousPrice: item.previous_display_price,
       bedrooms: item.bedrooms, bathrooms: item.bathrooms, area: item.area_m2, photos, cardThumbnail, galleryPhotos, thumbnailPhotos,
       galleryImageIds: galleryImages.map(image => image.id), location: approximateCoordinates(item),
       description: typeof item.description === 'string' ? item.description : '',
@@ -485,7 +485,7 @@
   }
 
   const propertyPrice = item => amount({ price:item?.display_price ?? item?.price, currency:item?.currency,
-    purpose:item?.purpose, previousPrice:window.AqerPriceReductionApi?.previousDisplayPrice?.(item) });
+    purpose:item?.purpose, previousPrice:item?.previous_display_price });
 
   function measure(value, unit = '') {
     return Number(value) > 0 ? number.format(Number(value)) + unit : '—';
@@ -505,8 +505,8 @@
   }
 
   function brief(item) {
-    const { id, title, purpose, type, address, price, currency, bedrooms, bathrooms, area, photos } = item;
-    return { id, title, purpose, type, address, price, currency, bedrooms, bathrooms, area, photos };
+    const { id, title, purpose, type, address, price, previousPrice, currency, bedrooms, bathrooms, area, photos } = item;
+    return { id, title, purpose, type, address, price, previousPrice, currency, bedrooms, bathrooms, area, photos };
   }
 
   function rememberDisplayed(items) {
@@ -966,7 +966,7 @@
       if (window.AqerApi.privateAcceptance) await window.AqerAuth?.ready?.();
       const scope = window.AqerApi.privateAcceptance ? accountScope() : null;
       const response = await window.AqerApi.apiFetch(path, { signal: controller.signal, credentials: 'omit',
-        ...(signal ? { cache: 'no-store' } : {}), headers: { Accept: 'application/json' } });
+        cache: 'no-store', headers: { Accept: 'application/json' } });
       let data;
       try { data = await response.json(); }
       catch (error) { if (response.ok) throw error; data = {}; }
@@ -1026,6 +1026,12 @@
       const feed = document.getElementById('home-uat-feed');
       if (feed) delete feed.dataset.loading;
     }
+  }
+
+  function invalidatePrices() {
+    cache.clear();
+    const feed = document.getElementById('home-uat-feed');
+    if (feed) delete feed.dataset.filled;
   }
 
   async function mount(mapFallback = []) {
@@ -1117,7 +1123,7 @@
       const kept = latest.filter(item => checked.has(item.id) && visible.has(item.id));
       remember(view, latest.filter(item => !checked.has(item.id) || visible.has(item.id)));
       for (const id of checked) if (!visible.has(id)) displayed.delete(id);
-      const current = view === 'compare' && window.AqerPriceReductionApi?.previousDisplayPrice
+      const current = view === 'compare'
         ? await Promise.all(kept.map(async item => {
           try {
             const fresh = await fetchData('/properties/' + item.id);
@@ -1256,7 +1262,7 @@
     get mode() { return mode; }, filters:() => ({...parameters,types:[...parameters.types]}),
     catalogRoute, restoreRoute, refineSearch, cancelSemantic, cancelPageLoad,
     useSemanticQuery: value => { semanticQuery = value; }, clearAccount, changeFilter, savedFilters, filterSummary, readRouteFilters, invalidSavedEnums,
-    formatPrice, propertyPrice,
+    formatPrice, propertyPrice, invalidatePrices,
     cards:rows=>rememberDisplayed(rows.map(normalize).filter(Boolean)).map(item=>card(item)).join(''),
     routeForFilters:input=>{const query=appendFilters(new URLSearchParams(),chooseFilters(input),false); return 'server-catalog'+(query.size?'?'+query:'');} };
 })();
