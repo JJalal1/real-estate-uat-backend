@@ -57,6 +57,11 @@ class UxApi(FIXTURES.RouteApi):
         self.viewport_requests = []
         self.viewport_fail = False
         self.empty_home = False
+        self.policy_required = False
+        self.policy_accepted = False
+        self.policy_requests = []
+        self.fail_draft = False
+        self.inbox_hold = None
 
     def listing(self, listing_id=42):
         data = super().listing(listing_id)
@@ -76,11 +81,25 @@ class UxApi(FIXTURES.RouteApi):
         if f"{url.scheme}://{url.netloc}" != self.origin:
             return super().handle(route)
         address = url.path
+        if self.policy_required and address in ("/api/account/ugc-policy", "/api/account/ugc-policy/accept"):
+            policy = {"id":"a" * 64, "version":"synthetic-1",
+                      "terms_url":"https://example.test/terms", "rules_url":"https://example.test/rules"}
+            self.policy_requests.append(request.method)
+            if request.method == "POST":
+                assert request.post_data_json == {"policy_id":policy["id"], "accepted":True}
+                self.policy_accepted = True
+            return route.fulfill(json={"data":{"policy":policy, "accepted":self.policy_accepted}})
+        if self.fail_draft and request.method == "PUT" and address.startswith("/api/listing-editor-drafts/"):
+            self.fail_draft = False
+            return route.abort("internetdisconnected")
+        if self.inbox_hold is True and address == "/api/messages/threads":
+            self.inbox_hold = route
+            return None
         if self.leaflet_error and address == "/vendor/leaflet/leaflet.js":
             return route.abort("failed")
         if self.thumbnail_error and address.startswith("/api/property-media/") and url.query == "variant=thumb":
             return route.abort("failed")
-        if self.empty_home and address == "/api/properties" and parse_qs(url.query).get("per_page") == ["6"]:
+        if self.empty_home and address == "/api/properties" and "representation" not in parse_qs(url.query):
             return route.fulfill(json={"data": [], "meta": {"total": 0}}, headers={"Cache-Control": "no-store"})
         if self.viewport_test and address == "/api/properties":
             query = parse_qs(url.query)
@@ -260,6 +279,7 @@ def live_viewport(page, api):
     assert len(api.viewport_requests) == 3 and api.viewport_requests[-1] == moved
 
     # Return to the global list with its original filters and working details.
+    page.locator(".catalog-more summary").click()
     page.locator('[data-web-action="live-mode/list"]').click()
     expect(page.locator(".live-list-mode")).to_contain_text("منزل القبول الاصطناعي")
     assert "type=house" in page.url and "purpose=sale" in page.url
@@ -340,6 +360,9 @@ def editor_feedback(page, api):
     title = page.locator("[name='title']")
     address = page.locator("[name='address']")
     title.fill("عنوان المراجعة الاصطناعي")
+    for step in range(2, 5):
+        page.locator("[data-listing-next]").click()
+        expect(page.locator("[data-listing-progress]")).to_have_text(f"{step}/4")
     page.locator('[data-web-form="platform:listing-save"] button[type="submit"]').click()
     expect(page.locator("#listing-save-feedback")).to_contain_text("راجع العنوان الاصطناعي.")
     expect(title).to_be_focused()
@@ -360,6 +383,10 @@ def home_assets(page, api):
     assert not any(path.endswith(".woff") for path in resources)
     assert "/assets/photos/sanaa-house.webp" not in resources
     assert "/assets/home-smart-assistant.webp" in resources
+    assert not any(path.startswith("/admin-") and path != "/admin-console.js" for path in resources)
+    assert "/web-account-drafts.js" not in resources
+    assert "/web-voice.js" not in resources
+    assert not any("/vendor/leaflet/" in path for path in resources)
     expect(page.get_by_role("searchbox", name="ابحث عن عقار أو منطقة")).to_be_visible()
     expect(page.locator("#home-types [data-home-type]").first).to_be_visible()
 
@@ -370,9 +397,14 @@ def home_empty_shortcuts(page, api):
     region = page.locator(".home-empty").get_by_role("button", name="تغيير المنطقة")
     expect(region).to_be_visible()
     map_button = page.get_by_role("button", name="البحث على الخريطة", exact=True)
-    expect(map_button).to_be_visible()
-    region_box, map_box = region.bounding_box(), map_button.bounding_box()
-    assert region_box["y"] + region_box["height"] <= map_box["y"]
+    smart_button = page.locator("#float-search")
+    expect(map_button).to_be_in_viewport(ratio=1)
+    expect(smart_button).to_be_in_viewport(ratio=1)
+    region_box, map_box, smart_box = region.bounding_box(), map_button.bounding_box(), smart_button.bounding_box()
+    nav_box = page.locator("#bottom-nav").bounding_box()
+    assert smart_box["x"] + smart_box["width"] <= region_box["x"]
+    assert map_box["y"] + map_box["height"] <= smart_box["y"]
+    assert smart_box["y"] + smart_box["height"] <= nav_box["y"]
     region.click()
     expect(page.locator("#region-query")).to_be_visible()
     page.keyboard.press("Escape")
@@ -385,12 +417,22 @@ def discovery_layout(page, api):
     map_box = page.locator("#property-map")
     results = page.locator(".map-results")
     expect(map_box).to_be_visible()
-    expect(results).to_be_visible()
     if page.viewport_size["width"] >= 900:
+        expect(results).to_be_visible()
         assert map_box.bounding_box()["width"] > results.bounding_box()["width"]
         expect(page.locator(".desktop-navigation [data-open-map]")).to_have_attribute("aria-current", "page")
     else:
-        assert map_box.bounding_box()["y"] + map_box.bounding_box()["height"] <= results.bounding_box()["y"]
+        expect(results).to_be_hidden()
+        results_control = page.get_by_role("button", name="قائمة", exact=True)
+        expect(results_control).to_be_in_viewport(ratio=1)
+        expect(page.locator("[data-map-draw]")).to_be_in_viewport(ratio=1)
+        assert map_box.bounding_box()["height"] >= page.viewport_size["height"] / 2
+        results_control.click()
+        expect(results).to_be_visible()
+        expect(results).to_contain_text("منزل القبول الاصطناعي")
+        results_control.click()
+        expect(results).to_be_hidden()
+    page.locator(".catalog-more summary").click()
     page.locator('[data-web-action="live-mode/list"]').click()
     page.locator('[data-live-content] .live-card-main').first.click()
     detail = page.locator(".live-detail")
@@ -412,7 +454,7 @@ def desktop_listing_entry(page, api):
     create.get_by_role("link", name="تعبئة يدوي").click()
     editor = page.locator('[data-web-form="platform:listing-save"]')
     expect(editor.locator(".listing-editor-section h3")).to_have_text(
-        ["نوع الإعلان والعقار", "موقع العقار والمستندات", "المواصفات والصور", "السعر والتواصل"]
+        ["نوع الإعلان والعقار", "موقع العقار", "المواصفات", "السعر والتواصل"]
     )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
 
@@ -442,6 +484,104 @@ def failed_thumbnail(page, api):
     expect(page.locator('.live-card-media source[data-live-thumbnail]')).to_have_count(0)
 
 
+def smart_examples(page, api):
+    go(page, api.origin, "home")
+    page.locator("#float-search").click()
+    panel = page.locator("#panel.smart-search")
+    expect(panel.get_by_role("heading", name="البحث الذكي")).to_be_visible()
+    expect(panel.get_by_role("heading", name="مكان يناسبك")).to_be_visible()
+    text = panel.get_by_role("textbox", name="وصف العقار المطلوب")
+    examples = panel.locator(".smart-examples")
+    option = examples.get_by_role("button", name="شقة للبيع في صنعاء")
+    expect(option).to_be_hidden()
+    examples.locator("summary").click()
+    option.click()
+    expect(text).to_have_value("شقة للبيع في صنعاء")
+    assert not any(request["path"] == "/ai/search" for request in api.requests)
+    page.keyboard.press("Escape")
+    page.locator("#float-search").click()
+    expect(text).to_have_value("شقة للبيع في صنعاء")
+    panel.get_by_role("button", name="بدء بحث جديد").click()
+    expect(text).to_have_value("")
+    expect(panel.get_by_role("button", name="ابحث لي")).to_be_disabled()
+
+
+def categories_empty(page, api):
+    api.empty_home = True
+    go(page,api.origin,"categories")
+    expect(page.get_by_text("لا توجد عقارات في هذا القسم الآن")).to_be_visible()
+    page.locator(".purpose-row").get_by_role("button",name="للبيع").click()
+    expect(page.get_by_role("heading",name="عقارات للبيع")).to_be_visible()
+    expect(page.locator(".catalog-more [name=search]")).to_be_hidden()
+    page.locator(".catalog-more summary").click()
+    expect(page.locator(".catalog-more [name=search]")).to_be_visible()
+    expect(page.get_by_role("button",name="احفظ البحث")).to_be_visible()
+    expect(page.get_by_role("button",name="شارك البحث")).to_be_visible()
+
+
+def inbox_states(page, api):
+    login(page,api.origin)
+    api.inbox_hold = True
+    go(page,api.origin,"account-inbox")
+    expect(page.locator(".inbox-loading span")).to_have_count(3)
+    expect(page.locator(".inbox-loading")).to_be_visible()
+    for _ in range(50):
+        if api.inbox_hold is not True:
+            break
+        page.wait_for_timeout(20)
+    assert api.inbox_hold is not True
+    api.inbox_hold.fulfill(status=503,json={})
+    page.get_by_role("button",name="أعد المحاولة").click()
+    expect(page.get_by_role("link",name="محادثة الحساب الاصطناعية")).to_be_visible()
+    page.get_by_role("button",name="غير المقروء فقط").click()
+    expect(page.get_by_text("ما عندك رسائل غير مقروءة")).to_be_visible()
+
+
+def draft_policy_and_recovery(page, api):
+    api.policy_required = True
+    login(page,api.origin)
+    go(page,api.origin,"listing-create")
+    title = page.locator("[name=title]")
+    feedback = page.locator("[data-draft-feedback]")
+    save = page.locator('[data-draft-op="save"]')
+    image = page.locator("[name=images]")
+    title.fill("قبل قبول شروط المسودة")
+    image.set_input_files({"name": "draft-test.png", "mimeType": "image/png", "buffer": FIXTURES.FIXTURE.PNG})
+    save.click()
+    expect(feedback).to_have_attribute("data-state","policy")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    assert api.policy_requests == ["GET"]
+    title.fill("مسودة اصطناعية محفوظة بعد التعديل")
+    save.click()
+    expect(feedback).to_have_attribute("data-state","policy")
+    assert api.policy_requests == ["GET"]
+    api.fail_draft = True
+    page.get_by_role("button",name="مراجعة الشروط").click()
+    page.get_by_role("dialog").get_by_role("button",name="أوافق وأتابع").click()
+    expect(feedback).to_have_attribute("data-state","error")
+    expect(feedback).to_contain_text("محفوظة على هذا الجهاز")
+    assert api.policy_requests == ["GET","POST"]
+    page.once("dialog",lambda dialog: dialog.accept())
+    page.reload(wait_until="domcontentloaded")
+    expect(page.get_by_role("heading",name="سجّل الدخول للمتابعة")).to_be_visible()
+    login(page,api.origin)
+    go(page,api.origin,"listing-create")
+    expect(title).to_have_value("مسودة اصطناعية محفوظة بعد التعديل")
+    expect(feedback).to_have_attribute("data-state","device")
+    assert image.evaluate("el => el.files[0].name") == "draft-test.png"
+    save.click()
+    expect(feedback).to_have_attribute("data-state","saved")
+    draft, = api.drafts.values()
+    assert len(draft["images"]) == 1
+    with page.context.browser.new_context() as other:
+        other.route("**/*", api.handle)
+        other.add_init_script("window.AQER_API_BASE=" + json.dumps(api.origin + "/api"))
+        device = other.new_page()
+        login(device,api.origin)
+        go(device,api.origin,"platform/account-draft/" + draft["key"])
+        expect(device.locator("[name=title]")).to_have_value("مسودة اصطناعية محفوظة بعد التعديل")
+
+
 def focused_checks(browser, origin, out):
     cases = [
         ("support-header-phone", 320, 680, support_header),
@@ -463,6 +603,10 @@ def focused_checks(browser, origin, out):
         ("no-thumbnail-keeps-cover", 390, 844, card_cover_fallback),
         ("desktop-list-keeps-card-resolution", 1280, 820, card_cover_resolution),
         ("failed-thumbnail-uses-same-card-cover", 390, 844, failed_thumbnail),
+        ("smart-collapsed-examples-and-retained-input", 390, 844, smart_examples),
+        ("categories-empty-and-secondary-tools", 360, 780, categories_empty),
+        ("inbox-loading-error-success-empty", 430, 844, inbox_states),
+        ("draft-policy-consent-network-recovery", 390, 844, draft_policy_and_recovery),
     ]
     results = []
     for name, width, height, case in cases:

@@ -61,7 +61,11 @@
     sparkles: '<path d="m10.1 4.6 1.5 5 4.9 1.5-4.9 1.5-1.5 5-1.5-5-4.9-1.5 4.9-1.5ZM18.5 2.6l.9 2.6 2.5.9-2.5.9-.9 2.6-.9-2.6-2.5-.9 2.5-.9Zm0 14.1v3.7m-1.9-1.9h3.8"/>',
     compass: '<circle cx="12" cy="12" r="9"/><path d="m15.9 8.1-2.4 5.4-5.4 2.4 2.4-5.4Z"/>',
     globe: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3.5 9h17m-17 6h17"/>',
-    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2.6"/>'
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2.6"/>',
+    mic: '<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M6 11v1a6 6 0 0 0 12 0v-1m-6 7v3"/>',
+    restart: '<path d="M8 3v5H3m5 0a8 8 0 1 1-3 8"/>',
+    locate: '<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2"/><path d="M12 2.5v3m0 13v3M2.5 12h3m13 0h3"/>',
+    draw: '<path d="M3 15c2-8 7-11 9-8 1 2-5 8-3 10s5-1 7-4 4-3 5-1"/>'
   };
 
   window.aqIcon = function aqIcon(name, size = 20) {

@@ -351,6 +351,8 @@
     } else if (options.initialBounds) {
       const [south, west, north, east] = options.initialBounds;
       map.fitBounds([[south, west], [north, east < west ? east + 360 : east]], { maxZoom: 14, padding: [22, 22] });
+    } else if (options.initialCenter) {
+      map.setView(options.initialCenter, options.initialZoom);
     } else {
       map.fitBounds([[12.1, 42.4], [19.1, 54.7]], { maxZoom: 7 });
     }

@@ -4,6 +4,7 @@
   const p = window.AqerPlatform;
   const web = window.AqerWeb;
   const { register, surface, links, rows, row, text, details, form, field, button, plain, id, list, esc } = p;
+  const icon = (name, size) => window.aqIcon?.(name, size) ?? '';
   const cities = () => window.aqUI.cityOptions;
   const types = [['apartment','شقة'],['house','منزل'],['villa','فيلا'],['building','عمارة'],['floor','دور'],
     ['land','أرض'],['shop','محل'],['office','مكتب'],['farm','مزرعة']];
@@ -11,6 +12,7 @@
   const catalog = 'server-catalog';
   let listingMap;
   const listingEditorSnapshots = new WeakMap();
+  const listingSteps = new WeakMap();
   const uncertainSave = 'تعذّر تأكيد حفظ المسودة. بياناتك وصورك ما زالت في النموذج. راجع إعلانات حسابك قبل إعادة الحفظ.';
   const listingLink = record => {
     const key = id(record.id);
@@ -300,15 +302,16 @@
     return `<div data-listing-field="${key}"${schema.visible(key,values) ? '' : ' hidden'}>${markup}</div>`;
   }
 
-  function listingFields(draft, editing, original = draft) {
+  function listingFields(draft, editing, original = draft, assisted = false) {
     const values = schema.initial(draft,editing);
     const fields = keys => keys.map(key=>listingField(key,values,draft,editing,original)).join('');
     const grid = keys => '<div class="platform-listing-fields">'+fields(keys)+'</div>';
-    const section = (key, title, content) => `<section class="listing-editor-section" aria-labelledby="listing-section-${key}">
-      <h3 id="listing-section-${key}">${title}</h3>${content}</section>`;
+    const section = (key, title, content) => `<section class="listing-editor-section" data-listing-step="${key}" aria-labelledby="listing-section-${key}"${key === 'identity' ? '' : ' hidden'}>
+      <h3 id="listing-section-${key}" tabindex="-1">${title}</h3>${content}</section>`;
     const oldRent = editing && original.purpose === 'rent' && !positiveRent(original.monthly_rent);
     const rentProposal = oldRent && schema.rentProjectionKnown(original) && positiveRent(values.monthly_rent);
-    const identity = grid(['purpose','type','title']);
+    const identity = grid(['purpose','type','tenure_type','title'])
+      + (window.AqerWebListingAssistant?.markup(assisted) ?? '');
     const location = grid(['governorate','address','latitude','longitude'])
       + '<details class="platform-disclosure" data-editor-address><summary>تفاصيل العنوان وطريقة كتابته</summary>'
       + '<p class="web-meta">في نمط النص الكامل يُحفظ العنوان كله في تفاصيل الشارع، مع بقاء الجغرافيا التي أدخلتها. لا نستنتج المحافظة أو المدينة من النص. في النمط المفصل تعدّل الحقول التالية ويُحدّث العنوان الكامل منها.</p>'
@@ -321,19 +324,28 @@
       + (window.AqerGoogleMaps?.placesMarkup() ?? '')
       + '<p role="status" data-map-message></p><div class="platform-pin-map" data-pin-map aria-label="تحديد موقع العقار"></div></details>'
       + `<input type="hidden" name="land_boundary_geojson" value="${esc(values.land_boundary_geojson)}">`
-      + '<label>مستندات العقار عند الحاجة<input name="proof_documents" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>';
-    const specifications = grid(['area_value','area_unit'])
+      + '<label>مستندات العقار عند الحاجة<input name="proof_documents" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>'
+      + grid(['ownership_document_type','document_owner_name','owner_relationship_type','owner_relationship_note']);
+    const specifications = '<p class="web-meta">أدخل المعلومات التي تساعد الباحث على مقارنة العقار بدقة.</p>'
+      + grid(['floor_number','unit_number','building_reference','area_value','area_unit','bedrooms','bathrooms','has_parking','building_facade'])
       + '<p class="web-meta">اختر وحدة المساحة مع قيمتها.</p>'
       + `<input type="hidden" name="unit_occupies_entire_floor" value="${esc(values.unit_occupies_entire_floor)}">`
-      + '<details class="platform-disclosure" open><summary>مواصفات العقار والملكية</summary>'
-      + grid(['tenure_type','building_facade','has_parking','parking_spaces','bedrooms','bathrooms','floor_number','unit_number','building_reference',
+      + '<details class="platform-disclosure"><summary>مواصفات البحث (اختياري)</summary>'
+      + grid(['parking_spaces',
         'floors_count','units_per_floor','shop_openings','section_elevator','has_separate_majlis','has_majlis_bathroom','has_yard','land_use','street_width_m',
-        'office_rooms','farm_water_source','farm_crop_type',
-        'ownership_document_type','document_owner_name','owner_relationship_type','owner_relationship_note'])
+        'office_rooms','farm_water_source','farm_crop_type'])
       + (values.unit_occupies_entire_floor === '1' ? '<p class="web-meta">نطاق الدور محفوظ كما سُجل في الإعلان السابق.</p>' : '') + '</details>'
-      + `<label>وصف العقار<textarea name="description" maxlength="5000" rows="4">${esc(values.description)}</textarea></label>`
-      + '<label>صور العقار<input name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>'
-      + (editing ? '<label class="platform-toggle"><input type="checkbox" name="replace_images">استبدل الصور الحالية بالصور المختارة</label>' : '');
+      + `<div class="listing-media-card"><h4>صور الإعلان <bdi data-listing-photo-count>(0/12)</bdi></h4>
+        <label class="listing-file-action">${icon('image', 20)}إضافة صور
+          <input name="images" type="file" aria-label="إضافة صور" accept="image/jpeg,image/png,image/webp" multiple>
+        </label>
+        <div class="listing-photo-previews" data-listing-photo-previews></div>
+        <div data-listing-remote-photos></div>
+        ${editing ? '<label class="platform-toggle"><input type="checkbox" name="replace_images">استبدل الصور الحالية بالصور المختارة</label>' : ''}
+      </div>
+      <div class="listing-media-card" data-listing-video-card><h4>فيديو الإعلان</h4><div data-listing-video-editor></div></div>
+      <label>وصف العقار (اختياري)<textarea name="description" maxlength="5000" rows="4">${esc(values.description)}</textarea></label>
+      ${window.AqerWebVoice?.markup({label:'إملاء الوصف'}) ?? ''}`;
     const pricing = grid(['price','monthly_rent','currency','contact_phone','contact_whatsapp'])
       + (oldRent && !schema.rentProjectionKnown(original)
         ? web.notice('لم يُعد الخادم بيانات الإيجار اللازمة. تبقى أي قيمة مستعادة في مسودة الحساب فقط؛ تُحفظ التعديلات الأخرى دون تغيير مبلغ العقار.')
@@ -342,8 +354,8 @@
       + `<details class="platform-disclosure" data-listing-rental${values.purpose === 'rent' ? ' open' : ' hidden'}><summary>شروط الإيجار</summary>`
       + grid(['rental_term_months','advance_months','rental_guarantor','rental_deposit','rental_special_0','rental_special_1','rental_special_2','rental_special_3'])
       + '<p class="web-meta">الشروط الفارغة غير مختارة. يمكن إزالة شرط اختياري بإفراغه.</p></details>';
-    return section('identity','نوع الإعلان والعقار',identity) + section('location','موقع العقار والمستندات',location)
-      + section('specifications','المواصفات والصور',specifications) + section('pricing','السعر والتواصل',pricing);
+    return section('identity','نوع الإعلان والعقار',identity) + section('location','موقع العقار',location)
+      + section('specifications','المواصفات',specifications) + section('pricing','السعر والتواصل',pricing);
   }
 
   function renderEditor(ctx, draft = {}, editing = false, options = {}) {
@@ -356,12 +368,101 @@
     listingEditorSnapshots.set(ctx.root,{original,displayed,editing,fullAvailable,propertyId:editing ? id(draft.id) : '',options:{title:options.title}});
     if (editing && !id(draft.id)) return surface(options.title || 'تعديل الإعلان',web.notice('تعذّر تحديد الإعلان. أعد فتحه من إعلانات حسابك.'));
     if (editing && (original.is_owner === false || original.can_edit === false)) return surface(options.title || 'تعديل الإعلان',web.notice('هذا الإعلان غير متاح للتحرير من هذا الحساب أو في حالته الحالية.'));
-    return surface(options.title || (editing ? 'تعديل إعلان عقاري' : 'إضافة إعلان عقاري'),
+    return `<section class="web-surface platform-surface listing-editor-surface"><header class="listing-editor-header">
+      <h2>${esc(options.title || (editing ? 'تعديل إعلان عقاري' : 'إضافة عقار'))}</h2>
+      <button type="button" class="square flat" data-listing-missing aria-label="نواقص الإعلان" title="نواقص الإعلان">${icon('list', 22)}</button>
+      <bdi data-listing-progress aria-live="polite" aria-label="الخطوة 1 من 4">1/4</bdi></header>`
+      +
       (window.AqerListingDrafts?.decorate?.(ctx,displayed,editing) || '')
-      + form('listing-save',(window.AqerWebListingAssistant?.markup(options.assisted) ?? '') + listingFields(displayed,editing,original)
-        + (fullAvailable ? '<label class="platform-toggle"><input type="checkbox" name="upgrade_listing_input">أرسل النموذج الكامل بالإصدار الحالي بعد استكمال حقوله</label>' : '')
-        + '<p id="listing-save-feedback" class="listing-save-feedback"></p>','احفظ بيانات الإعلان',
-        'الحفظ يحفظ بيانات الإعلان وصوره. إرسال الإعلان للمراجعة خطوة مستقلة.'));
+      + form('listing-save',listingFields(displayed,editing,original,options.assisted)
+        + (fullAvailable ? '<label class="platform-toggle listing-upgrade" hidden><input type="checkbox" name="upgrade_listing_input">أرسل النموذج الكامل بالإصدار الحالي بعد استكمال حقوله</label>' : '')
+        + `<p id="listing-save-feedback" class="listing-save-feedback" role="status"></p>
+           <div class="listing-editor-navigation"><button type="button" class="secondary" data-listing-prev>السابق</button>
+           <button type="button" class="primary" data-listing-next>التالي</button></div>`,'احفظ بيانات الإعلان') + '</section>';
+  }
+
+  function mountListingSteps(editor, ctx) {
+    const surface = editor.closest('.listing-editor-surface');
+    const steps = Array.from(editor.querySelectorAll('[data-listing-step]'));
+    const navigation = editor.querySelector('.listing-editor-navigation');
+    const submit = editor.querySelector('button[type=submit]');
+    const previous = navigation.querySelector('[data-listing-prev]');
+    const next = navigation.querySelector('[data-listing-next]');
+    const progress = surface.querySelector('[data-listing-progress]');
+    const upgrade = editor.querySelector('.listing-upgrade');
+    let active = 0;
+    navigation.append(submit);
+    editor.noValidate = true;
+    const show = (index, focus = false) => {
+      active = index;
+      const last = index === steps.length - 1;
+      steps.forEach((step, position) => { step.hidden = position !== index; });
+      previous.disabled = index === 0;
+      next.hidden = last;
+      submit.hidden = !last;
+      if (upgrade) upgrade.hidden = !last;
+      progress.textContent = `${index + 1}/${steps.length}`;
+      progress.setAttribute('aria-label', `الخطوة ${index + 1} من ${steps.length}`);
+      if (index === 2) window.AqerWebVoice?.bind(steps[2], editor.elements.namedItem('description'), ctx.active);
+      if (focus) {
+        const heading = steps[index].querySelector('h3');
+        heading.scrollIntoView({ block:'start' });
+        heading.focus({ preventScroll:true });
+      }
+    };
+    const reveal = control => {
+      const index = steps.indexOf(control.closest('[data-listing-step]'));
+      if (index >= 0 && index !== active) show(index);
+      for (let parent = control.closest('details'); parent; parent = parent.parentElement.closest('details')) parent.open = true;
+    };
+    const invalid = section => Array.from(editor.elements).find(control => section.contains(control)
+      && control.willValidate && !control.validity.valid);
+    const report = control => { reveal(control); control.reportValidity(); };
+    const advance = () => {
+      const control = invalid(steps[active]);
+      if (control) report(control);
+      else show(active + 1, true);
+    };
+    previous.onclick = () => show(active - 1, true);
+    next.onclick = advance;
+    surface.querySelector('[data-listing-missing]').onclick = () => {
+      const control = invalid(editor);
+      const feedback = editor.querySelector('#listing-save-feedback');
+      feedback.textContent = control ? 'راجع الحقل المطلوب لإكمال الإعلان.' : 'اكتملت الحقول الأساسية. تُراجع بقية الشروط عند الحفظ والإرسال.';
+      if (control) report(control);
+    };
+    editor.addEventListener('submit', event => {
+      if (active < steps.length - 1) {
+        event.preventDefault();
+        advance();
+        return;
+      }
+      const control = invalid(editor);
+      if (control) {
+        event.preventDefault();
+        report(control);
+      }
+    });
+    listingSteps.set(editor, { reveal });
+    const photos = editor.elements.namedItem('images');
+    const previews = editor.querySelector('[data-listing-photo-previews]');
+    const count = editor.querySelector('[data-listing-photo-count]');
+    let objectUrls = [];
+    function updatePhotos() {
+      objectUrls.forEach(url => URL.revokeObjectURL(url));
+      const files = Array.from(photos.files);
+      objectUrls = files.slice(0,12).filter(file => /^image\/(jpeg|png|webp)$/.test(file.type)).map(file => URL.createObjectURL(file));
+      previews.innerHTML = objectUrls.map(url => `<img src="${esc(url)}" width="74" height="74" alt="" decoding="async">`).join('');
+      count.textContent = `(${files.length}/12)`;
+    }
+    photos.addEventListener('change', updatePhotos);
+    const cleanup = new MutationObserver(() => {
+      if (editor.isConnected) return;
+      objectUrls.forEach(url => URL.revokeObjectURL(url));
+      cleanup.disconnect();
+    });
+    cleanup.observe(document.body, { childList:true, subtree:true });
+    show(0);
   }
 
   async function afterEditor(ctx, editor = ctx.root.querySelector('[data-web-form="platform:listing-save"]')) {
@@ -411,6 +512,7 @@
       editor.querySelector('button[type="submit"]')?.setAttribute('aria-describedby', 'listing-save-feedback');
       editor.addEventListener('input',event=>{clearListingError(event.target);updateAddress(event);});
       editor.addEventListener('change',event=>{clearListingError(event.target);updateAddress(event);sync();});
+      mountListingSteps(editor, ctx);
     }
     sync();
     window.AqerWebListingAssistant?.bind(ctx, editor, snapshot);
@@ -471,7 +573,8 @@
         control.after(help);
       }
     }
-    invalid.find(control=>!control.disabled && !control.closest('[hidden]'))?.focus();
+    const first = invalid.find(control=>!control.disabled);
+    if (first) { listingSteps.get(editor)?.reveal(first); first.focus(); }
     const validation=window.AqerApi?.validationText(error);
     if (validation && labels.length) {
       const summary=window.AqerApi?.moderationMessage?.(error) || 'راجع بيانات الإعلان في الحقول التالية.';

@@ -35,33 +35,54 @@
 
   const unreadInbox = new WeakSet();
   const unreadNumber = new Intl.NumberFormat('ar-YE');
+  const inboxTime = new Intl.DateTimeFormat('ar-YE', {
+    day:'numeric', month:'short', hour:'numeric', minute:'2-digit', timeZone:'Asia/Aden',
+  });
   function inboxRow(item) {
     const title = text(item.title,item.other_user?.name,item.peer?.name,item.other_user_name,'محادثة');
-    const preview = text(item.last_message?.body,item.last_message_preview,item.last_message_at);
+    const preview = text(item.last_message?.body,item.last_message_preview);
     const thread = id(item.id);
     if (!thread) return row(title,preview);
     const unread = Number(item.unread_count);
+    const avatar = window.AqerApi.mediaUrl(item.other_user?.avatar_url);
+    const timestamp = new Date(item.last_message_at || '');
     return `<a class="web-row inbox-row" data-web-detail="platform/message/${thread}" href="#platform/message/${thread}">
-      <span class="web-card-icon">${window.aqIcon('user-circle', 24)}</span>
-      <span class="web-row-title"><strong>${esc(title)}</strong><small>${esc(preview)}</small></span>
-      ${Number.isInteger(unread) && unread > 0 ? `<span class="inbox-unread" aria-label="${unreadNumber.format(unread)} غير مقروءة">${unreadNumber.format(unread)}</span>` : ''}
+      <span class="web-card-icon inbox-avatar">${avatar ? `<img src="${esc(avatar)}" width="42" height="42" loading="lazy" decoding="async" alt="">` : window.aqIcon('user-circle', 24)}</span>
+      <span class="web-row-title"><strong dir="auto">${esc(title)}</strong><small dir="auto">${esc(preview)}</small></span>
+      <span class="inbox-row-meta">
+        ${Number.isNaN(timestamp.valueOf()) ? '' : `<time datetime="${timestamp.toISOString()}">${inboxTime.format(timestamp)}</time>`}
+        ${Number.isInteger(unread) && unread > 0 ? `<span class="inbox-unread" aria-label="${unreadNumber.format(unread)} غير مقروءة">${unreadNumber.format(unread)}</span>` : ''}
+      </span>
     </a>`;
+  }
+
+  function inboxLayout(ctx, body) {
+    const unread = unreadInbox.has(ctx.root);
+    return `<section class="web-surface platform-surface inbox-surface">
+      <h2>محادثاتك</h2><div class="web-actions inbox-filters" role="group" aria-label="حالة الرسائل">
+        <button type="button" class="secondary" data-web-action="platform:inbox-all" aria-pressed="${!unread}">كل الحالات</button>
+        <button type="button" class="secondary" data-web-action="platform:inbox-unread" aria-pressed="${unread}">غير المقروء فقط</button>
+      </div>${body}</section>`;
   }
 
   register('account-inbox', {
     title:'الرسائل',parent:'messages',
+    loading(ctx) {
+      return inboxLayout(ctx, '<div class="inbox-loading" role="status" aria-label="جارٍ تحميل المحادثات"><span></span><span></span><span></span></div>');
+    },
+    failed(ctx, error) {
+      return inboxLayout(ctx, web.notice(p.errorMessage(error)) + button('reload', 'أعد المحاولة'));
+    },
     async show(ctx) {
       const unread = unreadInbox.has(ctx.root);
       const query = '/messages/threads?per_page=30&unified=1' + (unread ? '&unread_only=1' : '');
-      const threads = list(await ctx.api(query),['threads','items']);
-      const filters = `<div class="web-actions inbox-filters" role="group" aria-label="حالة الرسائل">
-        <button type="button" class="secondary" data-web-action="platform:inbox-all" aria-pressed="${!unread}">كل الحالات</button>
-        <button type="button" class="secondary" data-web-action="platform:inbox-unread" aria-pressed="${unread}">غير المقروء فقط</button>
-      </div>`;
-      return surface('محادثاتك',filters + (threads.length ? rows(threads.map(inboxRow))
+      const response = await ctx.api(query);
+      const threads = Array.isArray(response) ? response : response?.threads ?? response?.items;
+      if (!Array.isArray(threads)) throw p.valueError('تعذّر تأكيد نتيجة المحادثات. أعد المحاولة.');
+      return inboxLayout(ctx, threads.length ? rows(threads.map(inboxRow))
         : `<div class="inbox-empty"><span class="web-card-icon">${window.aqIcon('inbox', 27)}</span>
           <p>${unread ? 'ما عندك رسائل غير مقروءة' : 'لا توجد محادثات بعد'}</p>
-          ${unread ? '' : web.anchor('server-catalog','ابحث عن عقار')}</div>`));
+          ${unread ? '' : web.anchor('server-catalog','ابحث عن عقار')}</div>`);
     },
     action(ctx,op) {
       if (op === 'inbox-unread') unreadInbox.add(ctx.root);

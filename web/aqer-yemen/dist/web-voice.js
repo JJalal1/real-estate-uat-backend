@@ -27,10 +27,13 @@
     return new Blob([view.buffer], { type: 'audio/wav' });
   }
 
-  function markup() {
+  function markup({ iconOnly = false, label = 'الإدخال الصوتي' } = {}) {
+    const trigger = iconOnly
+      ? `aria-label="${label}" title="${label}">${window.aqIcon('mic', 21)}`
+      : `>${label}`;
     return `<div data-web-voice>
       <div class="web-actions">
-        <button type="button" class="secondary" data-voice-check>الإدخال الصوتي</button>
+        <button type="button" class="secondary" data-voice-check ${trigger}</button>
         <button type="button" class="secondary" data-voice-start hidden>سجّل وصفًا صوتيًا</button>
         <button type="button" class="secondary" data-voice-stop hidden>أوقف التسجيل</button>
         <button type="button" class="secondary" data-voice-send hidden>أرسل التسجيل لتفريغه</button>

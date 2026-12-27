@@ -351,7 +351,7 @@ def main():
                 def drafts_and_logout():
                     go("services")
                     page.locator("#other-view [data-view='account-drafts']").click()
-                    expect(page.locator("#other-view")).to_contain_text("مسودات")
+                    expect(page.get_by_role("heading", name="مسودات حسابك المشتركة")).to_be_visible()
                     assert any(r["path"] == "/listing-editor-drafts" for r in api.requests)
                     go("messages")
                     expect(page.locator("#other-view")).to_contain_text("محادثة الحساب الاصطناعية")

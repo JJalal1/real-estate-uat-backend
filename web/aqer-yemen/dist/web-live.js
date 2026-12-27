@@ -64,6 +64,7 @@
   const number = new Intl.NumberFormat('ar-YE', { maximumFractionDigits: 2 });
   const cache = new Map();
   const inFlight = new Map();
+  let pageLoad, homeLoad;
   const displayed = new Map();
   let parameters = { ...defaults };
   let page = 1, lastPage = 1, mode = readMode();
@@ -331,7 +332,32 @@
     return true;
   }
 
-  function listPage() {
+  function searchTools() {
+    return `<div class="app-search catalog-query">
+      <input name="search" type="search" maxlength="120" placeholder="ابحث عن عقار أو منطقة…" aria-label="الكلمات الرئيسية" value="${esc(parameters.search)}">
+      <button type="submit" aria-label="ابحث">${icon('search', 21)}</button>
+    </div>
+    <button type="button" class="catalog-smart secondary" data-smart>${icon('sparkles', 17)}حسّن البحث بالوصف</button>`;
+  }
+
+  function mapFilters() {
+    const mapTypes = [['apartment','شقق'],['house','منازل'],['villa','فلل'],['land','أراضٍ'],['shop','محلات'],
+      ['building','عمائر'],['office','مكاتب'],['farm','مزارع']];
+    return `<div class="catalog-map-header">
+      <div class="catalog-map-primary">
+        <button type="button" class="square map-back" data-map-back aria-label="رجوع">${icon('arrow-left', 22)}</button>
+        ${[['sale','بيع'],['rent','إيجار']].map(([key, label]) =>
+          `<button type="button" class="secondary" data-web-action="live-map-purpose/${key}" aria-pressed="${parameters.purpose === key}">${label}</button>`).join('')}
+        <button type="button" class="primary" data-web-action="live-open-search" aria-label="البحث على الخريطة">${icon('search', 23)}</button>
+      </div>
+      <div class="type-rail" role="group" aria-label="أنواع العقارات">
+        ${mapTypes.map(([key, label]) => `<button type="button" class="type-button" data-web-action="live-map-type/${key}"
+          aria-pressed="${parameters.type === key || parameters.types.includes(key)}">${label}</button>`).join('')}
+      </div>
+    </div>`;
+  }
+
+  function listPage({ categoryTitle = '' } = {}) {
     if (filterError) return web.page(web.notice(filterError) + '<button type="button" class="secondary" data-web-action="live-reset">ابدأ بحثًا جديدًا</button>');
     const summary=filterSummary();
     const editing=window.AqerDiscovery?.editingName();
@@ -345,15 +371,15 @@
       return `<div data-search-filter="${key}"${visible?'':' hidden'}>${field}</div>`;
     }).join('');
     const context=Object.keys(contextFilters).filter(key=>parameters[key]!=='');
-    return web.page(`<div class="catalog-layout">
+    const map = mode === 'map';
+    const appLayout = map || Boolean(categoryTitle);
+    return web.page(`<div class="catalog-layout${appLayout ? ' catalog-app-layout' : ''}">
       <form class="catalog-search" role="search" aria-label="البحث عن عقار" data-web-form="live-search">
-        <div class="app-search catalog-query">
-          <input name="search" type="search" maxlength="120" placeholder="ابحث عن عقار أو منطقة…" aria-label="الكلمات الرئيسية" value="${esc(parameters.search)}">
-          <button type="submit" aria-label="ابحث">${icon('search', 21)}</button>
-        </div>
-        <button type="button" class="catalog-smart secondary" data-smart>${icon('sparkles', 17)}حسّن البحث بالوصف</button>
+        ${map ? mapFilters() : ''}
+        ${categoryTitle && !map ? `<h2 class="catalog-category-title">${esc(categoryTitle)}</h2>` : ''}
+        ${appLayout ? '' : searchTools()}
         <details class="catalog-filter">
-          <summary>${icon('sliders')}تصفية الإعلانات</summary>
+          <summary>${icon('sliders')}${appLayout ? 'تصفية' : 'تصفية الإعلانات'}</summary>
           <div class="explore-filters">
           ${ui().select('المحافظة', 'governorate', ui().cityOptions.some(([code])=>code===parameters.governorate) ? ui().cityOptions : [...ui().cityOptions,[parameters.governorate,parameters.governorate]], parameters.governorate)}
           ${ui().select('نوع العقار', 'type', types, parameters.type)}
@@ -373,6 +399,10 @@
           <div class="filter-actions"><button class="primary" type="submit">عرض النتائج</button><button type="button" class="secondary" data-web-action="live-reset">مسح الفلاتر</button></div>
           </div>
         </details>
+        ${appLayout ? `<details class="catalog-more">
+          <summary>${icon('menu', 16)}المزيد</summary>
+          <div class="catalog-more-tools">${searchTools()}${catalogActions()}<div data-live-share-fallback></div></div>
+        </details>` : ''}
         <p class="web-status catalog-validation" data-live-validation role="status"></p>
       </form>
       ${searchReceipt?.scope === accountScope() ? window.AqerAiPrivacy?.reportButton(searchReceipt.value) ?? '' : ''}
@@ -569,20 +599,20 @@
     }
   }
 
-  function toolbar(total) {
-    return `<div class="live-toolbar">
-      <div class="live-toolbar-main">
-        <h2 data-live-total>${total == null ? 'نتائج الخريطة' : number.format(total) + ' إعلان مطابق'}</h2>
-        <div class="live-view-modes" role="group" aria-label="طريقة عرض العقارات">
-          ${[...modes].map(([key,label]) => `<button type="button" data-web-action="live-mode/${key}" aria-pressed="${mode === key}">${icon(key, 16)}${label}</button>`).join('')}
-        </div>
+  function catalogActions() {
+    return `<div class="live-view-modes" role="group" aria-label="طريقة عرض العقارات">
+        ${[...modes].map(([key,label]) => `<button type="button" data-web-action="live-mode/${key}" aria-pressed="${mode === key}">${icon(key, 16)}${label}</button>`).join('')}
       </div>
       <div class="live-toolbar-actions" role="group" aria-label="أدوات البحث">
         <button type="button" data-web-action="live-share/catalog">${icon('share', 17)}شارك البحث</button>
         <button type="button" data-web-action="live-save-search">${icon('bookmark', 17)}${window.AqerDiscovery?.editingName()?'احفظ تغييرات البحث':'احفظ البحث'}</button>
-      </div>
-      <div class="live-share-fallback" data-live-share-fallback></div>
-    </div>`;
+      </div>`;
+  }
+
+  function toolbar(total) {
+    return `<div class="live-toolbar"><div class="live-toolbar-main">
+      <h2 data-live-total>${total == null ? 'نتائج الخريطة' : number.format(total) + ' إعلان مطابق'}</h2>
+      </div>${catalogActions()}<div class="live-share-fallback" data-live-share-fallback></div></div>`;
   }
 
   function compareTray() {
@@ -603,15 +633,24 @@
       const latitudes = ring.map(point => point[1]), longitudes = ring.map(point => point[0]);
       initialBounds = [Math.min(...latitudes), Math.min(...longitudes), Math.max(...latitudes), Math.max(...longitudes)];
     }
-    target.innerHTML = `${toolbar(null)}${compareTray()}
+    const localCamera = ['صنعاء','أمانة العاصمة',''].includes(filters.governorate)
+      && ['', 'YE-AM', 'YE-SN'].includes(filters.governorate_code);
+    target.innerHTML = `${compareTray()}
       <div class="live-map-panel">
         <div class="map-layout">
           <div class="live-map-body">
             <div class="explore-map" id="property-map" aria-label="خريطة الإعلانات المنشورة"></div>
             <div class="live-map-tools">
               <div class="web-actions">
-                <button type="button" class="secondary" data-map-location>${icon('compass')}حدّد موقعي</button>
-                <button type="button" class="secondary" data-map-draw aria-pressed="false" disabled>ارسم منطقة البحث</button>
+                <details class="map-layers">
+                  <summary aria-label="طبقات الخريطة" title="طبقات الخريطة">${icon('layers', 22)}</summary>
+                  <div><label>نوع الخريطة<select data-map-layer disabled><option value="roadmap">الخريطة</option>
+                    <option value="satellite">الأقمار الصناعية</option><option value="terrain">التضاريس</option></select></label>
+                    <p data-map-layer-info></p></div>
+                </details>
+                <button type="button" class="secondary map-icon" data-map-location aria-label="حدّد موقعي" title="حدّد موقعي">${icon('locate', 22)}</button>
+                <button type="button" class="secondary map-icon" data-map-draw aria-label="ارسم منطقة البحث" title="ارسم منطقة البحث" aria-pressed="false" disabled>${icon('draw', 22)}</button>
+                <button type="button" class="secondary map-icon" data-smart aria-label="البحث الذكي" title="البحث الذكي"><img src="assets/android/robot.svg" width="25" height="25" alt=""></button>
                 <button type="button" class="secondary" data-map-undo hidden>احذف آخر نقطة</button>
                 <button type="button" class="secondary" data-map-apply hidden>ابحث داخل المنطقة</button>
                 <button type="button" class="secondary" data-map-clear-area ${ring.length ? '' : 'hidden'}>امسح المنطقة</button>
@@ -621,12 +660,17 @@
               ${window.AqerGoogleMaps?.placesMarkup() ?? ''}
             </div>
           </div>
-          <div class="map-results" aria-label="إعلانات النطاق المرئي">
+          <div class="map-results" id="map-visible-results" aria-label="إعلانات النطاق المرئي">
             <h2>إعلانات النطاق المرئي</h2>
             <p data-map-status role="status">جارٍ تحميل الخريطة…</p><div class="live-map-list"></div>
-            <button type="button" class="secondary" data-map-retry hidden>أعد جلب الإعلانات</button>
             <button type="button" class="secondary" data-map-more hidden>عرض المزيد في هذا النطاق</button>
           </div>
+        </div>
+        <div class="map-result-bar">
+          <button type="button" class="secondary" data-map-list-toggle aria-controls="map-visible-results" aria-expanded="false">${icon('list', 19)}قائمة</button>
+          <strong data-live-total role="status">جارٍ التحميل…</strong>
+          <a class="secondary" href="#add-listing" data-view="add-listing">${icon('plus', 19)}إضافة</a>
+          <button type="button" class="secondary" data-map-retry hidden>أعد جلب الإعلانات</button>
         </div>
       </div>`;
     target.removeAttribute('aria-live');
@@ -638,20 +682,32 @@
     };
     const status = target.querySelector('[data-map-status]');
     const list = target.querySelector('.live-map-list');
+    const listToggle = target.querySelector('[data-map-list-toggle]');
+    listToggle.onclick = () => {
+      const expanded = listToggle.getAttribute('aria-expanded') !== 'true';
+      listToggle.setAttribute('aria-expanded', String(expanded));
+      target.querySelector('.live-map-panel').classList.toggle('show-map-results', expanded);
+    };
     let lastVisibleRows = [];
     window.AqerExplore.mountMap([], {
-      catalog, initialBounds, controls, caption: item => item.type, link: liveLink,
+      catalog, initialBounds, initialCenter: localCamera ? [15.3694, 44.1910] : undefined,
+      initialZoom: 13, controls, caption: item => item.type, link: liveLink,
       bindTools: map => {
         const draw = target.querySelector('[data-map-draw]');
         const undo = target.querySelector('[data-map-undo]');
         const apply = target.querySelector('[data-map-apply]');
         const clear = target.querySelector('[data-map-clear-area]');
         const areaStatus = target.querySelector('[data-map-area-status]');
+        const layer = target.querySelector('[data-map-layer]');
+        layer.disabled = !map.setLayer;
+        layer.onchange = () => map.setLayer?.(layer.value);
+        target.querySelector('[data-map-layer-info]').textContent = map.setLayer ? '' : 'خريطة الشوارع متاحة في هذا العرض.';
         const previous = ring.slice(0, -1).map(([lng, lat]) => [lat, lng]);
         let corners = [...previous], drawing = false;
         const update = () => {
           draw.setAttribute('aria-pressed', String(drawing));
-          draw.textContent = drawing ? 'ألغِ الرسم' : 'ارسم منطقة البحث';
+          draw.title = drawing ? 'ألغِ الرسم' : 'ارسم منطقة البحث';
+          draw.setAttribute('aria-label', draw.title);
           undo.hidden = apply.hidden = !drawing;
           undo.disabled = !corners.length;
           apply.disabled = corners.length < 3;
@@ -692,6 +748,7 @@
         const unbindPlaces = window.AqerGoogleMaps?.bindPlaces(target, map);
         return () => {
           draw.onclick = undo.onclick = apply.onclick = clear.onclick = null;
+          layer.onchange = null;
           draw.disabled = true;
           unbindPlaces?.();
         };
@@ -719,8 +776,8 @@
         lastVisibleRows = rows;
         controls.more.hidden = !more;
         controls.retry.hidden = !failed;
-        target.querySelector('[data-live-total]').textContent = total == null ? 'نتائج الخريطة'
-          : number.format(total) + ' إعلان مطابق';
+        target.querySelector('[data-live-total]').textContent = total == null
+          ? (failed ? 'تعذّر التحميل' : 'جارٍ التحميل…') : number.format(total) + ' نتيجة';
         status.textContent = loading ? 'جارٍ جلب إعلانات النطاق…' : failed ? 'تعذّر جلب إعلانات هذا النطاق.'
           : rows.length ? more ? 'المعروض ' + number.format(rows.length) + ' من ' + number.format(total) : ''
           : 'لا توجد مواقع مطابقة في هذا النطاق. حرّك الخريطة أو غيّر التصفية.';
@@ -743,10 +800,14 @@
   function drawList(payload, items, mapFallback = false) {
     if (!mapFallback) lastPage = Math.max(1, Number.isInteger(payload.meta?.last_page) ? payload.meta.last_page : 1);
     const total = Number.isInteger(payload.meta?.total) ? payload.meta.total : items.length;
-    return `${toolbar(total)}${compareTray()}
+    const categories = ui().view() === 'categories';
+    return `${categories ? '' : toolbar(total)}${compareTray()}
       ${semanticPanel(payload.meta?.semantic_experiment)}
       ${items.length ? `<div class="live-cards ${mode === 'list' ? 'live-list-mode' : ''}">${items.map(item => card(item, { compact: mode === 'list' })).join('')}</div>`
-        : web.notice('لا توجد عقارات تطابق هذه التصفية. جرّب محافظة أخرى أو مسح الفلاتر.')}
+        : categories && !mapFallback ? `<div class="category-empty">
+          <img src="assets/android/no_data_found_illustrator.svg" width="244" height="244" alt="" decoding="async">
+          <h3>لا توجد عقارات في هذا القسم الآن</h3><p>جرّب تغيير النوع أو شروط التصفية.</p>
+        </div>` : web.notice('لا توجد عقارات تطابق هذه التصفية. جرّب محافظة أخرى أو مسح الفلاتر.')}
       ${!mapFallback && (lastPage > 1 || page > 1) ? `<nav class="live-pager" aria-label="صفحات العقارات">
         <button class="secondary" data-web-action="live-prev" ${page <= 1 ? 'disabled' : ''}>السابقة</button>
         <span>صفحة ${number.format(page)} من ${number.format(lastPage)}</span>
@@ -859,20 +920,20 @@
     }
   }
 
-  function request(path) {
-    if (window.AqerApi.privateAcceptance) return fetchData(path).then(({ data }) => data);
+  function request(path, signal) {
+    if (window.AqerApi.privateAcceptance) return fetchData(path,signal).then(({ data }) => data);
     const saved = cache.get(path);
     if (saved && Date.now() < saved.expires) return Promise.resolve(saved.data);
-    const pending = inFlight.get(path);
+    const pending = !signal && inFlight.get(path);
     if (pending) return pending;
-    const promise = fetchData(path).then(({ data, cacheable }) => {
+    const promise = fetchData(path,signal).then(({ data, cacheable }) => {
       if (cacheable) {
         if (cache.size >= 12) cache.delete(cache.keys().next().value);
         cache.set(path, { data, expires: Date.now() + 60000 });
       }
       return data;
-    }).finally(() => { inFlight.delete(path); });
-    inFlight.set(path, promise);
+    }).finally(() => { if (!signal) inFlight.delete(path); });
+    if (!signal) inFlight.set(path, promise);
     return promise;
   }
 
@@ -906,14 +967,18 @@
     const query = appendFilters(new URLSearchParams({page:'1',per_page:'6'}), filters);
     const key = query.toString();
     if (!target || target.closest?.('[hidden]') || (target.dataset.filled === key) || target.dataset.loading === key) return;
+    homeLoad?.abort();
+    const transfer = homeLoad = new AbortController();
     const revision = ++homeRequest;
     delete target.dataset.filled;
     target.dataset.loading = key;
     target.dataset.homeState = 'loading';
     target.innerHTML = '<div class="web-cards home-feed-placeholders" role="status" aria-label="جارٍ تحميل العقارات"><div></div><div></div><div></div></div>';
     try {
-      const items = normalizeRows(await request('/properties?' + query)).slice(0, 6);
-      if (revision !== homeRequest || !target.isConnected) return;
+      const result = await request('/properties?' + query,transfer.signal);
+      if (transfer.signal.aborted || revision !== homeRequest || !target.isConnected) return;
+      if (!Array.isArray(result.data)) throw new Error('Invalid listing result');
+      const items = normalizeRows(result).slice(0, 6);
       target.dataset.homeState = items.length ? 'ready' : 'empty';
       target.innerHTML = items.length ? `<div class="web-cards">${items.map(item => card(item)).join('')}</div>`
         : `<div class="home-empty">
@@ -925,12 +990,22 @@
       target.dataset.filled = key;
       updateFavoriteButtons();
     } catch {
-      if (revision !== homeRequest || !target.isConnected) return;
+      if (transfer.signal.aborted || revision !== homeRequest || !target.isConnected) return;
       target.dataset.homeState = 'error';
       target.innerHTML = web.notice('تعذّر تحميل أحدث الإعلانات الآن.')
         + '<button type="button" class="secondary" data-web-action="live-home-retry">أعد المحاولة</button>';
     } finally {
       if (revision === homeRequest) delete target.dataset.loading;
+      if (homeLoad === transfer) homeLoad = undefined;
+    }
+  }
+
+  function cancelPageLoad(keepHome) {
+    pageLoad?.controller.abort();
+    if (!keepHome) {
+      homeLoad?.abort();
+      const feed = document.getElementById('home-uat-feed');
+      if (feed) delete feed.dataset.loading;
     }
   }
 
@@ -945,9 +1020,14 @@
     if (id === 'list' && mode === 'map') { mountCatalogMap(target); return; }
     const query = new URLSearchParams({ page: String(page), per_page: '12' });
     appendFilters(query,{...parameters,search:parameters.search.toLowerCase()});
+    const path = id === 'list' ? '/properties?' + query : '/properties/' + id;
+    if (pageLoad?.target === target && pageLoad.path === path && !pageLoad.controller.signal.aborted) return;
+    pageLoad?.controller.abort();
+    const transfer = new AbortController();
+    const load = pageLoad = { target, path, controller:transfer };
     try {
-      const payload = await request(id === 'list' ? '/properties?' + query : '/properties/' + id);
-      if (!target.isConnected) return;
+      const payload = await request(path,transfer.signal);
+      if (transfer.signal.aborted || !target.isConnected) return;
       if (id !== 'list') {
         target.innerHTML = drawDetail(payload);
         const slot = target.querySelector?.('[data-listing-video]');
@@ -959,10 +1039,12 @@
         target.querySelector?.('[data-ai-property-question]')?.addEventListener('submit', askProperty);
         return;
       }
+      if (!Array.isArray(payload.data)) throw new Error('Invalid listing result');
       const items = normalizeRows(payload);
+      if (!items.length && payload.data.length) throw new Error('Listings did not match the public contract');
       target.innerHTML = drawList(payload, items);
     } catch (error) {
-      if (!target.isConnected) return;
+      if (transfer.signal.aborted || !target.isConnected) return;
       if (mapFallback.length && (!error.status || error.status >= 500)) {
         target.innerHTML = web.notice('تعذّر تحديث القائمة. هذه آخر إعلانات ظهرت في الخريطة.')
           + `<button type="button" class="secondary" data-web-action="live-retry">أعد تحميل القائمة</button>`
@@ -977,7 +1059,10 @@
       target.innerHTML = error.status === 404 ? web.notice('الإعلان غير متاح حاليًا.')
         : `${web.notice(message)}<div class="web-actions"><button type="button" class="primary" data-web-action="live-retry">أعد المحاولة</button>${web.anchor('server-catalog','الإعلانات المنشورة','secondary')}</div>`;
     } finally {
-      if (target.isConnected) target.removeAttribute('aria-busy');
+      if (pageLoad === load) {
+        pageLoad = undefined;
+        if (target.isConnected) target.removeAttribute('aria-busy');
+      }
     }
   }
 
@@ -1086,7 +1171,7 @@
       await navigator.clipboard.writeText(shareUrl);
       ui().toast('تم نسخ الرابط.');
     } catch {
-      const slot = trigger.closest('[data-live-content]')?.querySelector('[data-live-share-fallback]');
+      const slot = (trigger.closest('[data-live-content]') || trigger.closest('[data-catalog-page]'))?.querySelector('[data-live-share-fallback]');
       if (!slot) return;
       slot.innerHTML = `<label>رابط المشاركة<input dir="ltr" readonly value="${esc(shareUrl)}"></label>`;
       const input = slot.querySelector('input');
@@ -1100,6 +1185,16 @@
     if (key === 'live-reset') { parameters = { ...defaults,types:[] }; page = 1; filterError=''; }
     else if (key === 'live-cancel-saved-edit') { window.AqerDiscovery?.cancelEdit(); }
     else if (key === 'live-clear-context') { for (const key of Object.keys(contextFilters)) parameters[key]=''; page=1; }
+    else if (key === 'live-map-purpose' && ['sale','rent'].includes(id)) applySelection({purpose:parameters.purpose === id ? '' : id});
+    else if (key === 'live-map-type' && typeNames.has(id)) applySelection({type:parameters.type === id ? '' : id});
+    else if (key === 'live-open-search') {
+      const more = trigger.closest('form')?.querySelector('.catalog-more');
+      if (more) {
+        more.open = true;
+        more.querySelector('input[type=search]')?.focus();
+      }
+      return 'handled';
+    }
     else if (key === 'live-mode') applyMode(id);
     else if (key === 'live-semantic') { void loadSemantic(trigger); return 'handled'; }
     else if (key === 'live-next') page = Math.min(lastPage, page + 1);
@@ -1128,7 +1223,7 @@
 
   window.AqerLive = { listPage, detail, mount, collection, comparison, submit, action, applyMode, applyFilters, applySelection,
     get mode() { return mode; }, filters:() => ({...parameters,types:[...parameters.types]}),
-    catalogRoute, restoreRoute, refineSearch, cancelSemantic,
+    catalogRoute, restoreRoute, refineSearch, cancelSemantic, cancelPageLoad,
     useSemanticQuery: value => { semanticQuery = value; }, clearAccount, changeFilter, savedFilters, filterSummary, readRouteFilters, invalidSavedEnums,
     cards:rows=>rememberDisplayed(rows.map(normalize).filter(Boolean)).map(item=>card(item)).join(''),
     routeForFilters:input=>{const query=appendFilters(new URLSearchParams(),chooseFilters(input),false); return 'server-catalog'+(query.size?'?'+query:'');} };

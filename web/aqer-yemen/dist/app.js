@@ -72,7 +72,15 @@
   };
   const menu = ['home', 'categories', 'messages', 'account'];
   const dialog = byId('panel');
-  let focusBefore, panelBack, toastTimer, smartTransfer;
+  const routeAssets = [
+    [/^(?:platform\/)?admin(?:-|$)/, ['admin-console.css','web-content-moderation.js','admin-home.js',
+      'admin-infrastructure.js','admin-accounts.js','admin-listings.js','admin-support.js','admin-finance.js']],
+    [/^(?:listing-create(?:-assisted)?|account-drafts)$|^platform\/(?:listing-edit|account-draft)\//,
+      ['account-drafts.css','web-voice.js','web-listing-assistant.js','web-account-drafts.js']],
+  ];
+  const loadedRoutes = new Set();
+  let navigationRevision = 0;
+  let focusBefore, panelBack, toastTimer, smartTransfer, smartDraft;
 
   function toast(text) {
     byId('toast').textContent = text;
@@ -90,7 +98,7 @@
     toolbar.innerHTML = options.actions || '';
     toolbar.onclick = null;
     byId('dialog-body').innerHTML = html;
-    for (const style of ['wide', 'sheet', 'screen']) dialog.classList.toggle(style, Boolean(options[style]));
+    for (const style of ['wide', 'sheet', 'screen', 'smart-search']) dialog.classList.toggle(style, Boolean(options[style]));
     if (!dialog.open) {
       focusBefore = document.activeElement;
       dialog.showModal();
@@ -315,7 +323,9 @@
       + purpose + '" aria-pressed="' + (purpose === categoryPurpose) + '">' + icon(glyph, 20) + label + '</button>').join('');
     if (!previewEnabled()) {
       return '<div class="purpose-row">' + pair + '</div><div class="type-rail" role="group" aria-label="أنواع العقارات">'
-        + typeRow(categoryType) + '</div>' + live.listPage();
+        + typeRow(categoryType) + '</div>' + live.listPage({
+          categoryTitle: categoryPurpose === 'إيجار' ? 'عقارات للإيجار' : categoryPurpose === 'بيع' ? 'عقارات للبيع' : 'العقارات',
+        });
     }
     const rows = matching({ ...categoryFilters, purpose: categoryPurpose, type: categoryType });
     const title = categoryType || (categoryPurpose === 'إيجار' ? 'عقارات للإيجار' : 'عقارات للبيع');
@@ -465,16 +475,22 @@
     explore.disposeMap();
     window.AqerDisposeListingMap?.();
     const home = currentView === 'home';
+    live.cancelPageLoad?.(home);
     const inAdmin = platform.isAdmin(currentView === 'web-document' ? documentRoute : currentView);
+    const mapOpen = !previewEnabled() && ['server-catalog','categories'].includes(currentView) && live.mode === 'map';
     document.body.classList.toggle('admin-open', inAdmin);
     document.body.classList.toggle('home-open', home);
+    document.body.classList.toggle('catalog-map-open', mapOpen);
+    document.body.classList.toggle('categories-open', currentView === 'categories');
+    document.body.classList.toggle('messages-open', connectedRoute('messages') === currentView);
     const showTabs = menu.some(view => connectedRoute(view) === currentView);
     const boxed = !home && currentView !== 'account';
     byId('home-bar').hidden = byId('home').hidden = !home;
     rotateHome(home);
     byId('sub-bar').hidden = !boxed || inAdmin;
     byId('back').hidden = showTabs;
-    const title = currentView === 'web-document' ? resolveDocument(documentRoute)?.[0] ?? views[currentView] : views[currentView];
+    const title = mapOpen ? 'خريطة العقارات'
+      : currentView === 'web-document' ? resolveDocument(documentRoute)?.[0] ?? views[currentView] : views[currentView];
     byId('screen-title').textContent = title;
     document.title = home ? 'عقاري' : title + ' · عقاري';
     authNavigation();
@@ -498,6 +514,7 @@
       modelHome();
     }
     else byId('other-view').innerHTML = otherView();
+    byId('other-view').querySelector('[data-map-back]')?.addEventListener('click', () => goBack('home'));
     if (currentView === 'account') void window.AqerAccountView.mount();
     if (previewEnabled() && currentView === 'map') explore.mountMap(matching(mapCriteria));
     live.mount();
@@ -508,6 +525,7 @@
   }
 
   function go(view, push = true) {
+    navigationRevision += 1;
     const requested = view;
     if (!previewEnabled()) {
       view = connectedRoute(view);
@@ -522,8 +540,9 @@
         if (live.mode === 'map') live.applyMode('grid');
       }
     }
-    if (view === 'admin' || view === 'admin-live') view = window.AqerAdmin.initial();
     if (view === 'support-workspace') view = 'admin-support';
+    if (prepareRoute(view, () => go(requested, push))) return;
+    if (view === 'admin' || view === 'admin-live') view = window.AqerAdmin.initial();
     if (!Object.hasOwn(views, view)) view = 'not-found';
     dismissPanel(!push && currentView === view);
     currentView = view;
@@ -562,10 +581,33 @@
   }
 
   function openDocument(path, push = true) {
+    navigationRevision += 1;
+    if (prepareRoute(path, () => openDocument(path,push))) return true;
     if (!resolveDocument(path)) return false;
     documentRoute = path;
     if (push) address(path);
     go('web-document', false);
+    return true;
+  }
+
+  function prepareRoute(path, resume) {
+    const match = routeAssets.find(([pattern]) => pattern.test(path));
+    if (!match || loadedRoutes.has(match)) return false;
+    const revision = navigationRevision;
+    toast('جارٍ تجهيز الصفحة…');
+    void Promise.all(match[1].map(window.AqerApi.loadAsset)).then(() => {
+      loadedRoutes.add(match);
+      Object.assign(views,platform.views);
+      if (revision === navigationRevision) resume();
+    }).catch(() => {
+      if (revision !== navigationRevision) return;
+      toast('تعذّر تحميل أدوات الصفحة. أعد فتحها للمحاولة.');
+      if (!byId('other-view').hidden || byId('home-bar').hidden) {
+        byId('other-view').hidden = false;
+        byId('other-view').innerHTML = web.page(web.notice('تعذّر تجهيز الصفحة.') + '<button class="secondary" type="button" data-route-retry>أعد المحاولة</button>');
+        byId('other-view').querySelector('[data-route-retry]').onclick = resume;
+      }
+    });
     return true;
   }
 
@@ -648,34 +690,73 @@
   }
 
   function smart() {
-    const currentFilters = currentView === 'server-catalog' ? live.filters() : {};
+    const currentFilters = ['server-catalog', 'categories'].includes(currentView) ? live.filters() : {};
     const hints = ['شقة للبيع في صنعاء', 'فيلا للإيجار في بيت بوس', 'أرض في السنينة'];
-    open('بحث ذكي', '<form id="smart-form" class="form-stack"><label>صف العقار اللي تبحث عنه بكلماتك'
-      + '<input id="smart-text" required maxlength="5000" placeholder="مثال، شقة للبيع في صنعاء"></label><div class="suggestions">'
-      + hints.map((hint,i) => '<button class="chip" type="button" data-hint="' + i + '">' + hint + '</button>').join('')
-      + '</div>' + (!previewEnabled() ? window.AqerWebVoice?.markup() ?? '' : '')
-      + '<p class="web-status" data-smart-status role="status" aria-live="polite"></p>'
-      + '<button class="primary" type="submit">تنفيذ</button><button type="button" class="secondary" data-smart-cancel hidden>إلغاء الطلب</button></form>', {screen:true});
+    const scope = auth.scope();
+    const voice = !previewEnabled() ? window.AqerWebVoice?.markup({ iconOnly: true }) ?? '' : '';
+    open('البحث الذكي', `<form id="smart-form" class="smart-form">
+      <div class="smart-intro"><h3>مكان يناسبك</h3><p>صف ما تبحث عنه، ثم أكمل طلبك أو عدّل أي شرط.</p></div>
+      <div class="smart-card">
+        <textarea id="smart-text" aria-label="وصف العقار المطلوب" required maxlength="5000" rows="3"
+          placeholder="شقة للإيجار في صنعاء، ثلاث غرف…" dir="auto">${esc(smartDraft?.scope === scope ? smartDraft.text : '')}</textarea>
+        <p>اكتب طلبك ثم اضغط البحث، أو أملِ الوصف وراجع النص قبل البحث.</p>
+        <div class="smart-controls">
+          <button class="primary" type="submit">ابحث لي</button>${voice}
+          <button type="button" class="secondary" data-smart-cancel hidden>إلغاء الطلب</button>
+          <p class="web-status" data-smart-status role="status" aria-live="polite"></p>
+        </div>
+      </div>
+      <details class="smart-examples"><summary>${icon('sparkles', 19)} أمثلة جاهزة ${icon('chevron-down', 18)}</summary>
+        <div>${hints.map((hint, index) => `<button class="secondary" type="button" data-hint="${index}">${icon('search', 17)}${hint}</button>`).join('')}</div>
+      </details>
+    </form>`, {
+      screen: true, 'smart-search': true, backLabel: 'رجوع',
+      actions: '<button type="button" class="square flat" data-smart-reset aria-label="بدء بحث جديد" title="بدء بحث جديد">' + icon('restart', 22) + '</button>',
+    });
     const form = byId('smart-form');
+    const input = byId('smart-text');
+    const submit = form.querySelector('[type=submit]');
+    const updateDraft = () => {
+      smartDraft = { scope, text: input.value };
+      submit.disabled = input.readOnly || !input.value.trim();
+    };
+    updateDraft();
+    input.addEventListener('input', updateDraft);
+    dialog.querySelector('[data-smart-reset]').addEventListener('click', () => {
+      smartTransfer?.abort();
+      smartDraft = null;
+      smart();
+      byId('smart-text').focus();
+    });
     form.onclick = e => {
       const button = e.target.closest('[data-hint]');
-      if (button) byId('smart-text').value = hints[button.dataset.hint];
+      if (!button || input.readOnly) return;
+      input.value = hints[button.dataset.hint];
+      updateDraft();
+      input.focus();
     };
     if (!previewEnabled()) {
-      window.AqerWebVoice?.bind(form, byId('smart-text'), () => dialog.open && byId('smart-form') === form);
+      const active = () => dialog.open && byId('smart-form') === form && auth.scope() === scope;
+      if (window.AqerWebVoice) window.AqerWebVoice.bind(form,input,active);
+      else void window.AqerApi.loadAsset('web-voice.js').then(() => {
+        if (!active()) return;
+        submit.insertAdjacentHTML('afterend',window.AqerWebVoice.markup({iconOnly:true}));
+        window.AqerWebVoice.bind(form,input,active);
+      }).catch(() => {
+        if (active() && !input.readOnly) form.querySelector('[data-smart-status]').textContent = 'تعذّر فتح الإملاء. يمكنك كتابة وصف البحث.';
+      });
       let revision = 0, pending = false;
       const cancel = form.querySelector('[data-smart-cancel]');
       cancel.addEventListener('click', () => smartTransfer?.abort());
       form.onsubmit = async e => {
         e.preventDefault();
         if (pending) return;
-        const input = form.querySelector('#smart-text');
         const text = input.value.trim();
         if (!text) return;
         const status = form.querySelector('[data-smart-status]');
-        const submit = form.querySelector('[type=submit]');
         const requestRevision = ++revision;
         const scope = window.AqerAuth.scope();
+        updateDraft();
         const transfer = smartTransfer = new AbortController();
         pending = true; submit.disabled = true; input.readOnly = true; cancel.hidden = false;
         status.textContent = 'جارٍ فهم شروط البحث…';
@@ -694,7 +775,7 @@
         } finally {
           if (smartTransfer === transfer) smartTransfer = null;
           pending = false;
-          if (form.isConnected) { submit.disabled = false; input.readOnly = false; cancel.hidden = true; }
+          if (form.isConnected) { input.readOnly = false; cancel.hidden = true; updateDraft(); }
         }
       };
       return;
@@ -780,6 +861,7 @@
   }
 
   function navigate(hash) {
+    navigationRevision += 1;
     if (live.restoreRoute(hash)) {
       go('server-catalog', false);
     } else if (panelRoute.test(hash)) {
@@ -873,6 +955,7 @@
   byId('compare-clear').onclick = () => { compareIds = []; write(compareKey, compareIds); render(); };
 
   document.addEventListener('submit', event => {
+    if (event.defaultPrevented) return;
     const form = event.target;
     const webAction = form.dataset.webForm;
     if (!webAction && !['search-form', 'map-filters', 'project-filters', 'broker-filters'].includes(form.id)) return;
@@ -1024,6 +1107,7 @@
   window.addEventListener('hashchange', route);
   workspace.init();
   auth.onChange?.(() => {
+    smartDraft = null;
     live.cancelSemantic(true);
     explore.disposeMap(true);
     live.clearAccount();
