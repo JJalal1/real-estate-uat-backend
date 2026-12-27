@@ -20,8 +20,8 @@
   };
   const text = (...values) => values.find(value => ['number','string','boolean'].includes(typeof value)
     && String(value).trim()) ?? '';
-  const label = (key, value) => `<div><dt>${esc(key)}</dt><dd>${esc(value ?? '—')}</dd></div>`;
-  const details = (fields = []) => `<dl class="platform-facts">${fields.map(([key, value]) => label(key, value)).join('')}</dl>`;
+  const label = (key, value, render = esc) => `<div><dt>${esc(key)}</dt><dd>${render(value ?? '—')}</dd></div>`;
+  const details = (fields = []) => `<dl class="platform-facts">${fields.map(entry => label(...entry)).join('')}</dl>`;
   const surface = (title, content) => `<section class="web-surface platform-surface"><h2>${esc(title)}</h2>${content}</section>`;
   const links = (...items) => `<div class="web-actions platform-links">${items.map(([target, title, style]) =>
     /^(platform|live-property)\//.test(target) ? documentLink(target, title, style || 'secondary') : web.anchor(target, title, style || 'secondary')).join('')}</div>`;

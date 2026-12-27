@@ -52,12 +52,16 @@
     if (checkedScope === scope) checkedAt = 0;
   }
 
+  function canPrompt(policy) {
+    return Boolean(https(policy?.terms_url) && https(policy?.rules_url)
+      && /^[a-f0-9]{64}$/.test(policy?.id ?? '')
+      && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(policy?.version ?? ''));
+  }
+
   function prompt(policy, scope, onAccepted) {
     invalidate(scope);
+    if (window.AqerAuth.scope() !== scope || !canPrompt(policy)) return;
     const terms = https(policy?.terms_url), rules = https(policy?.rules_url);
-    if (window.AqerAuth.scope() !== scope || !terms || !rules ||
-        !/^[a-f0-9]{64}$/.test(policy?.id ?? '') ||
-        !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(policy?.version ?? '')) return;
     if (active?.id === policy.id) return;
     active?.dialog.close();
 
@@ -96,7 +100,8 @@
           authorized:true, scope, method:'POST', signal:control.signal,
           body:{policy_id:policy.id,accepted:true},
         });
-        if (result?.data?.accepted !== true || result.data.policy?.id !== policy.id) throw new Error('Missing receipt');
+        if (result?.data?.accepted !== true || result.data.policy?.id !== policy.id
+          || result.data.policy?.version !== policy.version) throw new Error('Missing receipt');
         if (control.signal.aborted) return;
         checkedScope = scope;
         checkedAt = Date.now();
@@ -118,5 +123,5 @@
     dialog.showModal();
   }
 
-  window.AqerUgc = Object.freeze({ beforeWrite, prompt, invalidate });
+  window.AqerUgc = Object.freeze({ beforeWrite, prompt, invalidate, canPrompt });
 })();

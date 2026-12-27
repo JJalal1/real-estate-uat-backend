@@ -404,6 +404,11 @@
       return null;
     }
   }
+  const onDevice = state => state.deviceVersion === state.changes;
+  const deviceNotice = state => onDevice(state)
+    ? 'مدخلاتك محفوظة على هذا الجهاز.' + (state.imagesNeedReselection ? ' أعد اختيار الصور التي تعذّر حفظها.' : '')
+    : 'بقي إدخالك في النموذج. تعذّر تأكيد حفظ آخر التعديلات على الجهاز.';
+
   function feedback(state, message, kind) {
     if (!state.ctx.active()) return;
     const slot = state.ctx.root.querySelector('[data-draft-feedback]');
@@ -415,6 +420,8 @@
     if (conflictSlot) conflictSlot.hidden = !state.session.problem && !state.forkRequired;
     const review = state.ctx.root.querySelector('[data-draft-op="review-policy"]');
     if (review) review.hidden = !state.pendingPolicy;
+    const session = state.ctx.root.querySelector('[data-draft-revalidate]');
+    if (session) session.hidden = !state.revalidate;
   }
 
   function recoveryRequest(operation, key, value) {
@@ -447,25 +454,33 @@
 
   async function saveDevice(state, form, payload) {
     if (!state.storageKey || !state.ctx.active() || !form.isConnected) return false;
+    const version = state.changes;
     const values = [...form.elements].filter(control => control.name && control.type !== 'file')
       .map(control => [control.name, control.type === 'checkbox' ? control.checked : control.value]);
-    const selected = [...(form.elements.namedItem('images')?.files ?? [])].slice(0,12)
-      .map(file => [state.selected.get(file), file]);
-    const imageKeys = new Set(payload?.image_order ?? state.recoveredOrder ?? []);
+    const selected = [...(form.elements.namedItem('images')?.files ?? [])].map(file => [state.selected.get(file), file]);
+    const order = payload?.image_order ?? state.recoveredOrder ?? state.session.row?.payload.image_order;
+    const imageKeys = new Set(order);
     const files = new Map([...state.files].filter(([key]) => imageKeys.has(key)));
-    for (const [key,file] of selected) files.set(key,file);
+    for (const [key,file] of selected.slice(0,12)) files.set(key,file);
     const images = [...files].filter(([key,file]) => UUID.test(key)
       && ['image/jpeg','image/png','image/webp'].includes(file.type) && file.size > 0 && file.size <= 8 * 1024 * 1024);
+    const retained = new Set(images.map(([key]) => key));
+    const selectedKeys = new Set(selected.map(([key]) => key));
+    const imagesNeedReselection = selected.length > 12 || images.length !== files.size;
     const recoverable = {
       id:newKey(), savedAt:Date.now(), values, images, selected:selected.map(([key]) => key),
-      order:payload?.image_order ?? state.recoveredOrder,
+      order:order?.filter(key => !selectedKeys.has(key) || retained.has(key)), imagesNeedReselection,
       removed:[...state.removed], key:state.session.key, revision:state.session.revision,
       pending:state.session.pending, proofNeedsReselection:state.deviceProofNeedsReselection
         || Boolean(form.elements.namedItem('proof_documents')?.files?.length),
     };
     try {
-      await recoveryRequest('put',state.storageKey,recoverable);
+      const write = (state.deviceWrite ?? Promise.resolve()).then(() => recoveryRequest('put',state.storageKey,recoverable));
+      state.deviceWrite = write.catch(() => {});
+      await write;
       state.deviceSnapshot = recoverable.id;
+      state.deviceVersion = version;
+      state.imagesNeedReselection = imagesNeedReselection;
       return true;
     }
     catch { return false; }
@@ -511,16 +526,23 @@
     form.elements.namedItem('images')?.dispatchEvent(new Event('change',{bubbles:true}));
     state.restoring = false;
     state.dirty = true;
-    state.deviceSaved = true;
+    state.deviceVersion = state.changes;
+    state.imagesNeedReselection = stored.imagesNeedReselection === true;
     feedback(state, 'استُعيد الإدخال من هذا الجهاز. احفظه في حسابك عند توفر الاتصال.'
+      + (state.imagesNeedReselection ? ' أعد اختيار الصور التي تعذّر حفظها.' : '')
       + (stored.proofNeedsReselection ? ' أعد اختيار المستندات الخاصة.' : ''), 'device');
   }
 
   function reportSaveError(state, error) {
-    if (error.code === 'ugc_policy_acceptance_required' && error.policy) state.pendingPolicy = error.policy;
+    const needsPolicy = error.code === 'ugc_policy_acceptance_required';
+    if (needsPolicy && window.AqerUgc?.canPrompt(error.policy)) state.pendingPolicy = error.policy;
+    state.revalidate = error.status === 419;
     const description = state.pendingPolicy ? 'راجع شروط النشر لاستكمال الحفظ في الحساب.'
-      : error.inputMessage || p.errorMessage?.(error) || 'تعذّر الحفظ في الحساب. تحقق من الاتصال وأعد المحاولة.';
-    feedback(state, description + (state.deviceSaved ? ' مدخلاتك محفوظة على هذا الجهاز.' : ''), state.pendingPolicy ? 'policy' : 'error');
+      : needsPolicy ? 'تعذّر تحميل نسخة شروط النشر. أعد محاولة الحفظ.'
+      : 'تعذّر تأكيد حفظ التقدم في حسابك. ' + (error.inputMessage || p.errorMessage?.(error) || 'تحقق من الاتصال وأعد المحاولة.');
+    const interruptedPhoto = ['upload','cloud'].includes(state.session.pending?.kind);
+    state.saveFailure = description + (interruptedPhoto && !state.pendingPolicy ? ' راجع الصور وأعد محاولة الحفظ.' : '');
+    feedback(state, state.saveFailure + ' ' + deviceNotice(state), state.pendingPolicy ? 'policy' : 'error');
   }
   const photoLabel = {
     issued: 'بانتظار استئناف الصورة', uploading: 'جارٍ رفع الصورة', received: 'استُلمت الصورة',
@@ -569,10 +591,13 @@
   async function checkpoint(state, form, onlyKey = null) {
     if (state.busy) throw p.valueError('الحفظ جارٍ. انتظر اكتماله ثم تابع.');
     if (state.pendingPolicy) {
+      if (!onDevice(state)) await saveDevice(state,form,readStateForRecovery(state,form));
       reportSaveError(state, {});
       return null;
     }
     state.busy = true;
+    state.saveFailure = '';
+    state.revalidate = false;
     clearTimeout(state.deviceTimer);
     const saveButton = state.ctx.root.querySelector('[data-draft-op="save"]');
     saveButton?.setAttribute('aria-disabled', 'true');
@@ -580,7 +605,7 @@
     feedback(state, 'جارٍ حفظ المسودة والصور في حسابك…', 'saving');
     try {
       const payload = readState(state, form);
-      state.deviceSaved = await saveDevice(state,form,payload);
+      await saveDevice(state,form,payload);
       const row = await state.session.save(payload, state.files, state.property.id, onlyKey);
       state.recoveredOrder = undefined;
       state.forkRequired = false;
@@ -591,16 +616,17 @@
       photos(state);
       mountVideo(state);
       if (ready && !state.dirty) await clearDevice(state);
-      else state.deviceSaved = await saveDevice(state,form,payload);
+      else await saveDevice(state,form,readStateForRecovery(state,form));
       return row;
     } catch (error) {
       if (error.code === 'draft_replacement_capacity') state.forkRequired = true;
       if (state.ctx.active()) {
         const payload = readStateForRecovery(state,form);
-        state.deviceSaved = await saveDevice(state,form,payload);
+        await saveDevice(state,form,payload);
       }
       reportSaveError(state,error);
       photos(state);
+      if (state.pendingPolicy) return null;
       throw error;
     } finally {
       state.busy = false;
@@ -644,11 +670,12 @@
     if (issue) return '<p class="web-meta">' + p.esc(issue) + '</p>' + p.links(['account-drafts','مسودات الحساب']);
     if (!state && (!editing || property.status === 'draft')) state = makeState(ctx, null, property);
     if (!state) return p.links(['account-drafts','مسودات الحساب']);
-    return `<section class="web-surface account-draft-tools"><h3>مسودة الحساب المشتركة</h3>
-      <p class="web-meta">احفظ الإدخال غير المكتمل في حسابك لتكمله لاحقًا دون إرسال الإعلان للمراجعة. مدة المسودة سبعة أيام من أول حفظ. المستندات الخاصة تحتاج إعادة اختيار عند الاستعادة.</p>
+    return `<section class="web-surface account-draft-tools"><details class="draft-help"><summary>مسودة الحساب المشتركة</summary>
+      <p class="web-meta">احفظ الإدخال غير المكتمل في حسابك لتكمله لاحقًا دون إرسال الإعلان للمراجعة. مدة المسودة سبعة أيام من أول حفظ. المستندات الخاصة تحتاج إعادة اختيار عند الاستعادة.</p></details>
       <div class="web-actions"><button type="button" class="secondary" data-draft-op="save" aria-describedby="account-draft-feedback">احفظ التقدم في حسابي</button>${p.documentLink('account-drafts','افتح مسودات الحساب')}</div>
       <p id="account-draft-feedback" data-draft-feedback role="status" aria-atomic="true"></p>
-      <button type="button" class="secondary" data-draft-op="review-policy" hidden>مراجعة الشروط</button>
+      <div class="web-actions"><button type="button" class="primary" data-draft-op="review-policy" hidden>مراجعة الشروط</button>
+      <button type="button" class="secondary" data-web-action="auth-revalidate" data-draft-revalidate hidden>أعد التحقق من الجلسة</button></div>
       <div data-draft-resolution hidden><button type="button" class="secondary" data-draft-op="inspect">راجع أحدث نسخة</button>
       <button type="button" class="secondary" data-draft-op="restore">استخدم النسخة التي راجعتها</button>
       <button type="button" class="secondary" data-draft-op="restart">ابدأ مسودة مستقلة بهذه الحقول</button><p data-draft-latest></p></div>
@@ -695,9 +722,10 @@
         if (!state.dirty) return;
         const version = state.changes;
         const payload = readStateForRecovery(state,form);
-        state.deviceSaved = await saveDevice(state,form,payload);
-        if (state.deviceSaved && version === state.changes && !state.busy && !state.pendingPolicy && !state.session.problem) {
-          feedback(state,'حُفظ الإدخال على هذا الجهاز. احفظه في حسابك لاستعادته من جهاز آخر.','device');
+        await saveDevice(state,form,payload);
+        if (version === state.changes && !state.busy) {
+          if (state.saveFailure) feedback(state,state.saveFailure + ' ' + deviceNotice(state),state.pendingPolicy ? 'policy' : 'error');
+          else if (onDevice(state)) feedback(state,deviceNotice(state) + ' احفظه في حسابك لاستعادته من جهاز آخر.','device');
         }
       }, 350);
     };
@@ -714,7 +742,7 @@
             if (!ctx.active() || !form.isConnected) return;
             state.pendingPolicy = null;
             try { await checkpoint(state,form); }
-            catch (error) { reportSaveError(state,error); }
+            catch { /* The failed checkpoint already reports the account and device states. */ }
           });
           return;
         }
@@ -861,7 +889,7 @@
   }
   auth.onChange(clear);
   window.addEventListener?.('beforeunload', event => {
-    if ([...mounted].some(state => state.dirty && state.ctx.active())) { event.preventDefault(); event.returnValue = ''; }
+    if ([...mounted].some(state => state.dirty && !onDevice(state) && state.ctx.active())) { event.preventDefault(); event.returnValue = ''; }
   });
   if (typeof MutationObserver !== 'undefined') new MutationObserver(() => {
     for (const state of mounted) if (!state.ctx.root.isConnected) { state.session.dispose(); state.files.clear(); state.selected.clear(); mounted.delete(state); }

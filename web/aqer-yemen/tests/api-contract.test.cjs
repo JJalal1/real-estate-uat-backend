@@ -324,17 +324,23 @@ test('public cache coalesces allowed responses, but malformed success is a retry
   assert.doesNotMatch(invalid.target.innerHTML,/لا توجد عقارات/);
 });
 
-test('comparison revalidates local property IDs before rendering and removes archived entries', async () => {
+test('comparison revalidates local property IDs and reads current display prices for visible listings', async () => {
   const stored = [
     { id:'17', title:'archived fixture', photos:['https://excluded.test/old.jpg'] },
-    { id:'18', title:'current fixture', area:25 },
+    { id:'18', title:'local fixture', price:110000, area:25 },
   ];
   const key = 'aqer.web.live-compare.1';
+  const paths = [];
   let unavailable = false;
   const env = environment({fetch: async (raw, options) => {
     const request = new URL(raw);
-    assert.equal(request.pathname,'/api/properties/visible');
     assert.equal(options.credentials,'omit');
+    paths.push(request.pathname);
+    if (request.pathname === '/api/properties/18') {
+      return json({data:{id:18, title:'current fixture', status:'published', purpose:'sale', currency:'YER',
+        price:89000, display_price:90000, previous_price:99000, previous_display_price:100000}});
+    }
+    assert.equal(request.pathname,'/api/properties/visible');
     assert.deepEqual(request.searchParams.getAll('ids[]'), unavailable ? ['18'] : ['17','18']);
     return unavailable ? json({},503) : json({data:{property_ids:[18]}},200,{'Cache-Control':'no-store'});
   }});
@@ -343,17 +349,21 @@ test('comparison revalidates local property IDs before rendering and removes arc
   env.document.querySelector = selector => selector === '[data-live-stored]' ? target : null;
   env.context.localStorage.setItem(key,JSON.stringify(stored));
   env.run('web-live.js');
-  assert.doesNotMatch(env.window.AqerLive.comparison(), /archived fixture|current fixture/);
+  assert.doesNotMatch(env.window.AqerLive.comparison(), /archived fixture|local fixture/);
   await env.window.AqerLive.mount();
   await flush();
   assert.match(target.innerHTML,/current fixture/);
-  assert.doesNotMatch(target.innerHTML,/archived fixture|excluded\.test/);
+  assert.match(target.innerHTML,/<del[^>]*aria-label="السعر السابق ١٠٠٬٠٠٠"/);
+  assert.match(target.innerHTML,/<bdi>٩٠٬٠٠٠<\/bdi>/);
+  assert.doesNotMatch(target.innerHTML,/archived fixture|local fixture|excluded\.test|٩٩٬٠٠٠/);
+  assert.deepEqual(paths,['/api/properties/visible','/api/properties/18']);
   assert.deepEqual(JSON.parse(env.context.localStorage.getItem(key)).map(row => row.id),['18']);
   unavailable = true;
   await env.window.AqerLive.mount();
   await flush();
   assert.doesNotMatch(target.innerHTML,/current fixture/);
   assert.match(target.innerHTML,/تعذّر التحقق/);
+  assert.deepEqual(paths,['/api/properties/visible','/api/properties/18','/api/properties/visible']);
 });
 
 test('public forbidden/not-found/rate-limit states remain distinct and escape server validation text', async () => {

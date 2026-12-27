@@ -138,7 +138,9 @@
     const error = Object.assign(new Error('API request failed'), { status: response.status });
     error.code = ['ACCOUNT_SUSPENDED','ACCOUNT_BANNED','ACCOUNT_MODERATED','ACCOUNT_PAYMENT_ONLY','WEB_SESSION_DISABLED',
       'WEB_SESSION_CSRF_INVALID','WEB_SESSION_HTTPS_REQUIRED','WEB_SESSION_ORIGIN_REJECTED','draft_revision_conflict','ai_unavailable',
-      'report_already_received','registration_terms_required','registration_terms_changed','registration_terms_unavailable'].includes(payload?.code) ? payload.code : '';
+      'report_already_received','registration_terms_required','registration_terms_changed','registration_terms_unavailable',
+      'PRICE_REDUCTION_FORBIDDEN','LISTING_NOT_REDUCIBLE','PRICE_PREVIEW_STALE','SAI_TERMS_MISSING',
+      'SAI_TERMS_INVALID','PRICE_PREVIEW_EXPIRED','PRICE_PREVIEW_INVALID'].includes(payload?.code) ? payload.code : '';
     if (error.code === 'report_already_received') error.reference = payload.reference;
     if (response.status === 429 && payload?.code === 'ai_feature_quota_exceeded' && Object.hasOwn(aiQuotaFeatures, payload.feature)) {
       error.code = payload.code;

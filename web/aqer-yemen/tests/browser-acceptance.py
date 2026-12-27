@@ -466,30 +466,52 @@ def main():
                 expect(page.locator(".auth-card")).to_contain_text("حساب القبول الاصطناعي")
                 assert page.evaluate("window.AqerAuth.signedIn()")
 
-            def upload():
+            def advance_to(step):
+                next_step = page.locator("[data-listing-next]")
+                progress = page.locator("[data-listing-progress]")
+                current = int(progress.inner_text().split("/")[0])
+                for target in range(current + 1, step + 1):
+                    next_step.click()
+                    expect(progress).to_have_text(f"{target}/4")
+
+            def fill_new_listing(title, filename):
                 go("listing-create")
-                expect(page.locator("[name='title']")).to_be_visible()
-                values = {"title": "عنوان يحفظ بعد الخطأ", "address": "عنوان اصطناعي", "price": "1000",
-                          "description": "وصف اصطناعي", "latitude": "15.3", "longitude": "44.2",
-                          "area_value": "100", "bedrooms": "3", "bathrooms": "2", "floors_count": "2", "units_per_floor": "1,1"}
                 editor = page.locator("[data-web-form='platform:listing-save']")
+                editor.locator("[name='title']").fill(title)
+                editor.locator("[name='purpose']").select_option("sale")
                 editor.locator("[name='type']").select_option("house")
-                for key, value in values.items():
-                    editor.locator(f"[name='{key}']").fill(value)
-                editor.locator("[name='governorate']").fill("صنعاء")
                 editor.locator("[name='tenure_type']").select_option("freehold")
+                advance_to(2)
+                for key, value in {"address": "عنوان اصطناعي", "governorate": "صنعاء", "latitude": "15.3", "longitude": "44.2"}.items():
+                    editor.locator(f"[name='{key}']").fill(value)
+                advance_to(3)
+                for key, value in {"area_value": "100", "bedrooms": "3", "bathrooms": "2", "description": "وصف اصطناعي"}.items():
+                    editor.locator(f"[name='{key}']").fill(value)
+                editor.locator("[name='area_unit']").select_option("sqm")
                 editor.locator("[name='has_parking']").select_option("0")
                 editor.locator("[name='building_facade']").select_option("east")
-                editor.locator("[name='images']").set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": PNG})
+                editor.locator("[data-listing-step='specifications'] summary").click()
+                editor.locator("[name='floors_count']").fill("2")
+                editor.locator("[name='units_per_floor']").fill("1,1")
+                editor.locator("[name='images']").set_input_files({"name": filename, "mimeType": "image/png", "buffer": PNG})
+                advance_to(4)
+                editor.locator("[name='price']").fill("1000")
+                editor.locator("[name='currency']").select_option("YER")
+                return editor
+
+            def upload():
+                title = "عنوان يحفظ بعد الخطأ"
+                fill_new_listing(title, "synthetic.png")
                 page.locator("[data-web-form='platform:listing-save'] button[type='submit']").click()
                 expect(page.locator("[data-platform-status]")).to_contain_text("عنوان الإعلان يحتاج توضيحًا")
-                expect(page.locator("[name='title']")).to_have_value(values["title"])
+                expect(page.locator("[name='title']")).to_have_value(title)
                 assert page.locator("[name='images']").evaluate("element => element.files.length") == 1
                 assert 'name="editor_draft_key"' in api.last_save
                 assert 'name="images[]"' not in api.last_save
                 assert any(request["method"] == "POST" and "/images/" in request["path"] for request in api.requests)
                 page.screenshot(path=str(output / f"{name}-validation.png"), full_page=True)
                 api.save_status = 200
+                advance_to(4)
                 page.locator("[data-web-form='platform:listing-save'] button[type='submit']").click()
                 expect(page.locator("[data-platform-page='platform/listing-status/42']")).to_contain_text("منزل القبول الاصطناعي")
                 assert api.saved
@@ -541,7 +563,9 @@ def main():
                 api.draft_owners[fixture_key] = api.actor
                 go("platform/account-draft/" + fixture_key)
                 expect(page.locator("[name='title']")).to_have_value("مسودة مرتبطة مصورة")
+                advance_to(3)
                 page.locator("[name='replace_images']").check()
+                advance_to(4)
                 writes_before = len([row for row in api.requests if row["method"] in ("PUT", "POST", "DELETE")])
                 page.locator("[data-web-form='platform:listing-save'] button[type='submit']").click()
                 expect(page.locator("[data-platform-status]")).to_contain_text("اختر الصور البديلة")
@@ -561,6 +585,7 @@ def main():
                 api.draft_owners[fixture_key] = api.actor
                 go("platform/account-draft/" + fixture_key)
                 expect(page.locator("[name='title']")).to_have_value("اثنتا عشرة صورة محفوظة")
+                advance_to(3)
                 page.locator("[name='images']").set_input_files({"name": "replacement.png", "mimeType": "image/png", "buffer": PNG})
                 page.locator(f"[data-draft-remove='{keys[0]}']").click()
                 page.locator("[data-draft-op='save']").click()
@@ -673,6 +698,7 @@ def main():
                     if retry == "manual":
                         page.locator("[data-draft-op='save']").click()
                     else:
+                        advance_to(4)
                         page.locator("[data-web-form='platform:listing-save'] button[type='submit']").click()
                     page.wait_for_function("old => location.hash.startsWith('#platform/account-draft/') && location.hash.split('/').at(-1) !== old", arg=fixture_key)
                     expect(page.locator("[name='title']")).to_have_value(title)
@@ -682,19 +708,8 @@ def main():
                     assert property_writes == len([r for r in api.requests if r["method"] == "POST" and r["path"].startswith("/properties")])
 
             def repeated_lost_promotion():
-                go("listing-create")
-                editor = page.locator("[data-web-form='platform:listing-save']")
-                editor.locator("[name='type']").select_option("house")
-                values = {"title": "ترقية صورتها لا تتكرر", "address": "عنوان اصطناعي", "price": "1000",
-                          "description": "وصف اصطناعي", "latitude": "15.3", "longitude": "44.2",
-                          "area_value": "100", "bedrooms": "3", "bathrooms": "2", "floors_count": "2", "units_per_floor": "1,1"}
-                for key, value in values.items():
-                    editor.locator(f"[name='{key}']").fill(value)
-                editor.locator("[name='governorate']").fill("صنعاء")
-                editor.locator("[name='tenure_type']").select_option("freehold")
-                editor.locator("[name='has_parking']").select_option("0")
-                editor.locator("[name='building_facade']").select_option("east")
-                editor.locator("[name='images']").set_input_files({"name": "promoted.png", "mimeType": "image/png", "buffer": PNG})
+                title = "ترقية صورتها لا تتكرر"
+                editor = fill_new_listing(title, "promoted.png")
                 api.save_status = 200
                 api.promotion_drop_responses = 2
                 for remaining in (1, 0):
@@ -702,7 +717,7 @@ def main():
                     expect(page.locator("[data-platform-status]")).to_contain_text("تعذّر")
                     assert api.promotion_drop_responses == remaining
                     assert editor.locator("[name='images']").evaluate("e => e.files.length") == 1
-                key = next(key for key, row in api.drafts.items() if row["title"] == values["title"])
+                key = next(key for key, row in api.drafts.items() if row["title"] == title)
                 page.locator("[data-draft-op='save']").click()
                 expect(page.locator("[data-draft-feedback]")).to_contain_text("حُفظت مسودة الحساب")
                 assert api.drafts[key]["payload"]["image_order"] == ["property-1"]
