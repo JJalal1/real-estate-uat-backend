@@ -888,13 +888,13 @@
   const listingLabels={published:'منشور',draft:'مسودة',paused:'متوقف',archived:'مؤرشف'};
   const isComplete = item => ['sold','rented'].includes(item?.availability_status);
   const canCorrect = item => item?.review_status === 'returned_for_correction' && item.is_owner !== false && item.can_edit === true && !isComplete(item);
+  const canDeleteReturned = item => canCorrect(item) && item.can_delete === true;
   const publishedOwner = item => item?.is_owner === true && item.status === 'published' && item.availability_status === 'available';
   function canReduce(item) {
     const adapter = window.AqerPriceReductionApi;
     return publishedOwner(item) && Boolean(sai.basis(item)) && adapter?.allows?.(item) === true
       && typeof adapter.preview === 'function' && typeof adapter.commit === 'function';
   }
-  const canDelete = item => (canCorrect(item) || canReduce(item)) && item.can_delete === true;
   const accountListingPages = new WeakMap();
   const managedProperties = new WeakMap();
   const reductionButton = key => `<button type="button" class="secondary price-reduction-action" data-web-action="platform:reduce-price/${key}">${icon('price-down',18)}تخفيض السعر</button>`;
@@ -924,7 +924,7 @@
     const edit=canCorrect(item) || publishedOwner(item) && item.can_edit === true;
     const reduce=canReduce(item);
     const operations=edit || reduce ? `<details class="listing-card-operations"><summary class="secondary" aria-label="إجراءات ${esc(title)}">${icon('more', 20)}</summary>
-      <div class="web-actions">${edit ? p.documentLink('platform/listing-edit/'+key,'تعديل','secondary') : ''}${reduce ? reductionButton(key) : ''}${canDelete(item) ? button('erase-listing/'+key,'حذف') : ''}</div></details>` : '';
+      <div class="web-actions">${edit ? p.documentLink('platform/listing-edit/'+key,'تعديل','secondary') : ''}${reduce ? reductionButton(key) : ''}${canDeleteReturned(item) ? button('erase-listing/'+key,'حذف') : ''}</div></details>` : '';
     const link=`<a class="web-row account-listing-row" href="#platform/listing-status/${key}" data-web-detail="platform/listing-status/${key}">`
       +(window.AqerPrivateMedia?.markup(photo,title) || '')
       +`<span><strong>${esc(title)}</strong><small>${esc(status)}</small>${item.status === 'published' ? managedPrice(item,key) : ''}${reason ? '<small>'+esc(reason)+'</small>' : ''}</span></a>`;
@@ -978,12 +978,12 @@
         if (collection==='active' && reduction) return reducePrice(ctx,state.items?.get(reduction),reduction);
         const property=/^erase-listing\/([1-9]\d{0,11})$/.exec(op)?.[1];
         const shown=state.items?.get(property);
-        if (collection!=='active' || !property || !canDelete(shown)) return;
+        if (collection!=='active' || !property || !canDeleteReturned(shown)) return;
         p.confirmRemoval(ctx,{
           title:'حذف الإعلان',label:'تأكيد حذف الإعلان',description:'سيُحذف إعلان «'+text(shown.title,'العقار')+'».',
           async perform() {
             const raw=await ctx.api('/properties/'+property),current=raw?.property ?? raw;
-            if (id(current?.id)!==property || current.is_owner!==true || !canDelete(current)) {
+            if (id(current?.id)!==property || current.is_owner!==true || !canDeleteReturned(current)) {
               throw p.valueError('تغيّرت حالة الإعلان. أغلق النافذة وحدّث عقاراتي قبل المتابعة.');
             }
             const receipt=await ctx.raw('/properties/'+property,{method:'DELETE'});

@@ -36,6 +36,7 @@ class FollowupApi(UX.UxApi):
         self.owner = True
         self.allowed = True
         self.listing_status = "published"
+        self.review_status = "approved"
         self.rent = False
         self.price = 100000
         self.previous = None
@@ -52,7 +53,8 @@ class FollowupApi(UX.UxApi):
     def listing(self, listing_id=42):
         data = super().listing(listing_id)
         data.update(is_owner=self.owner, availability_status="available", can_delete=self.owner,
-                    can_submit=False, status=self.listing_status, synthetic_reduction_allowed=self.allowed,
+                    can_submit=False, status=self.listing_status, review_status=self.review_status,
+                    synthetic_reduction_allowed=self.allowed,
                     price=self.price, display_price=self.price, synthetic_previous_display_price=self.previous)
         if self.rent:
             data.update(purpose="rent", price=300000, monthly_rent=self.price)
@@ -142,7 +144,7 @@ def owner_price(page, api, out):
     menu.focus()
     page.keyboard.press("Enter")
     expect(page.get_by_role("link", name="تعديل", exact=True)).to_be_visible()
-    expect(page.get_by_role("button", name="حذف", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="حذف", exact=True)).to_have_count(0)
     page.screenshot(path=out / "price-owner-menu.png")
     page.locator(SELECT_REDUCTION).click()
     panel = page.get_by_role("dialog", name="تخفيض السعر")
@@ -266,12 +268,28 @@ def direct_receipt(page, api, _out):
     assert sum(item["path"] == "/properties/42" for item in api.requests) == reads
 
 
-def adapter_missing(page, api, _out):
+def reduction_preserves_delete_eligibility(page, api, _out):
     UX.login(page, api.origin)
     go(page, api, "account-listings")
-    page.get_by_label("إجراءات منزل القبول الاصطناعي").click()
-    expect(page.get_by_role("link", name="تعديل", exact=True)).to_be_visible()
-    expect(page.locator(SELECT_REDUCTION)).to_have_count(0)
+    menu = page.get_by_label("إجراءات منزل القبول الاصطناعي")
+    actions = page.locator(".listing-card-operations .web-actions").locator("a, button")
+
+    def expect_actions(labels):
+        page.evaluate("window.aqUI.refresh()")
+        menu.click()
+        expect(actions).to_have_text(labels)
+
+    # The server's can_delete flag already exists on published listings.
+    assert api.listing()["can_delete"] is True
+    expect_actions(["تعديل"])
+    api.listing_status, api.review_status = "draft", "returned_for_correction"
+    expect_actions(["تعديل", "حذف"])
+
+    page.evaluate(ADAPTER)
+    expect_actions(["تعديل", "حذف"])
+    api.listing_status, api.review_status = "published", "approved"
+    expect_actions(["تعديل", "تخفيض السعر"])
+
     assert page.locator("script[src*='web-price-reduction.js']").count() == 0
     assert not api.calls
 
@@ -409,7 +427,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     cases = [("owner-confirm-and-refresh", 390, owner_price), ("non-owner-and-guest", 390, unauthorized_price),
              ("stale-preview-and-failed-save", 390, rejected_price), ("policy-receipt-and-photo-failure", 390, draft_failure),
-             ("owner-receipt-without-reload", 1280, direct_receipt), ("adapter-missing", 390, adapter_missing),
+             ("owner-receipt-without-reload", 1280, direct_receipt), ("reduction-preserves-delete-eligibility", 390, reduction_preserves_delete_eligibility),
              ("zoom-200-short-viewport", 320, zoom_and_short_viewport), ("microphone-denied-preserves-query", 390, voice_permission_denied)]
     cases += [(f"rtl-dark-large-{width}", width, layout) for width in (320, 360, 390, 430, 1024, 1280)]
     results = []
@@ -418,7 +436,7 @@ def main():
         for name, width, check in cases:
             api = FollowupApi(origin)
             with UX.make_context(browser, origin, width, 844, api) as context:
-                if check is not adapter_missing:
+                if check is not reduction_preserves_delete_eligibility:
                     context.add_init_script(ADAPTER)
                 page = context.new_page()
                 page.set_default_timeout(5500)
