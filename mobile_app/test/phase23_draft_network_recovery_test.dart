@@ -67,7 +67,7 @@ void main() {
         await tester.pump(const Duration(seconds: 2));
         await tester.pumpAndSettle();
         expect(drafts.disconnections, greaterThan(0));
-        expect(find.textContaining('تعذر الحفظ على الحساب'), findsOneWidget);
+        expect(find.textContaining('تعذر الاتصال بالخادم.'), findsOneWidget);
         if (failure == _Failure.beforeWrite) {
           expect(drafts.drafts[key]!.revision, before.revision);
           expect((drafts.drafts[key]!.payload['fields'] as Map)['description'],
@@ -85,7 +85,8 @@ void main() {
           expect(drafts.saves.length, savesBefore);
         } else {
           expect(find.text(conflict), findsNothing);
-          expect(find.textContaining('تعذر الحفظ على الحساب'), findsNothing);
+          expect(find.textContaining('تعذر الاتصال بالخادم.'), findsNothing);
+          expect(find.text('حُفظت المسودة في الحساب.'), findsOneWidget);
           expect((drafts.drafts[key]!.payload['fields'] as Map)['description'],
             'وصف اصطناعي محفوظ دون اتصال');
           expect(drafts.drafts[key]!.revision, greaterThan(before.revision));

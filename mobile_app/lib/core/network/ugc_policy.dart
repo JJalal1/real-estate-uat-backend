@@ -26,7 +26,9 @@ class UgcPolicyPrompt {
     final data = failure.response?.data;
     final epoch = failure.requestOptions.extra[_ugcPolicyEpoch];
     if (data is! Map || data['code'] != 'ugc_policy_acceptance_required' ||
-        epoch is! int || epoch != Stage6SecureSessionStore.instance.sessionEpoch) return null;
+        epoch is! int || epoch != Stage6SecureSessionStore.instance.sessionEpoch) {
+      return null;
+    }
     return parse(data['policy'], epoch);
   }
 
