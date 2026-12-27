@@ -36,6 +36,37 @@ void main() {
     expect(prompts.last.version, 'synthetic-2');
     expect((await dio.get('/properties')).statusCode, 200);
   });
+
+  test('draft preflight exposes its policy to the editor without a global notice', () async {
+    final dio = Dio(BaseOptions(
+      baseUrl: 'https://api.example.test/api',
+      headers: {'Authorization': 'Bearer synthetic-test-session'},
+    ));
+    addTearDown(dio.close);
+    final adapter = _PolicyApi();
+    final prompts = <UgcPolicyPrompt>[];
+    dio.httpClientAdapter = adapter;
+    dio.interceptors.add(UgcPolicyInterceptor(dio, prompts.add));
+
+    Future<Response<dynamic>> checkpoint() => dio.put(
+      '/listing-editor-drafts/synthetic-key',
+      data: {'payload': {'title': 'مسودة اصطناعية'}},
+      options: Options(extra: {ugcPolicyInlinePrompt: true}),
+    );
+
+    await expectLater(checkpoint(), throwsA(isA<DioException>()
+      .having(UgcPolicyPrompt.fromFailure, 'editor policy', isA<UgcPolicyPrompt>())));
+    expect(adapter.requests, ['/api/account/ugc-policy']);
+    expect(prompts, isEmpty);
+
+    adapter.accepted = true;
+    expect((await checkpoint()).statusCode, 200);
+    expect(adapter.requests, [
+      '/api/account/ugc-policy',
+      '/api/account/ugc-policy',
+      '/api/listing-editor-drafts/synthetic-key',
+    ]);
+  });
 }
 
 class _PolicyApi implements HttpClientAdapter {
