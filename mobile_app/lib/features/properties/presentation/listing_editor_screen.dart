@@ -524,8 +524,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
               _needsReconcile=true;
               connectionLost=error is TimeoutException || error is DioException && const [DioExceptionType.connectionError,DioExceptionType.connectionTimeout,DioExceptionType.sendTimeout,DioExceptionType.receiveTimeout].contains(error.type);
               if (error is DioException &&
-                  (const [401, 419, 428, 429].contains(error.response?.statusCode) ||
-                   error.response?.data is Map && error.response?.data['code'] == 'draft_revision_conflict')) rethrow;
+                  (const [401, 403, 419, 428, 429].contains(error.response?.statusCode) ||
+                   error.response?.data is Map && error.response?.data['code'] == 'draft_revision_conflict')) {
+                rethrow;
+              }
             } finally { _photoCancels.remove(photo.key); }
             await _writeLocalRecovery(manual: pending.$3);
             if (mounted) super.setState(() {});
