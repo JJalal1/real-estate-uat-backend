@@ -5,6 +5,8 @@ import '../local/stage6_secure_session_store.dart';
 
 const ugcPolicyRequiredMessage =
     'وافق على شروط الاستخدام وقواعد النشر قبل المتابعة. يمكنك متابعة التصفح.';
+const ugcPolicyInlinePrompt = 'ugc_policy_inline_prompt';
+const _ugcPolicyEpoch = 'ugc_policy_epoch';
 
 class UgcPolicyPrompt {
   const UgcPolicyPrompt(
@@ -18,6 +20,17 @@ class UgcPolicyPrompt {
   final String id, version;
   final Uri terms, rules;
   final int epoch;
+
+  static UgcPolicyPrompt? fromFailure(Object failure) {
+    if (failure is! DioException || failure.response?.statusCode != 428) return null;
+    final data = failure.response?.data;
+    final epoch = failure.requestOptions.extra[_ugcPolicyEpoch];
+    if (data is! Map || data['code'] != 'ugc_policy_acceptance_required' ||
+        epoch is! int || epoch != Stage6SecureSessionStore.instance.sessionEpoch) {
+      return null;
+    }
+    return parse(data['policy'], epoch);
+  }
 
   static UgcPolicyPrompt? parse(Object? value, int epoch) {
     if (value is! Map) return null;
@@ -54,7 +67,6 @@ class UgcPolicyInterceptor extends Interceptor {
 
   final Dio _dio;
   final void Function(UgcPolicyPrompt) _prompt;
-  static const _epochKey = 'ugc_policy_epoch';
   static final _post = RegExp(
     r'^/api/(?:properties(?:/\d+(?:/submit|/comments|/conversation)?)?|'
     r'brokers/\d+/conversation|messages/threads/\d+/messages|broker/profile/photo|'
@@ -77,7 +89,7 @@ class UgcPolicyInterceptor extends Interceptor {
       return;
     }
     final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
-    options.extra[_epochKey] = epoch;
+    options.extra[_ugcPolicyEpoch] = epoch;
     options.headers['X-Aqari-UGC'] = '1';
     final path = options.uri.path;
     final gated = switch (options.method) {
@@ -147,15 +159,17 @@ class UgcPolicyInterceptor extends Interceptor {
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
     final data = err.response?.data;
-    final epoch = err.requestOptions.extra[_epochKey];
+    final epoch = err.requestOptions.extra[_ugcPolicyEpoch];
     if (err.response?.statusCode == 428 &&
         data is Map &&
         data['code'] == 'ugc_policy_acceptance_required' &&
         epoch is int &&
         epoch == Stage6SecureSessionStore.instance.sessionEpoch) {
       _checkedAt = null;
-      final policy = UgcPolicyPrompt.parse(data['policy'], epoch);
-      if (policy != null) _prompt(policy);
+      final policy = UgcPolicyPrompt.fromFailure(err);
+      if (policy != null && err.requestOptions.extra[ugcPolicyInlinePrompt] != true) {
+        _prompt(policy);
+      }
     }
     handler.next(err);
   }

@@ -176,11 +176,7 @@ class _UgcPolicyNotice extends ConsumerWidget {
               !ref.read(accountRequestScopeProvider).isCurrent) {
             return;
           }
-          final accepted = await showActorDialog<bool>(
-            context: context,
-            ref: ref,
-            builder: (_) => _UgcPolicyDialog(prompt),
-          );
+          final accepted = await showUgcPolicyDialog(context, ref, prompt);
           if (accepted == true && context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
@@ -196,6 +192,14 @@ class _UgcPolicyNotice extends ConsumerWidget {
     ],
   );
 }
+
+Future<bool?> showUgcPolicyDialog(
+  BuildContext context, WidgetRef ref, UgcPolicyPrompt prompt,
+) => showActorDialog<bool>(
+  context: context,
+  ref: ref,
+  builder: (_) => _UgcPolicyDialog(prompt),
+);
 
 class _UgcPolicyDialog extends ConsumerStatefulWidget {
   const _UgcPolicyDialog(this.prompt);

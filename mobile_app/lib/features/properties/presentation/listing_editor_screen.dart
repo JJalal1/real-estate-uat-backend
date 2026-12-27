@@ -24,6 +24,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/network/ugc_policy.dart';
 import '../../../core/local/listing_recovery_store.dart';
 import '../../../core/platform/stage5_media_picker.dart';
 import '../../../core/platform/voice_capture_controller.dart';
@@ -33,6 +34,7 @@ import '../../../core/widgets/inline_voice_capture.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/ebroker_design.dart';
 import '../../../core/widgets/app_components.dart';
+import '../../../core/widgets/content_moderation_notice.dart' show showUgcPolicyDialog;
 import '../../../core/widgets/ebroker_step_button.dart';
 import '../../account/data/auth_controller.dart';
 import '../data/property_repository.dart';
@@ -186,6 +188,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   bool get _offline => _offlineState;
   bool get _localOnly => _offline || _saiServerNeedsUpdate || (_offlinePrepared && !_persistStarting);
   bool _accountSaved = false, _accountSyncing = false, _accountConflict = false;
+  bool _accountNeedsAction = false, _reviewingDraftPolicy = false;
+  UgcPolicyPrompt? _draftPolicy;
   String? _accountError, _descriptionError;
   String? _stepError, _locationError;
   List<ListingValidationError> _serverValidation = [];
@@ -409,6 +413,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   }
 
   Future<void> _saveAccount(Map<String, dynamic> snapshot, Map<String, String> photos, {bool manual = false}) {
+    if (_draftPolicy != null || (_accountNeedsAction && !manual)) return _accountTail;
     if (_localOnly || (_pendingWholeFloorType != null && _ownedIdentitySource == null)) {
       _pendingAccount = null;
       return _accountTail;
@@ -418,6 +423,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     _pendingAccount = (_serverSnapshot(snapshot), Map.of(photos), manual);
     _accountSaved = false;
     if (_accountSyncing) return _accountTail;
+    _accountNeedsAction = false;
     _accountSyncing = true;
     _accountTail = () async {
       try {
@@ -517,7 +523,11 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
               }
               _needsReconcile=true;
               connectionLost=error is TimeoutException || error is DioException && const [DioExceptionType.connectionError,DioExceptionType.connectionTimeout,DioExceptionType.sendTimeout,DioExceptionType.receiveTimeout].contains(error.type);
-              if (error is DioException && error.response?.data is Map && error.response?.data['code']=='draft_revision_conflict') rethrow;
+              if (error is DioException &&
+                  (const [401, 403, 419, 428, 429].contains(error.response?.statusCode) ||
+                   error.response?.data is Map && error.response?.data['code'] == 'draft_revision_conflict')) {
+                rethrow;
+              }
             } finally { _photoCancels.remove(photo.key); }
             await _writeLocalRecovery(manual: pending.$3);
             if (mounted) super.setState(() {});
@@ -533,8 +543,15 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         _accountError = ready ? null : 'لم يكتمل رفع بعض الصور. أعد محاولة الملف المتعثر.';
         if (_accountSaved) _confirmedEditSignature=_editSignature;
       } catch (e) {
-        _needsReconcile=true;
-        _accountSaved = false; _accountError = friendlyApiError(e);
+        final status = e is DioException ? e.response?.statusCode : null;
+        _draftPolicy = UgcPolicyPrompt.fromFailure(e);
+        _accountNeedsAction = const [401, 403, 409, 419, 422, 428, 429].contains(status);
+        if (_accountNeedsAction) _pendingAccount = null;
+        _needsReconcile = true;
+        _accountSaved = false;
+        _accountError = status == 419 ? 'جدّد جلسة الحساب قبل إعادة الحفظ.'
+          : e is TimeoutException ? 'انتهت مهلة الحفظ في الحساب. أعد المحاولة بعد التحقق من الاتصال.'
+          : friendlyApiError(e);
         if (mounted && !_disposed && _sessionValid &&
             _checkpointSignature == jsonEncode(_serverSnapshot(_recoverySnapshot()))) {
           _showServerValidation(e);
@@ -547,6 +564,20 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       }
     }();
     return _accountTail;
+  }
+
+  Future<void> _reviewDraftPolicy() async {
+    final policy = _draftPolicy;
+    if (policy == null || _reviewingDraftPolicy || !_sessionValid || _disposed) return;
+    super.setState(() => _reviewingDraftPolicy = true);
+    try {
+      final accepted = await showUgcPolicyDialog(context, ref, policy);
+      if (accepted != true || !mounted || !_sessionValid || _disposed || _draftPolicy != policy) return;
+      super.setState(() { _draftPolicy = null; _accountError = null; });
+      await _saveRecovery(retryFailed:true,manual:true);
+    } finally {
+      if (mounted && !_disposed) super.setState(() => _reviewingDraftPolicy = false);
+    }
   }
 
   Future<ListingAccountDraft?> _draftOperation(Future<ListingAccountDraft> Function() operation, {required bool manual}) async {
@@ -1538,8 +1569,14 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         recoveryMessage = _recoverySaved
             ? 'مدخلاتك وصورك محفوظة على الجهاز. عند توفر الخدمة اضغط الحفظ أو الإرسال لرفعها.'
             : 'تُحفظ المدخلات على الجهاز؛ الرفع يتطلب توفر الخدمة وضغطة منك.';
+      } else if (_draftPolicy != null) {
+        recoveryMessage = 'راجع شروط النشر لاستكمال الحفظ في الحساب.${_recoverySaved ? ' تقدمك محفوظ على الجهاز.' : ''}';
       } else if (_accountError != null) {
-        recoveryMessage = 'تعذر الحفظ على الحساب. ${_recoverySaved ? 'تقدمك محفوظ على الجهاز.' : ''} أعد المحاولة.';
+        recoveryMessage = '$_accountError${_recoverySaved ? ' تقدمك محفوظ على الجهاز.' : ''}';
+      } else if (_accountSyncing) {
+        recoveryMessage = 'جارٍ حفظ المسودة في الحساب…';
+      } else if (_accountSaved) {
+        recoveryMessage = 'حُفظت المسودة في الحساب.';
       }
     }
 
@@ -1573,7 +1610,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
                   padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 16, 0),
                   child: Text(recoveryMessage, style: Theme.of(context).textTheme.bodySmall),
                 ),
-              if (_accountError != null && !_accountConflict) TextButton(onPressed: _busy || _accountSyncing ? null : ()=>_saveRecovery(retryFailed:true,manual:true), child: const Text('إعادة محاولة الحفظ')),
+              if (_draftPolicy != null)
+                TextButton(onPressed: _busy || _accountSyncing || _reviewingDraftPolicy ? null : _reviewDraftPolicy, child: const Text('مراجعة الشروط'))
+              else if (_accountError != null && !_accountConflict)
+                TextButton(onPressed: _busy || _accountSyncing ? null : ()=>_saveRecovery(retryFailed:true,manual:true), child: const Text('إعادة محاولة الحفظ')),
               if (correctionReason != null &&
                   correctionReason.trim().isNotEmpty)
                 Padding(
@@ -2123,7 +2163,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       if (sale) ...[
         _validationField('currency', DropdownButtonFormField<String>(
           key: const ValueKey('listing-sale-currency'),
-          value: _currency,
+          initialValue: _currency,
           isExpanded: true,
           items: [
             if (!listingCurrencyPhrases.containsKey(_currency))
