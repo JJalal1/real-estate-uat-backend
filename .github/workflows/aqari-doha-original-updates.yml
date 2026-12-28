@@ -9,7 +9,8 @@
         ".github/workflows/aqari-doha-original-updates.yml",
         "scripts/aqari_doha_android.py",
         "scripts/aqari_doha_ios_personal_ipa.py",
-        "scripts/tests/test_aqari_doha_ios_personal_ipa.py"
+        "scripts/tests/test_aqari_doha_ios_personal_ipa.py",
+        "scripts/tests/test_android_public_profile.py"
       ]
     },
     "workflow_dispatch": {}
