@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import '../../../core/widgets/acceptance_network_image.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -85,12 +86,12 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
       }
       if (deviceChosen && mounted && ref.read(homeLocationProvider).needsConfirmation) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('دقة الموقع لا تكفي لتأكيد المحافظة. اخترها يدويًا.'),
+          content: const AppText('دقة الموقع لا تكفي لتأكيد المحافظة. اخترها يدويًا.'),
           action: SnackBarAction(label: 'اختيار المحافظة', onPressed: _chooseLocation)));
       }
     } catch (_) {
       if (deviceChosen && mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: const Text('تعذّر تحديد موقعك. يمكنك اختيار المنطقة يدويًا.'),
+        content: const AppText('تعذّر تحديد موقعك. يمكنك اختيار المنطقة يدويًا.'),
         action: SnackBarAction(label: 'اختيار منطقة', onPressed: _chooseLocation))); }
     } finally { if (mounted) setState(() => _locationBusy = false); }
   }
@@ -198,7 +199,7 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
               : EbrokerImage('location', size: 17, color: theme.colorScheme.primary),
             label: Text(location.needsConfirmation ? location.label : (data?.label ?? location.label), maxLines: 1, overflow: TextOverflow.ellipsis)))),
           Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text('عقاري', maxLines: 1, overflow: TextOverflow.ellipsis,
+            AppText('عقاري', maxLines: 1, overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.w700)),
           ])),
         ]), actions: [IconButton(tooltip: 'الإشعارات', onPressed: () => context.push('/notifications'),
@@ -226,13 +227,13 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
             readOnly: true,
             style: TextStyle(color: theme.colorScheme.onSurface),
             onTap: _openSearch,
-            decoration: InputDecoration(
+            decoration: (InputDecoration(
               hintText: 'ابحث عن عقار أو منطقة…',
               filled: true,
               fillColor: theme.colorScheme.surface,
               hintStyle: TextStyle(color: theme.colorScheme.onSurfaceVariant),
               suffixIcon: Icon(Icons.search, color: theme.colorScheme.onSurfaceVariant),
-            ),
+            )).localized(context),
           ),
           const SizedBox(height: 8),
           HomePromotionalCarousel(professional: professional, onOpenMap: _openMap),
@@ -526,7 +527,7 @@ class MarketplaceLocationSheet extends ConsumerWidget {
               entry.value.governorate == current.governorate).firstOrNull?.key,
       otherAction: ListTile(
         leading: const EbrokerIcon(Icons.near_me_outlined, size: 22),
-        title: const Text('استخدم موقعي'),
+        title: const AppText('استخدم موقعي'),
         onTap: () => Navigator.of(context).pop('device'),
       ),
       unavailable: locations.when(

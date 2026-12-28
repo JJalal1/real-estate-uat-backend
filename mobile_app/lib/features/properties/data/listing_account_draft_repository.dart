@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/ugc_policy.dart';
 import '../../../core/local/listing_recovery_store.dart';
 import '../../account/data/auth_repository.dart';
 import '../../account/data/auth_controller.dart';
@@ -24,6 +25,11 @@ class ListingAccountDraftRepository {
   bool supportsSafeRecovery = false;
   final _directDrafts = <String, ({String? checkpoint, Set<String> uploads})>{};
   final _resumable = ResumableListingUpload();
+
+  Future<Options> _draftWriteOptions() async {
+    final options = await _options;
+    return options.copyWith(extra: {...?options.extra, ugcPolicyInlinePrompt: true});
+  }
 
   ListingAccountDraft _draft(Response<dynamic> response) {
     final draft = ListingAccountDraft.fromJson(Map<String, dynamic>.from(response.data['data'] as Map));
@@ -56,7 +62,7 @@ class ListingAccountDraftRepository {
       'payload': checkpoint, 'expected_revision': revision,
       if (firstSaved != null) 'first_saved_at': firstSaved,
       if (propertyId != null) 'property_id': propertyId,
-    }, options: await _options));
+    }, options: await _draftWriteOptions()));
   }
 
   Future<void> restartAutomatic(String startedAt) async {
@@ -81,7 +87,7 @@ class ListingAccountDraftRepository {
     }
     final request = _dio.post<dynamic>('$_base/$key/images/$imageKey', data: FormData.fromMap({
       'expected_revision': revision, 'image': await MultipartFile.fromFile(path)}),
-      options: (await _options).copyWith(sendTimeout: const Duration(seconds:60), receiveTimeout: const Duration(seconds:90)),
+      options: (await _draftWriteOptions()).copyWith(sendTimeout: const Duration(seconds:60), receiveTimeout: const Duration(seconds:90)),
       cancelToken:token, onSendProgress:onSendProgress);
     return _draft(await request.timeout(const Duration(minutes:2),onTimeout:() {
       token.cancel('Upload deadline'); throw TimeoutException('تعذر إكمال رفع الصورة. أعد محاولة هذه الصورة فقط.');
@@ -96,7 +102,7 @@ class ListingAccountDraftRepository {
     final mime = await ResumableListingUpload.imageMime(file, size);
     final hash = await ResumableListingUpload.fingerprint(file);
     final path = '$_base/$key/uploads/$imageKey';
-    final options = (await _options).copyWith(
+    final options = (await _draftWriteOptions()).copyWith(
       receiveTimeout: const Duration(seconds: 18), sendTimeout: const Duration(seconds: 10));
     final issued = await _dio.post<dynamic>(path, data: {'sha256': hash, 'size': size, 'mime': mime},
       options: options, cancelToken: token);

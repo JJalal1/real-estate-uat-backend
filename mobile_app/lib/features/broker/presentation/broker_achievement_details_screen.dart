@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -151,7 +152,7 @@ class _RatingsBody extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Text(
+                  AppText(
                     'أحدث التقييمات',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
@@ -220,7 +221,7 @@ class _RatingsBody extends ConsumerWidget {
                                 child: TextButton.icon(
                                   onPressed: () => _report(context, ref, item.id),
                                   icon: const Icon(Icons.flag_outlined),
-                                  label: const Text('أبلغ عن التقييم'),
+                                  label: const AppText('أبلغ عن التقييم'),
                                 ),
                               ),
                           ],
@@ -386,7 +387,7 @@ class _InquiriesBodyState extends ConsumerState<_InquiriesBody> {
                                       }
                                     },
                                     icon: const Icon(Icons.chat_bubble_outline),
-                                    label: const Text('فتح المحادثة'),
+                                    label: const AppText('فتح المحادثة'),
                                   ),
                                 ],
                               ),

@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
+import 'package:flutter/material.dart';import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
@@ -51,7 +51,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       borderRadius: BorderRadius.circular(16),
       borderSide: BorderSide.none,
     );
-    return InputDecoration(
+    return (InputDecoration(
       labelText: label,
       hintText: hint,
       floatingLabelBehavior: FloatingLabelBehavior.always,
@@ -67,7 +67,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       focusedBorder: border.copyWith(
         borderSide: BorderSide(color: scheme.primary, width: 1.5),
       ),
-    );
+    )).localized(context);
   }
 
   @override
@@ -77,8 +77,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     final submitColor = theme.brightness == Brightness.dark ? scheme.primary : AppTheme.brandMint;
     final onSubmit = theme.brightness == Brightness.dark ? scheme.onPrimary : AppTheme.brandStrong;
     final registration = _register ? ref.watch(registrationTermsProvider) : null;
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         backgroundColor: scheme.surface,
         body: DecoratedBox(
@@ -113,7 +113,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         const SizedBox(height: 28),
                         Semantics(
                           header: true,
-                          child: Text(
+                          child: AppText(
                             _register ? 'أنشئ حسابك' : 'مرحبًا بعودتك',
                             key: const ValueKey('auth-heading'),
                             style: theme.textTheme.headlineLarge?.copyWith(
@@ -125,7 +125,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        Text(
+                        AppText(
                           _register
                             ? 'احفظ عقاراتك المفضلة وتواصل مع المعلنين.'
                             : 'سجّل دخولك لحفظ العقارات والتواصل مع المعلنين.',
@@ -142,7 +142,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                               Wrap(spacing: 8, runSpacing: 8, children: [
                                 ChoiceChip(
                                   key: const ValueKey('auth-channel-whatsapp'),
-                                  label: const Text('واتساب'),
+                                  label: const AppText('واتساب'),
                                   selected: !_useEmail,
                                   onSelected: _busy ? null : (_) => setState(() {
                                     _useEmail = false; _error = null;
@@ -150,7 +150,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 ),
                                 ChoiceChip(
                                   key: const ValueKey('auth-channel-email'),
-                                  label: const Text('البريد الإلكتروني'),
+                                  label: const AppText('البريد الإلكتروني'),
                                   selected: _useEmail,
                                   onSelected: _busy ? null : (_) => setState(() {
                                     _useEmail = true; _error = null;
@@ -199,7 +199,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                     hint: '+9677xxxxxxxx'),
                                 ),
                               const SizedBox(height: 12),
-                              Text(
+                              AppText(
                                 _useEmail
                                   ? 'نرسل لك رمز تحقق من 6 أرقام إلى بريدك.'
                                   : 'نرسل لك رمز تحقق من 6 أرقام عبر واتساب.',
@@ -212,7 +212,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                               else if (registration?.hasError == true)
                                 TextButton(
                                   onPressed: () => ref.invalidate(registrationTermsProvider),
-                                  child: const Text('تعذّر تحميل شروط التسجيل. أعد المحاولة.'),
+                                  child: const AppText('تعذّر تحميل شروط التسجيل. أعد المحاولة.'),
                                 )
                               else if (registration?.asData?.value case final terms?)
                                 _registrationConsent(terms),
@@ -245,7 +245,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                       child: SizedBox.square(dimension: 24,
                                         child: CircularProgressIndicator(strokeWidth: 2, color: onSubmit)),
                                     )
-                                  : Text(_useEmail ? 'إرسال رمز البريد' : 'إرسال رمز واتساب', textAlign: TextAlign.center),
+                                  : AppText(_useEmail ? 'إرسال رمز البريد' : 'إرسال رمز واتساب', textAlign: TextAlign.center),
                               ),
                               const SizedBox(height: 16),
                               TextButton(
@@ -259,19 +259,19 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                   foregroundColor: scheme.primary,
                                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
                                 ),
-                                child: Text(_register ? 'لديك حساب؟ تسجيل الدخول' : 'إنشاء حساب جديد',
+                                child: AppText(_register ? 'لديك حساب؟ تسجيل الدخول' : 'إنشاء حساب جديد',
                                   textAlign: TextAlign.center),
                               ),
                               const PublicPolicyLinks(),
                               if (_register) ...[
                                 const SizedBox(height: 8),
-                                Text('نحفظ اسمك بعد التحقق. توثيق الجوال مطلوب للنشر والتواصل.',
+                                AppText('نحفظ اسمك بعد التحقق. توثيق الجوال مطلوب للنشر والتواصل.',
                                   textAlign: TextAlign.center,
                                   style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.7)),
                               ],
                               if (_useEmail && !_register) ...[
                                 const SizedBox(height: 8),
-                                Text('لحساب واتساب، استخدم البريد الذي أكّدته من ملفك الشخصي.',
+                                AppText('لحساب واتساب، استخدم البريد الذي أكّدته من ملفك الشخصي.',
                                   textAlign: TextAlign.center,
                                   style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.7)),
                               ],
@@ -282,7 +282,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         Row(children: [
                           const Expanded(child: Divider()),
                           Padding(padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: Text('أو', style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant))),
+                            child: AppText('أو', style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant))),
                           const Expanded(child: Divider()),
                         ]),
                         const SizedBox(height: 20),
@@ -294,7 +294,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                           ),
-                          child: const Text('متابعة التصفح', textAlign: TextAlign.center),
+                          child: const AppText('متابعة التصفح', textAlign: TextAlign.center),
                         ),
                       ],
                     ),
@@ -314,7 +314,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         TextButton(onPressed: () => PublicPolicyLinks.open(context, terms.url),
           child: Text('${terms.title} (${terms.version})')),
         TextButton(onPressed: () => PublicPolicyLinks.open(context, terms.privacyUrl),
-          child: const Text('اقرأ سياسة الخصوصية')),
+          child: const AppText('اقرأ سياسة الخصوصية')),
       ]),
       CheckboxListTile(
         key: const ValueKey('auth-terms-accepted'),
@@ -324,7 +324,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           _agreedTermsId = checked == true ? terms.id : null;
           _error = null;
         }),
-        title: const Text('قرأت شروط الاستخدام وأوافق عليها'),
+        title: const AppText('قرأت شروط الاستخدام وأوافق عليها'),
       ),
       CheckboxListTile(
         key: const ValueKey('auth-age-confirmed'),
@@ -334,7 +334,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           _ageConfirmed = checked == true;
           _error = null;
         }),
-        title: const Text('أؤكد أن عمري 18 عامًا أو أكثر'),
+        title: const AppText('أؤكد أن عمري 18 عامًا أو أكثر'),
       ),
     ],
   );

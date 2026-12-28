@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import '../../../core/offline/offline_connection.dart';
 import '../../../core/formatters/latin_number_input.dart';
 import '../domain/listing_contact_policy.dart';
@@ -24,6 +25,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_error_message.dart';
+import '../../../core/network/ugc_policy.dart';
 import '../../../core/local/listing_recovery_store.dart';
 import '../../../core/platform/stage5_media_picker.dart';
 import '../../../core/platform/voice_capture_controller.dart';
@@ -33,6 +35,7 @@ import '../../../core/widgets/inline_voice_capture.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/ebroker_design.dart';
 import '../../../core/widgets/app_components.dart';
+import '../../../core/widgets/content_moderation_notice.dart' show showUgcPolicyDialog;
 import '../../../core/widgets/ebroker_step_button.dart';
 import '../../account/data/auth_controller.dart';
 import '../data/property_repository.dart';
@@ -186,6 +189,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   bool get _offline => _offlineState;
   bool get _localOnly => _offline || _saiServerNeedsUpdate || (_offlinePrepared && !_persistStarting);
   bool _accountSaved = false, _accountSyncing = false, _accountConflict = false;
+  bool _accountNeedsAction = false, _reviewingDraftPolicy = false;
+  UgcPolicyPrompt? _draftPolicy;
   String? _accountError, _descriptionError;
   String? _stepError, _locationError;
   List<ListingValidationError> _serverValidation = [];
@@ -288,7 +293,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     key: const ValueKey('listing-server-validation'),
     padding: const EdgeInsets.only(bottom: AppSpacing.s16),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Semantics(liveRegion: true, child: Text('راجع الحقول المحددة؛ مدخلاتك وصورك باقية.',
+      Semantics(liveRegion: true, child: AppText('راجع الحقول المحددة؛ مدخلاتك وصورك باقية.',
         style: TextStyle(color: Theme.of(context).colorScheme.error))),
       for (final field in _serverValidation.map((error) => error.field).toSet())
         TextButton(
@@ -409,6 +414,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   }
 
   Future<void> _saveAccount(Map<String, dynamic> snapshot, Map<String, String> photos, {bool manual = false}) {
+    if (_draftPolicy != null || (_accountNeedsAction && !manual)) return _accountTail;
     if (_localOnly || (_pendingWholeFloorType != null && _ownedIdentitySource == null)) {
       _pendingAccount = null;
       return _accountTail;
@@ -418,6 +424,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     _pendingAccount = (_serverSnapshot(snapshot), Map.of(photos), manual);
     _accountSaved = false;
     if (_accountSyncing) return _accountTail;
+    _accountNeedsAction = false;
     _accountSyncing = true;
     _accountTail = () async {
       try {
@@ -517,7 +524,11 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
               }
               _needsReconcile=true;
               connectionLost=error is TimeoutException || error is DioException && const [DioExceptionType.connectionError,DioExceptionType.connectionTimeout,DioExceptionType.sendTimeout,DioExceptionType.receiveTimeout].contains(error.type);
-              if (error is DioException && error.response?.data is Map && error.response?.data['code']=='draft_revision_conflict') rethrow;
+              if (error is DioException &&
+                  (const [401, 403, 419, 428, 429].contains(error.response?.statusCode) ||
+                   error.response?.data is Map && error.response?.data['code'] == 'draft_revision_conflict')) {
+                rethrow;
+              }
             } finally { _photoCancels.remove(photo.key); }
             await _writeLocalRecovery(manual: pending.$3);
             if (mounted) super.setState(() {});
@@ -533,8 +544,15 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         _accountError = ready ? null : 'لم يكتمل رفع بعض الصور. أعد محاولة الملف المتعثر.';
         if (_accountSaved) _confirmedEditSignature=_editSignature;
       } catch (e) {
-        _needsReconcile=true;
-        _accountSaved = false; _accountError = friendlyApiError(e);
+        final status = e is DioException ? e.response?.statusCode : null;
+        _draftPolicy = UgcPolicyPrompt.fromFailure(e);
+        _accountNeedsAction = const [401, 403, 409, 419, 422, 428, 429].contains(status);
+        if (_accountNeedsAction) _pendingAccount = null;
+        _needsReconcile = true;
+        _accountSaved = false;
+        _accountError = status == 419 ? 'جدّد جلسة الحساب قبل إعادة الحفظ.'
+          : e is TimeoutException ? 'انتهت مهلة الحفظ في الحساب. أعد المحاولة بعد التحقق من الاتصال.'
+          : friendlyApiError(e);
         if (mounted && !_disposed && _sessionValid &&
             _checkpointSignature == jsonEncode(_serverSnapshot(_recoverySnapshot()))) {
           _showServerValidation(e);
@@ -547,6 +565,20 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       }
     }();
     return _accountTail;
+  }
+
+  Future<void> _reviewDraftPolicy() async {
+    final policy = _draftPolicy;
+    if (policy == null || _reviewingDraftPolicy || !_sessionValid || _disposed) return;
+    super.setState(() => _reviewingDraftPolicy = true);
+    try {
+      final accepted = await showUgcPolicyDialog(context, ref, policy);
+      if (accepted != true || !mounted || !_sessionValid || _disposed || _draftPolicy != policy) return;
+      super.setState(() { _draftPolicy = null; _accountError = null; });
+      await _saveRecovery(retryFailed:true,manual:true);
+    } finally {
+      if (mounted && !_disposed) super.setState(() => _reviewingDraftPolicy = false);
+    }
   }
 
   Future<ListingAccountDraft?> _draftOperation(Future<ListingAccountDraft> Function() operation, {required bool manual}) async {
@@ -663,9 +695,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     if (legacy != null) options[legacy] = 'الدور ${arabicDigits(legacy)} (محفوظ للإعلان الحالي)';
     final selected = value.isNotEmpty && (options.containsKey(value) || _type != 'apartment') ? value : null;
     return _editorSelectField<String>(field: 'floor_number', key: const ValueKey('listing-floor-select'), value: selected,
-      isExpanded: true, decoration: InputDecoration(labelText: _type == 'apartment' ? 'الشقة في الدور' : 'الدور',
-        errorText: _type == 'apartment' && value.isNotEmpty && !options.containsKey(value) ? 'اختر دورًا من الأرضي إلى السابع.' : null),
-      items: [for (final entry in options.entries) DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+      isExpanded: true, decoration: (InputDecoration(labelText: _type == 'apartment' ? 'الشقة في الدور' : 'الدور',
+        errorText: _type == 'apartment' && value.isNotEmpty && !options.containsKey(value) ? 'اختر دورًا من الأرضي إلى السابع.' : null)).localized(context),
+      items: [for (final entry in options.entries) DropdownMenuItem(value: entry.key, child: AppText(entry.value)),
         if (_type != 'apartment' && value.isNotEmpty && !options.containsKey(value)) DropdownMenuItem(value: value, child: Text(value))],
       onChanged: _busy ? null : (value) => setState(() => _floorNumber.text = value ?? ''));
   }
@@ -744,11 +776,11 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         keyboardType: numeric ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text));
     Widget choice(String key, String label, String? value, Map<String,String> options, ValueChanged<String?> change) => !keys.contains(key)
       ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(top: 12), child: _editorSelectField<String>(field: key,
-        value: value, isExpanded: true, decoration: InputDecoration(labelText: label),
-        items: [for (final e in options.entries) DropdownMenuItem(value: e.key, child: Text(e.value))], onChanged: _busy ? null : change));
+        value: value, isExpanded: true, decoration: (InputDecoration(labelText: label)).localized(context),
+        items: [for (final e in options.entries) DropdownMenuItem(value: e.key, child: AppText(e.value))], onChanged: _busy ? null : change));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('أكمل الناقص فقط', style: Theme.of(context).textTheme.titleLarge), const SizedBox(height: 8),
-      const Text('نقلنا المعلومات التي راجعتها إلى المسودة. أكمل البيانات المطلوبة ثم راجع الإعلان وأرسله.'),
+      AppText('أكمل الناقص فقط', style: Theme.of(context).textTheme.titleLarge), const SizedBox(height: 8),
+      const AppText('نقلنا المعلومات التي راجعتها إلى المسودة. أكمل البيانات المطلوبة ثم راجع الإعلان وأرسله.'),
       const SizedBox(height: 12),
       _completedSummary(),
       choice('type','أكد نوع العقار',_typeConfirmed ? _type : null,_typeLabels,(value) async {
@@ -762,7 +794,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         if (_requiresSaleTenure) choice('tenure_type','نوع الملكية',_tenureType,const {'freehold':'حر','waqf':'وقف'},(v) => setState(() => _tenureType = v)),
         if (locationMissing) ...[const SizedBox(height: 12), _locationCard()],
         text('governorate',_governorate,'المحافظة'),
-        if (keys.contains('boundary')) TextButton(onPressed: _busy ? null : _pickLandBoundary, child: const Text('تحديد حدود الأرض')),
+        if (keys.contains('boundary')) TextButton(onPressed: _busy ? null : _pickLandBoundary, child: const AppText('تحديد حدود الأرض')),
         if (keys.contains('floor_number') && _unitNeedsFloor) Padding(padding: const EdgeInsets.only(top: 12), child: _floorSelector()),
         if (_applies('unit_number')) text('unit_number',_unitNumber,'رقم الوحدة أو موضعها'),
         if (_applies('area_value')) text('area_value',_area,_areaInputLabel,numeric:true),
@@ -772,7 +804,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         if (_requiresStructure) choice('has_parking','موقف السيارة',_parkingChoice,const {'yes':'يوجد','no':'لا يوجد'},(v) => setState(() => _parkingChoice = v)),
         if (_supportsFacade) choice('building_facade','واجهة البناء',_facade,propertyFacadeLabels,(v) => setState(() => _facade = v)),
         if (keys.contains('price')) ...[const SizedBox(height: 12), ..._priceFields()],
-        if (keys.contains('photos')) ...[const SizedBox(height: 16), _listingPhotos(), const Text('ارفع صورًا حقيقية للعقار.')],
+        if (keys.contains('photos')) ...[const SizedBox(height: 16), _listingPhotos(), const AppText('ارفع صورًا حقيقية للعقار.')],
         if (keys.contains('sai')) _validationField('sai', ListingSaiSection(purpose:_purpose,policy:_displayedSaiPolicy,rateController:_saiRate,amountController:_saiAmount,
           basis:_effectivePrice,amountType:_saiAmountType,accepted:_saiAccepted,error:_saiPolicyError,enabled:!_busy,
           currency: _currency, keepConfiguredShare: _preservesHistoricalSai, choiceConfirmed: _hasConfirmedSaiChoice, onEditHistoricalTerms: _editHistoricalSai,
@@ -785,7 +817,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           onChanged: (value) => setState(() => _rentalConditions = value))),
       ],
       const SizedBox(height: 20),
-      TextButton(key: const ValueKey('listing-review-completed'), onPressed: _busy ? null : () => _showFullStep(0), child: const Text('مراجعة وتعديل البيانات المكتملة والاختيارية')),
+      TextButton(key: const ValueKey('listing-review-completed'), onPressed: _busy ? null : () => _showFullStep(0), child: const AppText('مراجعة وتعديل البيانات المكتملة والاختيارية')),
     ]);
   }
 
@@ -826,9 +858,9 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     ];
     return AppSurface(key: const ValueKey('listing-completed-summary'), child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('بياناتك المكتملة', style: Theme.of(context).textTheme.titleSmall),
+        AppText('بياناتك المكتملة', style: Theme.of(context).textTheme.titleSmall),
         for (final line in lines) Padding(padding: const EdgeInsets.only(top: 4), child: Text(line)),
-        if (missing.isEmpty) const Padding(padding: EdgeInsets.only(top: 8), child: Text('المتطلبات مكتملة. راجع المعاينة قبل الإرسال.')),
+        if (missing.isEmpty) const Padding(padding: EdgeInsets.only(top: 8), child: AppText('المتطلبات مكتملة. راجع المعاينة قبل الإرسال.')),
       ]));
   }
 
@@ -855,15 +887,15 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     return [
       const SizedBox(height: 12),
       _validationField('floors_count', TextField(key: const ValueKey('listing-floors-count'), controller: _floorsCount,
-        decoration: const InputDecoration(labelText: 'عدد الأدوار'), keyboardType: TextInputType.number, enabled: !_busy,
+        decoration: (const InputDecoration(labelText: 'عدد الأدوار')).localized(context), keyboardType: TextInputType.number, enabled: !_busy,
         onChanged: (_) => setState(() { final next = (_optionalInt(_floorsCount) ?? 0).clamp(0, 50).toInt(); _unitsPerFloor = List.generate(next, (i) => i < _unitsPerFloor.length ? _unitsPerFloor[i] : (_sameFloorUnits && _unitsPerFloor.isNotEmpty ? _unitsPerFloor.first : '')); }))),
-      if (count > 0) CheckboxListTile(contentPadding: EdgeInsets.zero, title: const Text('نفس العدد في كل دور'),
+      if (count > 0) CheckboxListTile(contentPadding: EdgeInsets.zero, title: const AppText('نفس العدد في كل دور'),
         value: _sameFloorUnits, onChanged: _busy ? null : (value) => setState(() { _sameFloorUnits = value ?? false; if (_sameFloorUnits) _unitsPerFloor = List.filled(count, _unitsPerFloor.isEmpty ? '' : _unitsPerFloor.first); })),
       _validationField('units_per_floor', const SizedBox.shrink()),
       for (var i = 0; i < (_sameFloorUnits && count > 0 ? 1 : count); i++) Padding(padding: const EdgeInsets.only(bottom: 12),
         child: TextFormField(key: ValueKey('listing-units-${_sameFloorUnits ? 'same' : i}-$_unitsGeneration'),
           initialValue: i < _unitsPerFloor.length ? _unitsPerFloor[i] : '', enabled: !_busy, keyboardType: TextInputType.number,
-          decoration: InputDecoration(labelText: _sameFloorUnits ? 'عدد الشقق في كل دور' : 'عدد الشقق في الدور ${i + 1}'),
+          decoration: (InputDecoration(labelText: _sameFloorUnits ? 'عدد الشقق في كل دور' : 'عدد الشقق في الدور ${i + 1}')).localized(context),
           onChanged: (value) => setState(() { if (_sameFloorUnits) { _unitsPerFloor = List.filled(count, value); } else { _unitsPerFloor = List.generate(count, (j) => j == i ? value : (j < _unitsPerFloor.length ? _unitsPerFloor[j] : '')); } }))),
     ];
   }
@@ -990,13 +1022,13 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     if (!_hasUnsavedChanges && !_busy) { _leaveEditor();return; }
     _exitDialogOpen=true;
     final choice=await AppDialog.show<String>(context,title:'لديك تعديلات غير محفوظة',
-      content:Text(_localOnly
+      content:AppText(_localOnly
             ? 'يمكنك حفظ المدخلات والصور على هذا الجهاز وإكمالها لاحقًا. لا تُرفع تلقائيًا عند عودة الخدمة.'
             : 'يمكنك متابعة التعديل أو حفظ المسودة قبل الخروج. التجاهل يترك آخر حفظ مؤكد على الحساب.'),
       actions:[
-        TextButton(key:const ValueKey('listing-exit-continue'),onPressed:()=>Navigator.pop(context,'continue'),child:const Text('متابعة التعديل')),
-        TextButton(key:const ValueKey('listing-exit-discard'),onPressed:_busy?null:()=>Navigator.pop(context,'discard'),child:const Text('تجاهل التغييرات')),
-        TextButton(key:const ValueKey('listing-exit-save'),onPressed:_busy?null:()=>Navigator.pop(context,'save'),child:const Text('حفظ المسودة')),
+        TextButton(key:const ValueKey('listing-exit-continue'),onPressed:()=>Navigator.pop(context,'continue'),child:const AppText('متابعة التعديل')),
+        TextButton(key:const ValueKey('listing-exit-discard'),onPressed:_busy?null:()=>Navigator.pop(context,'discard'),child:const AppText('تجاهل التغييرات')),
+        TextButton(key:const ValueKey('listing-exit-save'),onPressed:_busy?null:()=>Navigator.pop(context,'save'),child:const AppText('حفظ المسودة')),
       ]);
     if (!mounted) return;
     try {
@@ -1538,13 +1570,19 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         recoveryMessage = _recoverySaved
             ? 'مدخلاتك وصورك محفوظة على الجهاز. عند توفر الخدمة اضغط الحفظ أو الإرسال لرفعها.'
             : 'تُحفظ المدخلات على الجهاز؛ الرفع يتطلب توفر الخدمة وضغطة منك.';
+      } else if (_draftPolicy != null) {
+        recoveryMessage = 'راجع شروط النشر لاستكمال الحفظ في الحساب.${_recoverySaved ? ' تقدمك محفوظ على الجهاز.' : ''}';
       } else if (_accountError != null) {
-        recoveryMessage = 'تعذر الحفظ على الحساب. ${_recoverySaved ? 'تقدمك محفوظ على الجهاز.' : ''} أعد المحاولة.';
+        recoveryMessage = '$_accountError${_recoverySaved ? ' تقدمك محفوظ على الجهاز.' : ''}';
+      } else if (_accountSyncing) {
+        recoveryMessage = 'جارٍ حفظ المسودة في الحساب…';
+      } else if (_accountSaved) {
+        recoveryMessage = 'حُفظت المسودة في الحساب.';
       }
     }
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: PopScope<Object?>(canPop:_allowExit || !_sessionValid || (!_reviewingCompleted && !_hasUnsavedChanges && !_busy),
         onPopInvokedWithResult:(didPop,result) { if (!didPop) unawaited(_requestExit()); },
       child: Scaffold(
@@ -1559,12 +1597,12 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         bottomNavigationBar: _recoveryLoadError || _initialAssistantPending || !_recoveryReady || !_sessionValid ? null : _completionOnly ? _completionActions() : _actions(),
         body: SafeArea(
           bottom: false,
-          child: !_sessionValid ? const Center(child:Text('تغيّر الحساب. عُد وافتح مسودات الحساب الحالي.'))
+          child: !_sessionValid ? const Center(child:AppText('تغيّر الحساب. عُد وافتح مسودات الحساب الحالي.'))
             : _recoveryLoadError ? Center(key: const ValueKey('listing-recovery-load-error'), child: Padding(
               padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Text('تعذر فتح المسودة بأمان. لم نغيّرها؛ أعد المحاولة أو ارجع.'),
-                TextButton(key: const ValueKey('listing-recovery-retry'), onPressed: () => unawaited(_openRecoveredEditor()), child: const Text('إعادة المحاولة')),
-                TextButton(key: const ValueKey('listing-recovery-back'), onPressed: _leaveEditor, child: const Text('رجوع')),
+                const AppText('تعذر فتح المسودة بأمان. لم نغيّرها؛ أعد المحاولة أو ارجع.'),
+                TextButton(key: const ValueKey('listing-recovery-retry'), onPressed: () => unawaited(_openRecoveredEditor()), child: const AppText('إعادة المحاولة')),
+                TextButton(key: const ValueKey('listing-recovery-back'), onPressed: _leaveEditor, child: const AppText('رجوع')),
               ])))
             : _initialAssistantPending || !_recoveryReady ? const AppLoadingState() : Column(
             children: [
@@ -1573,7 +1611,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
                   padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 16, 0),
                   child: Text(recoveryMessage, style: Theme.of(context).textTheme.bodySmall),
                 ),
-              if (_accountError != null && !_accountConflict) TextButton(onPressed: _busy || _accountSyncing ? null : ()=>_saveRecovery(retryFailed:true,manual:true), child: const Text('إعادة محاولة الحفظ')),
+              if (_draftPolicy != null)
+                TextButton(onPressed: _busy || _accountSyncing || _reviewingDraftPolicy ? null : _reviewDraftPolicy, child: const AppText('مراجعة الشروط'))
+              else if (_accountError != null && !_accountConflict)
+                TextButton(onPressed: _busy || _accountSyncing ? null : ()=>_saveRecovery(retryFailed:true,manual:true), child: const AppText('إعادة محاولة الحفظ')),
               if (correctionReason != null &&
                   correctionReason.trim().isNotEmpty)
                 Padding(
@@ -1640,8 +1681,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         const SizedBox(height: AppSpacing.s16),
         _validationField('purpose', EbrokerSegmentedButton<String>(
           segments: const [
-            ButtonSegment(value: 'sale', label: Text('للبيع')),
-            ButtonSegment(value: 'rent', label: Text('للإيجار')),
+            ButtonSegment(value: 'sale', label: AppText('للبيع')),
+            ButtonSegment(value: 'rent', label: AppText('للإيجار')),
           ],
           selected: {_purpose},
           onSelectionChanged: _busy
@@ -1706,10 +1747,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           const SizedBox(height: AppSpacing.s16),
           _editorSelectField<String>(field: 'tenure_type',
             value: _tenureType,
-            decoration: const InputDecoration(labelText: 'نوع الملكية'),
+            decoration: (const InputDecoration(labelText: 'نوع الملكية')).localized(context),
             items: const [
-              DropdownMenuItem(value: 'freehold', child: Text('حر')),
-              DropdownMenuItem(value: 'waqf', child: Text('وقف')),
+              DropdownMenuItem(value: 'freehold', child: AppText('حر')),
+              DropdownMenuItem(value: 'waqf', child: AppText('وقف')),
             ],
             onChanged:
                 _busy ? null : (value) => setState(() => _tenureType = value),
@@ -1740,7 +1781,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           EbrokerIcon(hasLocation ? Icons.check_circle_outline : Icons.location_on_outlined,
             color: Theme.of(context).colorScheme.primary),
           const SizedBox(width: 10),
-          Expanded(child: Text(hasLocation ? 'تم تحديد موقع العقار على الخريطة' : 'حدد نقطة العقار أولًا',
+          Expanded(child: AppText(hasLocation ? 'تم تحديد موقع العقار على الخريطة' : 'حدد نقطة العقار أولًا',
             style: Theme.of(context).textTheme.titleSmall)),
         ]),
         const SizedBox(height: 8),
@@ -1756,7 +1797,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           if (attribution.isNotEmpty)
             Text(attribution, style: Theme.of(context).textTheme.bodySmall),
         ] else
-          const Text('استخدم موقعك الحالي أو حدد النقطة يدويًا على الخريطة ثم أكدها. بعدها يمكنك تصحيح العنوان.'),
+          const AppText('استخدم موقعك الحالي أو حدد النقطة يدويًا على الخريطة ثم أكدها. بعدها يمكنك تصحيح العنوان.'),
         const SizedBox(height: 12),
         AppButton(key: const ValueKey('listing-select-location'),
           label: hasLocation ? 'تعديل الموقع على الخريطة' : 'تحديد الموقع على الخريطة',
@@ -1765,10 +1806,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         const SizedBox(height: 8),
         TextButton.icon(key: const ValueKey('listing-current-location'),
           onPressed: selectEnabled ? () => _selectLocation(useCurrent: true) : null,
-          icon: const Icon(Icons.my_location, size: 19), label: const Text('تحديد موقعي الحالي')),
+          icon: const Icon(Icons.my_location, size: 19), label: const AppText('تحديد موقعي الحالي')),
         if (_selectingLocation) const LinearProgressIndicator(),
         if (_locationError != null) Text(_locationError!, style: Theme.of(context).textTheme.bodySmall),
-        if (hasLocation && _completionOnly) TextButton(onPressed: () => _showFullStep(1), child: const Text('تصحيح العنوان النصي')),
+        if (hasLocation && _completionOnly) TextButton(onPressed: () => _showFullStep(1), child: const AppText('تصحيح العنوان النصي')),
       ]),
     ));
   }
@@ -1800,7 +1841,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         if (hasLocation) ...[
           const SizedBox(height: 8),
           TextButton.icon(key: const ValueKey('listing-nearby-landmarks'), onPressed: _busy || _landmarksBusy || _resolvingLocation ? null : _suggestLandmarks,
-            icon: const Icon(Icons.near_me_outlined, size: 19), label: Text(_landmarksBusy ? 'نجلب المعالم المسجلة…' : 'اقتراح وصف بمعلم قريب (اختياري)')),
+            icon: const Icon(Icons.near_me_outlined, size: 19), label: AppText(_landmarksBusy ? 'نجلب المعالم المسجلة…' : 'اقتراح وصف بمعلم قريب (اختياري)')),
         ],
         if (_type == 'land' && hasLocation) ...[
           const SizedBox(height: AppSpacing.s16),
@@ -1920,11 +1961,11 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       child: _editorSelectField<String>(field: key,
         key: ValueKey('listing-category-$key'),
         value: _categoryChoices[key] ?? '',
-        decoration: InputDecoration(labelText: label),
+        decoration: (InputDecoration(labelText: label)).localized(context),
         items: [
-          const DropdownMenuItem(value: '', child: Text('غير مذكور')),
+          const DropdownMenuItem(value: '', child: AppText('غير مذكور')),
           for (final entry in options.entries)
-            DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+            DropdownMenuItem(value: entry.key, child: AppText(entry.value)),
         ],
         onChanged: _busy ? null : (value) => setState(() {
           _editedCategoryFields.add(key);
@@ -1961,7 +2002,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       initiallyExpanded: _categoryRevealGeneration > 0,
       tilePadding: EdgeInsets.zero,
       expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-      title: const Text('مواصفات البحث (اختياري)'),
+      title: const AppText('مواصفات البحث (اختياري)'),
       children: fields,
     ));
   }
@@ -1976,7 +2017,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         ),
         if (_isUnitType) ...[
           const SizedBox(height: 16),
-          Text(_type == 'shop' ? 'حدد المحل بوضوح' : 'أين الوحدة داخل المبنى؟',
+          AppText(_type == 'shop' ? 'حدد المحل بوضوح' : 'أين الوحدة داخل المبنى؟',
             style: Theme.of(context).textTheme.titleSmall),
           if (_unitNeedsFloor) ...[
             const SizedBox(height: 12),
@@ -1998,7 +2039,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
               label: _areaInputLabel,
               keyboardType: const TextInputType.numberWithOptions(decimal: true), enabled: !_busy);
             final unit = _editorSelectField<String>(field: 'area_unit', value: _areaUnit, isExpanded: true,
-              decoration: const InputDecoration(labelText: 'وحدة المساحة'),
+              decoration: (const InputDecoration(labelText: 'وحدة المساحة')).localized(context),
               items: propertyAreaUnitLabels.entries.map((entry) => DropdownMenuItem(value: entry.key,
                 child: Text(entry.value, overflow: TextOverflow.ellipsis))).toList(growable: false),
               onChanged: _busy ? null : (value) => setState(() => _areaUnit = value ?? 'sqm'));
@@ -2037,20 +2078,20 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
         if (_supportsElevator) ...[
           const SizedBox(height: AppSpacing.s16),
           _editorSelectField<String>(field: 'has_elevator', value: _elevatorChoice ?? 'unknown', isExpanded: true,
-            decoration: const InputDecoration(labelText: 'المصعد'), items: const [
-              DropdownMenuItem(value: 'unknown', child: Text('غير مذكور')),
-              DropdownMenuItem(value: 'yes', child: Text('يوجد مصعد')),
-              DropdownMenuItem(value: 'no', child: Text('بدون مصعد')),
+            decoration: (const InputDecoration(labelText: 'المصعد')).localized(context), items: const [
+              DropdownMenuItem(value: 'unknown', child: AppText('غير مذكور')),
+              DropdownMenuItem(value: 'yes', child: AppText('يوجد مصعد')),
+              DropdownMenuItem(value: 'no', child: AppText('بدون مصعد')),
             ], onChanged: _busy ? null : (value) => setState(() => _elevatorChoice = value == 'unknown' ? null : value)),
         ],
         if (_requiresStructure) ...[
           const SizedBox(height: AppSpacing.s16),
           _editorSelectField<String>(field: 'has_parking',
             value: _parkingChoice, isExpanded: true,
-            decoration: const InputDecoration(labelText: 'موقف سيارة'),
+            decoration: (const InputDecoration(labelText: 'موقف سيارة')).localized(context),
             items: const [
-              DropdownMenuItem(value: 'yes', child: Text('يوجد')),
-              DropdownMenuItem(value: 'no', child: Text('لا يوجد')),
+              DropdownMenuItem(value: 'yes', child: AppText('يوجد')),
+              DropdownMenuItem(value: 'no', child: AppText('لا يوجد')),
             ],
             onChanged: _busy
                 ? null
@@ -2059,40 +2100,40 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
           const SizedBox(height: AppSpacing.s12),
           _editorSelectField<String>(field: 'building_facade',
             value: _facade, isExpanded: true,
-            decoration: const InputDecoration(labelText: 'واجهة البناء'),
+            decoration: (const InputDecoration(labelText: 'واجهة البناء')).localized(context),
             items: propertyFacadeLabels.entries
                 .map((entry) => DropdownMenuItem(
-                    value: entry.key, child: Text(entry.value)))
+                    value: entry.key, child: AppText(entry.value)))
                 .toList(growable: false),
             onChanged:
                 _busy ? null : (value) => setState(() => _facade = value),
           ),
         ],
         if (_type == 'land') ...[const SizedBox(height: 12), _editorSelectField<String>(field: 'building_facade', value: _facade, isExpanded: true,
-          decoration: const InputDecoration(labelText: 'واجهة الأرض (اختياري)'), items: propertyFacadeLabels.entries.map((entry) => DropdownMenuItem(value: entry.key, child: Text(entry.value))).toList(),
+          decoration: (const InputDecoration(labelText: 'واجهة الأرض (اختياري)')).localized(context), items: propertyFacadeLabels.entries.map((entry) => DropdownMenuItem(value: entry.key, child: AppText(entry.value))).toList(),
           onChanged: _busy ? null : (value) => setState(() => _facade = value))],
         const SizedBox(height: AppSpacing.s12),
         _categorySpecifications(),
         const SizedBox(height: 24),
         _listingPhotos(),
         const SizedBox(height: 8),
-        const Text('يجب أن تكون الصور حقيقية للعقار المعلن عنه.'),
+        const AppText('يجب أن تكون الصور حقيقية للعقار المعلن عنه.'),
         const SizedBox(height: 20),
         _editorTextField(controller: _description, label: 'وصف العقار (اختياري)',
           enabled: !_busy && !_descriptionCapture.active, maxLines: 3),
         if (_descriptionCapture.active) InlineVoiceCapture(capture: _descriptionCapture,
           listeningLabel: 'جارٍ إملاء الوصف', onCancel: _cancelDescriptionVoice, onRestart: _restartDescriptionVoice),
         if (!_descriptionCapture.active && !_busy) Wrap(spacing: 8, children: [
-          if (_lastDescriptionVoiceBase != null && _description.text == _lastDescriptionVoiceText) TextButton(onPressed: _restartDescriptionVoice, child: const Text('ابدأ الإملاء من جديد')),
+          if (_lastDescriptionVoiceBase != null && _description.text == _lastDescriptionVoiceText) TextButton(onPressed: _restartDescriptionVoice, child: const AppText('ابدأ الإملاء من جديد')),
         ]),
         if (!_descriptionCapture.active) TextButton.icon(key: const ValueKey('listing-description-voice'),
           onPressed: _busy ? null : _dictateDescription,
-          icon: const Icon(Icons.mic_none, size: 19), label: const Text('إملاء الوصف')),
+          icon: const Icon(Icons.mic_none, size: 19), label: const AppText('إملاء الوصف')),
         if (_descriptionCapture.error != null) Text(_descriptionCapture.error!, style: Theme.of(context).textTheme.bodySmall),
         if (_descriptionCapture.permissionDenied) TextButton.icon(onPressed:()=>ref.read(appPermissionSettingsProvider)(),
-          icon:const Icon(Icons.settings_outlined),label:const Text('فتح إعدادات الميكروفون')),
+          icon:const Icon(Icons.settings_outlined),label:const AppText('فتح إعدادات الميكروفون')),
         if (_descriptionCapture.canRetry) TextButton(onPressed: _busy ? null : () => _dictateDescription(retry: true),
-          child: const Text('إعادة محاولة تفريغ الوصف')),
+          child: const AppText('إعادة محاولة تفريغ الوصف')),
         if (_descriptionError != null) Text(_descriptionError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (_purpose == 'rent') _validationField('rental_conditions', RentalConditionsEditor(value: _rentalConditions, enabled: !_busy,
           onChanged: (value) => setState(() => _rentalConditions = value))),
@@ -2123,7 +2164,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       if (sale) ...[
         _validationField('currency', DropdownButtonFormField<String>(
           key: const ValueKey('listing-sale-currency'),
-          value: _currency,
+          initialValue: _currency,
           isExpanded: true,
           items: [
             if (!listingCurrencyPhrases.containsKey(_currency))
@@ -2222,13 +2263,13 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
                   enabled:!_busy,icon:Icon(index==0 ? Icons.star:Icons.more_horiz,color:Theme.of(context).colorScheme.primary),
                   onSelected:(action) { if(action=='primary') { setState(()=>_photoOrder=[key,...keys.where((k)=>k!=key)]); }
                     else if(action=='replace') { unawaited(_replacePhoto(key)); } },
-                  itemBuilder:(_)=>[const PopupMenuItem(value:'primary',child:Text('جعلها الصورة الرئيسية')),const PopupMenuItem(value:'replace',child:Text('استبدال الصورة'))])),
+                  itemBuilder:(_)=>[const PopupMenuItem(value:'primary',child:AppText('جعلها الصورة الرئيسية')),const PopupMenuItem(value:'replace',child:AppText('استبدال الصورة'))])),
               ])),
-              if(index==0) const Text('الرئيسية',style:TextStyle(fontWeight:FontWeight.w600)),
+              if(index==0) const AppText('الرئيسية',style:TextStyle(fontWeight:FontWeight.w600)),
               Semantics(liveRegion:true,child:Tooltip(message:_photoErrors[key] ?? label,child:Text(label,key:ValueKey('media-status-$key'),maxLines:2,style:Theme.of(context).textTheme.bodySmall))),
               if(state=='uploading' || state=='processing') LinearProgressIndicator(value:state=='uploading' ? _photoProgress[key] : null),
               if(state=='failed') TextButton(key:ValueKey('media-retry-$key'),onPressed:_busy || _accountSyncing ? null : ()=>_retryPhoto(key),
-                child:Text(path==null ? 'اختر الملف مجددًا':'إعادة المحاولة')),
+                child:AppText(path==null ? 'اختر الملف مجددًا':'إعادة المحاولة')),
             ]));
           })),
       ],
@@ -2305,8 +2346,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
       return Material(color: Theme.of(context).colorScheme.surface, child: SafeArea(top: false,
       child: Padding(padding: const EdgeInsets.all(12), child: Column(mainAxisSize: MainAxisSize.min, children: [
         Row(children: [
-          Expanded(child: TextButton(onPressed: _busy || _step == 0 ? null : () => _showFullStep(_step - 1), child: const Text('السابق'))),
-          Expanded(child: TextButton(onPressed: _busy || _step == 3 ? null : () => _showFullStep(_step + 1), child: const Text('التالي'))),
+          Expanded(child: TextButton(onPressed: _busy || _step == 0 ? null : () => _showFullStep(_step - 1), child: const AppText('السابق'))),
+          Expanded(child: TextButton(onPressed: _busy || _step == 3 ? null : () => _showFullStep(_step + 1), child: const AppText('التالي'))),
         ]),
         EbrokerStepButton(key: const ValueKey('listing-return-completion'), label: 'العودة إلى النواقص',
           onPressed: _busy || _descriptionCapture.active ? null : _returnToCompletion, expand: true),
@@ -2493,13 +2534,13 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
   Future<void> _reviewCompletion() async {
     FocusScope.of(context).unfocus();
     final gaps = _completionGaps();
-    final target = await AppBottomSheet.show<int>(context, builder: (sheet) => Directionality(
-      textDirection: TextDirection.rtl,
+    final target = await AppBottomSheet.show<int>(context, builder: (sheet) => AppDirectionality(
+
       child: SizedBox(height: MediaQuery.sizeOf(sheet).height * .68,
         child: ListView(padding: const EdgeInsets.all(18), children: [
-          Text('أكمل إعلانك بسرعة', style: Theme.of(sheet).textTheme.titleLarge),
+          AppText('أكمل إعلانك بسرعة', style: Theme.of(sheet).textTheme.titleLarge),
           const SizedBox(height: 8),
-          const Text('أكمل الحقول المتبقية وراجع إعلانك قبل نشره.'),
+          const AppText('أكمل الحقول المتبقية وراجع إعلانك قبل نشره.'),
           const SizedBox(height: 16),
           if (gaps.isEmpty) const AppInlineMessage(message: 'متطلبات النموذج مكتملة. راجع النص والصور قبل الإرسال.', tone: AppStatusTone.info),
           for (var i = 0; i < gaps.length; i++) ListTile(
@@ -2507,12 +2548,12 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
             contentPadding: EdgeInsets.zero,
             leading: const EbrokerIcon(Icons.radio_button_unchecked, size: 20),
             title: Text(gaps[i].$2),
-            subtitle: Text(const ['نوع الإعلان والعنوان', 'الموقع والمستندات', 'المواصفات والصور', 'السعر والسعي'][gaps[i].$1]),
+            subtitle: AppText(const ['نوع الإعلان والعنوان', 'الموقع والمستندات', 'المواصفات والصور', 'السعر والسعي'][gaps[i].$1]),
             trailing: const EbrokerIcon(Icons.chevron_left, size: 20),
             onTap: () => Navigator.of(sheet).pop(gaps[i].$1)),
           const Divider(),
           ListTile(contentPadding: EdgeInsets.zero, leading: const EbrokerIcon(Icons.edit_note_outlined),
-            title: const Text('مراجعة الوصف والصور'),
+            title: const AppText('مراجعة الوصف والصور'),
             onTap: () => Navigator.of(sheet).pop(2)),
         ]))));
     if (mounted && target != null) _goToCompletionStep(target);
@@ -2751,19 +2792,19 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('أقسم بالله أن ألتزم بدفع حصة المنصة المستحقة وفق النسبة المعتمدة في التطبيق.'),
+              AppText('أقسم بالله أن ألتزم بدفع حصة المنصة المستحقة وفق النسبة المعتمدة في التطبيق.'),
               SizedBox(height: AppSpacing.s12),
-              Text('وتُستحق هذه الحصة فقط عند بيع هذا العقار أو تأجيره عن طريق التطبيق، سواء من خلال الإعلان أو دون استخدامه.'),
+              AppText('وتُستحق هذه الحصة فقط عند بيع هذا العقار أو تأجيره عن طريق التطبيق، سواء من خلال الإعلان أو دون استخدامه.'),
             ],
           ),
         ),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('رجوع')),
+              child: const AppText('رجوع')),
           EbrokerFilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('أقسم بذلك')),
+              child: const AppText('أقسم بذلك')),
         ],
       );
       if (confirmed != true || !mounted || !_sessionValid || _rejectInvalidEnteredSai()) return;
@@ -2991,8 +3032,8 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     }
   }
 
-  Widget _previewContent(BuildContext sheetContext) => Directionality(
-    textDirection: TextDirection.rtl,
+  Widget _previewContent(BuildContext sheetContext) => AppDirectionality(
+
     child: SafeArea(
       top: false,
       child: Padding(
@@ -3019,7 +3060,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
               key: const ValueKey('listing-copy-text'),
               onPressed: _copyListingText,
               icon: const EbrokerIcon(Icons.copy_outlined, size: 18),
-              label: const Text('نسخ نص الإعلان'),
+              label: const AppText('نسخ نص الإعلان'),
             ),
           ],
         ),
@@ -3079,7 +3120,7 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     ],
     if (_purpose == 'rent' && _rentalConditions.isNotEmpty) ...[
       const SizedBox(height: AppSpacing.s12),
-      Text('شروط الإيجار', style: Theme.of(context).textTheme.titleMedium),
+      AppText('شروط الإيجار', style: Theme.of(context).textTheme.titleMedium),
       for (final condition in _rentalConditions) Text(rentalConditionSummary(condition)),
     ],
     const SizedBox(height: AppSpacing.s20),
@@ -3191,10 +3232,10 @@ class _ListingEditorScreenState extends ConsumerState<ListingEditorScreen> with 
     final confirmed = await AppDialog.show<bool>(
       context,
       title: 'تغيير نوع العقار؟',
-      content: const Text('النوع الجديد يحتاج صورًا مناسبة له. عند تغيير النوع ستُزال الصور الحالية من مسودة الإعلان.'),
+      content: const AppText('النوع الجديد يحتاج صورًا مناسبة له. عند تغيير النوع ستُزال الصور الحالية من مسودة الإعلان.'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-        EbrokerFilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('تغيير النوع وإزالة الصور')),
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const AppText('إلغاء')),
+        EbrokerFilledButton(onPressed: () => Navigator.pop(context, true), child: const AppText('تغيير النوع وإزالة الصور')),
       ],
     );
     return confirmed == true && mounted && _sessionValid && !_busy &&
@@ -3579,7 +3620,7 @@ class _FinalActionsBar extends StatelessWidget {
                       child: Semantics(
                         label: 'حفظ مسودة',
                         excludeSemantics: true,
-                        child: const Text('حفظ مسودة'),
+                        child: const AppText('حفظ مسودة'),
                       ),
                     ),
                   PopupMenuItem(
@@ -3587,7 +3628,7 @@ class _FinalActionsBar extends StatelessWidget {
                     child: Semantics(
                       label: 'معاينة',
                       excludeSemantics: true,
-                      child: const Text('معاينة'),
+                      child: const AppText('معاينة'),
                     ),
                   ),
                 ],

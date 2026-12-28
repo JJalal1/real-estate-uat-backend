@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +19,7 @@ import '../domain/property_details.dart';
 import 'add_property_wizard_screen.dart';
 import 'property_sai_configuration_sheet.dart';
 import 'publish_listing.dart';
+import 'listing_price_reduction_sheet.dart';
 import 'property_summary_card.dart';
 
 export '../data/my_listings_pages.dart';
@@ -45,6 +47,16 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
   late bool _onlyCorrections = widget.initiallyShowCorrections;
   final Set<int> _updating = {};
 
+  Future<void> _reducePrice(PropertyDetails item) async {
+    final actor = ref.read(authControllerProvider).asData?.value?.id;
+    if (actor == null || !item.isOwner || !item.canReducePrice) return;
+    final saved = await showModalBottomSheet<bool>(context: context, isScrollControlled: true,
+      builder: (_) => ListingPriceReductionSheet(listing: item));
+    if (mounted && saved != true && actor == ref.read(authControllerProvider).asData?.value?.id) {
+      await ref.read(myListingsPagesProvider.notifier).refresh();
+    }
+  }
+
   Future<void> _updateListing(PropertyDetails item) async {
     if (_updating.contains(item.id)) return;
     setState(() => _updating.add(item.id));
@@ -57,7 +69,7 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
 
   Future<void> _share(PropertyDetails item) async {
     await Clipboard.setData(ClipboardData(text: '${item.title}\n${propertyAppDeepLink(item.id)}'));
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ رابط العقار للمشاركة.')));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('تم نسخ رابط العقار للمشاركة.')));
   }
 
   @override
@@ -67,8 +79,8 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
     final items = listings.items.where((item) => item.reviewStatus != 'draft' && !item.isCompleted)
         .toList(growable: false);
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppAppBar(title: 'عقاراتي', actions: [
           IconButton(
@@ -81,7 +93,7 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
         floatingActionButton: items.isNotEmpty ? EbrokerButton(
           onPressed: () => _create(context, ref),
           icon: const EbrokerIcon(Icons.add_home_work_outlined),
-          child: const Text('إضافة عقار'),
+          child: const AppText('إضافة عقار'),
         ) : null,
         body: Column(children: [
           _LifecycleFilterBar(
@@ -164,6 +176,7 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
                     onEdit: item.canEdit
                         ? () => _edit(context, ref, item)
                         : null,
+                    onReducePrice: item.isOwner && item.canReducePrice ? () => _reducePrice(item) : null,
                     onSubmit: item.canSubmit
                         ? () => _submit(context, ref, item)
                         : null,
@@ -260,7 +273,7 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
           title: item.reviewStatus == 'returned_for_correction'
               ? 'إعادة إرسال الإعلان؟'
               : 'نشر الإعلان؟',
-          content: Text(
+          content: AppText(
             item.reviewStatus == 'returned_for_correction'
                 ? 'تأكد أنك عالجت ملاحظة مركز الدعم. قبل إعادة الإرسال ستؤكد شروط السعي الإلزامية.'
                 : 'راجع شروط السعي والطرف الذي يتحمله قبل نشر الإعلان.',
@@ -268,11 +281,11 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('إلغاء'),
+              child: const AppText('إلغاء'),
             ),
             EbrokerFilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('متابعة'),
+              child: const AppText('متابعة'),
             ),
           ],
         ) ??
@@ -293,7 +306,7 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
       if (!saiReady) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
+            content: AppText(
               'لم يتم إرسال الإعلان. يجب تأكيد شروط السعي المطلوبة أولاً.',
             ),
           ),
@@ -337,10 +350,10 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('ليس الآن')),
+                child: const AppText('ليس الآن')),
             EbrokerFilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('أوافق على الإقرار')),
+                child: const AppText('أوافق على الإقرار')),
           ],
         ) ??
         false;
@@ -351,7 +364,7 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
       _reloadListings(ref);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('تم تسجيل إقرار السعي لهذا الإعلان.')));
+            content: AppText('تم تسجيل إقرار السعي لهذا الإعلان.')));
       }
     } catch (error) {
       if (context.mounted) {
@@ -369,17 +382,17 @@ class _MyListingsScreenState extends ConsumerState<MyListingsScreen> {
     final confirmed = await AppDialog.show<bool>(
           context,
           title: 'حذف الإعلان؟',
-          content: const Text(
+          content: const AppText(
             'سيتم حذف الإعلان وملفاته. لا يمكن حذف إعلان أثناء المراجعة أو بعد رفض نهائي محظور.',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('إلغاء'),
+              child: const AppText('إلغاء'),
             ),
             EbrokerFilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('حذف'),
+              child: const AppText('حذف'),
             ),
           ],
         ) ??
@@ -515,7 +528,7 @@ class _ListingFilterChip extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(label,
+                      Text(context.uiText(label),
                           style: theme.textTheme.labelMedium?.copyWith(
                             color: foreground,
                             fontSize: 12,
@@ -547,6 +560,7 @@ class _ListingCard extends StatelessWidget {
     required this.onAttest,
     this.onUpdate,
     this.onShare,
+    this.onReducePrice,
     super.key,
   });
 
@@ -555,6 +569,7 @@ class _ListingCard extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback? onEdit, onSubmit, onDelete, onAttest;
   final VoidCallback? onUpdate, onShare;
+  final VoidCallback? onReducePrice;
 
   List<EbrokerCardAction> _actions() {
     if (_inReview(property)) return const [];
@@ -573,6 +588,8 @@ class _ListingCard extends StatelessWidget {
     final published = property.status == 'published';
     final availability = property.availabilityStatus;
     return [
+      if (onReducePrice != null)
+        EbrokerCardAction('تخفيض السعر', onReducePrice, icon: Icons.price_change_outlined),
       if (onSubmit != null)
         EbrokerCardAction(
           _needsCorrection(property) ? 'إعادة الإرسال' : 'نشر الإعلان',
@@ -642,7 +659,7 @@ class _ListingReviewRow extends StatelessWidget {
         children: [
           Expanded(
             child: reviewText == null
-                ? TextButton(onPressed: onReviewDecision, child: const Text('قرار المراجعة'))
+                ? TextButton(onPressed: onReviewDecision, child: const AppText('قرار المراجعة'))
                 : InkWell(
                     onTap: onReviewDecision,
                     borderRadius: BorderRadius.circular(8),

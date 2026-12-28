@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:real_estate_mobile/core/network/api_client.dart';
@@ -17,7 +18,17 @@ import 'package:real_estate_mobile/features/map/presentation/property_map_result
 import 'package:real_estate_mobile/features/properties/data/property_repository.dart';
 import 'package:real_estate_mobile/features/properties/domain/property_details.dart';
 import 'package:real_estate_mobile/features/properties/presentation/property_summary_card.dart';
-import 'support/owner_ux_fixtures.dart';
+import 'support/owner_ux_fixtures.dart' hide uxContainer;
+import 'support/owner_ux_fixtures.dart' as fixtures;
+
+// Search/navigation fixtures keep the default province but explicitly choose
+// manual location. Native GPS/store awaits are covered by location tests and
+// must not block the WidgetTester fake clock.
+ProviderContainer uxContainer({UxAuth? auth, List<Override> extra = const []}) =>
+    fixtures.uxContainer(auth: auth, extra: [
+      homeLocationProvider.overrideWith((ref) => const HomeLocation(manual: true)),
+      ...extra,
+    ]);
 
 PropertySummary row(int id, {String title = 'شقة منشورة في حدة', String type = 'apartment', String purpose = 'sale'}) => PropertySummary(
   id: id, title: '$title $id', type: type, purpose: purpose, price: 45000000,

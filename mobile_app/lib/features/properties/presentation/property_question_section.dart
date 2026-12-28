@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -100,7 +101,7 @@ class _PropertyQuestionState extends ConsumerState<PropertyQuestionSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          const AppText(
             'الإجابة من بيانات الإعلان. التفاصيل غير المذكورة تحتاج سؤال المعلن.',
           ),
           const SizedBox(height: 12),
@@ -110,10 +111,10 @@ class _PropertyQuestionState extends ConsumerState<PropertyQuestionSection> {
             maxLength: 800,
             minLines: 1,
             maxLines: 3,
-            decoration: const InputDecoration(
+            decoration: (const InputDecoration(
               labelText: 'سؤالك',
               hintText: 'هل يوجد مصعد؟ ما المساحة؟',
-            ),
+            )).localized(context),
             onSubmitted: (_) => _ask(),
           ),
           AppButton(

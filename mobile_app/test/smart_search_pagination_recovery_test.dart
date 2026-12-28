@@ -6,6 +6,7 @@ import 'package:real_estate_mobile/core/widgets/app_components.dart';
 import 'package:real_estate_mobile/features/discovery/data/ai_repository.dart';
 import 'package:real_estate_mobile/features/discovery/data/smart_search_session.dart';
 import 'package:real_estate_mobile/features/discovery/data/marketplace_search_session.dart';
+import 'package:real_estate_mobile/features/discovery/data/marketplace_repository.dart';
 import 'package:real_estate_mobile/features/discovery/presentation/assisted_search_screen.dart';
 import 'package:real_estate_mobile/features/discovery/presentation/marketplace_search_screen.dart';
 import 'package:real_estate_mobile/features/discovery/presentation/marketplace_section_screen.dart';
@@ -43,6 +44,8 @@ void main() {
         return ([wave3Property(20), wave3Property(21)], false);
       };
       final container = ProviderContainer(overrides: [
+        // Pagination does not exercise the native GPS/store initialization.
+        homeLocationProvider.overrideWith((ref) => const HomeLocation(manual: true)),
         aiRepositoryProvider.overrideWithValue(Wave3AiFake()),
         propertyRepositoryProvider.overrideWithValue(properties),
         assistantHintStoreProvider.overrideWithValue(_NoHint()),
@@ -103,6 +106,7 @@ void main() {
     };
 
     final container = ProviderContainer(overrides: [
+      homeLocationProvider.overrideWith((ref) => const HomeLocation(manual: true)),
       aiRepositoryProvider.overrideWithValue(ai),
       propertyRepositoryProvider.overrideWithValue(properties),
     ]);

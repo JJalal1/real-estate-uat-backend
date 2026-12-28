@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -38,7 +39,7 @@ class PublicPolicyLinks extends StatelessWidget {
     }
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تعذّر فتح الصفحة. حاول مرة أخرى.')),
+      const SnackBar(content: AppText('تعذّر فتح الصفحة. حاول مرة أخرى.')),
     );
   }
 
@@ -48,15 +49,15 @@ class PublicPolicyLinks extends StatelessWidget {
     children: [
       TextButton(
         onPressed: () => open(context, '/legal'),
-        child: const Text('السياسات والمعلومات القانونية'),
+        child: const AppText('السياسات والمعلومات القانونية'),
       ),
       TextButton(
         onPressed: () => open(context, '/legal/privacy'),
-        child: const Text('سياسة الخصوصية'),
+        child: const AppText('سياسة الخصوصية'),
       ),
       TextButton(
         onPressed: () => open(context, '/account-deletion'),
-        child: const Text('طلب حذف الحساب'),
+        child: const AppText('طلب حذف الحساب'),
       ),
     ],
   );
@@ -69,7 +70,7 @@ class FinancialDisclosureLink extends StatelessWidget {
   Widget build(BuildContext context) => TextButton(
     onPressed: () =>
         PublicPolicyLinks.open(context, '/legal/financial#calculation'),
-    child: const Text('سياسة السعي والرسوم'),
+    child: const AppText('سياسة السعي والرسوم'),
   );
 }
 

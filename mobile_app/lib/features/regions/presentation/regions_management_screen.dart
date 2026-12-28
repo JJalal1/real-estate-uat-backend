@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -244,32 +245,32 @@ class _RegionsManagementScreenState
     final nameEn = TextEditingController();
     final accepted = await showActorDialog<bool>(
       context: context, ref: ref,
-      builder: (context) => Directionality(
-        textDirection: TextDirection.rtl,
+      builder: (context) => AppDirectionality(
+
         child: AlertDialog(
-          title: const Text('بيانات الخلية'),
+          title: const AppText('بيانات الخلية'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(
                 controller: code,
                 textDirection: TextDirection.ltr,
                 decoration:
-                    const InputDecoration(labelText: 'رمز الخلية مثل SANA_A1')),
+                    (const InputDecoration(labelText: 'رمز الخلية مثل SANA_A1')).localized(context)),
             TextField(
                 controller: nameAr,
                 decoration:
-                    const InputDecoration(labelText: 'اسم الخلية بالعربية')),
+                    (const InputDecoration(labelText: 'اسم الخلية بالعربية')).localized(context)),
             TextField(
                 controller: nameEn,
-                decoration: const InputDecoration(
-                    labelText: 'الاسم الإنجليزي - اختياري')),
+                decoration: (const InputDecoration(
+                    labelText: 'الاسم الإنجليزي - اختياري')).localized(context)),
           ]),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('إلغاء')),
+                child: const AppText('إلغاء')),
             EbrokerFilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('حفظ')),
+                child: const AppText('حفظ')),
           ],
         ),
       ),
@@ -289,30 +290,30 @@ class _RegionsManagementScreenState
     final en = TextEditingController();
     final accepted = await showActorDialog<bool>(
       context: context, ref: ref,
-      builder: (context) => Directionality(
-        textDirection: TextDirection.rtl,
+      builder: (context) => AppDirectionality(
+
         child: AlertDialog(
-          title: const Text('إضافة محافظة'),
+          title: const AppText('إضافة محافظة'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(
                 controller: code,
                 textDirection: TextDirection.ltr,
-                decoration: const InputDecoration(labelText: 'الرمز')),
+                decoration: (const InputDecoration(labelText: 'الرمز')).localized(context)),
             TextField(
                 controller: ar,
-                decoration: const InputDecoration(labelText: 'الاسم بالعربية')),
+                decoration: (const InputDecoration(labelText: 'الاسم بالعربية')).localized(context)),
             TextField(
                 controller: en,
-                decoration: const InputDecoration(
-                    labelText: 'الاسم بالإنجليزية - اختياري')),
+                decoration: (const InputDecoration(
+                    labelText: 'الاسم بالإنجليزية - اختياري')).localized(context)),
           ]),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('إلغاء')),
+                child: const AppText('إلغاء')),
             EbrokerFilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('إضافة')),
+                child: const AppText('إضافة')),
           ],
         ),
       ),
@@ -363,8 +364,8 @@ class _RegionsManagementScreenState
       await showActorModalBottomSheet<void>(
         context: context, ref: ref,
         isScrollControlled: true,
-        builder: (context) => Directionality(
-          textDirection: TextDirection.rtl,
+        builder: (context) => AppDirectionality(
+
           child: SafeArea(
             child: SizedBox(
               height: MediaQuery.of(context).size.height * .62,
@@ -382,7 +383,7 @@ class _RegionsManagementScreenState
                 Expanded(
                   child: properties.isEmpty
                       ? const Center(
-                          child: Text('لا توجد عقارات مرتبطة بهذه المنطقة.'))
+                          child: AppText('لا توجد عقارات مرتبطة بهذه المنطقة.'))
                       : ListView.builder(
                           itemCount: properties.length,
                           itemBuilder: (_, index) {
@@ -392,7 +393,7 @@ class _RegionsManagementScreenState
                               title: Text(property.title,
                                   style: const TextStyle(
                                       fontWeight: FontWeight.w700)),
-                              subtitle: Text(
+                              subtitle: AppText(
                                   '${property.ownerName ?? 'مستخدم'} • ${property.status} • ${property.address}'),
                               trailing: Text(property.price.toStringAsFixed(0)),
                             );
@@ -411,11 +412,11 @@ class _RegionsManagementScreenState
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('المحافظات والمربعات'),
+          title: const AppText('المحافظات والمربعات'),
           actions: [
             IconButton(onPressed: _load, icon: const EbrokerIcon(Icons.refresh))
           ],
@@ -453,7 +454,7 @@ class _RegionsManagementScreenState
                     ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                      child: Text(
+                      child: AppText(
                         'هذه المناطق لإدارة البيانات الجغرافية والعناوين فقط، ولا يتم تعيين دلال لمنطقة أو مربع.',
                         style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                       ),
@@ -464,13 +465,13 @@ class _RegionsManagementScreenState
                         controller: _searchController,
                         textInputAction: TextInputAction.search,
                         onSubmitted: (_) => _load(),
-                        decoration: InputDecoration(
+                        decoration: (InputDecoration(
                           labelText: 'بحث عن منطقة بالاسم أو الرمز',
                           prefixIcon: const EbrokerIcon(Icons.search),
                           suffixIcon: IconButton(
                               onPressed: _load,
                               icon: const EbrokerIcon(Icons.arrow_forward)),
-                        ),
+                        )).localized(context),
                       ),
                     ),
                     SizedBox(
@@ -496,29 +497,29 @@ class _RegionsManagementScreenState
                                 EbrokerFilledButton.icon(
                                     onPressed: _saveDraft,
                                     icon: const EbrokerIcon(Icons.save_outlined),
-                                    label: Text(_editingCell == null
+                                    label: AppText(_editingCell == null
                                         ? 'حفظ الخلية'
                                         : 'حفظ الحدود الجديدة')),
                                 EbrokerOutlinedButton.icon(
                                     onPressed: _undoPoint,
                                     icon: const EbrokerIcon(Icons.undo),
-                                    label: const Text('تراجع نقطة')),
+                                    label: const AppText('تراجع نقطة')),
                                 TextButton.icon(
                                     onPressed: _cancelDrawing,
                                     icon: const EbrokerIcon(Icons.close),
-                                    label: const Text('إلغاء الرسم')),
+                                    label: const AppText('إلغاء الرسم')),
                                 Chip(label: Text('${_draft.length} نقطة')),
                               ])
                             : EbrokerFilledButton.icon(
                                 onPressed: _startNewCell,
                                 icon: const EbrokerIcon(Icons.draw_outlined),
                                 label:
-                                    const Text('رسم خلية جديدة على الخريطة')),
+                                    const AppText('رسم خلية جديدة على الخريطة')),
                       ),
                     ])),
                     if (_cells.isEmpty)
                       const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(24),
-                        child: Text('لا توجد خلايا في هذه المحافظة بعد.')))
+                        child: AppText('لا توجد خلايا في هذه المحافظة بعد.')))
                     else
                       SliverPadding(padding: const EdgeInsets.fromLTRB(10, 0, 10, 24),
                         sliver: SliverList.builder(
@@ -550,7 +551,7 @@ class _RegionsManagementScreenState
                                                       _showProperties(cell),
                                                   icon: const EbrokerIcon(
                                                       Icons.home_work_outlined),
-                                                  label: const Text(
+                                                  label: const AppText(
                                                       'العقارات داخل المنطقة')),
                                               if (_canRegions)
                                                 EbrokerOutlinedButton.icon(
@@ -558,7 +559,7 @@ class _RegionsManagementScreenState
                                                         _startRedraw(cell),
                                                     icon: const EbrokerIcon(Icons
                                                         .edit_location_alt_outlined),
-                                                    label: const Text(
+                                                    label: const AppText(
                                                         'إعادة رسم الحدود')),
                                             ]),
                                       ),

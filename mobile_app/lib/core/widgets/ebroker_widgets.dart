@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_typography.dart';
@@ -101,7 +102,10 @@ class EbrokerImage extends StatelessWidget {
 // the template. Manrope is the primary family, Arabic uses the device fallback.
 class EbrokerText extends StatelessWidget {
   const EbrokerText(this.text, {this.size = 14, this.weight = FontWeight.w400,
-    this.color, this.maxLines = 10, this.align, super.key});
+    this.color, this.maxLines = 10, this.align, super.key}) : _appOwned = false;
+  const EbrokerText.ui(this.text, {this.size = 14, this.weight = FontWeight.w400,
+    this.color, this.maxLines = 10, this.align, super.key}) : _appOwned = true;
+  final bool _appOwned;
   final String text;
   final double size;
   final FontWeight weight;
@@ -109,7 +113,9 @@ class EbrokerText extends StatelessWidget {
   final int maxLines;
   final TextAlign? align;
   @override
-  Widget build(BuildContext context) => Text(text,
+  // Generic text also renders user names, addresses and message content.
+  // App-owned callers translate their labels explicitly.
+  Widget build(BuildContext context) => Text(_appOwned ? context.uiText(text) : text,
     maxLines: maxLines, overflow: TextOverflow.ellipsis, softWrap: true,
     textAlign: align,
     style: TextStyle(fontFamily: AppTypography.fontFamily, fontFamilyFallback: AppTypography.fontFamilyFallback, fontSize: size.rf(context),
@@ -338,7 +344,7 @@ class EbrokerWizardCategoryCard extends StatelessWidget {
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             PropertyTypeIcon(label: label, size: 28.rw(context), color: selected ? primary : Theme.of(context).colorScheme.onSurface),
             SizedBox(height: 6.rh(context)),
-            EbrokerText(label, size: 12, weight: selected ? FontWeight.w600 : FontWeight.w400,
+            EbrokerText.ui(label, size: 12, weight: selected ? FontWeight.w600 : FontWeight.w400,
               color: selected ? Theme.of(context).colorScheme.onPrimaryContainer : Theme.of(context).colorScheme.onSurface, align: TextAlign.center, maxLines: 2),
           ]),
         ),
@@ -365,7 +371,7 @@ class EbrokerPropertyPlaceholder extends StatelessWidget {
       return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
         image,
         const SizedBox(height: 4),
-        EbrokerText(label, size: 10, maxLines: 1, align: TextAlign.center,
+        EbrokerText.ui(label, size: 10, maxLines: 1, align: TextAlign.center,
           color: Theme.of(context).colorScheme.primary),
       ]));
     }));
@@ -385,13 +391,13 @@ class EbrokerTitleHeader extends StatelessWidget {
       ? const EdgeInsetsDirectional.only(top: 4, start: 18, end: 18)
       : const EdgeInsetsDirectional.only(top: 20, bottom: 16, start: 18, end: 18),
     child: Row(children: [
-      Expanded(child: Text(title,
+      Expanded(child: Text(context.uiText(title),
         style: AppTypography.sectionTitle.copyWith(fontSize: AppTypography.titleSmall.fontSize),
         maxLines: 2, overflow: TextOverflow.ellipsis)),
       if (onSeeAll != null) TextButton(
         onPressed: onSeeAll,
         style: TextButton.styleFrom(textStyle: AppTypography.labelMedium, foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant),
-        child: Text(action),
+        child: Text(context.uiText(action)),
       ),
     ]),
   );
@@ -421,7 +427,7 @@ class EbrokerCategoryCard extends StatelessWidget {
             if (iconOverride case final icon?) Icon(icon, size: 18, color: iconColor)
             else PropertyTypeIcon(label: label, size: 18, color: iconColor),
             const SizedBox(width: 8),
-            EbrokerText(label, size: 13, weight: FontWeight.w600, color: selected ? Colors.white : scheme.onSurface, maxLines: 1),
+            EbrokerText.ui(label, size: 13, weight: FontWeight.w600, color: selected ? Colors.white : scheme.onSurface, maxLines: 1),
           ])))));
   }
 }

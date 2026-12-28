@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import '../../../core/offline/offline_connection.dart';
 import '../../messages/presentation/offline_message_composer.dart';
 import 'adaptive_property_photo.dart';
@@ -6,6 +7,7 @@ import '../domain/rental_condition_summary.dart';
 import 'property_summary_card.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'listing_price_reduction_sheet.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import '../../../core/widgets/ebroker_screen_sections.dart';
 import '../../../core/theme/ebroker_design.dart';
@@ -140,8 +142,8 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
         loaded.status == 'published' &&
         !loaded.isOwner && loaded.availabilityStatus == 'available';
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppAppBar(
           title: 'تفاصيل العقار',
@@ -291,7 +293,7 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
               child: TextButton.icon(
                 key: const ValueKey('property-report-photo'),
                 icon: const Icon(Icons.flag_outlined, size: 18),
-                label: const Text('الإبلاغ عن الصورة المعروضة'),
+                label: const AppText('الإبلاغ عن الصورة المعروضة'),
                 onPressed: _reporting ? null : () => _reportListing(property,
                   image: property.images[_imageIndex < property.images.length ? _imageIndex : 0]),
               ),
@@ -299,23 +301,26 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
           EbrokerPropertyHeading(
             category: _typeLabel(property.type), title: property.title,
             purpose: _purposeLabel(property.purpose),
-            price: AppPropertyPrice(price: _formatPrice(property.purpose == 'rent' ? property.monthlyRent ?? property.price : property.price), currency: property.currency,
+            price: AppPropertyPrice(price: (property.purpose == 'rent' ? property.monthlyRent ?? property.price : property.price).toStringAsFixed(2), currency: property.currency,
+              previousPrice: property.previousDisplayPrice,
               suffix: property.purpose == 'rent' && property.monthlyRent != null ? 'شهريًا' : null),
             trailing: property.isOwner ? PopupMenuButton<String>(
               tooltip: 'إدارة الإعلان',
               onSelected: (action) => _ownerAction(action, property),
               itemBuilder: (_) => [
+                if (property.canReducePrice)
+                  const PopupMenuItem(value: 'price-reduction', child: AppText('تخفيض السعر')),
                 if (canUpdateBrokerListing(property))
                   PopupMenuItem(
                     value: 'update',
                     enabled: !_updatingListing,
-                    child: const Text('تحديث حالة الإعلان'),
+                    child: const AppText('تحديث حالة الإعلان'),
                   ),
-                const PopupMenuItem(value: 'edit', child: Text('تعديل الإعلان')),
+                const PopupMenuItem(value: 'edit', child: AppText('تعديل الإعلان')),
                 if (property.proofDocumentCount > 0)
                   const PopupMenuItem(value: 'documents',
                     child: Text(OwnerListingDocumentsScreen.title)),
-                const PopupMenuItem(value: 'mine', child: Text('إعلاناتي')),
+                const PopupMenuItem(value: 'mine', child: AppText('إعلاناتي')),
               ],
             ) : null,
           ),
@@ -344,7 +349,7 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
           ]),
           const SizedBox(height: AppSpacing.s24),
           EbrokerSectionPanel(title: 'حول العقار',
-            child: Text(
+            child: AppText(
               property.description ??
                   'لم يضف المعلن وصفاً تفصيلياً لهذا العقار بعد.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500),
@@ -420,11 +425,11 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
             ])),
           ] else ...[
             const SizedBox(height: 24),
-            const Text('موقع العقار غير محدد على الخريطة', key: ValueKey('property-location-unspecified')),
+            const AppText('موقع العقار غير محدد على الخريطة', key: ValueKey('property-location-unspecified')),
           ],
           if (published && !property.isOwner) Padding(padding: const EdgeInsets.only(top: 18), child: Align(alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(key: const ValueKey('property-report'), onPressed: _reporting ? null : () => _reportListing(property),
-              icon: const Icon(Icons.flag_outlined, size: 20), label: Text(_reporting ? 'جارٍ إرسال البلاغ...' : 'الإبلاغ عن الإعلان')))),
+              icon: const Icon(Icons.flag_outlined, size: 20), label: AppText(_reporting ? 'جارٍ إرسال البلاغ...' : 'الإبلاغ عن الإعلان')))),
           if (property.similar.isNotEmpty) ...[
             const SizedBox(height: 28), const AppSectionHeader(title: 'عقارات مشابهة'), const SizedBox(height: 12),
             if (MediaQuery.textScalerOf(context).scale(14) > 20)
@@ -472,18 +477,18 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
       final other = ref.read(propertyRepositoryProvider).alternateContactPhone(property.id);
       if (other != null) {
         final selected = await AppBottomSheet.show<String>(context, builder: (sheet) => Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(title: const Text('رقم الاتصال'), subtitle: Text(phone, textDirection: TextDirection.ltr), leading: const Icon(Icons.phone_outlined), onTap: () => Navigator.pop(sheet, phone)),
-          ListTile(title: const Text('رقم اتصال آخر'), subtitle: Text(other, textDirection: TextDirection.ltr), leading: const Icon(Icons.phone_outlined), onTap: () => Navigator.pop(sheet, other)),
+          ListTile(title: const AppText('رقم الاتصال'), subtitle: Text(phone, textDirection: TextDirection.ltr), leading: const Icon(Icons.phone_outlined), onTap: () => Navigator.pop(sheet, phone)),
+          ListTile(title: const AppText('رقم اتصال آخر'), subtitle: Text(other, textDirection: TextDirection.ltr), leading: const Icon(Icons.phone_outlined), onTap: () => Navigator.pop(sheet, other)),
         ]));
         if (!mounted || selected == null) return;
         phone = selected;
       }
       final opened = await ref.read(contactActionsProvider).openDialer(phone);
       if (!mounted || opened) return;
-      await showDialog<void>(context: context, builder: (dialog) => AlertDialog(title: const Text('رقم الاتصال بالإعلان'),
+      await showDialog<void>(context: context, builder: (dialog) => AlertDialog(title: const AppText('رقم الاتصال بالإعلان'),
         content: SelectableText(phone, textDirection: TextDirection.ltr), actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إغلاق')),
-          TextButton(onPressed: () async { await Clipboard.setData(ClipboardData(text: phone)); if (dialog.mounted) Navigator.pop(dialog); }, child: const Text('نسخ الرقم')),
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const AppText('إغلاق')),
+          TextButton(onPressed: () async { await Clipboard.setData(ClipboardData(text: phone)); if (dialog.mounted) Navigator.pop(dialog); }, child: const AppText('نسخ الرقم')),
         ]));
     } catch (error) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(error)))); }
     finally { if (mounted) setState(() => _calling = false); }
@@ -555,7 +560,7 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
+          content: AppText(
             currentlyFavorite
                 ? 'تمت إزالة العقار من المفضلة.'
                 : 'تم حفظ العقار في المفضلة.',
@@ -584,7 +589,7 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
       ref.read(favoriteDataRevisionProvider.notifier).state++;
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم حفظ العقار في المفضلة.')),
+        const SnackBar(content: AppText('تم حفظ العقار في المفضلة.')),
       );
     } catch (error) {
       if (!mounted) return;
@@ -656,6 +661,15 @@ class _PropertyDetailsScreenState extends ConsumerState<PropertyDetailsScreen> {
   }
 
   Future<void> _ownerAction(String action, PropertyDetails property) async {
+    if (action == 'price-reduction' && property.isOwner && property.canReducePrice) {
+      final actor = ref.read(authControllerProvider).asData?.value?.id;
+      await showModalBottomSheet<bool>(context: context, isScrollControlled: true,
+        builder: (_) => ListingPriceReductionSheet(listing: property));
+      if (mounted && actor == ref.read(authControllerProvider).asData?.value?.id) {
+        ref.invalidate(propertyDetailsProvider(widget.propertyId));
+      }
+      return;
+    }
     if (action == 'documents') {
       final scope = ref.read(accountRequestScopeProvider);
       final actor = ref.read(authControllerProvider).asData?.value?.id;
@@ -814,7 +828,7 @@ class _AdvertiserCard extends ConsumerWidget {
             identity: identity ?? profile?.marketplaceRoleLabel,
             rating: advertiser.ratingAverage, ratingCount: advertiser.ratingCount,
             verified: verified, onTap: () => context.push('/advertisers/${advertiser.id}')),
-          ExpansionTile(key: const ValueKey('property-advertiser-feedback'), tilePadding: EdgeInsets.zero, title: Text(signals.isEmpty ? 'التقييم والتعليقات' : 'التوثيق والتقييم'), children: [
+          ExpansionTile(key: const ValueKey('property-advertiser-feedback'), tilePadding: EdgeInsets.zero, title: AppText(signals.isEmpty ? 'التقييم والتعليقات' : 'التوثيق والتقييم'), children: [
           if (signals.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.s12),
             Wrap(
@@ -835,7 +849,7 @@ class _AdvertiserCard extends ConsumerWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
+                child: AppText(
                   advertiser.ratingCount == 0
                       ? 'لا توجد تقييمات للمعلن بعد'
                       : 'التقييم ${advertiser.ratingAverage.toStringAsFixed(1)} من 5 (${advertiser.ratingCount})',
@@ -939,14 +953,3 @@ String _statusLabel(PropertyDetails property) => switch ((property.status, prope
       (_, 'confirmation_paused') => 'يحتاج تحديثًا',
       _ => 'الإعلان غير منشور',
     };
-
-String _formatPrice(double value) {
-  final digits = value.round().toString();
-  final buffer = StringBuffer();
-  for (var index = 0; index < digits.length; index++) {
-    final remaining = digits.length - index;
-    buffer.write(digits[index]);
-    if (remaining > 1 && remaining % 3 == 1) buffer.write(',');
-  }
-  return buffer.toString();
-}

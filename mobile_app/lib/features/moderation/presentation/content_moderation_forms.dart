@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -173,11 +174,11 @@ class _RuleEditorState extends State<_RuleEditor> {
                                             .colorScheme
                                             .error)))),
                       if (_conflict) ...[
-                        const Text(
+                        const AppText(
                             'بقيت مدخلاتك كما هي. اقرأ النسخة الحالية قبل اعتماد إعادة المحاولة.'),
                         TextButton(
                             onPressed: _busy ? null : _readLatest,
-                            child: const Text('قراءة آخر نسخة')),
+                            child: const AppText('قراءة آخر نسخة')),
                         if (_latestRevision != null) ...[
                           Text('النسخة الحالية: $_latestRevision'),
                           if (_latest != null) ...[
@@ -207,7 +208,7 @@ class _RuleEditorState extends State<_RuleEditor> {
                                         _conflict = false;
                                         _error = null;
                                       }),
-                              child: const Text(
+                              child: const AppText(
                                   'اعتماد النسخة الأحدث لهذا التعديل')),
                         ],
                         const Divider(),
@@ -223,7 +224,7 @@ class _RuleEditorState extends State<_RuleEditor> {
                             (value) => _kind = value,
                             error: _fieldErrors['kind'])
                       else
-                        const Text(
+                        const AppText(
                             'هذا استثناء مسموح؛ لا يغيّر سياسات الفئات الأخرى.'),
                       const SizedBox(height: 12),
                       TextField(
@@ -236,12 +237,12 @@ class _RuleEditorState extends State<_RuleEditor> {
                           textDirection: _kind == 'regex' || _language == 'en'
                               ? TextDirection.ltr
                               : TextDirection.rtl,
-                          decoration: InputDecoration(
+                          decoration: (InputDecoration(
                               labelText: _kind == 'regex'
                                   ? 'النمط'
                                   : 'الكلمة أو العبارة',
                               errorText: _fieldErrors['pattern'],
-                              errorMaxLines: 5),
+                              errorMaxLines: 5)).localized(context),
                           onChanged: (_) {
                             if (_fieldErrors.containsKey('pattern')) {
                               setState(() => _fieldErrors.remove('pattern'));
@@ -262,7 +263,7 @@ class _RuleEditorState extends State<_RuleEditor> {
                           (value) => _language = value,
                           error: _fieldErrors['language']),
                       const SizedBox(height: 12),
-                      const Text('أنواع المحتوى'),
+                      const AppText('أنواع المحتوى'),
                       for (final surface in widget.workspace.surfaces)
                         CheckboxListTile(
                             contentPadding: EdgeInsets.zero,
@@ -283,7 +284,7 @@ class _RuleEditorState extends State<_RuleEditor> {
                                 color: Theme.of(context).colorScheme.error)),
                       SwitchListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: const Text('القاعدة مفعلة'),
+                          title: const AppText('القاعدة مفعلة'),
                           value: _enabled,
                           onChanged: _busy
                               ? null
@@ -291,21 +292,21 @@ class _RuleEditorState extends State<_RuleEditor> {
                       if (_kind != 'regex')
                         SwitchListTile(
                             contentPadding: EdgeInsets.zero,
-                            title: const Text('اكتشاف الفصل والرموز للتحايل'),
+                            title: const AppText('اكتشاف الفصل والرموز للتحايل'),
                             value: _evasion,
                             onChanged: _busy
                                 ? null
                                 : (value) => setState(() => _evasion = value)),
                       if (_kind == 'regex')
-                        const Text(
+                        const AppText(
                             'اكتب جسم النمط دون فواصل أو معدلات. يتحقق الخادم من سلامته وحدود تنفيذه قبل قبوله.'),
-                      const Text(
+                      const AppText(
                           'الحد الأقصى للقاعدة 256 بايت؛ يتحقق الخادم من طول النص العربي قبل الحفظ.'),
                     ])),
             actions: [
               TextButton(
                   onPressed: _busy ? null : () => Navigator.pop(context, false),
-                  child: const Text('إلغاء')),
+                  child: const AppText('إلغاء')),
               FilledButton(
                   key: const ValueKey('moderation-rule-save'),
                   onPressed: _busy || _conflict ? null : _save,
@@ -320,8 +321,8 @@ class _RuleEditorState extends State<_RuleEditor> {
           // ignore: deprecated_member_use
           value: value,
           isExpanded: true,
-          decoration: InputDecoration(
-              labelText: label, errorText: error, errorMaxLines: 4),
+          decoration: (InputDecoration(
+              labelText: label, errorText: error, errorMaxLines: 4)).localized(context),
           items: [
             for (final item in choices.entries)
               DropdownMenuItem(
@@ -412,7 +413,7 @@ class _PolicyEditorState extends State<_PolicyEditor> {
       textDirection: TextDirection.rtl,
       child: AlertDialog(
           scrollable: true,
-          title: const Text('سياسة التعامل'),
+          title: const AppText('سياسة التعامل'),
           content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -424,11 +425,11 @@ class _PolicyEditorState extends State<_PolicyEditor> {
                       style: TextStyle(
                           color: Theme.of(context).colorScheme.error)),
                 if (_conflict) ...[
-                  const Text(
+                  const AppText(
                       'بقي اختيارك محفوظًا. اقرأ السياسة الحالية قبل اعتماد إعادة المحاولة.'),
                   TextButton(
                       onPressed: _busy ? null : _readLatest,
-                      child: const Text('قراءة السياسة الحالية')),
+                      child: const AppText('قراءة السياسة الحالية')),
                   if (_latest != null) ...[
                     Text(
                         'السياسة الحالية: ${moderationActionLabels[_latest!.policies.where((p) => p.category == widget.policy.category && p.surface == widget.policy.surface).firstOrNull?.action] ?? 'غير متاحة'}'),
@@ -440,7 +441,7 @@ class _PolicyEditorState extends State<_PolicyEditor> {
                                   _conflict = false;
                                   _error = null;
                                 }),
-                        child: const Text('اعتماد النسخة الأحدث لهذا التعديل')),
+                        child: const AppText('اعتماد النسخة الأحدث لهذا التعديل')),
                   ],
                 ],
                 const SizedBox(height: 12),
@@ -462,15 +463,15 @@ class _PolicyEditorState extends State<_PolicyEditor> {
                             if (value != null) setState(() => _action = value);
                           }),
                 const SizedBox(height: 12),
-                const Text(
+                const AppText(
                     'المراجعة لا تنشر المحتوى تلقائيًا. المطابقة لا تحذف السجل ولا تعاقب الحساب.'),
               ]),
           actions: [
             TextButton(
                 onPressed: _busy ? null : () => Navigator.pop(context, false),
-                child: const Text('إغلاق')),
+                child: const AppText('إغلاق')),
             FilledButton(
                 onPressed: _busy || _conflict ? null : _save,
-                child: const Text('حفظ السياسة'))
+                child: const AppText('حفظ السياسة'))
           ]));
 }

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
@@ -29,7 +30,7 @@ class MarketplaceSearchEntry extends StatelessWidget {
                 Icon(Icons.search, color: scheme.primary),
                 const SizedBox(width: AppSpacing.s12),
                 Expanded(
-                  child: Text(
+                  child: AppText(
                     'ابحث عن موقع أو عقار',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: scheme.onSurfaceVariant,

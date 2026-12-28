@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -37,8 +38,8 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
     final controller = ref.read(favoritePagesProvider.notifier);
     ref.watch(propertyCompareSelectionProvider);
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppAppBar(
           title: _compareMode ? 'اختر للمقارنة (${_selected.length}/2)' : 'المفضلة',
@@ -128,7 +129,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
           }
           return TextButton.icon(key: const ValueKey('favorites-more'),
             onPressed: state.loading || state.error != null ? null : controller.loadMore,
-            icon: const Icon(Icons.expand_more), label: const Text('المزيد من المفضلة'));
+            icon: const Icon(Icons.expand_more), label: const AppText('المزيد من المفضلة'));
         }
         final property = state.items[itemIndex];
         final selected = _selected.contains(property.id);
@@ -160,7 +161,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
 
   void _toggleSelection(int propertyId) {
     if (!ref.read(propertyCompareSelectionProvider.notifier).toggle(propertyId)) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('المقارنة بين عقارين فقط. أزل أحدهما لإضافة آخر.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('المقارنة بين عقارين فقط. أزل أحدهما لإضافة آخر.')));
     }
   }
 

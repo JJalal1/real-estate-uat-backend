@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/public_policy_links.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
@@ -83,7 +84,7 @@ class _RentalContractPageState
       setState(() => _contract = updated);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(updated.isActive
+          content: AppText(updated.isActive
               ? 'وافق الطرفان على نفس نسخة عقد الإيجار داخل التطبيق.'
               : 'تم تسجيل قبولك لهذه النسخة. بانتظار الطرف الآخر.'),
         ),
@@ -119,7 +120,7 @@ class _RentalContractPageState
       setState(() => _contract = updated);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
+          content: AppText(
             'تم إنشاء نسخة جديدة. يحتاج الطرفان إلى قبولها من جديد.',
           ),
         ),
@@ -169,18 +170,18 @@ class _RentalContractPageState
     final confirmed = await showActorDialog<bool>(
       context: context, ref: ref,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('تأكيد تسجيل الانتهاء'),
-        content: const Text(
+        title: const AppText('تأكيد تسجيل الانتهاء'),
+        content: const AppText(
           'سيتم حفظ انتهاء السجل داخل التطبيق مع السبب والتاريخ. لا يمثل هذا الإجراء بحد ذاته حكماً قانونياً أو توثيقاً حكومياً.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('رجوع'),
+            child: const AppText('رجوع'),
           ),
           EbrokerFilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('تسجيل الانتهاء'),
+            child: const AppText('تسجيل الانتهاء'),
           ),
         ],
       ),
@@ -217,16 +218,16 @@ class _RentalContractPageState
           minLines: 2,
           maxLines: 5,
           maxLength: 3000,
-          decoration: const InputDecoration(labelText: 'السبب'),
+          decoration: (const InputDecoration(labelText: 'السبب')).localized(context),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('رجوع'),
+            child: const AppText('رجوع'),
           ),
           EbrokerFilledButton(
             onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('تأكيد'),
+            child: const AppText('تأكيد'),
           ),
         ],
       ),
@@ -238,11 +239,11 @@ class _RentalContractPageState
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('عقد الإيجار داخل التطبيق'),
+          title: const AppText('عقد الإيجار داخل التطبيق'),
           actions: [
             IconButton(
               onPressed: _busy || _loading ? null : _load,
@@ -278,7 +279,7 @@ class _RentalContractPageState
                     const EbrokerIcon(Icons.home_work_outlined),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
+                      child: AppText(
                         contract.statusLabel,
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
@@ -288,7 +289,7 @@ class _RentalContractPageState
                 const SizedBox(height: 6),
                 Text('مرجع: ${contract.reference}'),
                 const SizedBox(height: 8),
-                const Text(
+                const AppText(
                   'هذا سجل عقد إيجار داخل التطبيق فقط. لا يمثل توثيقاً حكومياً أو تسجيلاً رسمياً أو حكماً على الأثر القانوني، ولا يقدم استشارة قانونية.',
                 ),
               ],
@@ -302,7 +303,7 @@ class _RentalContractPageState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('العقار والأطراف',
+                const AppText('العقار والأطراف',
                     style: TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 _row('العقار', contract.propertyTitle),
@@ -326,7 +327,7 @@ class _RentalContractPageState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('سجل الإغلاق',
+                  const AppText('سجل الإغلاق',
                       style: TextStyle(fontWeight: FontWeight.w600)),
                   const SizedBox(height: 6),
                   Text(contract.closureReason!),
@@ -344,18 +345,18 @@ class _RentalContractPageState
               onPressed: () =>
                   context.push('/agreements/${contract.propertyAgreementId}'),
               icon: const EbrokerIcon(Icons.handshake_outlined),
-              label: const Text('الاتفاق'),
+              label: const AppText('الاتفاق'),
             ),
             EbrokerOutlinedButton.icon(
               onPressed: () =>
                   context.push('/messages/${contract.messageThreadId}'),
               icon: const EbrokerIcon(Icons.chat_bubble_outline),
-              label: const Text('المحادثة'),
+              label: const AppText('المحادثة'),
             ),
             EbrokerOutlinedButton.icon(
               onPressed: () => context.push('/properties/${contract.propertyId}'),
               icon: const EbrokerIcon(Icons.home_outlined),
-              label: const Text('العقار'),
+              label: const AppText('العقار'),
             ),
           ],
         ),
@@ -373,7 +374,7 @@ class _RentalContractPageState
           EbrokerOutlinedButton.icon(
             onPressed: _busy || _loading || _error != null ? null : _revise,
             icon: const EbrokerIcon(Icons.edit_note_outlined),
-            label: const Text('اقتراح بنود جديدة'),
+            label: const AppText('اقتراح بنود جديدة'),
           ),
         ],
         if (contract.canCancel) ...[
@@ -381,7 +382,7 @@ class _RentalContractPageState
           TextButton.icon(
             onPressed: _busy || _loading || _error != null ? null : _cancel,
             icon: const EbrokerIcon(Icons.cancel_outlined),
-            label: const Text('إلغاء مسودة العقد'),
+            label: const AppText('إلغاء مسودة العقد'),
           ),
         ],
         if (contract.canTerminate) ...[
@@ -389,19 +390,19 @@ class _RentalContractPageState
           EbrokerOutlinedButton.icon(
             onPressed: _busy || _loading || _error != null ? null : _terminate,
             icon: const EbrokerIcon(Icons.event_busy_outlined),
-            label: const Text('تسجيل انتهاء العقد داخل التطبيق'),
+            label: const AppText('تسجيل انتهاء العقد داخل التطبيق'),
           ),
         ],
         if (contract.revisions.isNotEmpty) ...[
           const SizedBox(height: 22),
-          Text('سجل النسخ', style: Theme.of(context).textTheme.titleMedium),
+          AppText('سجل النسخ', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           ...contract.revisions.map(
             (item) => ListTile(
               contentPadding: EdgeInsets.zero,
               leading: CircleAvatar(child: Text('${item.revisionNumber}')),
               title: Text(moneyLabel(item.rentAmount, item.currency)),
-              subtitle: Text(
+              subtitle: AppText(
                 'أنشأها ${item.createdByName}${item.createdAt == null ? '' : ' • ${_date(item.createdAt!)}'}',
               ),
             ),
@@ -448,7 +449,7 @@ class _RentalContractPageState
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('قبول النسخة الحالية',
+            const AppText('قبول النسخة الحالية',
                 style: TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
             _acceptance('المستأجر', contract.tenantAccepted),
@@ -456,7 +457,7 @@ class _RentalContractPageState
             if (!contract.isActive)
               const Padding(
                 padding: EdgeInsets.only(top: 6),
-                child: Text(
+                child: AppText(
                   'لا يصبح سجل العقد فعالاً داخل التطبيق إلا بعد قبول الطرفين لنفس النسخة.',
                 ),
               ),
@@ -473,7 +474,7 @@ class _RentalContractPageState
             size: 20,
           ),
           const SizedBox(width: 8),
-          Expanded(child: Text('$label: ${accepted ? 'وافق' : 'لم يوافق بعد'}')),
+          Expanded(child: AppText('$label: ${accepted ? 'وافق' : 'لم يوافق بعد'}')),
         ],
       );
 

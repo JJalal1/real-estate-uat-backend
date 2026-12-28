@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -78,7 +79,7 @@ class _SupportPaymentReviewScreenState
               key: const ValueKey('receipt-preview-back'),
               onPressed: () => Navigator.of(previewContext).pop(),
             ),
-            title: const Text('صورة الإيصال'),
+            title: const AppText('صورة الإيصال'),
           ),
           body: Center(
             child: InteractiveViewer(
@@ -87,7 +88,7 @@ class _SupportPaymentReviewScreenState
                 image: image,
                 width: double.infinity,
                 fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => const Text(
+                errorBuilder: (_, __, ___) => const AppText(
                   'تعذر عرض الصورة.',
                   style: TextStyle(color: Colors.white),
                 ),
@@ -138,7 +139,7 @@ class _SupportPaymentReviewScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(payment.propertyTitle ?? 'مراجعة إيصال سداد',
+          AppText(payment.propertyTitle ?? 'مراجعة إيصال سداد',
               style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
           _fact(
@@ -178,7 +179,7 @@ class _SupportPaymentReviewScreenState
           final reviewable = payment?.status == 'proof_submitted' ||
               payment?.status == 'under_review';
           return Scaffold(
-            appBar: AppBar(title: const Text('مراجعة إيصال سداد')),
+            appBar: AppBar(title: const AppText('مراجعة إيصال سداد')),
             body: snapshot.connectionState != ConnectionState.done
                 ? const AppLoadingState(label: 'جارٍ تحميل المهمة…')
                 : payment == null
@@ -215,19 +216,19 @@ class _SupportPaymentReviewScreenState
                           onPressed: _saving
                               ? null
                               : () => _decide('confirm', 'اعتماد السداد'),
-                          child: const Text('اعتماد السداد'),
+                          child: const AppText('اعتماد السداد'),
                         ),
                         OutlinedButton(
                           onPressed: _saving
                               ? null
                               : () => _decide('correction', 'طلب تصحيح الإيصال'),
-                          child: const Text('طلب تصحيح الإيصال'),
+                          child: const AppText('طلب تصحيح الإيصال'),
                         ),
                         TextButton(
                           onPressed: _saving
                               ? null
                               : () => _decide('reject', 'رفض الإثبات'),
-                          child: const Text('رفض الإثبات'),
+                          child: const AppText('رفض الإثبات'),
                         ),
                       ],
                     ),
@@ -297,13 +298,13 @@ class _ReceiptPreviewState extends State<_ReceiptPreview> {
                     height: 220,
                     fit: BoxFit.contain,
                     errorBuilder: (_, __, ___) =>
-                        const Text('تعذر عرض صورة الإيصال.'),
+                        const AppText('تعذر عرض صورة الإيصال.'),
                   ),
                 ),
                 TextButton.icon(
                   onPressed: () => widget.open(image),
                   icon: const Icon(Icons.open_in_full),
-                  label: const Text('عرض الإيصال'),
+                  label: const AppText('عرض الإيصال'),
                 ),
               ],
             ),
@@ -340,19 +341,19 @@ class _PaymentDecisionDialogState extends State<_PaymentDecisionDialog> {
                 maxLines: 3,
                 maxLength: 2000,
                 onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(labelText: 'السبب'),
+                decoration: (const InputDecoration(labelText: 'السبب')).localized(context),
               )
-            : const Text('تأكيد اعتماد إثبات السداد لهذا المستحق؟'),
+            : const AppText('تأكيد اعتماد إثبات السداد لهذا المستحق؟'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
+            child: const AppText('إلغاء'),
           ),
           EbrokerFilledButton(
             onPressed: widget.requiresReason && _reason.text.trim().length < 3
                 ? null
                 : () => Navigator.pop(context, _reason.text.trim()),
-            child: const Text('تأكيد'),
+            child: const AppText('تأكيد'),
           ),
         ],
       );

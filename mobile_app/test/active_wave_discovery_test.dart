@@ -192,7 +192,10 @@ void main() {
       final key = GlobalKey(), properties = _Properties(), dialer = _Dialer(), market = _Market();
       await _pump(tester,const PropertyDetailsScreen(propertyId:11),scale:scale,boundary:key,properties:properties,dialer:dialer,market:market);
       final price = tester.widget<AppPropertyPrice>(find.byType(AppPropertyPrice).first);
-      expect(price.price, '100,000');
+      // Assert the displayed value rather than a preformatted constructor input;
+      // price input now retains cents for the reduction contract.
+      expect(double.parse(price.price), 100000);
+      expect(find.text('١٠٠٬٠٠٠ ريال شهريًا', findRichText: true), findsOneWidget);
       expect(price.suffix, 'شهريًا');
       expect(properties.contacts,0); expect(dialer.calls,isEmpty);
       expect(find.byKey(const ValueKey('floating-smart-search')),findsNothing);
