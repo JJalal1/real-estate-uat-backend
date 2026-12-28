@@ -12,8 +12,8 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 RECIPE = Path(__file__).resolve().parents[1]
-SOURCE = '015fcb334c64b87691ba6b0ce43d2c5150321821'
-APPROVED_TREES = {'mobile_app': '13bfb2bf8d6b5ec2190dd480f6fc08dafeab1dde', 'backend-api-runtime': '610ecb268421730d52379c9e07702655e8e9529b', 'web': '545f0b2d7e58e5079e0712e35776fae5e9d71d1b'}
+SOURCE = '0651edd04432cb8b156a1370f80a4d4432b22e98'
+APPROVED_TREES = {'mobile_app': 'ddd45d9d89b9521310cebbcd2fe09b0875cf0dd3', 'backend-api-runtime': '610ecb268421730d52379c9e07702655e8e9529b', 'web': '545f0b2d7e58e5079e0712e35776fae5e9d71d1b'}
 BRANCH = 'work/aqari-original-updates-build-20261228'
 BUNDLE = 'com.aqer.yemen.ios.uat'
 ORIGIN = 'https://aqariye.com'

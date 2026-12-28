@@ -22,7 +22,7 @@ from uat_signing_identity import IdentityError, load_public_identity
 
 RECIPE = Path(__file__).resolve().parents[1]
 ROOT = RECIPE
-APPROVED_PUBLIC_SOURCE = 'd157d6ca4ed8051b37c2f8c7563e61b925870fcc'
+APPROVED_PUBLIC_SOURCE = 'bab2acdc3398d15c284c0ef830976015028580ad'
 REPOSITORY = 'JJalal1/real-estate-uat-backend'
 ORIGIN = 'https://aqariye.com'
 HOST = 'aqariye.com'
@@ -32,7 +32,7 @@ TREES = {
     'mobile_app': '85b173a0a0386bca4a232d569adaf9a9b8f1bc4f',
     'backend-api-runtime': 'eb979d3bc63d7cdedd15c8216e5ab109a2227f10',
 }
-PUBLIC_TREES = {'mobile_app': '79d5bdc75893915f4f44e18753c16b29ff88f8e6', 'backend-api-runtime': 'eb979d3bc63d7cdedd15c8216e5ab109a2227f10'}
+PUBLIC_TREES = {'mobile_app': 'e9e00d33e0ba43da4b84e979ab8e02111579f526', 'backend-api-runtime': 'eb979d3bc63d7cdedd15c8216e5ab109a2227f10'}
 
 ABIS = ('armeabi-v7a', 'arm64-v8a', 'x86_64')
 TARGETS = 'android-arm,android-arm64,android-x64'
