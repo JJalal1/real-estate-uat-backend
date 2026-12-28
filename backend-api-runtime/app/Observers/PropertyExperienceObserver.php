@@ -43,6 +43,11 @@ class PropertyExperienceObserver
     public function updated(Property $property): void
     {
         $id = (int) $property->id;
+        if (!$property->recordingPriceReduction && $property->wasChanged(Property::PRICE_FIELDS)) {
+            app(\App\Services\AuditLogService::class)->record(request()->user(), Property::PRICE_EDITED,
+                $property, ['changed_fields' => array_values(array_intersect(Property::PRICE_FIELDS,
+                    array_keys($property->getChanges())))], request(), (int) $property->user_id);
+        }
         if (config('ai_semantic.enabled') && $property->wasChanged(['status', 'availability_status', 'title', 'description', 'user_id'])) {
             app(PropertySemanticIndex::class)->queue($id);
         }

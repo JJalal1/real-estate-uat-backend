@@ -22,7 +22,7 @@ class PropertyFavoriteController extends Controller
         $perPage = max(1, min((int) $request->input('per_page', 20), 50));
 
         $page = PropertyFavorite::query()
-            ->with(['property.images', 'property.currentSaiTerm'])
+            ->with(['property.images', 'property.currentSaiTerm', 'property.latestPriceEvent'])
             ->where('user_id', $user->id)
             ->whereHas('property', fn ($query) => $query->publiclyVisible())
             ->latest('id')

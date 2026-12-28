@@ -146,6 +146,10 @@ Route::middleware('auth.api')->group(function (): void {
 });
 
 Route::middleware(['auth.api', 'account.active'])->group(function () {
+    Route::post('/properties/{property}/price-reduction/quote', [PropertyController::class, 'quotePriceReduction'])
+        ->whereNumber('property')->middleware('throttle:30,1,price-reduction-quote');
+    Route::patch('/properties/{property}/price-reduction', [PropertyController::class, 'confirmPriceReduction'])
+        ->whereNumber('property')->middleware('throttle:20,1,price-reduction-confirm');
     Route::put('/ai/privacy/{purpose}', [\App\Http\Controllers\Api\AiPrivacyController::class, 'decide'])->middleware('throttle:24,1,ai-privacy-decision');
     Route::post('/ai/feedback/{receipt}', [\App\Services\AiAnswerFeedback::class, 'report'])
         ->whereUuid('receipt')->middleware('throttle:10,1,ai-feedback');
