@@ -149,7 +149,7 @@ class _AssistantLayerState extends ConsumerState<SmartSearchAssistantLayer> with
             color: scheme.surface, elevation: 5, shadowColor: scheme.primary.withValues(alpha: .24), shape: const CircleBorder(),
             child: InkWell(key: const ValueKey('floating-smart-search'), customBorder: const CircleBorder(),
               onTap: () { _dismissHint(); if (broker) { ref.read(brokerAssistantMenuProvider.notifier).state = !menuOpen; return; } if (widget.onPressed != null) { widget.onPressed!(); } else { context.push('/smart-search', extra: widget.savedSearch); } },
-              child: Tooltip(message: menuOpen ? 'إغلاق المساعد' : broker ? 'مساعد العقار' : 'بحث ذكي', child: Semantics(button: true, label: menuOpen ? 'إغلاق المساعد' : broker ? 'فتح مساعد العقار' : 'فتح مساعد البحث الذكي',
+              child: Tooltip(message: menuOpen ? 'إغلاق المساعد' : broker ? 'مساعد العقار' : 'بحث ذكي', child: Semantics(button: true, label: context.uiText(menuOpen ? 'إغلاق المساعد' : broker ? 'فتح مساعد العقار' : 'فتح مساعد البحث الذكي'),
                 child: Padding(padding: const EdgeInsets.all(10), child: menuOpen ? Icon(Icons.close, size: 38, color: scheme.primary) : const SmartSearchRobotIcon(size: 38)))),
             ),
           )),
