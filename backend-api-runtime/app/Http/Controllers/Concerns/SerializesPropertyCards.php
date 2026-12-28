@@ -24,7 +24,16 @@ trait SerializesPropertyCards
             'unit_occupies_entire_floor' => $property->type === 'floor' || (bool) $property->unit_occupies_entire_floor,
             'tenure_type' => $property->tenure_type,
             'price' => (float) $property->price,
+            'base_price' => (float) $property->price,
+            'display_price' => $property->purpose === 'rent'
+                ? app(PropertySaiService::class)->listingBasis($property) : (float) $property->price,
+            'price_display_mode' => $property->price_display_mode,
+            'monthly_rent' => $property->monthly_rent === null ? null : (float) $property->monthly_rent,
+            'rental_term_months' => $property->rental_term_months,
+            'advance_months' => $property->advance_months,
             'currency' => $property->currency,
+            'previous_price' => $property->previous_price,
+            'previous_display_price' => $this->previousDisplayPrice($property),
             'area_m2' => $property->area_m2,
             'area_value' => $property->area_value !== null ? (float) $property->area_value : ($property->area_m2 !== null ? (float) $property->area_m2 : null),
             'area_unit' => $property->area_unit ?? ($property->area_m2 !== null ? 'sqm' : null),
@@ -57,12 +66,21 @@ trait SerializesPropertyCards
             // Keep the same public price, area and type facts as the normal card.
             return array_intersect_key($facts, array_flip([
                 'id', 'title', 'purpose', 'type', 'price', 'currency', 'area_m2',
+                'base_price', 'display_price', 'monthly_rent', 'previous_price', 'previous_display_price',
+                'price_display_mode', 'rental_term_months', 'advance_months',
                 'bedrooms', 'bathrooms', 'address', 'latitude', 'longitude', 'status',
                 'main_image', 'is_spotlight',
             ]));
         }
 
         return array_intersect_key($facts, $data);
+    }
+
+    private function previousDisplayPrice(Property $property): ?float
+    {
+        $previous = $property->previous_price;
+        if ($previous === null) return null;
+        return $previous;
     }
 
     private function imageUrl(PropertyImage $image, Request $request, ?string $variant = null): string

@@ -14,6 +14,14 @@ class Property extends Model
 {
     use HasFactory;
 
+    public const PRICE_FIELDS = ['price', 'monthly_rent', 'currency', 'purpose', 'price_display_mode'];
+    public const PRICE_REDUCED = 'listing.price_reduced';
+    public const PRICE_EDITED = 'listing.price_edited';
+
+    // Transient observer context, never stored or exposed in model attributes.
+    public bool $recordingPriceReduction = false;
+    protected $hidden = ['latestPriceEvent'];
+
     protected $fillable = [
         'user_id', 'property_asset_id', 'current_sai_term_id', 'geo_cell_id', 'owner_key', 'title', 'description', 'purpose', 'type', 'tenure_type', 'price', 'currency',
         'sai_policy_version','listing_input_version', 'rental_conditions', 'price_display_mode', 'monthly_rent', 'rental_term_months', 'advance_months', 'financial_hold_at', 'financial_hold_reason',
@@ -85,6 +93,30 @@ class Property extends Model
     public function moderationActions(): HasMany
     {
         return $this->hasMany(SupportModerationAction::class);
+    }
+
+    public function latestPriceEvent(): HasOne
+    {
+        return $this->hasOne(AuditLog::class, 'subject_id')
+            ->ofMany(['id' => 'max'], fn (Builder $query) => $query
+                ->where('subject_type', 'Property')->whereIn('action', [self::PRICE_REDUCED, self::PRICE_EDITED]))
+            ->select(['audit_logs.id', 'audit_logs.subject_id', 'audit_logs.action', 'audit_logs.metadata']);
+    }
+
+    public function getPreviousPriceAttribute(): ?float
+    {
+        $event = $this->latestPriceEvent;
+        if ($event?->action !== self::PRICE_REDUCED) return null;
+        $metadata = $event->metadata;
+        $previous = $metadata['current_price'] ?? null;
+        $next = $metadata['new_price'] ?? null;
+        if (!is_numeric($previous) || !is_numeric($next) || (float) $previous <= (float) $next
+            || ($metadata['currency'] ?? null) !== $this->currency
+            || ($metadata['purpose'] ?? null) !== $this->purpose
+            || ($metadata['price_display_mode'] ?? null) !== $this->price_display_mode
+            || (int) ($metadata['sai_term_id'] ?? 0) !== (int) $this->current_sai_term_id
+            || (float) $next !== round(app(PropertySaiService::class)->listingBasis($this), 2)) return null;
+        return (float) $previous;
     }
 
     public function scopePubliclyAvailable(Builder $query): Builder

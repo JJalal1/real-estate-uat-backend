@@ -22,6 +22,7 @@ class PropertyDiscoveryFilterService
     public function publicQuery(): Builder
     {
         return Property::query()
+            ->with('latestPriceEvent')
             ->publiclyVisible();
     }
 
