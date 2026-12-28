@@ -21,6 +21,7 @@ use App\Services\ListingWorkflowService;
 use App\Services\PropertyAssetService;
 use App\Services\PropertyIdentityService;
 use App\Services\PropertySaiService;
+use App\Services\PropertyPriceReductionService;
 use App\Services\SanaaRegion;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -604,7 +605,7 @@ class PropertyController extends Controller
         }
         $workspaceView = $request->input('view') === 'workspace';
         $page = Property::query()
-            ->with($workspaceView ? ['images', 'documents'] : ['images'])
+            ->with($workspaceView ? ['images', 'documents', 'latestPriceEvent', 'currentSaiTerm'] : ['images', 'latestPriceEvent'])
             ->where('user_id', $user->id)
             ->when($collection === 'active', fn (Builder $query) => $query->notCompleted())
             ->when($collection === 'completed', fn (Builder $query) => $query->completed())
@@ -649,6 +650,27 @@ class PropertyController extends Controller
                 'max_seconds'=>(int) config('listing_video.max_seconds'), 'types'=>\App\Services\ListingVideoIntake::MIMES];
         }
         return response()->json(['data'=>$data]);
+    }
+
+    public function quotePriceReduction(Request $request, Property $property, PropertyPriceReductionService $prices): JsonResponse
+    {
+        $prices->assertOwnerScope($request->user(), $property);
+        $validated = $request->validate(['new_price' => PropertyPriceReductionService::AMOUNT_RULES]);
+        return response()->json(['data' => $prices->preview($request->user(), $property, $validated['new_price'])])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function confirmPriceReduction(Request $request, Property $property, PropertyPriceReductionService $prices): JsonResponse
+    {
+        $prices->assertOwnerScope($request->user(), $property);
+        $validated = $request->validate([
+            'preview_id' => ['required', 'string', 'max:8192'],
+            'new_price' => ['prohibited'], 'expected_price' => ['prohibited'], 'expected_sai_term_id' => ['prohibited'],
+        ]);
+        $receipt = $prices->confirm($request->user(), $property, $validated['preview_id'], $request);
+        $receipt['property'] = $this->detailData($receipt['property'], $request, true);
+        $receipt['property']['is_owner'] = true;
+        return response()->json(['data' => $receipt])->header('Cache-Control', 'private, no-store');
     }
 
     public function store(Request $request): JsonResponse
@@ -1455,6 +1477,7 @@ class PropertyController extends Controller
             'can_edit' => $property->ownerCanEdit(),
             'can_delete' => $property->ownerCanDelete(),
             'is_owner' => true,
+            'can_reduce_price' => app(PropertyPriceReductionService::class)->unavailableReason($property, $request->user()) === null,
             'status' => $property->status,
             'created_at' => $property->created_at?->toIso8601String(),
             'updated_at' => $property->updated_at?->toIso8601String(),
@@ -1535,6 +1558,7 @@ class PropertyController extends Controller
             $data['can_submit'] = $property->ownerCanEdit() && in_array($property->review_status, ['draft','returned_for_correction'], true);
             $data['can_edit'] = $property->ownerCanEdit();
             $data['can_delete'] = $property->ownerCanDelete();
+            $data['can_reduce_price'] = app(PropertyPriceReductionService::class)->unavailableReason($property, $request->user()) === null;
             $data['ownership_document_type'] = $property->ownership_document_type;
             $data['document_owner_name'] = $property->document_owner_name;
             $data['owner_relationship_type'] = $property->owner_relationship_type;

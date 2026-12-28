@@ -14,7 +14,8 @@ RUN composer install --no-dev --no-scripts --no-interaction --prefer-dist --no-p
 FROM ${BASE} AS runtime
 ARG SOURCE
 ARG WEB_TREE
-LABEL org.opencontainers.image.revision="${SOURCE}" aqari.web.source.tree="${WEB_TREE}"
+ARG LARAVEL_TREE
+LABEL org.opencontainers.image.revision="${SOURCE}" aqari.web.source.tree="${WEB_TREE}" aqari.laravel.source.tree="${LARAVEL_TREE}" aqari.laravel.source.tree="${LARAVEL_TREE}"
 WORKDIR /var/www/html
 RUN rm -rf vendor && rm -f bootstrap/cache/*.php
 COPY --from=production-dependencies /var/www/html/vendor ./vendor
