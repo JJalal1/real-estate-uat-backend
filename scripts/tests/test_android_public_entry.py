@@ -22,6 +22,7 @@ class PublicEntryTest(unittest.TestCase):
         paths=['/api/properties','/api/properties?q=%D8%B5%D9%86%D8%B9%D8%A7%D8%A1',
           '/api/marketplace','/api/auth/email/start','/api/auth/email/login','/api/auth/me',
           '/api/properties/8/submit','/api/messages/threads','/api/listing-documents/1',
+          '/api/properties/8/price-reduction/quote','/api/properties/8/price-reduction',
           '/api/legal-documents/terms/v1.0.0']
         self.assertEqual(self.allowed(paths),[True]*len(paths))
 

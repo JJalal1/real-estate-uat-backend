@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,10 +38,10 @@ class _DevelopmentsScreenState extends ConsumerState<DevelopmentsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
-        appBar: AppBar(title: const Text('المشاريع والتطويرات العقارية')),
+        appBar: AppBar(title: const AppText('المشاريع والتطويرات العقارية')),
         body: Column(children: [
           Padding(
             padding: const EdgeInsets.all(12),
@@ -48,11 +49,11 @@ class _DevelopmentsScreenState extends ConsumerState<DevelopmentsScreen> {
                 controller: _search,
                 textInputAction: TextInputAction.search,
                 onSubmitted: (_) => _reload(),
-                decoration: InputDecoration(
+                decoration: (InputDecoration(
                     hintText: 'ابحث باسم المشروع أو المطور',
                     prefixIcon: const EbrokerIcon(Icons.search),
                     suffixIcon: IconButton(
-                        onPressed: _reload, icon: const EbrokerIcon(Icons.refresh)))),
+                        onPressed: _reload, icon: const EbrokerIcon(Icons.refresh)))).localized(context)),
           ),
           Expanded(
               child: FutureBuilder<List<DevelopmentSummary>>(
@@ -66,12 +67,12 @@ class _DevelopmentsScreenState extends ConsumerState<DevelopmentsScreen> {
                     child: EbrokerFilledButton.icon(
                         onPressed: _reload,
                         icon: const EbrokerIcon(Icons.refresh),
-                        label: const Text('تعذر التحميل - إعادة المحاولة')));
+                        label: const AppText('تعذر التحميل - إعادة المحاولة')));
               }
               final rows = snapshot.data ?? const <DevelopmentSummary>[];
               if (rows.isEmpty) {
                 return const Center(
-                    child: Text('لا توجد مشاريع منشورة حالياً.'));
+                    child: AppText('لا توجد مشاريع منشورة حالياً.'));
               }
               return RefreshIndicator(
                   onRefresh: () async => _reload(),

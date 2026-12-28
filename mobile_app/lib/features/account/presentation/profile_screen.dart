@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
+import 'package:flutter/material.dart';import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/local/stage6_secure_session_store.dart';
@@ -100,12 +100,12 @@ class _ProfileScreenState extends ConsumerState<_ProfileScreenBody> {
         ? ref.watch(brokerProfileProvider(user!.id)).valueOrNull
         : null;
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
-        appBar: AppBar(title: const Text('الملف الشخصي')),
+        appBar: AppBar(title: const AppText('الملف الشخصي')),
         body: user == null
-            ? const Center(child: Text('يجب تسجيل الدخول.'))
+            ? const Center(child: AppText('يجب تسجيل الدخول.'))
             : Form(
                 key: _form,
                 child: ListView(
@@ -130,7 +130,7 @@ class _ProfileScreenState extends ConsumerState<_ProfileScreenBody> {
                     const SizedBox(height: 16),
                     _field(_ProfileField.phone, user),
                     const SizedBox(height: 8),
-                    const Text(
+                    const AppText(
                       'تغيير رقم الهاتف يعيد الحساب إلى حالة انتظار التحقق.',
                     ),
                     if (!user.isActive && _ProfileField.phone.savedValue(user).isNotEmpty)
@@ -139,7 +139,7 @@ class _ProfileScreenState extends ConsumerState<_ProfileScreenBody> {
                         child: TextButton.icon(
                           onPressed: _busy ? null : () => context.push('/verify-phone'),
                           icon: const Icon(Icons.phone_outlined),
-                          label: const Text('تأكيد رقم الهاتف'),
+                          label: const AppText('تأكيد رقم الهاتف'),
                         ),
                       ),
                     const SizedBox(height: 16),
@@ -164,7 +164,7 @@ class _ProfileScreenState extends ConsumerState<_ProfileScreenBody> {
                           ? null
                           : () => _save(user),
                       icon: const EbrokerIcon(Icons.save_outlined),
-                      label: const Text('حفظ'),
+                      label: const AppText('حفظ'),
                     ),
                   ],
                 ),
@@ -183,7 +183,7 @@ class _ProfileScreenState extends ConsumerState<_ProfileScreenBody> {
       keyboardType: field.keyboardType,
       textDirection: field == _ProfileField.fullName ? null : TextDirection.ltr,
       textAlign: TextAlign.right,
-      decoration: InputDecoration(
+      decoration: (InputDecoration(
         labelText: field.label,
         floatingLabelBehavior: FloatingLabelBehavior.always,
         suffixIcon: editable
@@ -199,7 +199,7 @@ class _ProfileScreenState extends ConsumerState<_ProfileScreenBody> {
                         _focus[field]!.requestFocus();
                       },
               ),
-      ),
+      )).localized(context),
       onChanged: (_) => setState(() {}),
       validator: (value) => editable &&
               field.savedValue(user).isNotEmpty &&
@@ -296,11 +296,11 @@ class _EmailCodeDialogState extends State<_EmailCodeDialog> {
   @override
   void dispose() { _code.dispose(); super.dispose(); }
   @override
-  Widget build(BuildContext context) => Directionality(textDirection: TextDirection.rtl,
-    child: AlertDialog(title: const Text('تأكيد البريد الإلكتروني'),
+  Widget build(BuildContext context) => AppDirectionality(
+    child: AlertDialog(title: const AppText('تأكيد البريد الإلكتروني'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text('أدخل الرمز المرسل إلى ${widget.email}'), const SizedBox(height: 16), EbrokerOtpField(controller: _code),
-      ])), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-        TextButton(onPressed: () => Navigator.pop(context, _code.text), child: const Text('تأكيد'))]));
+      ])), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const AppText('إلغاء')),
+        TextButton(onPressed: () => Navigator.pop(context, _code.text), child: const AppText('تأكيد'))]));
 }
 

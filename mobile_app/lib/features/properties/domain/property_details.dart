@@ -47,6 +47,8 @@ class PropertySummary {
     required this.latitude,
     required this.longitude,
     this.basePrice,
+    this.previousPrice,
+    this.previousDisplayPrice,
     this.priceDisplayMode,
     this.priceDisplayNote,
     this.monthlyRent,
@@ -83,6 +85,7 @@ class PropertySummary {
   /// User-facing amount; Financial V1 uses display_price when returned.
   final double price;
   final double? basePrice;
+  final double? previousPrice, previousDisplayPrice;
   final String? priceDisplayMode;
   final String? priceDisplayNote;
   final double? monthlyRent;
@@ -122,6 +125,8 @@ class PropertySummary {
       tenureType: _nullableString(json['tenure_type']),
       price: _asDouble(json['display_price']) ?? rawPrice,
       basePrice: _asDouble(json['base_price']) ?? rawPrice,
+      previousPrice: _asDouble(json['previous_price']),
+      previousDisplayPrice: _asDouble(json['previous_display_price']),
       priceDisplayMode: _nullableString(json['price_display_mode']),
       priceDisplayNote: _nullableString(json['price_display_note']),
       monthlyRent: _asDouble(json['monthly_rent']),
@@ -227,6 +232,8 @@ class PropertyDetails {
     required this.images,
     this.video,
     this.basePrice,
+    this.previousPrice,
+    this.previousDisplayPrice,
     this.priceDisplayMode,
     this.priceDisplayNote,
     this.rentalConditions = const [],
@@ -273,6 +280,7 @@ class PropertyDetails {
     this.proofDocumentCount = 0,
     this.canSubmit = false,
     this.canEdit = true,
+    this.canReducePrice = false,
     this.canDelete = false,
     this.contactPhone,
     this.contactWhatsapp,
@@ -299,6 +307,7 @@ class PropertyDetails {
   /// User-facing amount. Use [basePrice] when editing the listing itself.
   final double price;
   final double? basePrice;
+  final double? previousPrice, previousDisplayPrice;
   final String? priceDisplayMode;
   final String? priceDisplayNote;
   final List<Map<String, dynamic>> rentalConditions;
@@ -341,6 +350,7 @@ class PropertyDetails {
   final int proofDocumentCount;
   final bool canSubmit;
   final bool canEdit;
+  final bool canReducePrice;
   final bool canDelete;
   bool get isCompleted => availabilityStatus == 'sold' || availabilityStatus == 'rented';
   final String? contactPhone;
@@ -399,6 +409,8 @@ class PropertyDetails {
       tenureType: _nullableString(json['tenure_type']),
       price: _asDouble(json['display_price']) ?? rawPrice,
       basePrice: _asDouble(json['base_price']) ?? rawPrice,
+      previousPrice: _asDouble(json['previous_price']),
+      previousDisplayPrice: _asDouble(json['previous_display_price']),
       priceDisplayMode: _nullableString(json['price_display_mode']),
       priceDisplayNote: _nullableString(json['price_display_note']),
       rentalConditions: (json['rental_conditions'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList(),
@@ -459,6 +471,7 @@ class PropertyDetails {
           json['can_edit'] == true ||
           json['can_edit'] == 1,
       canDelete: json['can_delete'] == true || json['can_delete'] == 1,
+      canReducePrice: json['can_reduce_price'] == true,
       contactPhone: _nullableString(json['contact_phone']),
       contactWhatsapp: _nullableString(json['contact_whatsapp']),
       isOwner: json['is_owner'] == true || json['is_owner'] == 1,
@@ -497,6 +510,8 @@ class PropertyDetails {
       tenureType: tenureType,
       price: price,
       basePrice: basePrice,
+      previousPrice: previousPrice,
+      previousDisplayPrice: previousDisplayPrice,
       priceDisplayMode: priceDisplayMode,
       priceDisplayNote: priceDisplayNote,
       monthlyRent: monthlyRent,

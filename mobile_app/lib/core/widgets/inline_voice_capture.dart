@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../platform/voice_capture_controller.dart';
@@ -60,18 +61,18 @@ class _InlineVoiceCaptureState extends State<InlineVoiceCapture> with SingleTick
         ])),
       ]))),
       const SizedBox(height: 8),
-      if (listening) Text(capture.liveDictation
+      if (listening) AppText(capture.liveDictation
         ? 'يظهر النص أثناء الحديث. اضغط «إنهاء الإملاء» عند الانتهاء.'
         : 'اضغط «إنهاء التسجيل» عند الانتهاء. يظهر النص بعد التفريغ.', style: theme.textTheme.bodySmall),
       if (capture.liveDictation && capture.preview.isNotEmpty)
-        Text('النص الظاهر معاينة حتى اكتمال الإملاء.', style: theme.textTheme.bodySmall),
+        AppText('النص الظاهر معاينة حتى اكتمال الإملاء.', style: theme.textTheme.bodySmall),
       const SizedBox(height: 8),
       Wrap(spacing: 12, alignment: WrapAlignment.end, children: [
         TextButton.icon(key: const ValueKey('voice-cancel'), onPressed: widget.onCancel,
-          icon: const EbrokerIcon(Icons.close, size: 18), label: const Text('إلغاء')),
-        if (listening && widget.onRestart != null) TextButton(key: const ValueKey('voice-restart'), onPressed: widget.onRestart, child: const Text('ابدأ من جديد')),
+          icon: const EbrokerIcon(Icons.close, size: 18), label: const AppText('إلغاء')),
+        if (listening && widget.onRestart != null) TextButton(key: const ValueKey('voice-restart'), onPressed: widget.onRestart, child: const AppText('ابدأ من جديد')),
         if (listening) TextButton(key: const ValueKey('voice-finish'), onPressed: capture.stop,
-          child: Text(capture.liveDictation ? 'إنهاء الإملاء' : 'إنهاء التسجيل')),
+          child: AppText(capture.liveDictation ? 'إنهاء الإملاء' : 'إنهاء التسجيل')),
       ]),
     ]);
   }

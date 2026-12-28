@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -226,10 +227,10 @@ class _ModerationBodyState extends ConsumerState<_ModerationBody> {
                                 ),
                                 const SizedBox(height: 8),
                                 if (!workspace.hardEnabled)
-                                  const Text(
+                                  const AppText(
                                     'حفظ السياسات هنا لا يتجاوز تعطيل النظام من إعداد التشغيل.',
                                   ),
-                                const Text(
+                                const AppText(
                                   'فحص محلي. لا تُعرض المحادثات الخاصة في طابور الرقابة الآلية.',
                                 ),
                                 const SizedBox(height: 8),
@@ -240,7 +241,7 @@ class _ModerationBodyState extends ConsumerState<_ModerationBody> {
                             ),
                           ),
                           const SizedBox(height: 16),
-                          Text(
+                          AppText(
                             'التفعيل حسب نوع المحتوى',
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
@@ -258,7 +259,7 @@ class _ModerationBodyState extends ConsumerState<_ModerationBody> {
                                   : null,
                             ),
                           if (!workspace.canManage)
-                            const Text(
+                            const AppText(
                               'هذه الصلاحية للقراءة والمراجعة؛ تعديل القاموس والسياسات يحتاج صلاحية الإدارة الحالية.',
                             ),
                           const SizedBox(height: 16),
@@ -278,7 +279,7 @@ class _ModerationBodyState extends ConsumerState<_ModerationBody> {
                       _Section.policies => ListView(
                         padding: const EdgeInsets.all(16),
                         children: [
-                          const Text(
+                          const AppText(
                             'الفئات تصنيف ثابت. تضبط سياسة كل فئة لكل نوع محتوى دون تغيير صلاحيات الحسابات.',
                           ),
                           const SizedBox(height: 12),
@@ -433,18 +434,18 @@ class _RulesViewState extends ConsumerState<_RulesView> {
       ref: ref,
       builder: (dialog) => AlertDialog(
         scrollable: true,
-        title: const Text('حذف القاعدة من القاموس؟'),
+        title: const AppText('حذف القاعدة من القاموس؟'),
         content: Text(
           'تُؤرشف القاعدة ويبقى سجل القرارات محفوظًا.\n${rule.pattern}',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('إلغاء'),
+            child: const AppText('إلغاء'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('حذف القاعدة'),
+            child: const AppText('حذف القاعدة'),
           ),
         ],
       ),
@@ -482,14 +483,14 @@ class _RulesViewState extends ConsumerState<_RulesView> {
       TextField(
         key: const ValueKey('moderation-rule-query'),
         controller: _query,
-        decoration: InputDecoration(
+        decoration: (InputDecoration(
           labelText: 'البحث في القاموس',
           suffixIcon: IconButton(
             tooltip: 'بحث في القاموس',
             onPressed: _loading ? null : _load,
             icon: const Icon(Icons.search),
           ),
-        ),
+        )).localized(context),
         onSubmitted: (_) => _load(),
       ),
       if (!widget.exception)
@@ -519,9 +520,9 @@ class _RulesViewState extends ConsumerState<_RulesView> {
         // ignore: deprecated_member_use
         value: _category ?? '',
         isExpanded: true,
-        decoration: const InputDecoration(labelText: 'تصنيف الكلمات'),
+        decoration: (const InputDecoration(labelText: 'تصنيف الكلمات')).localized(context),
         items: [
-          const DropdownMenuItem(value: '', child: Text('كل الفئات')),
+          const DropdownMenuItem(value: '', child: AppText('كل الفئات')),
           for (final category in widget.workspace.categories)
             DropdownMenuItem(
               value: category.key,
@@ -545,9 +546,9 @@ class _RulesViewState extends ConsumerState<_RulesView> {
         // ignore: deprecated_member_use
         value: _language ?? '',
         isExpanded: true,
-        decoration: const InputDecoration(labelText: 'اللغة'),
+        decoration: (const InputDecoration(labelText: 'اللغة')).localized(context),
         items: [
-          const DropdownMenuItem(value: '', child: Text('كل اللغات')),
+          const DropdownMenuItem(value: '', child: AppText('كل اللغات')),
           for (final language in moderationLanguageLabels.entries)
             DropdownMenuItem(value: language.key, child: Text(language.value)),
         ],
@@ -611,12 +612,12 @@ class _RulesViewState extends ConsumerState<_RulesView> {
                       TextButton.icon(
                         onPressed: _busy ? null : () => _edit(rule),
                         icon: const Icon(Icons.edit_outlined),
-                        label: const Text('تعديل'),
+                        label: const AppText('تعديل'),
                       ),
                       TextButton.icon(
                         onPressed: _busy ? null : () => _delete(rule),
                         icon: const Icon(Icons.delete_outline),
-                        label: const Text('حذف'),
+                        label: const AppText('حذف'),
                       ),
                     ],
                   ),
@@ -629,7 +630,7 @@ class _RulesViewState extends ConsumerState<_RulesView> {
           padding: const EdgeInsets.only(top: 12),
           child: OutlinedButton(
             onPressed: _loading ? null : () => _load(more: true),
-            child: const Text('تحميل المزيد'),
+            child: const AppText('تحميل المزيد'),
           ),
         ),
     ],
@@ -669,7 +670,7 @@ class _StatisticsViewState extends State<_StatisticsView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
+            AppText(
               'إحصائيات الرقابة',
               style: Theme.of(context).textTheme.titleMedium,
             ),
@@ -680,11 +681,11 @@ class _StatisticsViewState extends State<_StatisticsView> {
                 '${moderationActionLabels[item.key] ?? item.key}: ${item.value}',
               ),
             const Divider(),
-            const Text('حسب نوع المحتوى'),
+            const AppText('حسب نوع المحتوى'),
             for (final item in stats.bySurface.entries)
               Text('${widget.workspace.surfaceLabel(item.key)}: ${item.value}'),
             const Divider(),
-            const Text('حسب التصنيف'),
+            const AppText('حسب التصنيف'),
             for (final item in stats.byCategory.entries)
               Text(
                 '${widget.workspace.categoryLabel(item.key)}: ${item.value}',
@@ -695,7 +696,7 @@ class _StatisticsViewState extends State<_StatisticsView> {
               Text(
                 '${moderationActionLabels[item.key] ?? item.key}: ${item.value}',
               ),
-            const Text(
+            const AppText(
               'هذه الأرقام لا تمنح الوصول إلى نصوص المحادثات أو أصحابها.',
             ),
           ],

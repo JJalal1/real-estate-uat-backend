@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -323,7 +324,7 @@ class _ListingVideoDraftPanelState extends ConsumerState<ListingVideoDraftPanel>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('فيديو الإعلان', style: Theme.of(context).textTheme.titleMedium),
+          AppText('فيديو الإعلان', style: Theme.of(context).textTheme.titleMedium),
           Text(
             'مقطع واحد حتى ${_maxMs ~/ 1000} ثانية و${_size(_maxBytes)} بعد التجهيز.',
           ),
@@ -340,7 +341,7 @@ class _ListingVideoDraftPanelState extends ConsumerState<ListingVideoDraftPanel>
               ),
               TextButton(
                 onPressed: idle ? () => _pick(record: true) : null,
-                child: const Text('صوّر فيديو'),
+                child: const AppText('صوّر فيديو'),
               ),
             ],
           ),
@@ -370,7 +371,7 @@ class _ListingVideoDraftPanelState extends ConsumerState<ListingVideoDraftPanel>
                 'المدة المختارة ${((wanted.end - wanted.start) / 1000).toStringAsFixed(1)} ثانية',
               ),
             if (recommend && canUpload)
-              const Text(
+              const AppText(
                 'تجهيز نسخة أخف يقلّل بيانات الرفع. يمكنك أيضًا رفع الأصل بالحجم الموضّح.',
               ),
             Wrap(
@@ -397,7 +398,7 @@ class _ListingVideoDraftPanelState extends ConsumerState<ListingVideoDraftPanel>
                 ),
                 TextButton(
                   onPressed: idle ? () => _store(null) : null,
-                  child: const Text('إزالة المقطع من الجهاز'),
+                  child: const AppText('إزالة المقطع من الجهاز'),
                 ),
               ],
             ),
@@ -413,7 +414,7 @@ class _ListingVideoDraftPanelState extends ConsumerState<ListingVideoDraftPanel>
               onPressed: () => _operation == 'prepare'
                   ? _cancelPreparation()
                   : _transfer?.cancel(),
-              child: const Text('إيقاف وحفظ المسودة'),
+              child: const AppText('إيقاف وحفظ المسودة'),
             ),
           ],
           if (remote != null) ...[
@@ -436,7 +437,7 @@ class _ListingVideoDraftPanelState extends ConsumerState<ListingVideoDraftPanel>
                 if (_processing)
                   TextButton(
                     onPressed: idle && !widget.offline ? _refresh : null,
-                    child: const Text('حدّث الحالة'),
+                    child: const AppText('حدّث الحالة'),
                   ),
                 if (remote['state'] == 'failed')
                   TextButton(
@@ -444,14 +445,14 @@ class _ListingVideoDraftPanelState extends ConsumerState<ListingVideoDraftPanel>
                         ? () =>
                               _remoteAction(remote['id'] as String, retry: true)
                         : null,
-                    child: const Text('أعد المعالجة'),
+                    child: const AppText('أعد المعالجة'),
                   ),
                 TextButton(
                   onPressed: idle && !widget.offline
                       ? () =>
                             _remoteAction(remote['id'] as String, retry: false)
                       : null,
-                  child: const Text('إزالة الفيديو المرفوع'),
+                  child: const AppText('إزالة الفيديو المرفوع'),
                 ),
               ],
             ),

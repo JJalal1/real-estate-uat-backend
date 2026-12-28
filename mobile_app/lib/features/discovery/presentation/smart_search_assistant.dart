@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import '../../account/data/auth_controller.dart';
 import '../../app_shell/presentation/listing_creation_menu.dart';
 import 'dart:async';
@@ -131,7 +132,7 @@ class _AssistantLayerState extends ConsumerState<SmartSearchAssistantLayer> with
             elevation: 3, color: scheme.surface, borderRadius: BorderRadius.circular(16),
             child: ConstrainedBox(constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width - 48), child: Padding(
               padding: const EdgeInsetsDirectional.only(start: 12, end: 2), child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Flexible(child: Text('جرّب البحث الذكي', style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w600))),
+                Flexible(child: AppText('جرّب البحث الذكي', style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w600))),
                 IconButton(key: const ValueKey('assistant-hint-close'), onPressed: _dismissHint, tooltip: 'إغلاق التلميح', icon: const Icon(Icons.close, size: 18)),
               ]),
             )),

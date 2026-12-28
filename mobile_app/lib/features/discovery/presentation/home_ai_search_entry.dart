@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -36,8 +37,8 @@ class HomeAiSearchEntry extends StatelessWidget {
     }
     final choice = await showModalBottomSheet<_HomeAssistantAction>(
       context: context,
-      builder: (sheetContext) => Directionality(
-        textDirection: TextDirection.rtl,
+      builder: (sheetContext) => AppDirectionality(
+
         child: SafeArea(
           top: false,
           child: SingleChildScrollView(
@@ -46,14 +47,14 @@ class HomeAiSearchEntry extends StatelessWidget {
               ListTile(
                 key: const ValueKey('home-assistant-search'),
                 leading: const Icon(Icons.search_rounded),
-                title: const Text('بحث ذكي'),
+                title: const AppText('بحث ذكي'),
                 onTap: () =>
                     Navigator.pop(sheetContext, _HomeAssistantAction.search),
               ),
               ListTile(
                 key: const ValueKey('home-assistant-listing'),
                 leading: const Icon(Icons.auto_awesome_outlined),
-                title: const Text('تجهيز إعلان'),
+                title: const AppText('تجهيز إعلان'),
                 onTap: () =>
                     Navigator.pop(sheetContext, _HomeAssistantAction.listing),
               ),
@@ -92,7 +93,7 @@ class HomeAiSearchEntry extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       icon: const SmartSearchRobotIcon(size: 24),
-      label: const Text('بحث ذكي'),
+      label: const AppText('بحث ذكي'),
     );
   }
 }

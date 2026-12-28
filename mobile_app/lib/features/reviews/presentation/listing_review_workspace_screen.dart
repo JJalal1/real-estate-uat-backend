@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import '../../properties/presentation/property_video_section.dart';
 import 'dart:async';
 
@@ -157,8 +158,8 @@ class ListingReviewWorkspaceScreen extends ConsumerWidget {
     final user = ref.watch(authControllerProvider).asData?.value;
     final canLift = user?.hasPermission('listings.manage_blocks') ?? false;
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: DefaultTabController(
         length: 2,
         child: Scaffold(
@@ -237,7 +238,7 @@ class _ReviewQueue extends ConsumerWidget {
           }
           return TextButton.icon(key: const ValueKey('review-queue-more'),
             onPressed: state.loading || state.error != null ? null : controller.loadMore,
-            icon: const Icon(Icons.expand_more), label: const Text('المزيد من الطلبات'));
+            icon: const Icon(Icons.expand_more), label: const AppText('المزيد من الطلبات'));
         },
       ),
     );
@@ -319,7 +320,7 @@ class _ReviewQueueCardState extends ConsumerState<_ReviewQueueCard> {
       ref.invalidate(reviewQueueProvider);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم استلام الطلب. أصبحت قرارات التحقيق الحساسة مرتبطة بك.')),
+          const SnackBar(content: AppText('تم استلام الطلب. أصبحت قرارات التحقيق الحساسة مرتبطة بك.')),
         );
       }
     } catch (error) {
@@ -390,8 +391,8 @@ class _ListingReviewCaseScreenState
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: const AppAppBar(title: 'تحقيق الإعلان'),
         body: FutureBuilder<_ReviewBundle>(
@@ -512,9 +513,9 @@ class _ListingReviewCaseScreenState
                   if (isClaimed && video['state'] == 'ready')
                     Wrap(spacing: 8, children: [
                       TextButton(onPressed: _busy ? null : () => _reviewVideo(video['id'] as String, true),
-                        child: const Text('اعتماد الفيديو')),
+                        child: const AppText('اعتماد الفيديو')),
                       TextButton(onPressed: _busy ? null : () => _reviewVideo(video['id'] as String, false),
-                        child: const Text('رفض الفيديو')),
+                        child: const AppText('رفض الفيديو')),
                     ]),
                 ]),
                 const SizedBox(height: AppSpacing.s16),
@@ -526,7 +527,7 @@ class _ListingReviewCaseScreenState
                   for (final (index, media) in item.proofDocuments.indexed)
                     ListTile(
                       leading: const Icon(Icons.description_outlined),
-                      title: Text(media.name ?? 'مستند إثبات'),
+                      title: Text(media.name ?? context.uiText('مستند إثبات')),
                       trailing: const Icon(Icons.open_in_new),
                       onTap: () => _openGallery(item.proofDocuments, index, title: 'مستند الإثبات'),
                     ),
@@ -575,7 +576,7 @@ class _ListingReviewCaseScreenState
                           enabled: !_busy,
                           onSelected: (_) => _reject(),
                           itemBuilder: (_) => const [
-                            PopupMenuItem(value: 'block', child: Text('رفض نهائي وحظر')),
+                            PopupMenuItem(value: 'block', child: AppText('رفض نهائي وحظر')),
                           ],
                         ),
                     ],
@@ -607,7 +608,7 @@ class _ListingReviewCaseScreenState
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(item.title, style: Theme.of(context).textTheme.titleLarge),
-              Text('إعلان ${arabicDigits('${item.id}')}'),
+              AppText('إعلان ${arabicDigits('${item.id}')}'),
               AppStatusBadge(
                 label: isClaimed ? 'قيد التحقيق' : _reviewStatus(item.reviewStatus),
                 tone: isClaimed ? AppStatusTone.info : AppStatusTone.neutral,
@@ -653,7 +654,7 @@ class _ListingReviewCaseScreenState
               (item.latitude != 0 || item.longitude != 0))
             TextButton.icon(
               icon: const Icon(Icons.place_outlined),
-              label: const Text('عرض على الخريطة'),
+              label: const AppText('عرض على الخريطة'),
               onPressed: () => _openPrivatePage<void>('موقع العقار', (_) =>
                 PropertyLocationScreen(
                   latitude: item.latitude,
@@ -686,7 +687,7 @@ class _ListingReviewCaseScreenState
           if (item.description.isNotEmpty) _InfoRow(label: 'الوصف', value: item.description),
           if (item.ownerVerificationType == 'owner') ...[
             const Divider(),
-            const Text('علاقة المالك بهذا العقار'),
+            const AppText('علاقة المالك بهذا العقار'),
             _InfoRow(label: 'نوع المستند', value: _ownershipDocumentType(item.ownershipDocumentType)),
             _InfoRow(label: 'الاسم في المستند', value: item.documentOwnerName ?? '—'),
             _InfoRow(label: 'صفة الحساب', value: _relationshipType(item.ownerRelationshipType)),
@@ -729,7 +730,7 @@ class _ListingReviewCaseScreenState
                   },
                 ),
                 title: Text('${candidate.title} · ${arabicDigits('${candidate.listingId}')}'),
-                subtitle: Text('${candidate.publicationLabel} · ${arabicDigits('${candidate.distanceM}')} متر'),
+                subtitle: AppText('${candidate.publicationLabel} · ${arabicDigits('${candidate.distanceM}')} متر'),
                 trailing: const Icon(Icons.compare_arrows, semanticLabel: 'قارن الإعلانين'),
                 onTap: _busy ? null : () => _openComparison(bundle.detail, candidate, isClaimed),
               ),
@@ -801,7 +802,7 @@ class _ListingReviewCaseScreenState
           context: context,
           builder: (dialogContext) {
             return AlertDialog(
-              title: const Text('اعتماد الإعلان ونشره'),
+              title: const AppText('اعتماد الإعلان ونشره'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -816,18 +817,18 @@ class _ListingReviewCaseScreenState
                       TextField(
                         onChanged: (value) => duplicateReason = value.trim(),
                         maxLines: 4,
-                        decoration: const InputDecoration(
+                        decoration: (const InputDecoration(
                           labelText: 'سبب اعتبار الإعلان غير مكرر *',
-                        ),
+                        )).localized(context),
                       ),
                       const SizedBox(height: AppSpacing.s12),
                     ],
                     TextField(
                       onChanged: (value) => reviewReason = value.trim(),
                       maxLines: 3,
-                      decoration: const InputDecoration(
+                      decoration: (const InputDecoration(
                         labelText: 'ملاحظة اعتماد (اختياري)',
-                      ),
+                      )).localized(context),
                     ),
                   ],
                 ),
@@ -835,19 +836,19 @@ class _ListingReviewCaseScreenState
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(dialogContext, false),
-                  child: const Text('إلغاء'),
+                  child: const AppText('إلغاء'),
                 ),
                 EbrokerFilledButton(
                   onPressed: () {
                     if (needsDuplicateReason && (duplicateReason?.length ?? 0) < 10) {
                       ScaffoldMessenger.of(dialogContext).showSnackBar(
-                        const SnackBar(content: Text('اكتب سبباً واضحاً من 10 أحرف على الأقل بعد مراجعة مرشحات التكرار.')),
+                        const SnackBar(content: AppText('اكتب سبباً واضحاً من 10 أحرف على الأقل بعد مراجعة مرشحات التكرار.')),
                       );
                       return;
                     }
                     Navigator.pop(dialogContext, true);
                   },
-                  child: const Text('اعتماد ونشر'),
+                  child: const AppText('اعتماد ونشر'),
                 ),
               ],
             );
@@ -874,11 +875,11 @@ class _ListingReviewCaseScreenState
       ref: ref,
       context: context,
       builder: (dialogContext) => SimpleDialog(
-        title: const Text('سبب إرجاع الإعلان'),
+        title: const AppText('سبب إرجاع الإعلان'),
         children: [
           SimpleDialogOption(
             onPressed: () => Navigator.pop(dialogContext, 0),
-            child: const Text('تصحيح محتوى الإعلان'),
+            child: const AppText('تصحيح محتوى الإعلان'),
           ),
           for (final candidate in candidates)
             SimpleDialogOption(
@@ -976,7 +977,7 @@ class _ListingReviewCaseScreenState
           );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم ربط الإعلان بهوية العقار المختارة وتسجيل القرار.')),
+          const SnackBar(content: AppText('تم ربط الإعلان بهوية العقار المختارة وتسجيل القرار.')),
         );
         _reload();
       }
@@ -1005,24 +1006,24 @@ class _ListingReviewCaseScreenState
           onChanged: (value) => reason = value.trim(),
           minLines: 3,
           maxLines: 6,
-          decoration: InputDecoration(hintText: hint),
+          decoration: (InputDecoration(hintText: hint)).localized(context),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('إلغاء'),
+            child: const AppText('إلغاء'),
           ),
           EbrokerFilledButton(
             onPressed: () {
               if (reason.length < minLength) {
                 ScaffoldMessenger.of(dialogContext).showSnackBar(
-                  SnackBar(content: Text('اكتب سبباً واضحاً من $minLength أحرف على الأقل.')),
+                  SnackBar(content: AppText('اكتب سبباً واضحاً من $minLength أحرف على الأقل.')),
                 );
                 return;
               }
               Navigator.pop(dialogContext, reason);
             },
-            child: const Text('تأكيد'),
+            child: const AppText('تأكيد'),
           ),
         ],
       ),
@@ -1040,7 +1041,7 @@ class _ListingReviewCaseScreenState
       if (mounted) {
         _reload();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('حُفظ سبب رفض الصورة.')),
+          const SnackBar(content: AppText('حُفظ سبب رفض الصورة.')),
         );
       }
     } catch (error) {
@@ -1086,29 +1087,29 @@ class _ListingReviewCaseScreenState
       context: context, ref: ref,
       builder: (dialog) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
         scrollable: true,
-        title: const Text('مراجعة سلامة الصورة'),
+        title: const AppText('مراجعة سلامة الصورة'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           SizedBox(height: 150, width: 250, child: ReviewProtectedPhoto(url: image.url)),
           DropdownButtonFormField<String>(
-            decoration: const InputDecoration(labelText: 'صلة الصورة بالإعلان'),
+            decoration: (const InputDecoration(labelText: 'صلة الصورة بالإعلان')).localized(context),
             items: relevanceOptions.entries.map((entry) => DropdownMenuItem(
               value: entry.key, child: Text(entry.value))).toList(),
             onChanged: (value) => refresh(() => relevance = value),
           ),
           DropdownButtonFormField<String>(
-            decoration: const InputDecoration(labelText: 'سلامة الصورة'),
+            decoration: (const InputDecoration(labelText: 'سلامة الصورة')).localized(context),
             items: safetyOptions.entries.map((entry) => DropdownMenuItem(
               value: entry.key, child: Text(entry.value))).toList(),
             onChanged: (value) => refresh(() => safety = value),
           ),
-          TextField(decoration: const InputDecoration(labelText: 'سبب القرار'),
+          TextField(decoration: (const InputDecoration(labelText: 'سبب القرار')).localized(context),
             maxLength: 2000, onChanged: (value) => refresh(() => reason = value.trim())),
         ]),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const AppText('إلغاء')),
           FilledButton(onPressed: relevance == null || safety == null || reason.length < 5
               ? null : () => Navigator.pop(dialog, (relevance!, safety!, reason)),
-            child: const Text('حفظ القرار')),
+            child: const AppText('حفظ القرار')),
         ],
       )),
     );
@@ -1199,8 +1200,8 @@ class _CorrectionReasonSheetState extends State<_CorrectionReasonSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => Directionality(
-    textDirection: TextDirection.rtl,
+  Widget build(BuildContext context) => AppDirectionality(
+
     child: PopScope(
       canPop: !_saving,
       child: SafeArea(
@@ -1215,9 +1216,9 @@ class _CorrectionReasonSheetState extends State<_CorrectionReasonSheet> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('إرجاع الإعلان للتصحيح', style: Theme.of(context).textTheme.titleLarge),
+                AppText('إرجاع الإعلان للتصحيح', style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: AppSpacing.s8),
-                Text([
+                AppText([
                   'الإعلان ${arabicDigits('${widget.listingId}')}',
                   if (widget.candidateId case final candidateId?)
                     'الإعلان المشابه ${arabicDigits('$candidateId')}',
@@ -1229,13 +1230,13 @@ class _CorrectionReasonSheetState extends State<_CorrectionReasonSheet> {
                   minLines: 3,
                   maxLines: 5,
                   maxLength: 2000,
-                  decoration: InputDecoration(
+                  decoration: (InputDecoration(
                     labelText: 'ملاحظة للمعلن',
                     hintText: widget.candidateId == null
                         ? 'وضّح ما الذي يحتاج إلى تعديل.'
                         : 'وضّح وجه التشابه وما الذي يحتاج إلى توضيح أو تصحيح.',
                     counterText: '',
-                  ),
+                  )).localized(context),
                   validator: (value) => (value?.trim().length ?? 0) < 5
                       ? 'اكتب سببًا واضحًا من 5 أحرف على الأقل.'
                       : null,
@@ -1252,7 +1253,7 @@ class _CorrectionReasonSheetState extends State<_CorrectionReasonSheet> {
                 ),
                 TextButton(
                   onPressed: _saving ? null : () => Navigator.pop(context),
-                  child: const Text('إلغاء'),
+                  child: const AppText('إلغاء'),
                 ),
               ],
             ),
@@ -1311,7 +1312,7 @@ class _PublicationBlocks extends ConsumerWidget {
             }
             return TextButton.icon(key: const ValueKey('publication-blocks-more'),
               onPressed: state.loading || state.error != null ? null : controller.loadMore,
-              icon: const Icon(Icons.expand_more), label: const Text('المزيد من عمليات الحظر'));
+              icon: const Icon(Icons.expand_more), label: const AppText('المزيد من عمليات الحظر'));
           }
           final item = state.items[itemIndex];
           return AppSurface(
@@ -1387,21 +1388,21 @@ class _LiftBlockReasonDialogState extends State<_LiftBlockReasonDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('رفع حظر النشر'),
+    title: const AppText('رفع حظر النشر'),
     content: TextField(
       controller: _controller,
       minLines: 3,
       maxLines: 6,
-      decoration: const InputDecoration(labelText: 'سبب رفع الحظر'),
+      decoration: (const InputDecoration(labelText: 'سبب رفع الحظر')).localized(context),
     ),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+      TextButton(onPressed: () => Navigator.pop(context), child: const AppText('إلغاء')),
       EbrokerFilledButton(
         onPressed: () {
           final value = _controller.text.trim();
           if (value.length >= 10) Navigator.pop(context, value);
         },
-        child: const Text('رفع الحظر'),
+        child: const AppText('رفع الحظر'),
       ),
     ],
   );

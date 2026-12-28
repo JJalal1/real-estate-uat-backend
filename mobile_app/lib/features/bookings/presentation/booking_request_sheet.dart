@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -87,8 +88,8 @@ class _BookingRequestSheetState extends ConsumerState<BookingRequestSheet> {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.viewInsetsOf(context).bottom;
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Padding(
         padding: EdgeInsets.fromLTRB(18, 12, 18, 22 + bottom),
         child: SingleChildScrollView(
@@ -104,7 +105,7 @@ class _BookingRequestSheetState extends ConsumerState<BookingRequestSheet> {
                             color: Colors.black12,
                             borderRadius: BorderRadius.circular(999)))),
                 const SizedBox(height: 16),
-                Text(
+                AppText(
                     widget.reschedule == null
                         ? 'طلب موعد معاينة'
                         : 'تغيير موعد المعاينة',
@@ -132,7 +133,7 @@ class _BookingRequestSheetState extends ConsumerState<BookingRequestSheet> {
                 const SizedBox(height: 10),
                 DropdownButtonFormField<int>(
                   value: _duration,
-                  decoration: const InputDecoration(labelText: 'مدة المعاينة'),
+                  decoration: (const InputDecoration(labelText: 'مدة المعاينة')).localized(context),
                   items: const [30, 60, 90, 120]
                       .map((value) => DropdownMenuItem(
                           value: value, child: Text('$value دقيقة')))
@@ -149,9 +150,9 @@ class _BookingRequestSheetState extends ConsumerState<BookingRequestSheet> {
                     minLines: 2,
                     maxLines: 4,
                     maxLength: 2000,
-                    decoration: const InputDecoration(
+                    decoration: (const InputDecoration(
                         labelText: 'ملاحظة اختيارية',
-                        hintText: 'مثلاً: أفضّل التواصل قبل الموعد بنصف ساعة')),
+                        hintText: 'مثلاً: أفضّل التواصل قبل الموعد بنصف ساعة')).localized(context)),
                 const SizedBox(height: 8),
                 EbrokerFilledButton.icon(
                     onPressed: _busy ? null : _submit,
@@ -161,7 +162,7 @@ class _BookingRequestSheetState extends ConsumerState<BookingRequestSheet> {
                             height: 18,
                             child: CircularProgressIndicator(strokeWidth: 2))
                         : const EbrokerIcon(Icons.event_available_outlined),
-                    label: Text(widget.reschedule == null
+                    label: AppText(widget.reschedule == null
                         ? 'إرسال الطلب'
                         : 'حفظ الموعد الجديد')),
               ]),
@@ -208,7 +209,7 @@ class _BookingRequestSheetState extends ConsumerState<BookingRequestSheet> {
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(widget.reschedule == null
+          content: AppText(widget.reschedule == null
               ? 'تم إرسال طلب المعاينة، ويمكنك الآن التنسيق عبر المحادثة.'
               : 'تم تحديث الموعد ويحتاج إلى تأكيد جديد.')));
       Navigator.of(context).pop(result);

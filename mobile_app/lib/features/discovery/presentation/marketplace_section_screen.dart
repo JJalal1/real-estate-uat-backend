@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
@@ -55,8 +56,8 @@ class MarketplaceSectionScreen extends StatelessWidget {
       },
       if (section == 'spotlight') 'spotlight': 1,
     };
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppAppBar(title: title),
         body: SmartSearchAssistantLayer(
@@ -251,7 +252,7 @@ class _MarketplaceListingResultsState
           if (_more && _error == null) {
             return TextButton(
               onPressed: _busy ? null : () => _load(more: true),
-              child: Text(_busy ? 'جارٍ تحميل المزيد…' : 'المزيد من العقارات'),
+              child: AppText(_busy ? 'جارٍ تحميل المزيد…' : 'المزيد من العقارات'),
             );
           }
           return const SizedBox.shrink();

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/public_policy_links.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
@@ -75,7 +76,7 @@ class _AgreementDetailPageState extends ConsumerState<_AgreementDetailScreenForA
       ref.read(agreementDataRevisionProvider.notifier).state++;
       setState(() => _agreement = updated);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(updated.isAccepted
+        content: AppText(updated.isAccepted
             ? 'وافق الطرفان على نفس نسخة الاتفاق.'
             : 'تم تسجيل قبولك لهذه النسخة. بانتظار الطرف الآخر.'),
       ));
@@ -102,7 +103,7 @@ class _AgreementDetailPageState extends ConsumerState<_AgreementDetailScreenForA
       ref.read(agreementDataRevisionProvider.notifier).state++;
       setState(() => _agreement = updated);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم إنشاء نسخة جديدة. يحتاج الطرفان إلى قبولها من جديد.')),
+        const SnackBar(content: AppText('تم إنشاء نسخة جديدة. يحتاج الطرفان إلى قبولها من جديد.')),
       );
     } catch (error) {
       if (mounted && _scope.isCurrent) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyApiError(error))));
@@ -162,13 +163,13 @@ class _AgreementDetailPageState extends ConsumerState<_AgreementDetailScreenForA
           minLines: 2,
           maxLines: 5,
           maxLength: 2000,
-          decoration: const InputDecoration(labelText: 'السبب'),
+          decoration: (const InputDecoration(labelText: 'السبب')).localized(context),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('رجوع')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const AppText('رجوع')),
           EbrokerFilledButton(
             onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('تأكيد'),
+            child: const AppText('تأكيد'),
           ),
         ],
       ),
@@ -180,11 +181,11 @@ class _AgreementDetailPageState extends ConsumerState<_AgreementDetailScreenForA
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('تفاصيل الاتفاق'),
+          title: const AppText('تفاصيل الاتفاق'),
           actions: [IconButton(tooltip: 'تحديث', onPressed: _busy || _loading ? null : _load, icon: const EbrokerIcon(Icons.refresh))],
         ),
         body: _agreement == null && _loading
@@ -215,7 +216,7 @@ class _AgreementDetailPageState extends ConsumerState<_AgreementDetailScreenForA
               const SizedBox(height: 6),
               Text('مرجع: ${agreement.reference}'),
               const SizedBox(height: 4),
-              const Text('سجل اتفاق داخل التطبيق فقط — لا يمثل توثيقاً حكومياً أو نقل ملكية أو استشارة قانونية.'),
+              const AppText('سجل اتفاق داخل التطبيق فقط — لا يمثل توثيقاً حكومياً أو نقل ملكية أو استشارة قانونية.'),
             ]),
           ),
         ),
@@ -228,12 +229,12 @@ class _AgreementDetailPageState extends ConsumerState<_AgreementDetailScreenForA
           EbrokerOutlinedButton.icon(
             onPressed: () => context.push('/messages/${agreement.messageThreadId}'),
             icon: const EbrokerIcon(Icons.chat_bubble_outline),
-            label: const Text('المحادثة'),
+            label: const AppText('المحادثة'),
           ),
           EbrokerOutlinedButton.icon(
             onPressed: () => context.push('/properties/${agreement.propertyId}'),
             icon: const EbrokerIcon(Icons.home_outlined),
-            label: const Text('العقار'),
+            label: const AppText('العقار'),
           ),
         ]),
         if (agreement.canAccept) ...[
@@ -250,7 +251,7 @@ class _AgreementDetailPageState extends ConsumerState<_AgreementDetailScreenForA
           EbrokerOutlinedButton.icon(
             onPressed: _busy || _loading || _error != null ? null : _revise,
             icon: const EbrokerIcon(Icons.edit_note_outlined),
-            label: const Text('اقتراح شروط جديدة'),
+            label: const AppText('اقتراح شروط جديدة'),
           ),
         ],
         if (agreement.canCancel) ...[
@@ -258,7 +259,7 @@ class _AgreementDetailPageState extends ConsumerState<_AgreementDetailScreenForA
           TextButton.icon(
             onPressed: _busy || _loading || _error != null ? null : _cancel,
             icon: const EbrokerIcon(Icons.cancel_outlined),
-            label: const Text('إلغاء مسودة الاتفاق'),
+            label: const AppText('إلغاء مسودة الاتفاق'),
           ),
         ],
         if (agreement.isAccepted) ...[
@@ -270,7 +271,7 @@ class _AgreementDetailPageState extends ConsumerState<_AgreementDetailScreenForA
               ),
             ),
             icon: const EbrokerIcon(Icons.account_balance_wallet_outlined),
-            label: const Text('فتح تسوية الصفقة'),
+            label: const AppText('فتح تسوية الصفقة'),
           ),
         ],
         if (agreement.isAccepted && agreement.isRental) ...[
@@ -279,13 +280,13 @@ class _AgreementDetailPageState extends ConsumerState<_AgreementDetailScreenForA
             EbrokerFilledButton.tonalIcon(
               onPressed: _busy || _loading || _error != null ? null : _createRentalContract,
               icon: const EbrokerIcon(Icons.home_work_outlined),
-              label: const Text('إنشاء عقد إيجار داخل التطبيق'),
+              label: const AppText('إنشاء عقد إيجار داخل التطبيق'),
             )
           else
             EbrokerFilledButton.tonalIcon(
               onPressed: () => context.push('/rental-contracts/${agreement.rentalContractId}'),
               icon: const EbrokerIcon(Icons.description_outlined),
-              label: const Text('فتح عقد الإيجار'),
+              label: const AppText('فتح عقد الإيجار'),
             ),
         ],
         if (agreement.isAccepted && !agreement.isRental) ...[
@@ -293,19 +294,19 @@ class _AgreementDetailPageState extends ConsumerState<_AgreementDetailScreenForA
           const Card(
             child: Padding(
               padding: EdgeInsets.all(14),
-              child: Text('تم اعتماد اتفاق البيع داخل التطبيق. نقل الملكية والتوثيق الرسمي وأي إجراءات حكومية خارج نطاق هذه المرحلة.'),
+              child: AppText('تم اعتماد اتفاق البيع داخل التطبيق. نقل الملكية والتوثيق الرسمي وأي إجراءات حكومية خارج نطاق هذه المرحلة.'),
             ),
           ),
         ],
         if (agreement.revisions.isNotEmpty) ...[
           const SizedBox(height: 22),
-          Text('سجل النسخ', style: Theme.of(context).textTheme.titleMedium),
+          AppText('سجل النسخ', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           ...agreement.revisions.map((item) => ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: CircleAvatar(child: Text('${item.revisionNumber}')),
                 title: Text(moneyLabel(item.agreedAmount, item.currency)),
-                subtitle: Text('أنشأها ${item.createdByName}${item.createdAt == null ? '' : ' • ${_date(item.createdAt!)}'}'),
+                subtitle: AppText('أنشأها ${item.createdByName}${item.createdAt == null ? '' : ' • ${_date(item.createdAt!)}'}'),
               )),
         ],
       ],
@@ -341,14 +342,14 @@ class _AgreementDetailPageState extends ConsumerState<_AgreementDetailScreenForA
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('قبول النسخة الحالية', style: TextStyle(fontWeight: FontWeight.w600)),
+          const AppText('قبول النسخة الحالية', style: TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           _acceptance('طالب العقار/المستأجر', agreement.requesterAccepted),
           _acceptance('المعلن', agreement.advertiserAccepted),
           if (!agreement.isAccepted)
             const Padding(
               padding: EdgeInsets.only(top: 6),
-              child: Text('لا يصبح الاتفاق مقبولاً إلا بعد موافقة الطرفين على نفس النسخة.'),
+              child: AppText('لا يصبح الاتفاق مقبولاً إلا بعد موافقة الطرفين على نفس النسخة.'),
             ),
         ]),
       ),
@@ -358,7 +359,7 @@ class _AgreementDetailPageState extends ConsumerState<_AgreementDetailScreenForA
   Widget _acceptance(String label, bool accepted) => Row(children: [
         EbrokerIcon(accepted ? Icons.check_circle : Icons.radio_button_unchecked, size: 20),
         const SizedBox(width: 8),
-        Expanded(child: Text('$label: ${accepted ? 'وافق' : 'لم يوافق بعد'}')),
+        Expanded(child: AppText('$label: ${accepted ? 'وافق' : 'لم يوافق بعد'}')),
       ]);
 
   Widget _row(String label, String value) => Padding(

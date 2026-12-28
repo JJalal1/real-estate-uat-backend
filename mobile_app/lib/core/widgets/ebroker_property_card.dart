@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_typography.dart';
 import 'app_components.dart';
@@ -10,7 +11,8 @@ class EbrokerPropertyHorizontalCard extends StatelessWidget {
     required this.onTap, this.imageUrl, this.location, this.purposeLabel, this.categoryLabel = 'عقار',
     this.facts = const [], this.trailing, this.action, this.unavailable = false, this.embedded = false, this.imageFirst = false, this.preview = false, this.compactPreview = false,
     this.imageUrls = const [], this.isSpotlight = false, this.authenticatedImages = false, this.propertyType, this.supportingText = const [], this.priceSuffix, this.publicationAge,
-    this.homeRail = false, this.locationDetail, super.key});
+    this.homeRail = false, this.locationDetail, this.previousPrice, super.key});
+  final double? previousPrice;
   final String title, price, currency, categoryLabel;
   final VoidCallback onTap;
   final String? imageUrl, location, purposeLabel, propertyType, priceSuffix, publicationAge, locationDetail;
@@ -38,11 +40,11 @@ class EbrokerPropertyHorizontalCard extends StatelessWidget {
     final factStyle = inline
       ? secondaryStyle.copyWith(fontSize: 11, height: 1.25)
       : (preview ? secondaryStyle : theme.textTheme.bodySmall?.copyWith(fontSize: 10, color: scheme.onSurfaceVariant));
-    final money = AppPropertyPrice(price: price, currency: currency, suffix: priceSuffix);
+    final money = AppPropertyPrice(price: price, currency: currency, suffix: priceSuffix, previousPrice: previousPrice);
     Widget factItem(AppPropertyFact fact) => Row(mainAxisSize: MainAxisSize.min, children: [
       Icon(fact.icon, size: inline ? 12 : 14, color: scheme.onSurfaceVariant),
       const SizedBox(width: 3),
-      Flexible(child: Text(fact.label, style: factStyle, maxLines: inline ? 1 : null,
+      Flexible(child: Text(context.uiText(fact.label), style: factStyle, maxLines: inline ? 1 : null,
         overflow: inline ? TextOverflow.ellipsis : null)),
     ]);
     Widget priceWithPurpose({bool fillWidth = true}) {
@@ -61,7 +63,7 @@ class EbrokerPropertyHorizontalCard extends StatelessWidget {
         );
       }
       return Row(
-        textDirection: TextDirection.rtl,
+
         mainAxisSize: fillWidth ? MainAxisSize.max : MainAxisSize.min,
         children: [
           Flexible(fit: fillWidth ? FlexFit.tight : FlexFit.loose, child: money),
@@ -92,17 +94,17 @@ class EbrokerPropertyHorizontalCard extends StatelessWidget {
           Row(children: [
             Flexible(child: Text(location!, maxLines: 1, overflow: TextOverflow.ellipsis, style: secondaryStyle)),
             Text(' · ', style: secondaryStyle, semanticsLabel: ' '),
-            Text(locationDetail!, style: secondaryStyle),
+            Text(context.uiText(locationDetail!), style: secondaryStyle),
           ])
         else ...[
           if (hasLocation) Text(location!, maxLines: largeText ? null : 1,
             overflow: largeText ? null : TextOverflow.ellipsis, style: secondaryStyle),
-          if (locationDetail != null) Text(locationDetail!, style: secondaryStyle),
+          if (locationDetail != null) Text(context.uiText(locationDetail!), style: secondaryStyle),
         ],
       ],
       if (publicationAge != null) Padding(
         padding: const EdgeInsets.only(top: 3),
-        child: Text(publicationAge!, style: theme.textTheme.bodySmall?.copyWith(
+        child: Text(context.uiText(publicationAge!), style: theme.textTheme.bodySmall?.copyWith(
           fontSize: compact ? 10 : 11, color: scheme.onSurfaceVariant)),
       ),
       if (preview)
@@ -115,7 +117,7 @@ class EbrokerPropertyHorizontalCard extends StatelessWidget {
         else ...[SizedBox(height: compact ? 4 : 6), money],
       if (!preview) ...[const SizedBox(height: 4), Row(mainAxisSize: MainAxisSize.min, children: [
         PropertyTypeIcon(type: propertyType, label: categoryLabel, size: 15, color: scheme.onSurfaceVariant),
-        const SizedBox(width: 4), Flexible(child: Text(categoryLabel,
+        const SizedBox(width: 4), Flexible(child: Text(context.uiText(categoryLabel),
           style: theme.textTheme.bodySmall?.copyWith(fontSize: 11, color: scheme.onSurfaceVariant))),
       ])],
       if (facts.isNotEmpty) ...[

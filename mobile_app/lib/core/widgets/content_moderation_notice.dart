@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -180,14 +181,14 @@ class _UgcPolicyNotice extends ConsumerWidget {
           if (accepted == true && context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text(
+                content: AppText(
                   'تم تسجيل الموافقة. أعد المحاولة لإرسال المحتوى.',
                 ),
               ),
             );
           }
         },
-        child: const Text('مراجعة الشروط'),
+        child: const AppText('مراجعة الشروط'),
       ),
     ],
   );
@@ -261,7 +262,7 @@ class _UgcPolicyDialogState extends ConsumerState<_UgcPolicyDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('شروط الاستخدام وقواعد النشر'),
+    title: const AppText('شروط الاستخدام وقواعد النشر'),
     scrollable: true,
     content: Column(
       mainAxisSize: MainAxisSize.min,
@@ -270,13 +271,13 @@ class _UgcPolicyDialogState extends ConsumerState<_UgcPolicyDialog> {
         Text('الإصدار ${widget.prompt.version}'),
         TextButton(
           onPressed: () => PublicPolicyLinks.open(context, widget.prompt.terms.toString()),
-          child: const Text('شروط الاستخدام'),
+          child: const AppText('شروط الاستخدام'),
         ),
         TextButton(
           onPressed: () => PublicPolicyLinks.open(context, widget.prompt.rules.toString()),
-          child: const Text('قواعد النشر والمحادثات'),
+          child: const AppText('قواعد النشر والمحادثات'),
         ),
-        const Text(
+        const AppText(
           'بالموافقة تؤكد أنك قرأت شروط الاستخدام وقواعد النشر والمحادثات وتوافق عليها.',
         ),
         if (_error != null) Text(_error!),
@@ -285,11 +286,11 @@ class _UgcPolicyDialogState extends ConsumerState<_UgcPolicyDialog> {
     actions: [
       TextButton(
         onPressed: _busy ? null : () => Navigator.pop(context),
-        child: const Text('ليس الآن'),
+        child: const AppText('ليس الآن'),
       ),
       FilledButton(
         onPressed: _busy ? null : _accept,
-        child: const Text('أوافق وأتابع'),
+        child: const AppText('أوافق وأتابع'),
       ),
     ],
   );
@@ -303,7 +304,7 @@ class _ReviewNoticeContent extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('أُرسل النص للمراجعة؛ بقيت مدخلاتك محفوظة في الصفحة.'),
+            const AppText('أُرسل النص للمراجعة؛ بقيت مدخلاتك محفوظة في الصفحة.'),
             TextButton(
                 style: TextButton.styleFrom(
                     foregroundColor:
@@ -321,7 +322,7 @@ class _ReviewNoticeContent extends ConsumerWidget {
                       builder: (_) => _SubmissionStatusDialog(
                           repository: repository, eventId: notice.eventId));
                 },
-                child: const Text('حالة المراجعة')),
+                child: const AppText('حالة المراجعة')),
           ]);
 }
 
@@ -375,7 +376,7 @@ class _SubmissionStatusDialogState extends State<_SubmissionStatusDialog> {
       textDirection: TextDirection.rtl,
       child: AlertDialog(
         scrollable: true,
-        title: const Text('حالة مراجعة النص'),
+        title: const AppText('حالة مراجعة النص'),
         content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -385,17 +386,17 @@ class _SubmissionStatusDialogState extends State<_SubmissionStatusDialog> {
               if (_status != null) ...[
                 Text(_status!.message),
                 if (_status!.canRetry)
-                  const Text(
+                  const AppText(
                       'عد إلى الصفحة وأعد إرسال النص نفسه. لا تُنشر البيانات تلقائيًا بعد الموافقة.'),
               ],
             ]),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('إغلاق')),
+              child: const AppText('إغلاق')),
           TextButton(
               onPressed: _loading ? null : _load,
-              child: const Text('تحديث الحالة'))
+              child: const AppText('تحديث الحالة'))
         ],
       ));
 }

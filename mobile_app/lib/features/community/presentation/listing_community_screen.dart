@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -83,16 +84,16 @@ class _ListingCommunityScreenState
     final user = auth.asData?.value;
     final canReport = user?.isActive == true;
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
-        appBar: AppBar(title: const Text('التعليقات وتقييم المعلن')),
+        appBar: AppBar(title: const AppText('التعليقات وتقييم المعلن')),
         floatingActionButton: user == null
             ? null
             : EbrokerButton(
                 onPressed: _addComment,
                 icon: const EbrokerIcon(Icons.add_comment_outlined),
-                child: const Text('تعليق'),
+                child: const AppText('تعليق'),
               ),
         body: RefreshIndicator(
           onRefresh: _load,
@@ -114,8 +115,8 @@ class _ListingCommunityScreenState
                   Card(
                     child: ListTile(
                       leading: const EbrokerIcon(Icons.login),
-                      title: const Text('سجّل الدخول للمشاركة'),
-                      subtitle: const Text(
+                      title: const AppText('سجّل الدخول للمشاركة'),
+                      subtitle: const AppText(
                         'التعليقات والتقييم والبلاغات تحتاج حساباً فعالاً.',
                       ),
                       trailing: const EbrokerIcon(Icons.chevron_left),
@@ -123,7 +124,7 @@ class _ListingCommunityScreenState
                     ),
                   ),
                 const SizedBox(height: 18),
-                Text(
+                AppText(
                   'التعليقات (${_comments.length})',
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w600,
@@ -134,7 +135,7 @@ class _ListingCommunityScreenState
                   const Card(
                     child: Padding(
                       padding: EdgeInsets.all(20),
-                      child: Text('لا توجد تعليقات بعد.'),
+                      child: AppText('لا توجد تعليقات بعد.'),
                     ),
                   )
                 else
@@ -185,7 +186,7 @@ class _ListingCommunityScreenState
                     ),
                   ),
                 ),
-                Flexible(child: Text(
+                Flexible(child: AppText(
                   rating.count == 0
                       ? 'لا تقييمات'
                       : '${rating.average.toStringAsFixed(1)} / 5 (${rating.count})',
@@ -220,7 +221,7 @@ class _ListingCommunityScreenState
                   EbrokerFilledButton.tonalIcon(
                     onPressed: _rateAdvertiser,
                     icon: const EbrokerIcon(Icons.star_outline),
-                    label: Text(
+                    label: AppText(
                       rating.myRating == null ? 'قيّم المعلن' : 'عدّل تقييمك',
                     ),
                   ),
@@ -232,13 +233,13 @@ class _ListingCommunityScreenState
                       'المعلن',
                     ),
                     icon: const EbrokerIcon(Icons.flag_outlined),
-                    label: const Text('بلاغ عن المعلن'),
+                    label: const AppText('بلاغ عن المعلن'),
                   ),
                 if (rating.myRating != null)
                   TextButton.icon(
                     onPressed: _deleteRating,
                     icon: const EbrokerIcon(Icons.delete_outline),
-                    label: const Text('حذف تقييمي'),
+                    label: const AppText('حذف تقييمي'),
                   ),
               ],
             ),
@@ -260,7 +261,7 @@ class _ListingCommunityScreenState
       },
     );
     if (body == null || !mounted || !scope.isCurrent) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تمت إضافة التعليق.')));
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('تمت إضافة التعليق.')));
     await _load();
   }
 
@@ -285,16 +286,16 @@ class _ListingCommunityScreenState
           context: context,
           ref: ref,
           builder: (dialogContext) => AlertDialog(
-            title: const Text('حذف التعليق؟'),
-            content: const Text('سيختفي التعليق من العرض العام.'),
+            title: const AppText('حذف التعليق؟'),
+            content: const AppText('سيختفي التعليق من العرض العام.'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('إلغاء'),
+                child: const AppText('إلغاء'),
               ),
               EbrokerFilledButton(
                 onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('حذف'),
+                child: const AppText('حذف'),
               ),
             ],
           ),
@@ -432,8 +433,8 @@ class _CommentCard extends StatelessWidget {
                       }
                     },
                     itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'edit', child: Text('تعديل')),
-                      PopupMenuItem(value: 'delete', child: Text('حذف')),
+                      PopupMenuItem(value: 'edit', child: AppText('تعديل')),
+                      PopupMenuItem(value: 'delete', child: AppText('حذف')),
                     ],
                   )
                 else if (onReport != null)
@@ -443,7 +444,7 @@ class _CommentCard extends StatelessWidget {
                     itemBuilder: (_) => const [
                       PopupMenuItem(
                         value: 'report',
-                        child: Text('الإبلاغ عن التعليق'),
+                        child: AppText('الإبلاغ عن التعليق'),
                       ),
                     ],
                   ),
@@ -453,7 +454,7 @@ class _CommentCard extends StatelessWidget {
             Text(comment.body),
             if (comment.editedAt != null) ...[
               const SizedBox(height: 5),
-              const Text(
+              const AppText(
                 'تم التعديل',
                 style: TextStyle(fontSize: 12, color: Colors.black54),
               ),
@@ -483,7 +484,7 @@ class _ErrorCard extends StatelessWidget {
             EbrokerFilledButton.icon(
               onPressed: onRetry,
               icon: const EbrokerIcon(Icons.refresh),
-              label: const Text('إعادة المحاولة'),
+              label: const AppText('إعادة المحاولة'),
             ),
           ],
         ),

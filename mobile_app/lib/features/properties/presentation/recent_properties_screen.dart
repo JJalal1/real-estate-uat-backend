@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -25,11 +26,11 @@ class _RecentPropertiesState extends ConsumerState<RecentPropertiesScreen> {
   @override
   Widget build(BuildContext context) {
     final recent = ref.watch(recentPropertiesProvider);
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('شوهد مؤخرًا'),
+          title: const AppText('شوهد مؤخرًا'),
           actions: [
             IconButton(
               tooltip: 'مسح السجل',
@@ -40,7 +41,7 @@ class _RecentPropertiesState extends ConsumerState<RecentPropertiesScreen> {
                       } catch (_) {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('تعذر مسح السجل. حاول مرة أخرى.')));
+                            const SnackBar(content: AppText('تعذر مسح السجل. حاول مرة أخرى.')));
                         }
                       }
                     }

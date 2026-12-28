@@ -3,6 +3,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/theme/app_theme.dart';
+import 'core/localization/app_language.dart';
+import 'core/localization/app_localizations.dart';
 import 'core/offline/offline_coordinator.dart';
 import 'core/theme/theme_controller.dart';
 import 'core/release/release_gate.dart';
@@ -44,13 +46,15 @@ class RealEstateApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(appThemeModeProvider);
+    final language = ref.watch(appLanguageProvider);
 
     return MaterialApp.router(
       debugShowCheckedModeBanner: false,
-      title: 'عقاري',
-      locale: const Locale('ar'),
-      supportedLocales: const [Locale('ar')],
+      title: language == AppLanguage.english ? 'AQARI' : 'عقاري',
+      locale: language.locale,
+      supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: const [
+        AqariLocalizations.delegate,
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,

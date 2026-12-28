@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,26 +33,26 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
-        appBar: AppBar(title: const Text('استعادة الحساب')),
+        appBar: AppBar(title: const AppText('استعادة الحساب')),
         body: ListView(
           padding: const EdgeInsets.all(20),
           children: [
             TextField(
               controller: _login,
               enabled: !_requested,
-              decoration: const InputDecoration(
+              decoration: (const InputDecoration(
                 labelText: 'البريد الإلكتروني أو الهاتف',
 
-              ),
+              )).localized(context),
             ),
             const SizedBox(height: 14),
             if (!_requested)
               EbrokerFilledButton(
                 onPressed: _busy ? null : _request,
-                child: const Text('إرسال رمز الاستعادة'),
+                child: const AppText('إرسال رمز الاستعادة'),
               )
             else ...[
               if (_debugCode != null)
@@ -70,24 +71,24 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                 controller: _code,
                 keyboardType: TextInputType.number,
                 maxLength: 6,
-                decoration: const InputDecoration(
+                decoration: (const InputDecoration(
                   labelText: 'رمز الاستعادة',
 
-                ),
+                )).localized(context),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _password,
                 obscureText: true,
-                decoration: const InputDecoration(
+                decoration: (const InputDecoration(
                   labelText: 'كلمة المرور الجديدة',
 
-                ),
+                )).localized(context),
               ),
               const SizedBox(height: 14),
               EbrokerFilledButton(
                 onPressed: _busy ? null : _reset,
-                child: const Text('تغيير كلمة المرور'),
+                child: const AppText('تغيير كلمة المرور'),
               ),
             ],
           ],
@@ -128,7 +129,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('تم تغيير كلمة المرور. سجّل الدخول من جديد.'),
+          content: AppText('تم تغيير كلمة المرور. سجّل الدخول من جديد.'),
         ),
       );
       context.go('/auth');

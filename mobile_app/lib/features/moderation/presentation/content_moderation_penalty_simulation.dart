@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/network/api_error_message.dart';
@@ -109,7 +110,7 @@ class _SimulationState extends State<ModerationPenaltySimulation> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
+              const AppText(
                 'جرّب حالات افتراضية. القيم مقترحة والعقوبات الآلية معطّلة.',
               ),
               for (final entry in _levels.entries.indexed) ...[
@@ -121,7 +122,7 @@ class _SimulationState extends State<ModerationPenaltySimulation> {
                 ),
                 DropdownButtonFormField<String>(
                   initialValue: _caseStates[entry.$1],
-                  decoration: const InputDecoration(labelText: 'حالة القرار'),
+                  decoration: (const InputDecoration(labelText: 'حالة القرار')).localized(context),
                   items: [
                     for (final state in _states.entries)
                       DropdownMenuItem(
@@ -139,9 +140,9 @@ class _SimulationState extends State<ModerationPenaltySimulation> {
                   initialValue: _ages[entry.$1],
                   enabled: !_busy,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
+                  decoration: (const InputDecoration(
                     labelText: 'عدد الأيام منذ القرار',
-                  ),
+                  )).localized(context),
                   onChanged: (value) => _ages[entry.$1] = value,
                   validator: (value) {
                     final age = _age(value ?? '');
@@ -161,7 +162,7 @@ class _SimulationState extends State<ModerationPenaltySimulation> {
               const SizedBox(height: 12),
               FilledButton(
                 onPressed: _busy ? null : _run,
-                child: const Text('احسب السيناريو'),
+                child: const AppText('احسب السيناريو'),
               ),
               if (_error != null) Text(friendlyApiError(_error!)),
               if (result != null)

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -61,7 +62,7 @@ class AiReportButton extends ConsumerWidget {
             context: context,
             ref: ref,
             builder: (dialog) => SimpleDialog(
-              title: const Text('الإبلاغ عن الإجابة'),
+              title: const AppText('الإبلاغ عن الإجابة'),
               children: [
                 for (final reason in const {
                   'incorrect': 'معلومة غير صحيحة',
@@ -103,7 +104,7 @@ class AiReportButton extends ConsumerWidget {
             }
           }
         },
-        child: const Text('أبلغ عن الإجابة'),
+        child: const AppText('أبلغ عن الإجابة'),
       );
 }
 
@@ -197,11 +198,11 @@ class _AiPrivacyDialogState extends ConsumerState<_AiPrivacyDialog> {
     final purposes = _status?['purposes'];
     return AlertDialog(
       scrollable: true,
-      title: const Text('خصوصية المساعد الذكي'),
+      title: const AppText('خصوصية المساعد الذكي'),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          const AppText(
               'تُشارك البيانات الموضحة لكل غرض مع Google Gemini عند موافقتك. يمكنك متابعة البحث العادي والعمل يدويًا.'),
           if (canReview)
             TextButton(
@@ -209,9 +210,9 @@ class _AiPrivacyDialogState extends ConsumerState<_AiPrivacyDialog> {
               child: Text('سياسة استخدام الذكاء الاصطناعي · الإصدار $version'),
             ),
           if (_status != null && _status?['eligible'] != true)
-            const Text('الإتاحة الخاصة للمساعد غير مفعلة لحسابك.'),
+            const AppText('الإتاحة الخاصة للمساعد غير مفعلة لحسابك.'),
           if (_status?['eligible'] == true && !canReview)
-            const Text('تعذّر عرض إصدار السياسة الساري.'),
+            const AppText('تعذّر عرض إصدار السياسة الساري.'),
           if (_error != null) Text(_error!),
           if (_busy) const LinearProgressIndicator(),
           if (purposes is List)
@@ -221,7 +222,7 @@ class _AiPrivacyDialogState extends ConsumerState<_AiPrivacyDialog> {
                 Text('${row['label']}'),
                 if (row['disclosure'] case final String details) Text(details),
                 if (row['accepted'] == true)
-                  const Text('الموافقة سارية لهذا الغرض. يمكنك العودة وإعادة المحاولة.'),
+                  const AppText('الموافقة سارية لهذا الغرض. يمكنك العودة وإعادة المحاولة.'),
                 Wrap(children: [
                   if (row['decision'] == 'accepted')
                     TextButton(
@@ -230,7 +231,7 @@ class _AiPrivacyDialogState extends ConsumerState<_AiPrivacyDialog> {
                           : () => _load(
                               purpose: row['key'] as String,
                               decision: 'revoked'),
-                      child: const Text('اسحب الموافقة'),
+                      child: const AppText('اسحب الموافقة'),
                     ),
                   if (_status?['eligible'] == true &&
                       canReview &&
@@ -241,7 +242,7 @@ class _AiPrivacyDialogState extends ConsumerState<_AiPrivacyDialog> {
                           : () => _load(
                               purpose: row['key'] as String,
                               decision: 'accepted'),
-                      child: const Text('أوافق على الإرسال'),
+                      child: const AppText('أوافق على الإرسال'),
                     ),
                     TextButton(
                       onPressed: _busy || row['decision'] == 'declined'
@@ -249,7 +250,7 @@ class _AiPrivacyDialogState extends ConsumerState<_AiPrivacyDialog> {
                           : () => _load(
                               purpose: row['key'] as String,
                               decision: 'declined'),
-                      child: const Text('أرفض'),
+                      child: const AppText('أرفض'),
                     ),
                   ],
                 ]),
@@ -258,10 +259,10 @@ class _AiPrivacyDialogState extends ConsumerState<_AiPrivacyDialog> {
       ),
       actions: [
         if (_error != null && !_busy)
-          TextButton(onPressed: _load, child: const Text('أعد التحميل')),
+          TextButton(onPressed: _load, child: const AppText('أعد التحميل')),
         TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('إغلاق')),
+            child: const AppText('إغلاق')),
       ],
     );
   }

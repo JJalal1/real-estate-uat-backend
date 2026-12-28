@@ -5,16 +5,14 @@ const listingCurrencyPhrases = {
   'USD': 'بالدولار الأمريكي',
 };
 
-String? arabicRiyalAmountInWords(String rawValue, {String currency = 'YER'}) {
-  var normalized = rawValue.replaceAll(',', '').replaceAll('٬', '').replaceAll('٫', '.').trim();
-  const arabic = '٠١٢٣٤٥٦٧٨٩', persian = '۰۱۲۳۴۵۶۷۸۹';
-  for (var i = 0; i < 10; i++) { normalized = normalized.replaceAll(arabic[i], '$i').replaceAll(persian[i], '$i'); }
-  if (!RegExp(r'^\d+(?:\.\d{1,2})?$').hasMatch(normalized)) return null;
-  final parts = normalized.split('.'), value = int.tryParse(parts.first);
-  if (value == null || value < 0 || value > 1000000000000) return null;
-  final fils = parts.length == 1 ? 0 : int.parse(parts[1].padRight(2, '0'));
-  if (value == 0 && fils == 0) return null;
-  if (!listingCurrencyPhrases.containsKey(currency)) return null;
+String? arabicRiyalAmountInWords(
+  String rawValue, {
+  String currency = 'YER',
+  int maxWholeAmount = 1000000000000,
+}) {
+  final amount = _parseAmount(rawValue, maxWholeAmount);
+  if (amount == null || !listingCurrencyPhrases.containsKey(currency)) return null;
+  final (value, fils) = amount;
   final (unit, fraction) = switch (currency) {
     'YER' => ('ريال يمني', 'فلس'),
     'YER_NEW' => ('ريال يمني جديد', 'فلس'),
@@ -23,6 +21,62 @@ String? arabicRiyalAmountInWords(String rawValue, {String currency = 'YER'}) {
     _ => (currency, ''),
   };
   return '${arabicIntegerInWords(value)} $unit${fils == 0 ? '' : ' و${arabicIntegerInWords(fils)} $fraction'}';
+}
+
+String? englishListingAmountInWords(
+  String rawValue, {
+  required String currency,
+  int maxWholeAmount = 1000000000000,
+}) {
+  final amount = _parseAmount(rawValue, maxWholeAmount);
+  if (amount == null) return null;
+  final (unit, fraction, fractionPlural) = switch (currency) {
+    'YER' => ('Yemeni rial', 'fils', 'fils'),
+    'YER_NEW' => ('new Yemeni rial', 'fils', 'fils'),
+    'SAR' => ('Saudi riyal', 'halala', 'halalas'),
+    'USD' => ('US dollar', 'cent', 'cents'),
+    _ => ('', '', ''),
+  };
+  if (unit.isEmpty) return null;
+  final (whole, minor) = amount;
+  final words = '${_englishIntegerInWords(whole)} $unit${whole == 1 ? '' : 's'}';
+  if (minor == 0) return words;
+  return '$words and ${_englishIntegerInWords(minor)} ${minor == 1 ? fraction : fractionPlural}';
+}
+
+(int, int)? _parseAmount(String rawValue, int maxWholeAmount) {
+  var normalized = rawValue.replaceAll(',', '').replaceAll('٬', '').replaceAll('٫', '.').trim();
+  const arabic = '٠١٢٣٤٥٦٧٨٩', persian = '۰۱۲۳۴۵۶۷۸۹';
+  for (var i = 0; i < 10; i++) { normalized = normalized.replaceAll(arabic[i], '$i').replaceAll(persian[i], '$i'); }
+  if (!RegExp(r'^\d+(?:\.\d{1,2})?$').hasMatch(normalized)) return null;
+  final parts = normalized.split('.'), value = int.tryParse(parts.first);
+  if (value == null || value < 0 || value > maxWholeAmount) return null;
+  final fils = parts.length == 1 ? 0 : int.parse(parts[1].padRight(2, '0'));
+  if (value == 0 && fils == 0) return null;
+  return (value, fils);
+}
+
+String _englishIntegerInWords(int value) {
+  const underTwenty = [
+    'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven',
+    'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen',
+    'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen',
+  ];
+  const tens = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty',
+    'seventy', 'eighty', 'ninety'];
+  if (value < 20) return underTwenty[value];
+  if (value < 100) {
+    final rest = value % 10;
+    return '${tens[value ~/ 10]}${rest == 0 ? '' : '-${underTwenty[rest]}'}';
+  }
+  const scales = [
+    (1000000000000, 'trillion'), (1000000000, 'billion'), (1000000, 'million'),
+    (1000, 'thousand'), (100, 'hundred'),
+  ];
+  final (size, scale) = scales.firstWhere((entry) => value >= entry.$1);
+  final rest = value % size;
+  return '${_englishIntegerInWords(value ~/ size)} $scale'
+      '${rest == 0 ? '' : ' ${_englishIntegerInWords(rest)}'}';
 }
 
 String arabicIntegerInWords(int value) {

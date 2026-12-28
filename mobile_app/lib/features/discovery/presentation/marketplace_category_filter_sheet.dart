@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
@@ -272,8 +273,8 @@ class _MarketplaceCategoryFilterSheetState
         controller: controller,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         maxLength: 18,
-        decoration: InputDecoration(
-            labelText: label, suffixText: 'م²', counterText: ''),
+        decoration: (InputDecoration(
+            labelText: label, suffixText: 'م²', counterText: '')).localized(context),
         onChanged: (_) {
           if (_error != null) setState(() => _error = null);
         },
@@ -382,9 +383,9 @@ class _MarketplaceCategoryFilterSheetState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('تصفية ${_filterTitles[widget.type] ?? 'العقارات'}',
+                AppText('تصفية ${_filterTitles[widget.type] ?? 'العقارات'}',
                     style: theme.textTheme.titleLarge),
-                Text('${widget.typeLabel ?? 'عقارات'} $purposeLabel',
+                AppText('${widget.typeLabel ?? 'عقارات'} $purposeLabel',
                     style: theme.textTheme.bodyMedium
                         ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
               ],
@@ -425,8 +426,8 @@ class _MarketplaceCategoryFilterSheetState
     ];
     const scrollKey = ValueKey('section-filter-options');
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Padding(
         padding: EdgeInsets.only(bottom: viewInsets.bottom),
         child: SafeArea(

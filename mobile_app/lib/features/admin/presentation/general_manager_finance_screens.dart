@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -97,7 +98,7 @@ class _ReceivableFollowUpScreenState
         context: context,
         ref: ref,
         builder: (dialog) => SimpleDialog(
-          title: const Text('إسناد المتابعة'),
+          title: const AppText('إسناد المتابعة'),
           children: [
             for (final employee in candidates)
               SimpleDialogOption(
@@ -151,7 +152,7 @@ class _ReceivableFollowUpScreenState
       title: 'متابعة المستحق',
       body: _scope.isCurrent
           ? _body()
-          : const Center(child: Text('أعد فتح الصفحة من حسابك الحالي.')),
+          : const Center(child: AppText('أعد فتح الصفحة من حسابك الحالي.')),
     );
   }
 
@@ -209,16 +210,16 @@ class _ReceivableFollowUpScreenState
             EbrokerFilledButton.icon(
               onPressed: _working ? null : _assign,
               icon: const EbrokerIcon(Icons.assignment_ind_outlined),
-              label: const Text('إسناد لموظف'),
+              label: const AppText('إسناد لموظف'),
             )
           else if (details['can_message'] == true && taskId is int)
             EbrokerFilledButton.icon(
               onPressed: _working ? null : () => _messageEmployee(taskId),
               icon: const EbrokerIcon(Icons.chat_bubble_outline),
-              label: const Text('مراسلة المسؤول'),
+              label: const AppText('مراسلة المسؤول'),
             )
           else if (details['assignment_unavailable'] == true)
-            const ListTile(title: Text('لا يوجد موظف مخوّل متاح للإسناد.')),
+            const ListTile(title: AppText('لا يوجد موظف مخوّل متاح للإسناد.')),
         ],
       ),
     );
@@ -244,7 +245,7 @@ class _FinanceError extends StatelessWidget {
             EbrokerFilledButton.icon(
                 onPressed: retry,
                 icon: const EbrokerIcon(Icons.refresh),
-                label: const Text('إعادة المحاولة')),
+                label: const AppText('إعادة المحاولة')),
           ]),
         ),
       );
