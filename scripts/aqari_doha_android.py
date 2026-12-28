@@ -20,7 +20,9 @@ from prepare_uat_firebase import OFFLINE_PACKAGE, PACKAGE, validate, write_prope
 from uat_signing_identity import IdentityError, load_public_identity
 
 
-ROOT = Path(__file__).resolve().parents[1]
+RECIPE = Path(__file__).resolve().parents[1]
+ROOT = RECIPE
+APPROVED_PUBLIC_SOURCE = 'd157d6ca4ed8051b37c2f8c7563e61b925870fcc'
 REPOSITORY = 'JJalal1/real-estate-uat-backend'
 ORIGIN = 'https://aqariye.com'
 HOST = 'aqariye.com'
@@ -30,16 +32,14 @@ TREES = {
     'mobile_app': '85b173a0a0386bca4a232d569adaf9a9b8f1bc4f',
     'backend-api-runtime': 'eb979d3bc63d7cdedd15c8216e5ab109a2227f10',
 }
-PUBLIC_TREES = {
-    **TREES,
-    'mobile_app': '9176a3d4c8dbbd9c40bdc3ed8331f3747791e185',
-}
+PUBLIC_TREES = {'mobile_app': '79d5bdc75893915f4f44e18753c16b29ff88f8e6', 'backend-api-runtime': 'eb979d3bc63d7cdedd15c8216e5ab109a2227f10'}
+
 ABIS = ('armeabi-v7a', 'arm64-v8a', 'x86_64')
 TARGETS = 'android-arm,android-arm64,android-x64'
 SDK_PACKAGES = ('platforms;android-36', 'build-tools;36.0.0', 'ndk;28.1.13356709')
 BUILD_TOOLS = '36.0.0'
 SDK_VERSION = ('3.38.10', '3.10.9')
-LAST_APPROVED_BETA_BUILD = 2325
+LAST_APPROVED_BETA_BUILD = 2326
 LEGACY_HOSTS = (b'real-estate-uat-api-frankfurt.onrender.com', b'app.aqariye.com')
 EXPECTED_OVERLAY = 'mobile_app/android/settings.gradle'
 FLUTTER_METADATA = {
@@ -54,9 +54,9 @@ class BuildError(ValueError):
     """Use fixed error messages that can be shared without credentials."""
 
 
-def run(args, *, stage, cwd=ROOT, env=None, timeout=120):
+def run(args, *, stage, cwd=None, env=None, timeout=120):
     try:
-        result = subprocess.run(args, cwd=cwd, env=env, timeout=timeout,
+        result = subprocess.run(args, cwd=cwd or ROOT, env=env, timeout=timeout,
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True)
     except (OSError, subprocess.SubprocessError):
         raise BuildError(f'{stage}: command unavailable or timed out') from None
@@ -77,6 +77,8 @@ def sha256(path):
 def reviewed_source(root, source, profile='private'):
     if not re.fullmatch(r'[0-9a-f]{40}', source) or git(root, 'rev-parse', 'HEAD') != source:
         raise BuildError('Checkout must match the requested full commit SHA')
+    if profile == 'public' and source != APPROVED_PUBLIC_SOURCE:
+        raise BuildError('The public application must match the approved #317 SHA')
     for path, expected in (PUBLIC_TREES if profile == 'public' else TREES).items():
         if git(root, 'rev-parse', f'HEAD:{path}') != expected:
             raise BuildError(f'Unreviewed source tree: {path}')
@@ -260,7 +262,7 @@ def seal(root, apk, output, source, version, fingerprint, verified_libraries, pr
         run(['openssl', 'cms', '-encrypt', '-binary', '-aes-256-gcm', '-outform', 'DER',
              '-recip', str(recipient), '-keyopt', 'rsa_padding_mode:oaep', '-keyopt', 'rsa_oaep_md:sha256',
              '-in', str(apk), '-out', str(sealed)], stage='encrypt installer', timeout=180)
-        receipt = {'source_commit': source, 'component_trees': PUBLIC_TREES if profile == 'public' else TREES,
+        receipt = {'source_commit': source, 'recipe_commit': git(RECIPE, 'rev-parse', 'HEAD'), 'component_trees': PUBLIC_TREES if profile == 'public' else TREES,
                    'package': PACKAGE, 'version_code': version, 'entry_profile': profile,
                    'private_iap': profile == 'private', 'min_sdk': 24, 'target_sdk': 36,
                    'abis': ABIS, 'api': PUBLIC_API_URL if profile == 'public' else API_URL,
@@ -335,13 +337,16 @@ def build(source, version, output, profile='private'):
 
 
 def main():
+    global ROOT
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('preflight', 'build'))
+    parser.add_argument('--source-dir', type=Path, default=RECIPE)
     parser.add_argument('--source', required=True, help='Full SHA of the reviewed checkout')
     parser.add_argument('--profile', choices=('private', 'public'), default='private')
     parser.add_argument('--version-code', type=int)
     parser.add_argument('--output-dir', type=Path)
     args = parser.parse_args()
+    ROOT = args.source_dir.resolve()
     try:
         reviewed_source(ROOT, args.source, args.profile)
         if args.action == 'preflight':
