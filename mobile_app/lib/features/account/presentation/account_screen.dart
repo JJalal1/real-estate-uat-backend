@@ -319,14 +319,14 @@ class _ProfileHeader extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  name.isEmpty || name == 'مستخدم جديد' ? 'مرحباً بك' : name,
+                  name.isEmpty || name == 'مستخدم جديد' ? context.uiText('مرحباً بك') : name,
                   maxLines: 2, overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: AppSpacing.s4),
                 Text(
                   account == null
-                      ? 'تصفح العقارات بحرية وسجّل الدخول عند الحاجة.'
+                      ? context.uiText('تصفح العقارات بحرية وسجّل الدخول عند الحاجة.')
                       : contact,
                   maxLines: 2, overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(

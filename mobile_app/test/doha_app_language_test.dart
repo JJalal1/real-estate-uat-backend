@@ -1,3 +1,5 @@
+import 'package:real_estate_mobile/core/widgets/ebroker_add_listing_button.dart';
+import 'package:real_estate_mobile/features/discovery/presentation/home_ai_search_entry.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -30,6 +32,29 @@ Widget localized(String language, Widget child) => MaterialApp(
 );
 
 void main() {
+  test('English property categories preserve real-estate meaning', () {
+    const en = AqariLocalizations(true);
+    const categories = {'شقق':'Apartments','منازل':'Houses','فلل':'Villas','عمائر':'Buildings',
+      'أراضٍ':'Land','محلات':'Shops','مكاتب':'Offices','مزارع':'Farms'};
+    for (final entry in categories.entries) {
+      expect(en.text(entry.key), entry.value);
+    }
+  });
+  testWidgets('English home banner and add-listing semantics use the selected locale', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+    await tester.pumpWidget(localized('en', Column(children: [
+      const HomeFeatureBanner(title:'المساعد الذكي',description:'ابحث عن عقار أو جهّز إعلانك'),
+      EbrokerAddListingButton(isOpen:false,onPressed:() {}),
+      const EbrokerText('فلل'),
+    ])));
+    await tester.pumpAndSettle();
+    expect(find.text('Smart assistant'), findsOneWidget);
+    expect(find.text('Find a property or prepare your listing'), findsOneWidget);
+    expect(find.bySemanticsLabel('Add listing'), findsOneWidget);
+    expect(find.text('فلل'), findsOneWidget); // User content stays literal.
+    } finally { semantics.dispose(); }
+  });
   test(
     'app-owned dynamic property facts use English without changing Arabic sources',
     () {
@@ -80,6 +105,8 @@ void main() {
       expect(stored, 'en');
       expect(find.text('Language'), findsOneWidget);
       expect(find.text('My account'), findsOneWidget);
+      expect(find.text('Welcome'), findsOneWidget);
+      expect(find.text('Browse properties freely and sign in when needed.'), findsOneWidget);
       await tester.ensureVisible(preference);
       await tester.pumpAndSettle();
       await tester.tap(preference);
