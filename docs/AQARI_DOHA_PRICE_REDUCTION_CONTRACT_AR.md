@@ -46,24 +46,21 @@ Android 2326 يحتفظ بمدخله العام المعتمد `https://aqari-an
 
 ## محوّل #315 — التسليم إلى Work
 
+ربط Work الفعلي عند `d0fa19f84c964615ca658a7f84e26dcc7b257d1a` يحتفظ بغلاف المعاينة كاملًا؛ لا يحذف `operation_id` أو `expires_at` أو `sai_term_id` عند تحويل العرض. يستعمل القراءة المفكوكة من `ctx.api` للمعاينة، والرد الخام من `ctx.raw` لتأكيد الإيصال:
+
 ```js
-allows: listing => listing.is_owner === true && listing.can_reduce_price === true,
-previousDisplayPrice: listing => listing.previous_display_price,
-preview: async (ctx, id, price, signal) => {
-  const q = await ctx.api(`/properties/${id}/price-reduction/quote`, {
-    method: 'POST', body: {new_price: price}, signal
-  }); // ctx.api يفك غلاف data كالمسارات القائمة
-  return {id: q.property_id, purpose: q.purpose, currency: q.currency,
-    currentPrice: q.current_price, newPrice: q.new_price, token: q.preview_id,
-    saiBefore: q.before.total_sai, saiAfter: q.after.total_sai,
-    duesBefore: q.before.platform_share, duesAfter: q.after.platform_share};
-},
-commit: (ctx, id, token, signal) => ctx.api(`/properties/${id}/price-reduction`, {
-  method: 'PATCH', body: {preview_id: token}, signal
-})
+const quote = await ctx.api(`/properties/${id}/price-reduction/quote`, {
+  method: 'POST', body: {new_price: price}, signal
+}); // property_id / preview_id / operation_id / expires_at / sai_term_id / before / after
+const response = await ctx.raw(`/properties/${id}/price-reduction`, {
+  method: 'PATCH', body: {preview_id: quote.preview_id}, signal
+});
+const receipt = response?.data;
 ```
 
-يجب استعمال توقيع `ctx.api` الفعلي في #315 عند الربط؛ المثال يصف النقل ولا يغيّر عميل الويب. لا تعرض نجاح الحفظ من مجرد HTTP 200. استعمل `saved` و`property` كما تتحقق النافذة الحالية، ولا تنشئ معاينة أخرى تلقائيًا عند ضياع الرد. لا يوضع `preview_id` في URL أو analytics أو سجلات الواجهة. نُفوض Work بتعديل الويب فقط، ولا نعدّل ملفاته في هذه الدفعة.
+هذا مقتطف نقل فقط؛ نافذة #315 تتحقق كذلك من الإعلان والعملة والغرض والسعر الأصلي والمقترح ومعرّف العملية ووقت الانتهاء وشرط السعي ومبالغ قبل/بعد. تعرض مقارنة `before/after.total_sai` و`before/after.platform_share`. عند التأكيد تطابق `saved:true` و`operation_id` و`applied_price` ونوع `replayed`، ثم تقرأ الإعلان الحالي؛ لا تعرض نجاح الحفظ من مجرد HTTP 200. الإتاحة مرتبطة بـ`is_owner` و`can_reduce_price`، والسعر السابق من `previous_display_price`.
+
+عند ضياع الرد لا تُنشأ معاينة أخرى تلقائيًا؛ تُعاد العملية نفسها. لا يوضع `preview_id` في URL أو analytics أو سجلات الواجهة. يتولى Work ملفات الويب، ولم نعدّلها في هذه الدفعة.
 
 ## الصلاحية والرفض
 
