@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
@@ -195,7 +196,7 @@ class _EnforcementState extends State<ModerationEnforcement> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Text(
+                  AppText(
                     'سجل إصدارات الإنفاذ',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
@@ -211,7 +212,7 @@ class _EnforcementState extends State<ModerationEnforcement> {
                   ),
                 if (_panel == _Panel.violations && behavior.isNotEmpty)
                   ListTile(
-                    title: const Text('المخالفات السارية المثبتة للحساب'),
+                    title: const AppText('المخالفات السارية المثبتة للحساب'),
                     subtitle: Text(
                       behavior.entries
                           .map(
@@ -224,7 +225,7 @@ class _EnforcementState extends State<ModerationEnforcement> {
                 if (rows.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(12),
-                    child: Text('لا توجد سجلات.'),
+                    child: AppText('لا توجد سجلات.'),
                   ),
                 for (final row in rows) _record(row),
                 if (moderationInt(records['last_page']) > 1)
@@ -233,7 +234,7 @@ class _EnforcementState extends State<ModerationEnforcement> {
                     children: [
                       TextButton(
                         onPressed: _page > 1 && !_busy ? () => _move(-1) : null,
-                        child: const Text('السابق'),
+                        child: const AppText('السابق'),
                       ),
                       TextButton(
                         onPressed:
@@ -241,7 +242,7 @@ class _EnforcementState extends State<ModerationEnforcement> {
                                 !_busy
                             ? () => _move(1)
                             : null,
-                        child: const Text('التالي'),
+                        child: const AppText('التالي'),
                       ),
                     ],
                   ),
@@ -401,7 +402,7 @@ class _PolicyFormState extends State<_PolicyForm> {
     int min,
     int max,
   ) => TextFormField(
-    decoration: InputDecoration(labelText: name),
+    decoration: (InputDecoration(labelText: name)).localized(context),
     enabled: !widget.busy,
     initialValue: values[key]?.toString(),
     keyboardType: TextInputType.number,
@@ -435,7 +436,7 @@ class _PolicyFormState extends State<_PolicyForm> {
         content: Form(
           key: key,
           child: TextFormField(
-            decoration: const InputDecoration(labelText: 'السبب'),
+            decoration: (const InputDecoration(labelText: 'السبب')).localized(context),
             maxLength: 400,
             validator: (value) =>
                 (value ?? '').trim().length < 3 ? 'أدخل سببًا واضحًا.' : null,
@@ -445,13 +446,13 @@ class _PolicyFormState extends State<_PolicyForm> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog),
-            child: const Text('إلغاء'),
+            child: const AppText('إلغاء'),
           ),
           TextButton(
             onPressed: () {
               if (key.currentState!.validate()) Navigator.pop(dialog, reason);
             },
-            child: const Text('تأكيد'),
+            child: const AppText('تأكيد'),
           ),
         ],
       ),
@@ -479,11 +480,11 @@ class _PolicyFormState extends State<_PolicyForm> {
                 : 'الإنفاذ غير نشط.',
           ),
           if (widget.data['mode'] == 'isolated')
-            const Text(
+            const AppText(
               'نطاق الاختبار يقتصر على الحسابات الاصطناعية المصرّح بها.',
             ),
           if (_policy['rules'] == null)
-            const Text(
+            const AppText(
               'الأرقام المعروضة مرجع اختباري. احفظ القيم المعتمدة قبل استخدام الإنفاذ.',
             ),
           TextButton(
@@ -495,7 +496,7 @@ class _PolicyFormState extends State<_PolicyForm> {
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('تفعيل السياسة عند إتاحة الإنفاذ'),
+            title: const AppText('تفعيل السياسة عند إتاحة الإنفاذ'),
             value: _enabled,
             onChanged: widget.busy
                 ? null
@@ -542,7 +543,7 @@ class _PolicyFormState extends State<_PolicyForm> {
           TextFormField(
             enabled: !widget.busy,
             maxLength: 400,
-            decoration: const InputDecoration(labelText: 'سبب تعديل القواعد'),
+            decoration: (const InputDecoration(labelText: 'سبب تعديل القواعد')).localized(context),
             validator: (value) =>
                 (value ?? '').trim().length < 3 ? 'أدخل سببًا واضحًا.' : null,
             onSaved: (value) => _reason = value!.trim(),

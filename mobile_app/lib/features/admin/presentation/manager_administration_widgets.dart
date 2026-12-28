@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_semantic_colors.dart';
@@ -180,7 +181,7 @@ class AdministrationSearch extends StatelessWidget {
         controller: controller,
         textInputAction: TextInputAction.search,
         onSubmitted: (_) => onSearch(),
-        decoration: InputDecoration(
+        decoration: (InputDecoration(
           hintText: hint,
           filled: true,
           fillColor: _cardSurface(context),
@@ -206,7 +207,7 @@ class AdministrationSearch extends StatelessWidget {
                     },
                   ),
           ),
-        ),
+        )).localized(context),
       );
 }
 
@@ -305,11 +306,11 @@ class AdministrationPagination extends StatelessWidget {
         children: [
           TextButton(
               onPressed: page > 1 ? () => onChanged(page - 1) : null,
-              child: const Text('السابق')),
+              child: const AppText('السابق')),
           Text(MaterialLocalizations.of(context).formatDecimal(page)),
           TextButton(
               onPressed: hasNext ? () => onChanged(page + 1) : null,
-              child: const Text('التالي')),
+              child: const AppText('التالي')),
         ],
       ),
     );

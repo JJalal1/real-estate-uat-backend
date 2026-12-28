@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../../../core/widgets/acceptance_network_image.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
@@ -6,6 +7,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/localization/app_language.dart';
+import '../../../core/localization/app_localizations.dart';
 import '../../../core/firebase/firebase_acceptance_controls.dart';
 import '../../../core/firebase/firebase_signals.dart';
 import '../../../core/network/private_acceptance.dart';
@@ -27,8 +30,7 @@ class AccountScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authControllerProvider);
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
       child: Scaffold(
         body: auth.when(
           loading: () => const AqerAccountLoading(),
@@ -59,6 +61,10 @@ class AccountScreen extends ConsumerWidget {
               ),
               subtitle: _themeModeLabel(ref.watch(appThemeModeProvider)),
             );
+            final language = _AccountRow('اللغة', Icons.language, () => showModalBottomSheet<void>(
+              context: context, builder: (_) => const _LanguageSheet()),
+              key: const ValueKey('app-language-preference'),
+              subtitle: ref.watch(appLanguageProvider).label);
             return SafeArea(bottom: false, child: CustomScrollView(slivers: [
               SliverPersistentHeader(pinned: true, delegate: _AccountHeaderDelegate(user: user, scale: MediaQuery.textScalerOf(context).scale(14) / 14)),
               SliverPadding(padding: const EdgeInsetsDirectional.fromSTEB(AppLayout.compactPageGutter, 12, AppLayout.compactPageGutter, AppSpacing.s32),
@@ -83,7 +89,7 @@ class AccountScreen extends ConsumerWidget {
                     }),
                   _AccountRow('شوهد مؤخرًا', Icons.history_outlined,
                     () => context.push('/recent'), subtitle: 'سجل محلي على هذا الجهاز فقط'),
-                  if (user == null) appearance,
+                  if (user == null) ...[appearance, language],
                 ]),
                 const SizedBox(height: AppSpacing.s12),
                 ],
@@ -106,7 +112,7 @@ class AccountScreen extends ConsumerWidget {
                       onPressed: () => context.push(user.hasAutomaticSuspension
                           ? '/support/moderation/${user.temporaryAccountSuspensionId}'
                           : '/notifications'),
-                      child: const Text('عرض إشعار الإيقاف'),
+                      child: const AppText('عرض إشعار الإيقاف'),
                     ),
                     const SizedBox(height: AppSpacing.s12),
                   ] else if (user.needsContactVerification) ...[
@@ -151,6 +157,7 @@ class AccountScreen extends ConsumerWidget {
                         ),
                       ),
                       appearance,
+                      language,
                       if (supportWorkspace)
                         _AccountRow('إشعارات العمل', Icons.notifications_outlined,
                           () => context.push('/notifications?work=1'))
@@ -260,7 +267,7 @@ class AccountScreen extends ConsumerWidget {
                 if (googleAccess?.usesGoogle == true)
                   TextButton(
                     onPressed: googleAccess!.accountEnded,
-                    child: const Text('تبديل حساب Google للقبول'),
+                    child: const AppText('تبديل حساب Google للقبول'),
                   ),
                 const SizedBox(height: AppSpacing.s12),
                 _AccountGroup(rows: [
@@ -374,7 +381,7 @@ class _AccountHeaderDelegate extends SliverPersistentHeaderDelegate {
     final banner = (176 - shrinkOffset).clamp(0.0, 176.0).toDouble();
     return ColoredBox(color: Theme.of(context).scaffoldBackgroundColor, child: Stack(children: [
       if (banner > 0) Positioned(top: 0, left: 0, right: 0, height: banner, child: ColoredBox(color: Theme.of(context).colorScheme.primary,
-        child: const Padding(padding: EdgeInsets.all(20), child: Align(alignment: Alignment.topRight, child: Text('حسابي', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)))))),
+        child: const Padding(padding: EdgeInsets.all(20), child: Align(alignment: AlignmentDirectional.topStart, child: AppText('حسابي', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)))))),
       Positioned(top: top, left: 16, right: 16, height: cardHeight - 16, child: _ProfileHeader(user: user)),
     ]));
   }
@@ -401,8 +408,8 @@ class _AccountGroup extends StatelessWidget {
             for (var index = 0; index < rows.length; index++) ...[
               AppListRow(
                 key: rows[index].key,
-                title: rows[index].title,
-                subtitle: rows[index].subtitle,
+                title: context.uiText(rows[index].title),
+                subtitle: rows[index].subtitle == null ? null : context.uiText(rows[index].subtitle!),
                 leading: EbrokerIcon(rows[index].icon, color: scheme.primary),
                 onTap: rows[index].onTap,
               ),
@@ -429,13 +436,13 @@ class _ThemeModeSheet extends ConsumerWidget {
     final selected = ref.watch(appThemeModeProvider);
     return SafeArea(
       child: Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: context.uiDirection,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('مظهر التطبيق', style: Theme.of(context).textTheme.titleMedium),
+              AppText('مظهر التطبيق', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 8),
               for (final entry in const [
                 (ThemeMode.system, 'حسب إعداد الجهاز', Icons.brightness_auto_outlined),
@@ -445,7 +452,7 @@ class _ThemeModeSheet extends ConsumerWidget {
                 RadioListTile<ThemeMode>(
                   value: entry.$1,
                   groupValue: selected,
-                  title: Text(entry.$2),
+                  title: AppText(entry.$2),
                   secondary: Icon(entry.$3),
                   onChanged: (value) async {
                     if (value == null) return;
@@ -470,4 +477,36 @@ class _AccountRow {
   final VoidCallback onTap;
   final String? subtitle;
   final Key? key;
+}
+
+
+class _LanguageSheet extends ConsumerWidget {
+  const _LanguageSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selected = ref.watch(appLanguageProvider);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppText('لغة التطبيق', style: Theme.of(context).textTheme.titleMedium),
+            for (final language in AppLanguage.values)
+              ListTile(
+                key: ValueKey('app-language-${language.code}'),
+                title: Text(language.label),
+                selected: language == selected,
+                trailing: language == selected ? const Icon(Icons.check_circle) : null,
+                onTap: () {
+                  unawaited(ref.read(appLanguageProvider.notifier).select(language));
+                  Navigator.pop(context);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }

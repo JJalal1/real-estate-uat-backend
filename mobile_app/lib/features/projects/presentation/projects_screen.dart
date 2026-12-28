@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import '../../../core/widgets/acceptance_network_image.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/ebroker_design.dart';
@@ -37,11 +38,11 @@ class ProjectsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('المشاريع العقارية'),
+          title: const AppText('المشاريع العقارية'),
           actions: [
             IconButton(
               tooltip: 'بحث',
@@ -78,7 +79,7 @@ class ProjectsScreen extends StatelessWidget {
                         'سيتم ربط عرض الخريطة بمشاريع المطورين عند إضافة بيانات المشاريع إلى الخادم.',
                       ),
                       icon: const EbrokerIcon(Icons.map_outlined),
-                      label: const Text('الخريطة'),
+                      label: const AppText('الخريطة'),
                     ),
                   ],
                 ),
@@ -127,7 +128,7 @@ class ProjectsScreen extends StatelessWidget {
           children: [
             const Center(child: _SheetHandle()),
             const SizedBox(height: 16),
-            Text(
+            AppText(
               project.title,
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w600,
@@ -150,7 +151,7 @@ class ProjectsScreen extends StatelessWidget {
               child: EbrokerFilledButton.icon(
                 onPressed: () => Navigator.of(context).pop(),
                 icon: const EbrokerIcon(Icons.chat_bubble_outline),
-                label: const Text('طلب معلومات عن المشروع'),
+                label: const AppText('طلب معلومات عن المشروع'),
               ),
             ),
           ],
@@ -213,7 +214,7 @@ class _ProjectFilterBarState extends State<_ProjectFilterBar> {
               EbrokerOutlinedButton.icon(
                 onPressed: widget.onMore,
                 icon: const EbrokerIcon(Icons.tune, size: 18),
-                label: const Text('المزيد'),
+                label: const AppText('المزيد'),
               ),
             ],
           ),
@@ -369,7 +370,7 @@ class _ProjectsMoreFiltersState extends State<_ProjectsMoreFilters> {
         children: [
           const Center(child: _SheetHandle()),
           const SizedBox(height: 16),
-          Text(
+          AppText(
             'مزيد من فلاتر المشاريع',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w600,
@@ -379,15 +380,15 @@ class _ProjectsMoreFiltersState extends State<_ProjectsMoreFilters> {
           SwitchListTile(
             value: _ready,
             onChanged: (value) => setState(() => _ready = value),
-            title: const Text('وحدات جاهزة'),
+            title: const AppText('وحدات جاهزة'),
           ),
           SwitchListTile(
             value: _installments,
             onChanged: (value) => setState(() => _installments = value),
-            title: const Text('خيارات تقسيط'),
+            title: const AppText('خيارات تقسيط'),
           ),
           const SizedBox(height: 6),
-          Text('نسبة اكتمال المشروع: ${(_progress * 100).round()}% أو أكثر'),
+          AppText('نسبة اكتمال المشروع: ${(_progress * 100).round()}% أو أكثر'),
           Slider(
             value: _progress,
             onChanged: (value) => setState(() => _progress = value),
@@ -395,7 +396,7 @@ class _ProjectsMoreFiltersState extends State<_ProjectsMoreFilters> {
           const SizedBox(height: 8),
           EbrokerFilledButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('تطبيق الفلاتر'),
+            child: const AppText('تطبيق الفلاتر'),
           ),
         ],
       ),

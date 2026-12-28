@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,8 +28,8 @@ class _SavedSearchesPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final searches = ref.watch(savedSearchesProvider);
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: const AppAppBar(title: 'البحوث المحفوظة'),
         body: searches.when(
@@ -122,11 +123,11 @@ class _SavedSearchCardState extends ConsumerState<_SavedSearchCard> {
                 tooltip: 'إعدادات البحث',
                 onSelected: _handleMenu,
                 itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'edit', child: Text('تعديل البحث')),
-                  PopupMenuItem(value: 'instant', child: Text('تنبيه فوري')),
-                  PopupMenuItem(value: 'off', child: Text('إيقاف التنبيهات')),
+                  PopupMenuItem(value: 'edit', child: AppText('تعديل البحث')),
+                  PopupMenuItem(value: 'instant', child: AppText('تنبيه فوري')),
+                  PopupMenuItem(value: 'off', child: AppText('إيقاف التنبيهات')),
                   PopupMenuDivider(),
-                  PopupMenuItem(value: 'delete', child: Text('حذف البحث')),
+                  PopupMenuItem(value: 'delete', child: AppText('حذف البحث')),
                 ],
               ),
             ],
@@ -188,11 +189,11 @@ class _SavedSearchCardState extends ConsumerState<_SavedSearchCard> {
       final approved = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('حذف البحث المحفوظ؟'),
-          content: const Text('سيتم إيقاف تنبيهاته وحذفه من حسابك.'),
+          title: const AppText('حذف البحث المحفوظ؟'),
+          content: const AppText('سيتم إيقاف تنبيهاته وحذفه من حسابك.'),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-            EbrokerFilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const AppText('إلغاء')),
+            EbrokerFilledButton(onPressed: () => Navigator.pop(context, true), child: const AppText('حذف')),
           ],
         ),
       );
@@ -234,8 +235,8 @@ class _SavedSearchResultsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(savedSearchRevisionProvider);
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppAppBar(title: search.name),
         body: SmartSearchAssistantLayer(mapFilters: SmartSearchFilters.fromApiFilters(search.filters),

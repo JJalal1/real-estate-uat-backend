@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/message_outbox.dart';
@@ -30,7 +31,7 @@ class PendingMessageCard extends ConsumerWidget {
       } catch (_) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text('تعذر تحديث الرسالة المحفوظة. أعد المحاولة.')));
+              content: AppText('تعذر تحديث الرسالة المحفوظة. أعد المحاولة.')));
         }
       }
     }
@@ -58,10 +59,10 @@ class PendingMessageCard extends ConsumerWidget {
                           if (message.status == 'failed')
                             TextButton(
                                 onPressed: () => action(true),
-                                child: const Text('إعادة المحاولة')),
+                                child: const AppText('إعادة المحاولة')),
                           TextButton(
                               onPressed: () => action(false),
-                              child: const Text('إلغاء الإرسال')),
+                              child: const AppText('إلغاء الإرسال')),
                         ]),
                     ]))));
   }

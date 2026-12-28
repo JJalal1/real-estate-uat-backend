@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -258,7 +259,7 @@ class _PropertyVideoSectionState extends ConsumerState<PropertyVideoSection>
                     ),
             ),
           ),
-        if (_failed) const Text('تعذّر تشغيل الفيديو. أعد المحاولة.'),
+        if (_failed) const AppText('تعذّر تشغيل الفيديو. أعد المحاولة.'),
         Wrap(
           spacing: 8,
           children: [
@@ -272,12 +273,12 @@ class _PropertyVideoSectionState extends ConsumerState<PropertyVideoSection>
             if (args != null || _waiting)
               TextButton(
                 onPressed: () => setState(_release),
-                child: const Text('إيقاف الفيديو'),
+                child: const AppText('إيقاف الفيديو'),
               ),
             if (widget.onReport != null)
               TextButton(
                 onPressed: widget.onReport,
-                child: const Text('أبلغ عن الفيديو'),
+                child: const AppText('أبلغ عن الفيديو'),
               ),
           ],
         ),

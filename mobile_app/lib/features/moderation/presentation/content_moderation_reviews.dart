@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -93,12 +94,12 @@ class _ModerationEventsViewState extends ConsumerState<ModerationEventsView> {
   @override
   Widget build(BuildContext context) =>
       ListView(padding: const EdgeInsets.all(16), children: [
-        const Text(
+        const AppText(
             'تعرض هذه القائمة بيانات المحتوى العام فقط. الرسائل الخاصة لا تدخل طابور الرقابة الآلية.'),
         if (widget.pendingOnly)
           const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text(
+              child: AppText(
                   'الموافقة تجيز إعادة إرسال النص نفسه عبر مساره الأصلي؛ لا تنشر الإعلان أو تغيّر قواعده تلقائيًا.')),
         if (!widget.pendingOnly)
           DropdownButtonFormField<String>(
@@ -106,9 +107,9 @@ class _ModerationEventsViewState extends ConsumerState<ModerationEventsView> {
               // ignore: deprecated_member_use
               value: _status ?? '',
               isExpanded: true,
-              decoration: const InputDecoration(labelText: 'حالة القرار'),
+              decoration: (const InputDecoration(labelText: 'حالة القرار')).localized(context),
               items: [
-                const DropdownMenuItem(value: '', child: Text('كل الحالات')),
+                const DropdownMenuItem(value: '', child: AppText('كل الحالات')),
                 for (final item in moderationStatusLabels.entries)
                   DropdownMenuItem(
                       value: item.key,
@@ -149,7 +150,7 @@ class _ModerationEventsViewState extends ConsumerState<ModerationEventsView> {
         if (_page?.hasMore == true)
           OutlinedButton(
               onPressed: _loading ? null : () => _load(more: true),
-              child: const Text('تحميل المزيد')),
+              child: const AppText('تحميل المزيد')),
       ]);
 }
 
@@ -261,7 +262,7 @@ class _EventReviewState extends State<_EventReview> {
               scrollable: true,
               insetPadding:
                   const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
-              title: const Text('مراجعة المحتوى العام'),
+              title: const AppText('مراجعة المحتوى العام'),
               content: SizedBox(
                   width: 560,
                   child: Column(
@@ -274,7 +275,7 @@ class _EventReviewState extends State<_EventReview> {
                                   color: Theme.of(context).colorScheme.error)),
                           TextButton(
                               onPressed: _busy ? null : _load,
-                              child: const Text('قراءة الحالة الحالية')),
+                              child: const AppText('قراءة الحالة الحالية')),
                         ],
                         if (detail != null) ...[
                           Text(
@@ -291,13 +292,13 @@ class _EventReviewState extends State<_EventReview> {
                             const SizedBox(height: 12),
                           ],
                           if (detail.previewRedacted)
-                            const Text('حُجبت البيانات الشخصية من المعاينة.'),
+                            const AppText('حُجبت البيانات الشخصية من المعاينة.'),
                           if (detail.pendingFields.isEmpty &&
                               !detail.previewRedacted)
-                            const Text(
+                            const AppText(
                                 'لا يوجد نص معلق متاح في هذه الحالة. يُحتفظ بسجل القرار المسموح فقط.'),
                           if (canReview) ...[
-                            const Text(
+                            const AppText(
                                 'السماح يجيز إعادة إرسال النص نفسه. لا ينشر إعلانًا أو يغيّر السعي أو صلاحيات الحساب.'),
                             const SizedBox(height: 12),
                             DropdownButtonFormField<String>(
@@ -305,8 +306,8 @@ class _EventReviewState extends State<_EventReview> {
                                 // ignore: deprecated_member_use
                                 value: _reason,
                                 isExpanded: true,
-                                decoration: const InputDecoration(
-                                    labelText: 'سبب القرار'),
+                                decoration: (const InputDecoration(
+                                    labelText: 'سبب القرار')).localized(context),
                                 items: [
                                   for (final reason
                                       in moderationDecisionReasons.entries)
@@ -326,8 +327,8 @@ class _EventReviewState extends State<_EventReview> {
                                 // ignore: deprecated_member_use
                                 value: _severity,
                                 isExpanded: true,
-                                decoration: const InputDecoration(labelText: 'درجة المخالفة'),
-                                hint: const Text('بسيطة إن لم تُحدّد'),
+                                decoration: (const InputDecoration(labelText: 'درجة المخالفة')).localized(context),
+                                hint: const AppText('بسيطة إن لم تُحدّد'),
                                 items: [
                                   for (final entry in moderationViolationSeverityLabels.entries)
                                     DropdownMenuItem(value: entry.key, child: Text(entry.value)),
@@ -337,7 +338,7 @@ class _EventReviewState extends State<_EventReview> {
                           ],
                           if (detail.decisions.isNotEmpty) ...[
                             const Divider(),
-                            Text('سجل قرارات المراجعة',
+                            AppText('سجل قرارات المراجعة',
                                 style: Theme.of(context).textTheme.titleMedium),
                             for (final decision in detail.decisions)
                               Padding(
@@ -353,7 +354,7 @@ class _EventReviewState extends State<_EventReview> {
                 TextButton(
                     onPressed:
                         _busy ? null : () => Navigator.pop(context, false),
-                    child: const Text('إغلاق')),
+                    child: const AppText('إغلاق')),
                 if (canReview) ...[
                   OutlinedButton(
                       key: const ValueKey('moderation-reject'),
@@ -366,7 +367,7 @@ class _EventReviewState extends State<_EventReview> {
                               }.contains(_reason)
                           ? null
                           : () => _decide('reject'),
-                      child: const Text('رفض النص')),
+                      child: const AppText('رفض النص')),
                   FilledButton(
                       key: const ValueKey('moderation-approve'),
                       onPressed: _busy ||
@@ -376,7 +377,7 @@ class _EventReviewState extends State<_EventReview> {
                                   .contains(_reason)
                           ? null
                           : () => _decide('approve'),
-                      child: const Text('السماح بإعادة الإرسال')),
+                      child: const AppText('السماح بإعادة الإرسال')),
                 ],
               ],
             )));

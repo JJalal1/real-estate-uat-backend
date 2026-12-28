@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -65,7 +66,7 @@ class _VisibleEvidenceState extends ConsumerState<_VisibleEvidence> {
     if (actor == null) {
       _release(); _cache = null; _future = null;
       return Center(child: widget.thumbnail
-          ? const Icon(Icons.lock_outline) : const Text('سجّل الدخول لعرض الصورة.'));
+          ? const Icon(Icons.lock_outline) : const AppText('سجّل الدخول لعرض الصورة.'));
     }
     final cache = ref.watch(_reviewPhotoCacheProvider(_isDocument));
     if (_lease == null || !identical(_cache, cache) || _url != widget.url) {
@@ -84,7 +85,7 @@ class _VisibleEvidenceState extends ConsumerState<_VisibleEvidence> {
               child: const Icon(Icons.broken_image_outlined)))
           : Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text(error == null ? 'تعذر تحميل الصورة.' : friendlyApiError(error), textAlign: TextAlign.center),
-        TextButton(onPressed: _reload, child: const Text('إعادة تحميل الصورة')),
+        TextButton(onPressed: _reload, child: const AppText('إعادة تحميل الصورة')),
       ]));
       if (snapshot.hasError || snapshot.data == null) return retry(snapshot.error);
       final image = ResizeImage.resizeIfNeeded(widget.thumbnail ? 160 : 1200, null, MemoryImage(snapshot.data!));

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
@@ -36,8 +37,8 @@ class _NotificationPreferencesScreenState
     final loaded = state.asData?.value;
     _draft ??= loaded;
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: const AppAppBar(title: 'تفضيلات الإشعارات'),
         body: state.when(
@@ -129,7 +130,7 @@ class _NotificationPreferencesScreenState
       setState(() => _draft = saved);
       ref.invalidate(notificationPreferencesProvider);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم حفظ تفضيلات الإشعارات.')),
+        const SnackBar(content: AppText('تم حفظ تفضيلات الإشعارات.')),
       );
     } catch (error) {
       if (!mounted) return;
@@ -194,9 +195,9 @@ class _DevicePushPreferencesState extends ConsumerState<_DevicePushPreferences> 
     data: (configured) => !configured ? const SizedBox.shrink() : AppSurface(
       padding: const EdgeInsets.all(AppSpacing.s12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('إشعارات هذا الجهاز', style: Theme.of(context).textTheme.titleMedium),
+        AppText('إشعارات هذا الجهاز', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: AppSpacing.s10),
-        const Text('تفعيل الإشعارات اختياري ويرتبط بحسابك على هذا الجهاز فقط.'),
+        const AppText('تفعيل الإشعارات اختياري ويرتبط بحسابك على هذا الجهاز فقط.'),
         const SizedBox(height: AppSpacing.s10),
         AppButton(
           label: 'تفعيل إشعارات هذا الجهاز',

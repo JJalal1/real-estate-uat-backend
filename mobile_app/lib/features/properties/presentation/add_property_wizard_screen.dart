@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../domain/property_details.dart';
 import 'listing_draft_entry_screen.dart';
@@ -25,8 +26,8 @@ class _AddPropertyWizardState extends State<AddPropertyWizardScreen> {
         startWithAssistant: _assistant!, showSavedDrafts: widget.showSavedDrafts,
         resumeLatest: widget.resumeLatest);
     }
-    return Directionality(
-        textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
         child: Dialog(
           key: const ValueKey('listing-method-choice'),
           child: SingleChildScrollView(
@@ -35,23 +36,23 @@ class _AddPropertyWizardState extends State<AddPropertyWizardScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('إضافة عقار', style: Theme.of(context).textTheme.titleLarge),
+                AppText('إضافة عقار', style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 12),
                 FilledButton.icon(
                   key: const ValueKey('listing-method-ai'),
                   onPressed: () => setState(() => _assistant = true),
                   icon: const Icon(Icons.auto_awesome_outlined),
-                  label: const Text('ذكاء اصطناعي'),
+                  label: const AppText('ذكاء اصطناعي'),
                 ),
                 OutlinedButton.icon(
                   key: const ValueKey('listing-method-manual'),
                   onPressed: () => setState(() => _assistant = false),
                   icon: const Icon(Icons.edit_note_outlined),
-                  label: const Text('تعبئة يدوية'),
+                  label: const AppText('تعبئة يدوية'),
                 ),
                 TextButton(
                   onPressed: () => Navigator.of(context).maybePop(),
-                  child: const Text('رجوع'),
+                  child: const AppText('رجوع'),
                 ),
               ],
             ),

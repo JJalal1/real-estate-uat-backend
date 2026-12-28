@@ -11,6 +11,8 @@ class PropertyMarker {
     required this.longitude,
     required this.distanceKm,
     this.basePrice,
+    this.previousPrice,
+    this.previousDisplayPrice,
     this.priceDisplayMode,
     this.priceDisplayNote,
     this.monthlyRent,
@@ -33,6 +35,7 @@ class PropertyMarker {
   /// User-facing amount. Financial V1 prefers display_price when present.
   final double price;
   final double? basePrice;
+  final double? previousPrice, previousDisplayPrice;
   final String? priceDisplayMode;
   final String? priceDisplayNote;
   final double? monthlyRent;
@@ -61,6 +64,8 @@ class PropertyMarker {
       title: json['title']?.toString() ?? '',
       price: _asDouble(json['display_price']) ?? rawPrice,
       basePrice: _asDouble(json['base_price']) ?? rawPrice,
+      previousPrice: _asDouble(json['previous_price']),
+      previousDisplayPrice: _asDouble(json['previous_display_price']),
       priceDisplayMode: _nullableString(json['price_display_mode']),
       priceDisplayNote: _nullableString(json['price_display_note']),
       monthlyRent: _asDouble(json['monthly_rent']),

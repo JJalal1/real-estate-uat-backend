@@ -214,13 +214,13 @@ class _DealDetails extends StatelessWidget {
           padding: const EdgeInsets.all(14),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(_financeText(row['property_title']) ?? 'صفقة عقارية',
+            AppText(_financeText(row['property_title']) ?? 'صفقة عقارية',
                 style: Theme.of(context)
                     .textTheme
                     .titleLarge
                     ?.copyWith(fontWeight: FontWeight.w800)),
             const SizedBox(height: 4),
-            Text(
+            AppText(
                 _financeJoin([
                   _transactionTypes[row['transaction_type']],
                   row['governorate_name'],
@@ -404,10 +404,10 @@ class _PostErasureResolutionFormState extends ConsumerState<_PostErasureResoluti
       key: _form,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         DropdownButtonFormField<String>(
-          decoration: const InputDecoration(labelText: 'قرار الاعتراض'),
+          decoration: (const InputDecoration(labelText: 'قرار الاعتراض')).localized(context),
           items: const [
-            DropdownMenuItem(value: 'resolved', child: Text('تمت المعالجة')),
-            DropdownMenuItem(value: 'dismissed', child: Text('رفض الاعتراض')),
+            DropdownMenuItem(value: 'resolved', child: AppText('تمت المعالجة')),
+            DropdownMenuItem(value: 'dismissed', child: AppText('رفض الاعتراض')),
           ],
           onChanged: _saving ? null : (value) => _decision = value,
           validator: (value) => value == null ? 'اختر قرارًا' : null,
@@ -417,11 +417,11 @@ class _PostErasureResolutionFormState extends ConsumerState<_PostErasureResoluti
           enabled: !_saving,
           maxLength: 1000,
           maxLines: 3,
-          decoration: const InputDecoration(labelText: 'نتيجة المراجعة'),
+          decoration: (const InputDecoration(labelText: 'نتيجة المراجعة')).localized(context),
           validator: (value) => (value?.trim().length ?? 0) < 3 ? 'اكتب نتيجة المراجعة' : null,
         ),
         if (_error != null) Text(_error!),
-        FilledButton(onPressed: _saving ? null : _save, child: const Text('سجّل قرار الاعتراض')),
+        FilledButton(onPressed: _saving ? null : _save, child: const AppText('سجّل قرار الاعتراض')),
       ]),
     ));
   }
@@ -462,8 +462,8 @@ class _FinanceScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         backgroundColor: _financeDark(context)
             ? theme.scaffoldBackgroundColor
@@ -961,8 +961,8 @@ class _FinanceChoices<T extends Object> extends StatelessWidget {
   final Map<T, String> choices;
 
   @override
-  Widget build(BuildContext context) => Directionality(
-        textDirection: TextDirection.rtl,
+  Widget build(BuildContext context) => AppDirectionality(
+
         child: SafeArea(
           child: ListView(
             shrinkWrap: true,
