@@ -151,6 +151,8 @@ class DohaPriceReductionTest extends TestCase
     {
         return ['sale percentage'=>['sale','broker_custom','percentage',5,null,5000,4500,500,450],
             'rent percentage'=>['rent','broker_custom','percentage',20,null,20000,18000,2000,1800],
+            'historical owner sale'=>['sale','owner_fixed','percentage',1,null,1000,900,1000,900],
+            'historical owner rent'=>['rent','owner_fixed','percentage',20,null,20000,18000,20000,18000],
             'sale fixed'=>['sale','broker_custom','fixed',0,1000,1000,1000,100,100],
             'rent fixed'=>['rent','broker_custom','fixed',0,1000,1000,1000,100,100],
             'explicit zero sale'=>['sale','platform_fallback','percentage',0,null,500,450,500,450],
@@ -162,6 +164,8 @@ class DohaPriceReductionTest extends TestCase
     {
         [$u,$h]=$this->actor($purpose.$source.$mode);$p=$this->listing($u,$purpose);
         $t=$p->currentSaiTerm->replicate();$t->fill(['version'=>2,'source_mode'=>$source,'sai_amount_type'=>$mode,
+            'advertiser_type'=>$source==='owner_fixed'?'owner':'broker',
+            'platform_share_percent'=>$source==='owner_fixed'?100:10,'broker_share_percent'=>$source==='owner_fixed'?0:90,
             'sai_rate_percent'=>$rate,'requested_broker_rate_percent'=>$mode==='fixed'?null:$rate,'fixed_sai_amount'=>$fixed,
             'fixed_sai_currency'=>$mode==='fixed'?'YER':null])->save();
         $p->forceFill(['current_sai_term_id'=>$t->id])->saveQuietly();
