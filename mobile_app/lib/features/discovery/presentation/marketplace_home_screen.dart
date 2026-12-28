@@ -192,7 +192,7 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
         toolbarHeight: (58 + (MediaQuery.textScalerOf(context).scale(15) - 15) * 2).clamp(58, 112).toDouble(),
         titleSpacing: 18, title: Row(children: [
           const AqerBrandMark(size: 32), const SizedBox(width: 8),
-          Flexible(child: Semantics(button: true, label: 'تغيير المنطقة', child: TextButton.icon(
+          Flexible(child: Semantics(button: true, label: context.uiText('تغيير المنطقة'), child: TextButton.icon(
             key: const ValueKey('home-location'), onPressed: _chooseLocation,
             style: TextButton.styleFrom(foregroundColor: theme.colorScheme.primary),
             icon: _locationBusy ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
@@ -202,7 +202,7 @@ class _MarketplaceHomeState extends ConsumerState<MarketplaceHomeScreen> {
             AppText('عقاري', maxLines: 1, overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.w700)),
           ])),
-        ]), actions: [IconButton(tooltip: 'الإشعارات', onPressed: () => context.push('/notifications'),
+        ]), actions: [IconButton(tooltip: context.uiText('الإشعارات'), onPressed: () => context.push('/notifications'),
           icon: PlatformNotificationUnreadBadge(
             child: EbrokerImage('notification', size: 21, color: theme.colorScheme.onSurface)))]),
       body: SmartSearchAssistantLayer(

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/ebroker_design.dart';
@@ -21,7 +22,7 @@ class EbrokerAddListingButton extends StatelessWidget {
     Duration duration(int milliseconds) => reducedMotion
         ? Duration.zero
         : Duration(milliseconds: milliseconds);
-    final label = isOpen ? 'إغلاق خيارات الإعلان' : 'إضافة إعلان';
+    final label = context.uiText(isOpen ? 'إغلاق خيارات الإعلان' : 'إضافة إعلان');
 
     return Semantics(
       button: true,

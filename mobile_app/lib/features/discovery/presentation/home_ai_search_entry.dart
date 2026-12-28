@@ -122,8 +122,8 @@ class HomeFeatureBanner extends StatelessWidget {
     final art = (inner * (enlarged ? .28 : .44)).clamp(0.0, 176.0).toDouble();
     final textWidth = (inner - art - 26).clamp(1.0, double.infinity).toDouble();
     double measure(String value, TextStyle? style, double maxWidth) {
-      final painter = TextPainter(text: TextSpan(text: value, style: style),
-        textDirection: TextDirection.rtl, textScaler: scaler,
+      final painter = TextPainter(text: TextSpan(text: context.uiText(value), style: style),
+        textDirection: context.uiDirection, textScaler: scaler,
         locale: Localizations.maybeLocaleOf(context))..layout(maxWidth: maxWidth);
       final height = painter.height;
       painter.dispose();
@@ -147,7 +147,7 @@ class HomeFeatureBanner extends StatelessWidget {
     const ink = Color(0xFF142E47);
     const accent = Color(0xFF007C86);
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: context.uiDirection,
       child: Material(
         color: background,
         borderRadius: radius,
@@ -162,9 +162,9 @@ class HomeFeatureBanner extends StatelessWidget {
               final enlarged = MediaQuery.textScalerOf(context).scale(12) > 18;
               final artWidth = (constraints.maxWidth * (enlarged ? .28 : .44))
                   .clamp(0.0, 176.0).toDouble();
-              final heading = Text(title, style: theme.textTheme.titleMedium
+              final heading = AppText(title, style: theme.textTheme.titleMedium
                   ?.copyWith(color: ink, fontWeight: FontWeight.w700));
-              final detail = Text(description, style: theme.textTheme.bodySmall?.copyWith(color: ink));
+              final detail = AppText(description, style: theme.textTheme.bodySmall?.copyWith(color: ink));
               final content = Row(children: [
                 Expanded(child: enlarged ? heading : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
