@@ -1,0 +1,104 @@
+{
+  "name": "AQARI exact-source original Android and iPhone updates 2341",
+  "on": {
+    "push": {
+      "branches": [
+        "work/aqari-original-updates-build-20261228"
+      ],
+      "paths": [
+        ".github/workflows/aqari-doha-original-updates.yml",
+        "scripts/aqari_doha_android.py",
+        "scripts/aqari_doha_ios_personal_ipa.py",
+        "scripts/tests/test_aqari_doha_ios_personal_ipa.py",
+        "scripts/tests/test_android_public_profile.py"
+      ]
+    },
+    "workflow_dispatch": {}
+  },
+  "permissions": {
+    "contents": "read"
+  },
+  "concurrency": {
+    "group": "aqari-original-updates-${{ github.ref }}",
+    "cancel-in-progress": false
+  },
+  "jobs": {
+    "android": {
+      "if": "github.repository == 'JJalal1/real-estate-uat-backend' && github.ref == 'refs/heads/work/aqari-original-updates-build-20261228' && github.actor == github.repository_owner",
+      "runs-on": "ubuntu-24.04",
+      "timeout-minutes": 60,
+      "steps": [
+        {
+          "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+          "with": {
+            "ref": "${{ github.sha }}",
+            "path": "recipe",
+            "persist-credentials": false
+          }
+        },
+        {
+          "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+          "with": {
+            "ref": "bab2acdc3398d15c284c0ef830976015028580ad",
+            "path": "source",
+            "fetch-depth": 2,
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Verify recipe and pinned public application",
+          "run": "python3 -B -m unittest discover -s recipe/scripts/tests -p 'test_aqari_doha_android.py' -v\npython3 -B -m unittest discover -s recipe/scripts/tests -p 'test_android_public*.py' -v\npython3 -B recipe/scripts/aqari_doha_android.py preflight --source-dir source --source bab2acdc3398d15c284c0ef830976015028580ad --profile public"
+        },
+        {
+          "uses": "actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3",
+          "with": {
+            "distribution": "temurin",
+            "java-version": "17"
+          }
+        },
+        {
+          "uses": "subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2",
+          "with": {
+            "flutter-version": "3.38.10",
+            "channel": "stable",
+            "cache": true
+          }
+        },
+        {
+          "uses": "android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407",
+          "with": {
+            "log-accepted-android-sdk-licenses": false,
+            "packages": "platform-tools"
+          }
+        },
+        {
+          "name": "Install approved Android toolchain",
+          "run": "sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.1.13356709'"
+        },
+        {
+          "name": "Build verify sign and encrypt exact #317 source",
+          "env": {
+            "AQER_UAT_GOOGLE_SERVICES_JSON_BASE64": "${{ secrets.AQER_UAT_GOOGLE_SERVICES_JSON_BASE64 }}",
+            "AQER_UAT_GOOGLE_MAPS_ANDROID_KEY": "${{ secrets.AQER_UAT_GOOGLE_MAPS_ANDROID_KEY }}",
+            "AQER_UAT_KEYSTORE_BASE64": "${{ secrets.AQER_UAT_KEYSTORE_BASE64 }}",
+            "AQER_RELEASE_STORE_PASSWORD": "${{ secrets.AQER_RELEASE_STORE_PASSWORD }}",
+            "AQER_RELEASE_KEY_ALIAS": "${{ secrets.AQER_RELEASE_KEY_ALIAS }}",
+            "AQER_RELEASE_KEY_PASSWORD": "${{ secrets.AQER_RELEASE_KEY_PASSWORD }}",
+            "AQER_UAT_SIGNING_CERT_SHA256": "${{ secrets.AQER_UAT_SIGNING_CERT_SHA256 }}"
+          },
+          "run": "python3 -B - <<'PY'\nimport base64,os,pathlib,subprocess,sys\nkey=pathlib.Path(os.environ['RUNNER_TEMP'])/'aqari-original-update.jks'\nout=pathlib.Path(os.environ['GITHUB_WORKSPACE'])/'android-private'\ntry:\n    value=os.environ.pop('AQER_UAT_KEYSTORE_BASE64','')\n    if not value:raise SystemExit('Approved existing keystore missing')\n    key.write_bytes(base64.b64decode(value,validate=True));key.chmod(0o600)\n    os.environ['AQER_RELEASE_STORE_FILE']=str(key)\n    subprocess.run([sys.executable,'-B','recipe/scripts/aqari_doha_android.py','build','--profile','public','--source-dir','source','--source','bab2acdc3398d15c284c0ef830976015028580ad','--version-code','2341','--output-dir',str(out)],check=True)\nfinally:key.unlink(missing_ok=True)\nPY"
+        },
+        {
+          "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "with": {
+            "name": "AQARI-ANDROID-2341-encrypted",
+            "path": "android-private/AQARI-DOHA-ANDROID.apk.cms\nandroid-private/BUILD_RECEIPT.json",
+            "if-no-files-found": "error",
+            "compression-level": 0,
+            "retention-days": 14
+          }
+        }
+      ]
+    }
+  }
+}
