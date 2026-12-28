@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../localization/app_localizations.dart';
 import 'app_components.dart';
 import 'ebroker_widgets.dart';
 
@@ -22,12 +23,12 @@ class EbrokerCardActions extends StatelessWidget {
         expand: true, style: AppButtonStyle.tonal, onPressed: actions.first.onPressed)),
       if (actions.length > 1) ...[
         const SizedBox(width: 6),
-        PopupMenuButton<int>(tooltip: 'خيارات البطاقة',
+        PopupMenuButton<int>(tooltip: context.uiText('خيارات البطاقة'),
           icon: const EbrokerIcon(Icons.more_vert, size: 22),
           onSelected: (index) => actions[index].onPressed?.call(),
           itemBuilder: (_) => [for (var i = 1; i < actions.length; i++) PopupMenuItem<int>(
             value: i, enabled: actions[i].onPressed != null,
-            child: Row(children: [EbrokerIcon(actions[i].icon, size: 18), const SizedBox(width: 10), Expanded(child: Text(actions[i].label))]))]),
+            child: Row(children: [EbrokerIcon(actions[i].icon, size: 18), const SizedBox(width: 10), Expanded(child: AppText(actions[i].label))]))]),
       ],
     ]);
   }

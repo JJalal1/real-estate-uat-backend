@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -303,7 +304,7 @@ class _ManagerMarketScreenState extends ConsumerState<ManagerMarketScreen> {
                     ]),
                   )),
           style: TextButton.styleFrom(foregroundColor: _teal),
-          child: const Text('حسب المحافظة'),
+          child: const AppText('حسب المحافظة'),
         ),
       ]),
       const SizedBox(height: 4),
@@ -347,8 +348,8 @@ class _MarketScaffold extends StatelessWidget {
   final bool centerTitle;
 
   @override
-  Widget build(BuildContext context) => Directionality(
-        textDirection: TextDirection.rtl,
+  Widget build(BuildContext context) => AppDirectionality(
+
         child: Scaffold(
           backgroundColor: _canvas,
           appBar: AppBar(
@@ -465,7 +466,7 @@ class _DealSummary extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('الصفقات المكتملة',
+              const AppText('الصفقات المكتملة',
                   style: TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 19,

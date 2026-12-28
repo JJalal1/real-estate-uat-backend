@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -67,7 +68,7 @@ class _MarketplaceSearchScreenState extends ConsumerState<MarketplaceSearchScree
     return PopScope(onPopInvokedWithResult: (didPop, _) {
       if (didPop) controller.leaveHomeSearch();
     }, child: Scaffold(
-      appBar: AppBar(title: const Text('البحث عن عقار'),
+      appBar: AppBar(title: const AppText('البحث عن عقار'),
         toolbarHeight: (56 + (MediaQuery.textScalerOf(context).scale(18) - 18) * 2).clamp(56, 116).toDouble(),
         leading: IconButton(key: const ValueKey('marketplace-search-back'), tooltip: 'العودة للرئيسية',
           onPressed: () => context.pop(), icon: const Icon(Icons.arrow_back, size: 20))),
@@ -82,16 +83,16 @@ class _MarketplaceSearchScreenState extends ConsumerState<MarketplaceSearchScree
           child: MarketplaceSearchPanel(openFilters: widget.openFilters))),
         SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: Wrap(
           alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          if (search.started && !ui.editing) Text(ui.submittedQuery.isEmpty ? 'نتائج البحث' : 'نتائج «${ui.submittedQuery}»',
+          if (search.started && !ui.editing) AppText(ui.submittedQuery.isEmpty ? 'نتائج البحث' : 'نتائج «${ui.submittedQuery}»',
             key: const ValueKey('published-result-context'), style: Theme.of(context).textTheme.titleSmall),
           TextButton.icon(key: const ValueKey('home-search-map'), onPressed: _openMap,
-            icon: const Icon(Icons.map_outlined, size: 18), label: const Text('عرض على الخريطة')),
+            icon: const Icon(Icons.map_outlined, size: 18), label: const AppText('عرض على الخريطة')),
         ]))),
         // The old query's title, rows, count, error and paging controls all stay
         // out of the new editor state, including while requests finish late.
         if ((ui.editing && !ui.mapOpen) || !search.started)
           SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-            child: Text(ui.draftQuery.isEmpty ? 'اكتب اسم العقار أو ما تبحث عنه، ثم نفّذ البحث.'
+            child: AppText(ui.draftQuery.isEmpty ? 'اكتب اسم العقار أو ما تبحث عنه، ثم نفّذ البحث.'
               : 'الاقتراحات تخص النص الحالي. اضغط «تنفيذ» لعرض نتائجه.')))
         else ..._results(search, controller),
         const SliverToBoxAdapter(child: SizedBox(height: 32)),
@@ -124,6 +125,6 @@ class _MarketplaceSearchScreenState extends ConsumerState<MarketplaceSearchScree
         loading: search.loading, error: search.resultsError,
         onRetry: () => ref.read(homeSearchResultsProvider.notifier).retryResults()))),
     if (search.more && search.resultsError == null) SliverToBoxAdapter(child: TextButton(
-      onPressed: search.canLoadMore ? () => controller.home.loadNextPage(search) : null, child: const Text('المزيد من العقارات'))),
+      onPressed: search.canLoadMore ? () => controller.home.loadNextPage(search) : null, child: const AppText('المزيد من العقارات'))),
   ];
 }

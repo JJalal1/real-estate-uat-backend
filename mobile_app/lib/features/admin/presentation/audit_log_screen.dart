@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,13 +17,13 @@ class AuditLogScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final actor = ref.watch(authControllerProvider).asData?.value?.id;
-    if (actor == null) return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
+    if (actor == null) return const Scaffold(body: Center(child: AppText('سجّل الدخول للمتابعة.')));
     final provider = _auditLogProvider(actor);
     final state = ref.watch(provider);
-    return Directionality(
-        textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
         child: Scaffold(
-          appBar: AppBar(title: const Text('سجل العمليات'), actions: [
+          appBar: AppBar(title: const AppText('سجل العمليات'), actions: [
             IconButton(
                 tooltip: 'تحديث سجل العمليات',
                 onPressed: state.isLoading ? null : () => ref.invalidate(provider),
@@ -39,7 +40,7 @@ class AuditLogScreen extends ConsumerWidget {
               child: rows.isEmpty
                   ? ListView(physics: const AlwaysScrollableScrollPhysics(), children: const [
                       SizedBox(height: 160),
-                      Center(child: Text('لا توجد عمليات مسجلة.'))
+                      Center(child: AppText('لا توجد عمليات مسجلة.'))
                     ])
                   : ListView.separated(
                       physics: const AlwaysScrollableScrollPhysics(),
@@ -54,7 +55,7 @@ class AuditLogScreen extends ConsumerWidget {
                           title: Text(row.action,
                               style:
                                   const TextStyle(fontWeight: FontWeight.w700)),
-                          subtitle: Text([
+                          subtitle: AppText([
                             'بواسطة: ${row.actorName ?? 'النظام'}',
                             if (row.subjectType != null)
                               '${row.subjectType} #${row.subjectId ?? '-'}',

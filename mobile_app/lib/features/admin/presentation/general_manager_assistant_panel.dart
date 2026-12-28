@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -127,7 +128,7 @@ class _GeneralManagerAssistantPanelState
       padding: const EdgeInsets.only(bottom: 16),
       child: AppSurface(
         child: ExpansionTile(
-          title: const Text('مساعد المدير العام'),
+          title: const AppText('مساعد المدير العام'),
           childrenPadding: const EdgeInsets.all(12),
           children: [
             TextField(
@@ -135,19 +136,19 @@ class _GeneralManagerAssistantPanelState
               maxLength: 480,
               minLines: 1,
               maxLines: 3,
-              decoration: const InputDecoration(
+              decoration: (const InputDecoration(
                 labelText: 'اسأل عن التقارير',
                 hintText: 'كم الصفقات المؤكدة آخر أسبوع؟',
-              ),
+              )).localized(context),
             ),
             DropdownButtonFormField<String>(
               initialValue: _period ?? 'auto',
-              decoration: const InputDecoration(labelText: 'الفترة'),
+              decoration: (const InputDecoration(labelText: 'الفترة')).localized(context),
               items: const [
-                DropdownMenuItem(value: 'auto', child: Text('حسب السؤال')),
-                DropdownMenuItem(value: 'day', child: Text('اليوم')),
-                DropdownMenuItem(value: '7d', child: Text('آخر 7 أيام')),
-                DropdownMenuItem(value: '30d', child: Text('آخر 30 يومًا')),
+                DropdownMenuItem(value: 'auto', child: AppText('حسب السؤال')),
+                DropdownMenuItem(value: 'day', child: AppText('اليوم')),
+                DropdownMenuItem(value: '7d', child: AppText('آخر 7 أيام')),
+                DropdownMenuItem(value: '30d', child: AppText('آخر 30 يومًا')),
               ],
               onChanged: _loading
                   ? null
@@ -157,7 +158,7 @@ class _GeneralManagerAssistantPanelState
             ),
             CheckboxListTile(
               value: _compare,
-              title: const Text('قارن بالفترة السابقة'),
+              title: const AppText('قارن بالفترة السابقة'),
               onChanged: _loading
                   ? null
                   : (value) => setState(() => _compare = value == true),
@@ -196,9 +197,9 @@ class _GeneralManagerAssistantPanelState
                   ),
                 ),
             ],
-            if (observations.isNotEmpty) const Text('ملاحظات'),
+            if (observations.isNotEmpty) const AppText('ملاحظات'),
             for (final value in observations) Text(value),
-            if (proposals.isNotEmpty) const Text('مقترحات'),
+            if (proposals.isNotEmpty) const AppText('مقترحات'),
             for (final value in proposals) Text(value),
           ],
         ),

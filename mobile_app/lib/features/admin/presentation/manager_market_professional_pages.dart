@@ -223,7 +223,7 @@ class _MarketResults<T> extends StatelessWidget {
               Padding(
                 padding:
                     const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
-                child: Text(
+                child: AppText(
                   emptyText,
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: _muted),
@@ -235,7 +235,7 @@ class _MarketResults<T> extends StatelessWidget {
                 state.error == null &&
                 state.pageError == null)
               TextButton(
-                  onPressed: actions.loadMore, child: const Text('عرض المزيد')),
+                  onPressed: actions.loadMore, child: const AppText('عرض المزيد')),
           ],
         ),
       );
@@ -284,7 +284,7 @@ class _MarketSearchState extends State<_MarketSearch> {
               Timer(const Duration(milliseconds: 300), () => _submit(text));
         },
         onSubmitted: _submit,
-        decoration: InputDecoration(
+        decoration: (InputDecoration(
           hintText: widget.hint,
           hintStyle: const TextStyle(fontSize: 13, color: _muted),
           contentPadding:
@@ -306,7 +306,7 @@ class _MarketSearchState extends State<_MarketSearch> {
             borderRadius: BorderRadius.circular(11),
             borderSide: const BorderSide(color: _teal),
           ),
-        ),
+        )).localized(context),
       );
 }
 
@@ -339,7 +339,7 @@ class _MarketSegments extends StatelessWidget {
                       constraints: const BoxConstraints(minHeight: 42),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 2, vertical: 4),
-                      child: Text(
+                      child: AppText(
                         choice.value,
                         textAlign: TextAlign.center,
                         style: TextStyle(
@@ -434,11 +434,11 @@ class _DirectoryCard extends StatelessWidget {
                           style: const TextStyle(
                               fontWeight: FontWeight.w800, color: _navy)),
                       const SizedBox(width: 3),
-                      Text('${_number(profile.ratingCount)} تقييم',
+                      AppText('${_number(profile.ratingCount)} تقييم',
                           style: noteStyle),
                     ])
               else
-                const Text('بلا تقييمات',
+                const AppText('بلا تقييمات',
                     style: TextStyle(color: _muted, fontSize: 12)),
             ]),
           ),
@@ -474,7 +474,7 @@ class _DirectoryCard extends StatelessWidget {
               child: TextButton.icon(
                 onPressed: () => context.push('/advertisers/${profile.id}'),
                 icon: const Icon(Icons.article_outlined, size: 18),
-                label: const Text('الملف العام'),
+                label: const AppText('الملف العام'),
               ),
             ),
             const _VerticalRule(height: 18),
@@ -579,7 +579,7 @@ class _VerificationCard extends StatelessWidget {
         Row(children: [
           Expanded(
             child: Wrap(spacing: 5, children: [
-              const Text('رقم السجل', style: details),
+              const AppText('رقم السجل', style: details),
               Text(arabicDigits(record.id.toString()), style: value),
             ]),
           ),
@@ -590,7 +590,7 @@ class _VerificationCard extends StatelessWidget {
               flex: 2,
               child:
                   Wrap(alignment: WrapAlignment.center, spacing: 5, children: [
-                const Text('آخر تحديث', style: details),
+                const AppText('آخر تحديث', style: details),
                 Text(
                     MaterialLocalizations.of(context)
                         .formatShortMonthDay(updatedAt),

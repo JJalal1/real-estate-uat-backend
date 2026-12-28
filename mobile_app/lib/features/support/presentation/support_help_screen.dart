@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -50,12 +51,12 @@ class SupportHelpScreen extends ConsumerWidget {
                 children: [
                   const _SupportChatAvatar(assistant: true, size: 56),
                   const SizedBox(height: AppSpacing.s8),
-                  Text(
+                  AppText(
                     'المساعد الذكي',
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: AppSpacing.s4),
-                  const Text('اسأل عن استخدام التطبيق أو اشرح المشكلة التي تواجهك.'),
+                  const AppText('اسأل عن استخدام التطبيق أو اشرح المشكلة التي تواجهك.'),
                   if (unread > 0) ...[
                     const SizedBox(height: AppSpacing.s8),
                     AppStatusBadge(
@@ -81,7 +82,7 @@ class SupportHelpScreen extends ConsumerWidget {
           Card(
             child: ListTile(
               leading: const Icon(Icons.flag_outlined),
-              title: const Text('متابعة بلاغ'),
+              title: const AppText('متابعة بلاغ'),
               trailing: const Icon(Icons.chevron_left),
               onTap: () => enterReportReference(context, ref),
             ),
@@ -89,18 +90,18 @@ class SupportHelpScreen extends ConsumerWidget {
           Card(
             child: ListTile(
               leading: const Icon(Icons.help_outline),
-              title: const Text('الأسئلة الشائعة'),
+              title: const AppText('الأسئلة الشائعة'),
               trailing: const Icon(Icons.chevron_left),
               onTap: () => _open(context, const _SupportFaqScreen()),
             ),
           ),
           Wrap(spacing: 8, children: [
             TextButton(onPressed: () => PublicPolicyLinks.open(context, '/legal/support'),
-              child: const Text('سياسة الدعم والشكاوى')),
+              child: const AppText('سياسة الدعم والشكاوى')),
             TextButton(onPressed: () => PublicPolicyLinks.open(context, '/legal/reports#appeal'),
-              child: const Text('البلاغات والاعتراضات')),
+              child: const AppText('البلاغات والاعتراضات')),
             TextButton(onPressed: () => PublicPolicyLinks.open(context, '/legal/intellectual-property'),
-              child: const Text('حقوق الملكية الفكرية')),
+              child: const AppText('حقوق الملكية الفكرية')),
           ]),
         ],
       ),
@@ -152,13 +153,13 @@ class _SupportFaqScreenState extends ConsumerState<_SupportFaqScreen> {
                     .contains(_search.trim()));
             return ListView(padding: const EdgeInsets.all(16), children: [
               TextField(
-                  decoration: const InputDecoration(
+                  decoration: (const InputDecoration(
                       prefixIcon: Icon(Icons.search),
-                      hintText: 'ابحث في الأسئلة الشائعة'),
+                      hintText: 'ابحث في الأسئلة الشائعة')).localized(context),
                   onChanged: (value) => setState(() => _search = value)),
               const SizedBox(height: 12),
               if (questions.isEmpty)
-                const Text('ما لقينا إجابة مطابقة. تقدر تسأل المساعد الذكي.'),
+                const AppText('ما لقينا إجابة مطابقة. تقدر تسأل المساعد الذكي.'),
               for (final item in questions)
                 Card(
                     child: ExpansionTile(
@@ -644,7 +645,7 @@ class _SupportHelpConversationScreenState
                   if (summary == null && assistant && outgoing == null)
                     const Padding(
                       padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
-                      child: Text('اشرح المشكلة والخطوات التي جرّبتها. يمكنك إرفاق لقطة شاشة عند الحاجة.'),
+                      child: AppText('اشرح المشكلة والخطوات التي جرّبتها. يمكنك إرفاق لقطة شاشة عند الحاجة.'),
                     ),
                   Expanded(
                     child: messages.isEmpty && latestRows == 0
@@ -686,7 +687,7 @@ class _SupportHelpConversationScreenState
                                       children: [
                                         if (outgoing.attachment case final path?)
                                           Text(path.split('/').last),
-                                        Text(_busy
+                                        AppText(_busy
                                           ? 'جارٍ الإرسال…'
                                           : 'لم تُرسل الرسالة. اضغط إرسال لإعادة المحاولة.'),
                                       ],
@@ -719,7 +720,7 @@ class _SupportHelpConversationScreenState
                                     if (message.actionPath case final path?)
                                       TextButton(
                                         onPressed: () => context.push(path),
-                                        child: const Text('فتح الصفحة'),
+                                        child: const AppText('فتح الصفحة'),
                                       ),
                                     if (message.aiReceipt case final receipt?) AiReportButton(receipt),
                                     if (message.id == offerId) ...[
@@ -751,7 +752,7 @@ class _SupportHelpConversationScreenState
                     TextButton.icon(
                       onPressed: _busy ? null : () => _requestAssistantReply(retry: true),
                       icon: const Icon(Icons.refresh),
-                      label: const Text('إعادة محاولة رد المساعد'),
+                      label: const AppText('إعادة محاولة رد المساعد'),
                     ),
                   if (summary?.isClosed != true) ...[
                     if (_attachment case final file?)
@@ -879,7 +880,7 @@ class _AssistantTypingIndicator extends StatelessWidget {
         beforeBody: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Flexible(child: Text('المساعد يكتب…')),
+            const Flexible(child: AppText('المساعد يكتب…')),
             const SizedBox(width: 8),
             ExcludeSemantics(
               child: ConversationTypingDots(diameter: 5, color: color),
@@ -957,7 +958,7 @@ class _SupportDecisionScreenState extends ConsumerState<SupportDecisionScreen> {
         if (!mounted || !_scope.isCurrent) return;
         if (!listing.canEdit || listing.reviewStatus != 'returned_for_correction') {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('تغيّرت حالة الإعلان. راجع القرار المحدّث.')),
+            const SnackBar(content: AppText('تغيّرت حالة الإعلان. راجع القرار المحدّث.')),
           );
           return;
         }
@@ -972,14 +973,14 @@ class _SupportDecisionScreenState extends ConsumerState<SupportDecisionScreen> {
     final body = await showActorDialog<String>(context: context, ref: ref,
       builder: (dialog) => StatefulBuilder(builder: (_, refresh) => AlertDialog(
         scrollable: true,
-        title: const Text('اعتراض على قرار الدعم'),
+        title: const AppText('اعتراض على قرار الدعم'),
         content: TextField(onChanged: (value) => refresh(() => reason = value.trim()),
           maxLength: 5000, minLines: 2, maxLines: 5,
-          decoration: const InputDecoration(labelText: 'سبب الاعتراض')),
+          decoration: (const InputDecoration(labelText: 'سبب الاعتراض')).localized(context)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const AppText('إلغاء')),
           FilledButton(onPressed: reason.length < 5 ? null : () => Navigator.pop(dialog, reason),
-            child: const Text('أرسل الاعتراض')),
+            child: const AppText('أرسل الاعتراض')),
         ],
       )),
     );
@@ -1048,17 +1049,17 @@ class _SupportDecisionScreenState extends ConsumerState<SupportDecisionScreen> {
           return ListView(padding: const EdgeInsets.all(16), children: [
             Card(
                 child: ListTile(
-                    title: Text(data['title']?.toString() ?? 'الإعلان'),
+                    title: Text(data['title']?.toString() ?? context.uiText('الإعلان')),
                      subtitle: widget.publicationHold ? null : Text(label))),
             if (data['reason'] case final String reason)
               Card(
                   child: ListTile(
-                      title: Text(needsCorrection ? 'المطلوب تصحيحه' : 'سبب القرار'),
+                      title: AppText(needsCorrection ? 'المطلوب تصحيحه' : 'سبب القرار'),
                       subtitle: Text(reason))),
-            if (data['until'] case final String deadline) ListTile(title: Text('ينتهي الإيقاف $deadline بتوقيت اليمن')),
+            if (data['until'] case final String deadline) ListTile(title: AppText('ينتهي الإيقاف $deadline بتوقيت اليمن')),
             if (candidate is int)
               ListTile(
-                  title: const Text('عرض الإعلان المشابه'),
+                  title: const AppText('عرض الإعلان المشابه'),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () => context.push('/properties/$candidate')),
             if (needsCorrection) ...[
@@ -1102,7 +1103,7 @@ class _ModerationDecision extends StatelessWidget {
             if (receipt['reason'] case final String reason) reason].join('\n')),
         )),
       if (data['can_request_review'] == true)
-        TextButton(onPressed: onAppeal, child: const Text('اعترض على القرار')),
+        TextButton(onPressed: onAppeal, child: const AppText('اعترض على القرار')),
     ];
   }
 
@@ -1127,7 +1128,7 @@ class _ModerationDecision extends StatelessWidget {
             AppSurface(child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('سبب الإيقاف', style: Theme.of(context).textTheme.titleSmall),
+                AppText('سبب الإيقاف', style: Theme.of(context).textTheme.titleSmall),
                 const SizedBox(height: AppSpacing.s8),
                 SelectableText(reason),
               ],
@@ -1137,7 +1138,7 @@ class _ModerationDecision extends StatelessWidget {
           AppSurface(child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('المدة بتوقيت اليمن', style: Theme.of(context).textTheme.titleSmall),
+              AppText('المدة بتوقيت اليمن', style: Theme.of(context).textTheme.titleSmall),
               if (start != null) AppListRow(title: 'بداية الإيقاف', subtitle: start),
               if (end != null) AppListRow(title: 'نهاية الإيقاف', subtitle: end),
             ],
@@ -1146,7 +1147,7 @@ class _ModerationDecision extends StatelessWidget {
           AppSurface(child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('الوصول خلال الإيقاف', style: Theme.of(context).textTheme.titleSmall),
+              AppText('الوصول خلال الإيقاف', style: Theme.of(context).textTheme.titleSmall),
               AppListRow(
                 leading: const Icon(Icons.check_circle_outline),
                 title: 'متاح',
@@ -1160,9 +1161,9 @@ class _ModerationDecision extends StatelessWidget {
             ],
           )),
           if (automated) Wrap(spacing: AppSpacing.s8, children: [
-            TextButton(onPressed: () => context.push('/support'), child: const Text('المساعدة والدعم')),
-            TextButton(onPressed: () => context.push('/finance/platform-dues'), child: const Text('المستحقات والسداد')),
-            TextButton(onPressed: () => context.push('/account-safety'), child: const Text('الأمان والخصوصية')),
+            TextButton(onPressed: () => context.push('/support'), child: const AppText('المساعدة والدعم')),
+            TextButton(onPressed: () => context.push('/finance/platform-dues'), child: const AppText('المستحقات والسداد')),
+            TextButton(onPressed: () => context.push('/account-safety'), child: const AppText('الأمان والخصوصية')),
           ]),
           ..._appeal(),
         ],
@@ -1199,14 +1200,14 @@ class _ModerationDecision extends StatelessWidget {
           Card(
             child: ListTile(
               leading: const Icon(Icons.schedule_outlined),
-              title: const Text('ينتهي الإجراء'),
+              title: const AppText('ينتهي الإجراء'),
               subtitle: Text('${_formatUntil(context, until)} بتوقيت اليمن'),
             ),
           ),
         if (reason is String && reason.isNotEmpty)
           Card(
             child: ListTile(
-              title: Text(lifted ? 'سبب رفع الإجراء' : 'سبب القرار'),
+              title: AppText(lifted ? 'سبب رفع الإجراء' : 'سبب القرار'),
               subtitle: Text(reason),
             ),
           ),

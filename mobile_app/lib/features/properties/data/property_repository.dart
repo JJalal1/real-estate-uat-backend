@@ -15,6 +15,7 @@ import '../domain/property_identity.dart';
 import '../domain/property_marker.dart';
 import '../domain/property_location_address.dart';
 import '../domain/property_sai.dart';
+import '../domain/property_price_reduction.dart';
 import '../domain/listing_contact_policy.dart';
 
 final propertyRepositoryProvider = Provider<PropertyRepository>((ref) {
@@ -509,6 +510,25 @@ class PropertyRepository {
       options: await _listingUploadOptions(),
     );
     return _detailsFromResponse(response);
+  }
+
+  Future<PropertyPriceReduction> quotePriceReduction(int propertyId, String amount) async {
+    final response = await _dio.post<Map<String, dynamic>>('/properties/$propertyId/price-reduction/quote',
+      data: {'new_price': amount}, options: await _auth.requiredAuthOptions());
+    final data = response.data?['data'];
+    if (data is! Map<String, dynamic>) throw const FormatException('Missing price preview');
+    final quote = PropertyPriceReduction.fromJson(data);
+    if (quote.propertyId != propertyId) throw const FormatException('Price preview scope mismatch');
+    return quote;
+  }
+
+  Future<PropertyPriceReductionReceipt> reducePrice(int propertyId, PropertyPriceReduction quote) async {
+    if (quote.propertyId != propertyId) throw const FormatException('Price preview scope mismatch');
+    final response = await _dio.patch<Map<String, dynamic>>('/properties/$propertyId/price-reduction',
+      data: quote.toSaveRequest(), options: await _auth.requiredAuthOptions());
+    final data = response.data?['data'];
+    if (data is! Map<String, dynamic>) throw const FormatException('Missing price receipt');
+    return PropertyPriceReductionReceipt.fromJson(data, quote);
   }
 
   Future<void> deleteListing(int propertyId) async {

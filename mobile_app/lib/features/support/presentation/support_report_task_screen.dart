@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import '../../../core/widgets/acceptance_network_image.dart';
 import '../../properties/presentation/property_video_section.dart';
 import 'dart:typed_data';
@@ -160,21 +161,21 @@ class _SupportReportTaskScreenState
               minLines: 2,
               maxLines: 5,
               maxLength: maximum,
-              decoration: InputDecoration(labelText: field),
+              decoration: (InputDecoration(labelText: field)).localized(context),
               onChanged: (value) => refresh(() => text = value.trim()),
             ),
             if (days)
               TextField(
                 keyboardType: TextInputType.number,
                 decoration:
-                    const InputDecoration(labelText: 'مدة الإيقاف بالأيام'),
+                    (const InputDecoration(labelText: 'مدة الإيقاف بالأيام')).localized(context),
                 onChanged: (value) => refresh(() => count = value.trim()),
               ),
             if (requiresSeverity)
               DropdownButtonFormField<String>(
                 key: const ValueKey('report-violation-severity'),
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'درجة المخالفة'),
+                decoration: (const InputDecoration(labelText: 'درجة المخالفة')).localized(context),
                 items: [
                   for (final entry in moderationViolationSeverityLabels.entries)
                     DropdownMenuItem(value: entry.key, child: Text(entry.value)),
@@ -185,7 +186,7 @@ class _SupportReportTaskScreenState
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(dialog),
-                child: const Text('إلغاء')),
+                child: const AppText('إلغاء')),
             FilledButton(
               onPressed: text.length >= minimum &&
                       (!days || (duration ?? 0) > 0) &&
@@ -242,16 +243,16 @@ class _SupportReportTaskScreenState
       context: context,
       ref: ref,
       builder: (dialog) => AlertDialog(
-        title: const Text('عرض أدلة المحادثة'),
+        title: const AppText('عرض أدلة المحادثة'),
         content:
-            const Text('يُسجَّل اطلاعك على محتوى المحادثة الخاصة لهذا البلاغ.'),
+            const AppText('يُسجَّل اطلاعك على محتوى المحادثة الخاصة لهذا البلاغ.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('إلغاء')),
+              child: const AppText('إلغاء')),
           FilledButton(
               onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('عرض الأدلة')),
+              child: const AppText('عرض الأدلة')),
         ],
       ),
     );
@@ -265,7 +266,7 @@ class _SupportReportTaskScreenState
         context: context,
         ref: ref,
         builder: (dialog) => AlertDialog(
-          title: const Text('أدلة البلاغ'),
+          title: const AppText('أدلة البلاغ'),
           content: SizedBox(
               width: 480,
               child: ListView(shrinkWrap: true, children: [
@@ -275,11 +276,11 @@ class _SupportReportTaskScreenState
                     icon: Icons.lock_outline),
                 const SizedBox(height: 8),
                 if (content.evidenceStatus == 'unavailable')
-                  const Text('تعذّر إثبات محتوى المحادثة وقت البلاغ.')
+                  const AppText('تعذّر إثبات محتوى المحادثة وقت البلاغ.')
                 else if (content.evidenceMode == 'message')
-                  const Text('الرسالة المحددة وقت البلاغ')
+                  const AppText('الرسالة المحددة وقت البلاغ')
                 else if (content.evidenceStatus != null)
-                  const Text('رسائل المحادثة حتى وقت البلاغ'),
+                  const AppText('رسائل المحادثة حتى وقت البلاغ'),
                 if (_date(content.reportedAt) case final String reportedAt)
                   Text('وقت البلاغ · $reportedAt'),
                 if (content.evidencePropertyTitle case final String title)
@@ -305,7 +306,7 @@ class _SupportReportTaskScreenState
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(dialog),
-                child: const Text('إغلاق'))
+                child: const AppText('إغلاق'))
           ],
         ),
       );
@@ -324,7 +325,7 @@ class _SupportReportTaskScreenState
           ref: ref,
           builder: (dialog) => AlertDialog(
                 scrollable: true,
-                title: const Text('تفاصيل الإعلان'),
+                title: const AppText('تفاصيل الإعلان'),
                 content: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -337,23 +338,23 @@ class _SupportReportTaskScreenState
                       ],
                       const AppSectionHeader(title: 'بيانات الإعلان الحالية'),
                       ..._listingText(listing),
-                      Text('إعلان رقم ${listing['id']}'),
+                      AppText('إعلان رقم ${listing['id']}'),
                       if (listing['video'] case final Map<String, dynamic> video)
                         PropertyVideoSection(video: video, authenticated: true),
                       if (listing['visible'] != true)
-                        const Text('الإعلان غير معروض حاليًا'),
+                        const AppText('الإعلان غير معروض حاليًا'),
                       for (final (index, image)
                           in _rows(listing['images']).indexed)
                         TextButton.icon(
                           onPressed: () => _listingImage(caseId, image),
                           icon: const Icon(Icons.photo_outlined),
-                          label: Text('صورة ${index + 1}'),
+                          label: AppText('صورة ${index + 1}'),
                         ),
                     ]),
                 actions: [
                   TextButton(
                       onPressed: () => Navigator.pop(dialog),
-                      child: const Text('إغلاق'))
+                      child: const AppText('إغلاق'))
                 ],
               ));
     } catch (error) {
@@ -394,22 +395,22 @@ class _SupportReportTaskScreenState
         context: context,
         ref: ref,
         builder: (dialog) => AlertDialog(
-              title: const Text('الملف الشخصي للحساب المبلّغ عنه'),
+              title: const AppText('الملف الشخصي للحساب المبلّغ عنه'),
               content: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(account['name']?.toString() ?? ''),
-                    Text('حساب رقم ${account['id']}'),
+                    AppText('حساب رقم ${account['id']}'),
                     Text(_accountStatus(account['status'])),
                     if (account['governorate'] case final String region)
                       Text(region),
-                    if (account['verified'] == true) const Text('حساب موثّق'),
+                    if (account['verified'] == true) const AppText('حساب موثّق'),
                   ]),
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(dialog),
-                    child: const Text('إغلاق'))
+                    child: const AppText('إغلاق'))
               ],
             ));
   }
@@ -462,7 +463,7 @@ class _SupportReportTaskScreenState
                           child: ListTile(
                         leading: const Icon(Icons.person_outline, size: 20),
                         title: Text(account['name']?.toString() ??
-                            'الحساب المبلّغ عنه'),
+                            context.uiText('الحساب المبلّغ عنه')),
                         subtitle: Text(supportReportCount(
                             data['total_reports'] as int,
                             data['distinct_reporters'] as int)),
@@ -476,7 +477,7 @@ class _SupportReportTaskScreenState
                       if (_reportTypeFilter != null)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Text(arabicDigits(
+                          child: AppText(arabicDigits(
                               'نتائج التصفية · ${data['filtered_total'] ?? reports.length}')),
                         ),
                       if (canEscalateEvidence)
@@ -485,11 +486,11 @@ class _SupportReportTaskScreenState
                           child: TextButton.icon(
                             onPressed: _busy ? null : _escalateEvidence,
                             icon: const Icon(Icons.lock_outline),
-                            label: const Text('تصعيد لمراجعة أدلة المحادثة'),
+                            label: const AppText('تصعيد لمراجعة أدلة المحادثة'),
                           ),
                         ),
                       if (reports.isEmpty)
-                        const Text('لا توجد بلاغات ضمن هذه التصفية.')
+                        const AppText('لا توجد بلاغات ضمن هذه التصفية.')
                       else
                         Card(
                           child: Column(children: [
@@ -510,7 +511,7 @@ class _SupportReportTaskScreenState
                                             _page--;
                                             _load();
                                           }),
-                                  child: const Text('السابق')),
+                                  child: const AppText('السابق')),
                               Text('$_page / $last'),
                               TextButton(
                                   onPressed: _page >= last || _busy
@@ -519,15 +520,15 @@ class _SupportReportTaskScreenState
                                             _page++;
                                             _load();
                                           }),
-                                  child: const Text('التالي')),
+                                  child: const AppText('التالي')),
                             ]),
                       if (actions.isNotEmpty)
                         Card(
                           child: ExpansionTile(
                             leading: const Icon(Icons.history, size: 20),
-                            title: const Text('سجل الإجراءات'),
+                            title: const AppText('سجل الإجراءات'),
                             subtitle:
-                                Text(arabicDigits('${actions.length} إجراء')),
+                                AppText(arabicDigits('${actions.length} إجراء')),
                             children: [
                               for (final action in actions)
                                 _actionCard(action, rights),
@@ -541,16 +542,16 @@ class _SupportReportTaskScreenState
                                   ? null
                                   : () => _decision(
                                       'resolve', 'إغلاق المهمة بعد المراجعة'),
-                              child: const Text('إنهاء المراجعة')),
+                              child: const AppText('إنهاء المراجعة')),
                           OutlinedButton(
                               onPressed: _busy
                                   ? null
                                   : () => _decision('dismiss', 'رفض البلاغات'),
-                              child: const Text('رفض البلاغات')),
+                              child: const AppText('رفض البلاغات')),
                           if (widget.manager && data['status'] == 'escalated')
                             TextButton(
                                 onPressed: _busy ? null : _returnToSupport,
-                                child: const Text('إعادة المهمة للدعم')),
+                                child: const AppText('إعادة المهمة للدعم')),
                         ]),
                     ],
                   ),
@@ -688,7 +689,7 @@ class _SupportReportTaskScreenState
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.person_outline, size: 18),
-                title: const Text('فتح ملف المستخدم'),
+                title: const AppText('فتح ملف المستخدم'),
                 subtitle: Text(account['name']?.toString() ?? ''),
                 trailing: const Icon(Icons.chevron_left, size: 18),
                 onTap: () => _profile(account),
@@ -706,7 +707,7 @@ class _SupportReportTaskScreenState
                 onTap: () => _listing(caseId),
               )
             else if (listing)
-              const Text('الإعلان غير متاح حاليًا.'),
+              const AppText('الإعلان غير متاح حاليًا.'),
             if (historicalListing is Map<String, dynamic> ||
                 historicalBody is String ||
                 rating is int)
@@ -714,11 +715,11 @@ class _SupportReportTaskScreenState
                 if (historicalListing is Map<String, dynamic>)
                   ..._listingText(historicalListing),
                 if (historicalBody is String) Text(historicalBody),
-                if (rating is int) Text(arabicDigits('التقييم: $rating من 5')),
+                if (rating is int) AppText(arabicDigits('التقييم: $rating من 5')),
               ]),
             if (evidence == null &&
                 const {'listing', 'comment', 'rating'}.contains(report['type']))
-              const Text('تعذّر إثبات لقطة تاريخية لهذا البلاغ.'),
+              const AppText('تعذّر إثبات لقطة تاريخية لهذا البلاغ.'),
             for (final file in files)
               SupportAttachmentButton(caseId: caseId, file: file, staff: true),
             if (rights['decide'] == true && report['can_confirm_violation'] == true)
@@ -729,7 +730,7 @@ class _SupportReportTaskScreenState
                   Navigator.of(dialog).pop();
                   _decision('confirm_violation', 'إثبات المخالفة', caseId: caseId);
                 },
-                label: const Text('إثبات المخالفة'),
+                label: const AppText('إثبات المخالفة'),
               ),
             if (rights['content'] == true && rights['decide'] == true &&
                 contentId is int && (contentType == 'comment' || contentType == 'rating') &&
@@ -748,7 +749,7 @@ class _SupportReportTaskScreenState
                 TextButton(
                   onPressed: () =>
                       _openConversation(conversation, caseId, files),
-                  child: const Text('عرض الأدلة'),
+                  child: const AppText('عرض الأدلة'),
                 ),
               if (report['reporter_id'] != null &&
                   (report['can_open_chat'] == true ||
@@ -761,7 +762,7 @@ class _SupportReportTaskScreenState
                           Navigator.of(dialog).pop();
                           _contact(report);
                         },
-                  child: Text(report['contacted'] == true
+                  child: AppText(report['contacted'] == true
                       ? 'فتح المحادثة مع المبلّغ'
                       : 'مراسلة المبلّغ'),
                 ),
@@ -822,7 +823,7 @@ class _SupportReportTaskScreenState
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog),
-            child: const Text('إغلاق'),
+            child: const AppText('إغلاق'),
           ),
         ],
       ),
@@ -832,7 +833,7 @@ class _SupportReportTaskScreenState
   Widget _reportSnapshot(List<Widget> children) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('وقت البلاغ', style: Theme.of(context).textTheme.titleSmall),
+          AppText('وقت البلاغ', style: Theme.of(context).textTheme.titleSmall),
           ...children,
         ]),
       );
@@ -842,10 +843,10 @@ class _SupportReportTaskScreenState
     if (restoring) {
       final confirmed = await showActorDialog<bool>(context: context, ref: ref,
         builder: (dialog) => AlertDialog(
-          title: const Text('إعادة إظهار المحتوى للزوار'),
+          title: const AppText('إعادة إظهار المحتوى للزوار'),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
-            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('أعد الإظهار')),
+            TextButton(onPressed: () => Navigator.pop(dialog), child: const AppText('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const AppText('أعد الإظهار')),
           ],
         ));
       if (confirmed != true || !mounted || !_scope.isCurrent) return;
@@ -880,7 +881,7 @@ class _SupportReportTaskScreenState
           ? propertyTitle ??
               'إجراء على إعلان رقم ${action['property_id'] ?? 'محذوف'}'
           : 'إجراء على الحساب وإعلاناته'),
-      subtitle: Text([
+      subtitle: AppText([
         action['reason'].toString(),
         if (created != null) 'سُجّل $created',
         if (!active && lifted == null) 'انتهى الإجراء',
@@ -896,7 +897,7 @@ class _SupportReportTaskScreenState
                   ? null
                   : () => _decision('lift', 'رفع الإجراء',
                       moderationId: action['id'] as int),
-              child: const Text('رفع الإجراء'),
+              child: const AppText('رفع الإجراء'),
             )
           : null,
     ));

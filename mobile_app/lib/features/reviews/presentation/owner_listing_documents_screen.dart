@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -34,7 +35,7 @@ class OwnerListingDocumentsScreen extends ConsumerWidget {
           onRetry: () => ref.invalidate(provider),
         ),
         data: (items) => items.isEmpty
-            ? const Center(child: Text('لا توجد مستندات إثبات لهذا الإعلان.'))
+            ? const Center(child: AppText('لا توجد مستندات إثبات لهذا الإعلان.'))
             : ListView.builder(
                 itemCount: items.length,
                 itemBuilder: (context, index) => ListTile(

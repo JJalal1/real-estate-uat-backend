@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -218,7 +219,7 @@ class _BrokerAchievementCarouselState extends State<BrokerAchievementCarousel>
         children: [
           Row(children: [
             Expanded(
-                child: Text('إنجازاتك', style: theme.textTheme.titleMedium)),
+                child: AppText('إنجازاتك', style: theme.textTheme.titleMedium)),
             if (achievements.length > 1 && !_stackCards) ...[
               Semantics(
                 container: true,
@@ -508,7 +509,7 @@ class _RatingGoal extends StatelessWidget {
         ),
         if (hasAction) ...[
           const SizedBox(height: 4),
-          Text('عرض ملخص التقييم',
+          AppText('عرض ملخص التقييم',
               style:
                   theme.textTheme.labelMedium?.copyWith(color: scheme.primary)),
         ],

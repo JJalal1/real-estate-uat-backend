@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import '../../../core/offline/offline_connection.dart';
 import 'dart:async';
 
@@ -74,21 +75,21 @@ class _PropertyFullscreenGalleryState extends ConsumerState<PropertyFullscreenGa
   @override
   Widget build(BuildContext context) {
     if (ref.watch(offlineConnectionProvider) == OfflineConnection.offline)
-      { return Directionality(
-          textDirection: TextDirection.rtl,
+      { return AppDirectionality(
+
           child: Scaffold(
-              appBar: AppBar(title: const Text('صور العقار')),
+              appBar: AppBar(title: const AppText('صور العقار')),
               body: const Center(
                   child: Padding(
                       padding: EdgeInsets.all(24),
-                      child: Text(
+                      child: AppText(
                           'لا يوجد اتصال. فتح الصور الكبيرة والتكبير يحتاجان الإنترنت.',
                           textAlign: TextAlign.center))))); }
-    final gallery = Directionality(textDirection: TextDirection.rtl, child: Scaffold(
+    final gallery = AppDirectionality( child: Scaffold(
       backgroundColor: Colors.black,
       body: Stack(fit: StackFit.expand, children: [
         if (widget.images.isEmpty)
-          const Center(child: Text('لا توجد صور', style: TextStyle(color: Colors.white)))
+          const Center(child: AppText('لا توجد صور', style: TextStyle(color: Colors.white)))
         else
           PageView.builder(key: const ValueKey('fullscreen-gallery-pages'), controller: _pages,
             // InteractiveViewer owns the gesture. Base-scale one-finger swipes
@@ -143,8 +144,8 @@ class _PropertyFullscreenGalleryState extends ConsumerState<PropertyFullscreenGa
     ));
     if (!widget.privateImages) return gallery;
     if (_actor == null) {
-      return Scaffold(appBar: AppBar(title: const Text('صور العقار')),
-        body: const Center(child: Text('سجّل الدخول ثم أعد فتح الصور من حسابك.')));
+      return Scaffold(appBar: AppBar(title: const AppText('صور العقار')),
+        body: const Center(child: AppText('سجّل الدخول ثم أعد فتح الصور من حسابك.')));
     }
     return ActorBoundPage(title: 'صور العقار', actorId: _actor, builder: (_) => gallery);
   }

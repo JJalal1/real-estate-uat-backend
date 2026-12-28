@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -78,18 +79,18 @@ class DictationFeedback extends StatelessWidget {
         padding: const EdgeInsets.only(top: 6),
         child: Wrap(spacing: 8, runSpacing: 4, children: [
           Text('$minutes:$seconds', textDirection: TextDirection.ltr, style: style),
-          Text('اضغط الميكروفون مرة أخرى أو توقّف عن الكلام ٣ ثوانٍ.', style: style),
+          AppText('اضغط الميكروفون مرة أخرى أو توقّف عن الكلام ٣ ثوانٍ.', style: style),
         ]),
       );
     }
     if (capture.phase == VoicePhase.processing) {
       return Padding(
         padding: const EdgeInsets.only(top: 6),
-        child: Text('جارٍ تفريغ الصوت…', style: style),
+        child: AppText('جارٍ تفريغ الصوت…', style: style),
       );
     }
     if (capture.canRetry) {
-      return TextButton(key: retryKey, onPressed: onRetry, child: const Text('إعادة محاولة التفريغ'));
+      return TextButton(key: retryKey, onPressed: onRetry, child: const AppText('إعادة محاولة التفريغ'));
     }
     return const SizedBox.shrink();
   }

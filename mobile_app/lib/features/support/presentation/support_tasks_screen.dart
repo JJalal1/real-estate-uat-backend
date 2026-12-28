@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import '../../properties/presentation/property_video_section.dart';
 import 'dart:async';
 
@@ -301,7 +302,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authControllerProvider).asData?.value;
-    if (user == null) return const Scaffold(body: Center(child: Text('سجّل الدخول للمتابعة.')));
+    if (user == null) return const Scaffold(body: Center(child: AppText('سجّل الدخول للمتابعة.')));
     final manager = user.isPlatformOwner == true ||
         user.roles.contains('super_admin') == true ||
         user.hasPermission('support.manage') == true;
@@ -309,8 +310,8 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
         _items.any((task) => !task.isMine && !task.canClaim);
     final managerMode = manager && (!widget.actingAsAgent || reviewingAssignedTask);
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
           title: Text(widget.title ?? _defaultTitle()),
@@ -329,9 +330,9 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
                 color: Theme.of(context).colorScheme.primaryContainer,
                 child: const ListTile(
                   leading: EbrokerIcon(Icons.support_agent_outlined),
-                  title: Text('أنت الآن تعمل كموظف دعم',
+                  title: AppText('أنت الآن تعمل كموظف دعم',
                       style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: Text(
+                  subtitle: AppText(
                       'استلم الطلب من الوارد أو من المهام المسندة إليك.'),
                 ),
               ),
@@ -369,8 +370,8 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
             EbrokerSegmentedButton<String>(
               showSelectedIcon: false,
               segments: const [
-                ButtonSegment(value: 'active', label: Text('المفتوحة')),
-                ButtonSegment(value: 'completed', label: Text('المنجزة')),
+                ButtonSegment(value: 'active', label: AppText('المفتوحة')),
+                ButtonSegment(value: 'completed', label: AppText('المنجزة')),
               ],
               selected: {_scope == 'completed' ? 'completed' : 'active'},
               onSelectionChanged: (selection) {
@@ -406,7 +407,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
                 ),
                 ActionChip(
                   avatar: const Icon(Icons.expand_more, size: 18),
-                  label: Text(_reportGovernorate ?? 'كل المحافظات'),
+                  label: AppText(_reportGovernorate ?? 'كل المحافظات'),
                   onPressed: () async {
                     final selection = await showGovernoratePicker<String>(
                       context,
@@ -484,7 +485,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
             const SizedBox(height: 140),
             EbrokerIcon(Icons.inbox_outlined, size: 58, color: Theme.of(context).colorScheme.onSurfaceVariant),
             const SizedBox(height: 14),
-            Center(child: Text(widget.messagesOnly
+            Center(child: AppText(widget.messagesOnly
                 ? 'لا توجد محادثات دعم مفتوحة.'
                 : 'لا توجد مهام مطابقة لهذه الفلاتر.')),
           ],
@@ -512,7 +513,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
             return TextButton(
               key: const ValueKey('support-tasks-more'),
               onPressed: _loading ? null : _loadMore,
-              child: const Text('المزيد من المهام'),
+              child: const AppText('المزيد من المهام'),
             );
           }
           final task = _items[index];
@@ -798,30 +799,30 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
-        child: Directionality(
-          textDirection: TextDirection.rtl,
+        child: AppDirectionality(
+
           child: Wrap(
             children: [
               ListTile(
                 leading: const EbrokerIcon(Icons.history_outlined),
-                title: const Text('سجل المهمة'),
+                title: const AppText('سجل المهمة'),
                 onTap: () => Navigator.pop(sheetContext, 'history'),
               ),
               if (manager && !task.isClosed && !task.awaitingExecutiveDecision)
                 ListTile(
                   leading: const EbrokerIcon(Icons.person_add_alt_1_outlined),
-                  title: Text(task.assignedToUserId == null
+                  title: AppText(task.assignedToUserId == null
                       ? 'إسناد لموظف'
                       : 'إعادة الإسناد'),
                   onTap: () => Navigator.pop(sheetContext, 'assign'),
                 ),
               if (task.sourceType == 'listing_review' && task.metadata['conversation_case_id'] != null && task.isMine && !task.canClaim)
-                ListTile(leading: const Icon(Icons.chat_outlined), title: const Text('محادثة المعلن'),
+                ListTile(leading: const Icon(Icons.chat_outlined), title: const AppText('محادثة المعلن'),
                   onTap: () => Navigator.pop(sheetContext,'correction_chat')),
               if (manager)
                 ListTile(
                   leading: const EbrokerIcon(Icons.flag_outlined),
-                title: const Text('تصنيف المهمة'),
+                title: const AppText('تصنيف المهمة'),
                   onTap: () => Navigator.pop(sheetContext, 'classify'),
                 ),
               if (!manager &&
@@ -830,22 +831,22 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
                   task.status != 'escalated')
                 ListTile(
                   leading: const EbrokerIcon(Icons.trending_up),
-                  title: const Text('تصعيد للمدير العام'),
-                  subtitle: const Text(
+                  title: const AppText('تصعيد للمدير العام'),
+                  subtitle: const AppText(
                       'للحالات غير الاعتيادية فقط، وليس للموافقة اليومية.'),
                   onTap: () => Navigator.pop(sheetContext, 'escalate'),
                 ),
               if (manager && task.status == 'escalated' && !task.awaitingExecutiveDecision)
                 ListTile(
                   leading: const EbrokerIcon(Icons.check_circle_outline),
-                  title: const Text('معالجة التصعيد وإعادته للموظف'),
+                  title: const AppText('معالجة التصعيد وإعادته للموظف'),
                   onTap: () =>
                       Navigator.pop(sheetContext, 'resolve_escalation'),
                 ),
               if (manager && task.assignedToUserId != null && !task.isClosed)
                 ListTile(
                   leading: const EbrokerIcon(Icons.move_to_inbox_outlined),
-                  title: const Text('إعادة إلى الوارد'),
+                  title: const AppText('إعادة إلى الوارد'),
                   onTap: () => Navigator.pop(sheetContext, 'release'),
                 ),
               if (manager &&
@@ -853,7 +854,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
                   task.sourceType == 'support_ticket')
                 ListTile(
                   leading: const EbrokerIcon(Icons.restart_alt),
-                  title: const Text('إعادة فتح المهمة'),
+                  title: const AppText('إعادة فتح المهمة'),
                   onTap: () => Navigator.pop(sheetContext, 'reopen'),
                 ),
               if (!task.isClosed &&
@@ -864,7 +865,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
                   leading: EbrokerIcon(task.status == 'waiting_internal'
                       ? Icons.play_arrow_outlined
                       : Icons.pause_circle_outline),
-                  title: Text(task.status == 'waiting_internal'
+                  title: AppText(task.status == 'waiting_internal'
                       ? 'استئناف العمل'
                       : 'تحويل إلى انتظار داخلي'),
                   onTap: () => Navigator.pop(
@@ -879,7 +880,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
                   task.isMine)
                 ListTile(
                   leading: const EbrokerIcon(Icons.upload_file_outlined),
-                  title: const Text('طلب مستند إضافي'),
+                  title: const AppText('طلب مستند إضافي'),
                   onTap: () => Navigator.pop(sheetContext, 'documents'),
                 ),
               if (task.sourceType == 'account_verification' &&
@@ -887,7 +888,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
                   task.isMine)
                 ListTile(
                   leading: const EbrokerIcon(Icons.block_outlined),
-                  title: const Text('رفض طلب التحقق'),
+                  title: const AppText('رفض طلب التحقق'),
                   onTap: () => Navigator.pop(sheetContext, 'reject'),
                 ),
             ],
@@ -996,11 +997,11 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('سجل المهمة'),
+        title: const AppText('سجل المهمة'),
         content: SizedBox(
           width: 560,
           child: events.isEmpty
-              ? const Text('لا توجد إجراءات مسجلة بعد.')
+              ? const AppText('لا توجد إجراءات مسجلة بعد.')
               : ListView.separated(
                   shrinkWrap: true,
                   itemCount: events.length,
@@ -1015,7 +1016,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
                       leading: const CircleAvatar(
                           child: EbrokerIcon(Icons.history, size: 18)),
                       title: Text(_eventLabel(event.event)),
-                      subtitle: Text(
+                      subtitle: AppText(
                         '${event.actorName ?? 'النظام'}$status${event.createdAt == null ? '' : ' • ${_timeAgo(event.createdAt!)}'}',
                       ),
                     );
@@ -1025,7 +1026,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('إغلاق'),
+            child: const AppText('إغلاق'),
           ),
         ],
       ),
@@ -1046,7 +1047,7 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
           appBar: const AppAppBar(title: 'إسناد المهمة'),
           body: ListView(padding: const EdgeInsets.all(16), children: [
             Card(child: ListTile(title: Text(task.subject), subtitle: Text(_statusLabel(task.status)))),
-            const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('اختر موظفًا')),
+            const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: AppText('اختر موظفًا')),
             for (final member in staff)
               Card(child: RadioListTile<int>(
                 value: member.id, groupValue: selection,
@@ -1082,13 +1083,13 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setLocal) => AlertDialog(
-          title: const Text('تصنيف المهمة'),
+          title: const AppText('تصنيف المهمة'),
           content: SingleChildScrollView(child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (caseTask) DropdownButtonFormField<String>(
                 value: category,
-                decoration: const InputDecoration(labelText: 'نوع المهمة'),
+                decoration: (const InputDecoration(labelText: 'نوع المهمة')).localized(context),
                 items: [
                   for (final value in caseCategories)
                     DropdownMenuItem(value: value, child: Text(_typeLabel(value))),
@@ -1100,11 +1101,11 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
               if (!categoryOnly && caseTask) const SizedBox(height: 12),
               if (!categoryOnly) DropdownButtonFormField<String>(
                 value: priority,
-                decoration: const InputDecoration(labelText: 'الأولوية'),
+                decoration: (const InputDecoration(labelText: 'الأولوية')).localized(context),
                 items: const [
-                  DropdownMenuItem(value: 'urgent', child: Text('عاجل')),
-                  DropdownMenuItem(value: 'normal', child: Text('عادي')),
-                  DropdownMenuItem(value: 'low', child: Text('منخفض')),
+                  DropdownMenuItem(value: 'urgent', child: AppText('عاجل')),
+                  DropdownMenuItem(value: 'normal', child: AppText('عادي')),
+                  DropdownMenuItem(value: 'low', child: AppText('منخفض')),
                 ],
                 onChanged: (value) {
                   if (value != null) setLocal(() => priority = value);
@@ -1114,12 +1115,12 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   value: severity ?? 'medium',
-                  decoration: const InputDecoration(labelText: 'خطورة البلاغ'),
+                  decoration: (const InputDecoration(labelText: 'خطورة البلاغ')).localized(context),
                   items: const [
-                    DropdownMenuItem(value: 'low', child: Text('منخفض')),
-                    DropdownMenuItem(value: 'medium', child: Text('متوسط')),
-                    DropdownMenuItem(value: 'high', child: Text('عالي')),
-                    DropdownMenuItem(value: 'critical', child: Text('حرج')),
+                    DropdownMenuItem(value: 'low', child: AppText('منخفض')),
+                    DropdownMenuItem(value: 'medium', child: AppText('متوسط')),
+                    DropdownMenuItem(value: 'high', child: AppText('عالي')),
+                    DropdownMenuItem(value: 'critical', child: AppText('حرج')),
                   ],
                   onChanged: (value) => setLocal(() => severity = value),
                 ),
@@ -1129,11 +1130,11 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('إلغاء'),
+              child: const AppText('إلغاء'),
             ),
             EbrokerFilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('حفظ'),
+              child: const AppText('حفظ'),
             ),
           ],
         ),
@@ -1160,19 +1161,19 @@ class _SupportTasksScreenState extends ConsumerState<SupportTasksScreen> {
           controller: controller,
           minLines: 3,
           maxLines: 6,
-          decoration: InputDecoration(hintText: hint),
+          decoration: (InputDecoration(hintText: hint)).localized(context),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('إلغاء'),
+            child: const AppText('إلغاء'),
           ),
           EbrokerFilledButton(
             onPressed: () {
               final text = controller.text.trim();
               if (text.length >= 3) Navigator.pop(dialogContext, text);
             },
-            child: const Text('تأكيد'),
+            child: const AppText('تأكيد'),
           ),
         ],
       ),
@@ -1265,7 +1266,7 @@ class _TaskCard extends StatelessWidget {
         Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
           Expanded(child: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (duplicate != null) Text(duplicate.source == ListingDuplicateSource.ai ? 'تشابه رصده المساعد' : 'اشتباه تكرار',
+              if (duplicate != null) AppText(duplicate.source == ListingDuplicateSource.ai ? 'تشابه رصده المساعد' : 'اشتباه تكرار',
                 style: TextStyle(fontSize: 12, color: scheme.primary)),
               if (source == 'payment_review' && price is num && currency is String)
                 Text(moneyLabel(price.toDouble(), currency), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
@@ -1275,7 +1276,7 @@ class _TaskCard extends StatelessWidget {
           )),
           EbrokerFilledButton(
             onPressed: actionPending ? null : action,
-            child: Text(claiming ? 'جارٍ الاستلام…' : label),
+            child: AppText(claiming ? 'جارٍ الاستلام…' : label),
           ),
         ]),
       ]),
@@ -1425,14 +1426,14 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
     if (!_current) return const SizedBox.shrink();
     final d = _details;
     if (d == null) {
-      return Directionality(
-        textDirection: TextDirection.rtl,
+      return AppDirectionality(
+
         child: AlertDialog(
-          title: const Text('تعذّر تحديث المحادثة'),
-          content: Text(_refreshError ?? 'تعذّر تحميل المحادثة.'),
+          title: const AppText('تعذّر تحديث المحادثة'),
+          content: AppText(_refreshError ?? 'تعذّر تحميل المحادثة.'),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('إغلاق')),
-            TextButton(onPressed: _refreshing ? null : _refresh, child: const Text('إعادة المحاولة')),
+            TextButton(onPressed: () => Navigator.pop(context), child: const AppText('إغلاق')),
+            TextButton(onPressed: _refreshing ? null : _refresh, child: const AppText('إعادة المحاولة')),
           ],
         ),
       );
@@ -1451,8 +1452,8 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
     final listingPrice = _amount('listing_price', 'listing_currency');
     final reportedAmount = _amount('basis_amount', 'currency');
     final isRent = d.targetPreview?['transaction_type'] == 'rent';
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Dialog(
         insetPadding: const EdgeInsets.all(14),
         child: ConstrainedBox(
@@ -1462,7 +1463,7 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
               ListTile(
                 title: Text(d.summary.subject,
                     style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text(
+                subtitle: AppText(
                     '${d.summary.reference} • ${d.requesterName ?? 'مستخدم'}'),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   IconButton(
@@ -1498,14 +1499,14 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
                         icon: const Icon(Icons.lock_outline),
                         onPressed: _busy ? null : () => _showPrivateAppealMessage(
                             privateAppeal['conversation_report_id'] as int, d.summary.id),
-                        label: const Text('اعرض الرسالة محل الاعتراض'),
+                        label: const AppText('اعرض الرسالة محل الاعتراض'),
                       ),
                     if (title is String && (_linkedCustomerCase || widget.onDealResolution != null))
                       Text('الإعلان · $title'),
                     if (listingPrice != null)
-                      Text('${isRent ? 'الإيجار الشهري في الإعلان' : 'السعر في الإعلان'} · $listingPrice'),
+                      AppText('${isRent ? 'الإيجار الشهري في الإعلان' : 'السعر في الإعلان'} · $listingPrice'),
                     if (reportedAmount != null)
-                      Text('${dealStatus == 'confirmed' ? 'المبلغ المعتمد' : 'المبلغ الذي أبلغ به الدلال'} · $reportedAmount'),
+                      AppText('${dealStatus == 'confirmed' ? 'المبلغ المعتمد' : 'المبلغ الذي أبلغ به الدلال'} · $reportedAmount'),
                     const SizedBox(height: 14),
                     ...d.messages.map(
                       (m) => Card(
@@ -1524,7 +1525,7 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
                               for (final attachment in m.attachments)
                                 SupportAttachmentButton(caseId: d.summary.id, file: attachment, staff: true),
                               if (m.isInternal)
-                                Text('ملاحظة داخلية',
+                                AppText('ملاحظة داخلية',
                                     style: TextStyle(
                                         fontSize: 11,
                                         color: Theme.of(context).colorScheme.onSurfaceVariant)),
@@ -1547,49 +1548,49 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
                       TextButton.icon(
                         onPressed: _busy ? null : _classify,
                         icon: const EbrokerIcon(Icons.category_outlined),
-                        label: const Text('تصنيف المهمة'),
+                        label: const AppText('تصنيف المهمة'),
                       ),
                     if (!d.summary.isClosed)
                       EbrokerFilledButton.tonalIcon(
                         onPressed: _busy ? null : () => _compose(false),
                         icon: const EbrokerIcon(Icons.reply),
-                        label: Text(_linkedCustomerCase ? 'مراسلة العميل' : 'رد'),
+                        label: AppText(_linkedCustomerCase ? 'مراسلة العميل' : 'رد'),
                       ),
                     if (canApprove)
                       EbrokerFilledButton(
                         onPressed: _busy ? null : () => _resolveDecision('approve'),
-                        child: const Text('اعتماد المبلغ'),
+                        child: const AppText('اعتماد المبلغ'),
                       ),
                     if (canRetry)
                       EbrokerFilledButton(
                         onPressed: _busy ? null : () => _resolveDecision('retry'),
-                        child: const Text('طلب تأكيد العميل مجددًا'),
+                        child: const AppText('طلب تأكيد العميل مجددًا'),
                       ),
                     if (canApprove || canRetry)
                       EbrokerOutlinedButton(
                         onPressed: _busy ? null : () => _resolveDecision('cancel'),
-                        child: const Text('إلغاء نتيجة الصفقة'),
+                        child: const AppText('إلغاء نتيجة الصفقة'),
                       ),
                     if (widget.onAppealResolution != null && !d.summary.isClosed) ...[
                       EbrokerFilledButton(
                         onPressed: _busy ? null : () => _resolveDecision('uphold', appeal: true),
-                        child: const Text('أبقِ القرار'),
+                        child: const AppText('أبقِ القرار'),
                       ),
                       EbrokerOutlinedButton(
                         onPressed: _busy ? null : () => _resolveDecision('lift', appeal: true),
-                        child: const Text('ارفع الإجراء'),
+                        child: const AppText('ارفع الإجراء'),
                       ),
                     ],
                     if (!d.summary.isClosed && widget.onAppealResolution == null)
                       EbrokerOutlinedButton.icon(
                         onPressed: _busy ? null : _suggest,
                         icon: const EbrokerIcon(Icons.auto_awesome_outlined),
-                        label: const Text('اقتراح رد'),
+                        label: const AppText('اقتراح رد'),
                       ),
                     EbrokerOutlinedButton.icon(
                       onPressed: _busy ? null : () => _compose(true),
                       icon: const EbrokerIcon(Icons.note_alt_outlined),
-                      label: Text('ملاحظة داخلية'),
+                      label: AppText('ملاحظة داخلية'),
                     ),
                     PopupMenuButton<String>(
                       key: _statusMenuKey,
@@ -1598,21 +1599,21 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
                       onSelected: _setStatus,
                       itemBuilder: (_) => [
                         const PopupMenuItem(
-                            value: 'in_progress', child: Text('قيد المعالجة')),
+                            value: 'in_progress', child: AppText('قيد المعالجة')),
                         const PopupMenuItem(
                             value: 'waiting_requester',
-                            child: Text('انتظار المستخدم')),
+                            child: AppText('انتظار المستخدم')),
                         if (widget.onDealResolution == null && widget.onAppealResolution == null) const PopupMenuItem(
-                            value: 'resolved', child: Text('إغلاق كمحلولة')),
+                            value: 'resolved', child: AppText('إغلاق كمحلولة')),
                         if (widget.onDealResolution == null && widget.onAppealResolution == null) const PopupMenuItem(
-                            value: 'dismissed', child: Text('رفض / إغلاق')),
+                            value: 'dismissed', child: AppText('رفض / إغلاق')),
                       ],
                       child: EbrokerOutlinedButton.icon(
                         onPressed: _busy
                             ? null
                             : () => _statusMenuKey.currentState?.showButtonMenu(),
                         icon: const EbrokerIcon(Icons.sync_alt, size: 18),
-                        label: const Text('تغيير الحالة'),
+                        label: const AppText('تغيير الحالة'),
                       ),
                     ),
                   ],
@@ -1634,9 +1635,9 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
       if (!mounted || !widget.isAuthorized()) return;
       await showActorDialog<void>(context: context, ref: ref, builder: (dialog) => AlertDialog(
         scrollable: true,
-        title: const Text('الرسالة محل الاعتراض'),
+        title: const AppText('الرسالة محل الاعتراض'),
         content: Text(body.isEmpty ? 'لا تحتوي الرسالة على نص.' : body),
-        actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إغلاق'))],
+        actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const AppText('إغلاق'))],
       ));
     } catch (error) {
       if (_current) _showError(error);
@@ -1655,13 +1656,13 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
       final summary = data['summary']?.toString().trim() ?? '';
       final reply = data['reply']?.toString().trim() ?? '';
       final selected = await showActorDialog<bool>(context: context, ref: ref, builder: (dialog) => AlertDialog(
-        scrollable: true, title: const Text('ملخص الطلب'),
+        scrollable: true, title: const AppText('ملخص الطلب'),
         content: Text(summary),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إغلاق')),
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const AppText('إغلاق')),
           if (reply.isNotEmpty)
             FilledButton(onPressed: () => Navigator.pop(dialog, true),
-                child: const Text('مراجعة الرد المقترح')),
+                child: const AppText('مراجعة الرد المقترح')),
         ],
       ));
       if (selected == true) suggestedReply = reply;
@@ -1683,17 +1684,17 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
         context: context,
         ref: ref,
         builder: (dialogContext) => AlertDialog(
-          title: Text(internal ? 'ملاحظة داخلية' : _linkedCustomerCase ? 'مراسلة العميل' : 'رد على المستخدم'),
+          title: AppText(internal ? 'ملاحظة داخلية' : _linkedCustomerCase ? 'مراسلة العميل' : 'رد على المستخدم'),
           content: TextFormField(initialValue: draft, onChanged: (value) => draft = value,
               minLines: 3, maxLines: 6),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const AppText('إلغاء')),
             EbrokerFilledButton(
               onPressed: () {
                 final value = draft.trim();
                 if (value.isNotEmpty) Navigator.pop(dialogContext, value);
               },
-              child: const Text('إرسال'),
+              child: const AppText('إرسال'),
             ),
           ],
         ),
@@ -1758,10 +1759,10 @@ class _SupportCaseDialogState extends ConsumerState<_SupportCaseDialog>
         ],
         TextFormField(onChanged: (text) => note = text, minLines: 2, maxLines: 4,
           validator: (text) => (text?.trim().length ?? 0) < 5 ? 'اكتب سبب القرار.' : null,
-          decoration: const InputDecoration(labelText: 'سبب القرار')),
+          decoration: (const InputDecoration(labelText: 'سبب القرار')).localized(context)),
       ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('رجوع')),
-        EbrokerFilledButton(onPressed: () { if (form.currentState?.validate() == true) Navigator.pop(c, true); }, child: const Text('حفظ القرار'))]));
+      actions: [TextButton(onPressed: () => Navigator.pop(c), child: const AppText('رجوع')),
+        EbrokerFilledButton(onPressed: () { if (form.currentState?.validate() == true) Navigator.pop(c, true); }, child: const AppText('حفظ القرار'))]));
       if (ok != true || !_current || _details == null) return;
       _revision++;
       final resolve = appeal ? widget.onAppealResolution : widget.onDealResolution;

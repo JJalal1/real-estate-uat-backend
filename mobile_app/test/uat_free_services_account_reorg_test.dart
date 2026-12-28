@@ -14,7 +14,7 @@ import 'support/owner_ux_fixtures.dart';
 void main() {
   setUpAll(loadUxFixtures);
 
-  testWidgets('broker Account groups its nine links and opens the private editor', (tester) async {
+  testWidgets('broker Account groups its private settings and language and opens the private editor', (tester) async {
     const privateProfileKey = ValueKey('test-private-profile');
     final router = GoRouter(routes: [
       GoRoute(path: '/', builder: (_, __) => const AccountScreen()),
@@ -29,7 +29,7 @@ void main() {
     )).map((row) => row.title);
 
     expect(rows('account-preferences-group'), ['البحث الذكي', 'المفضلة', 'شوهد مؤخرًا']);
-    expect(rows('account-profile-group'), ['الملف الشخصي', 'الأمان والخصوصية', 'تفضيلات الإشعارات', 'المظهر']);
+    expect(rows('account-profile-group'), ['الملف الشخصي', 'الأمان والخصوصية', 'تفضيلات الإشعارات', 'المظهر', 'اللغة']);
     expect(rows('account-payments-support-group'), ['مدفوعاتي', 'المساعدة والدعم']);
     for (final title in ['تصفّح العقارات', 'الحساب والتفضيلات', 'الخدمات والدعم']) {
       expect(find.text(title), findsOneWidget);

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import '../features/discovery/presentation/marketplace_search_panel.dart';
 import '../features/discovery/presentation/marketplace_search_screen.dart';
 import 'package:flutter/material.dart';
@@ -465,7 +466,7 @@ class _RouteErrorScreen extends StatelessWidget {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('الرابط غير صالح')),
+        appBar: AppBar(title: const AppText('الرابط غير صالح')),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -474,7 +475,7 @@ class _RouteErrorScreen extends StatelessWidget {
               children: [
                 const Icon(Icons.link_off_outlined, size: 52),
                 const SizedBox(height: 16),
-                const Text(
+                const AppText(
                   'تعذر فتح هذا الرابط. قد يكون قديمًا أو غير مكتمل.',
                   textAlign: TextAlign.center,
                 ),
@@ -482,7 +483,7 @@ class _RouteErrorScreen extends StatelessWidget {
                 FilledButton.icon(
                   onPressed: () => context.go('/'),
                   icon: const Icon(Icons.home_outlined),
-                  label: const Text('العودة للرئيسية'),
+                  label: const AppText('العودة للرئيسية'),
                 ),
               ],
             ),

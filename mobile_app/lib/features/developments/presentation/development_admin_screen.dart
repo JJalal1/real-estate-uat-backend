@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ebroker_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -92,11 +93,11 @@ class _DevelopmentAdminScreenState
     final canPublish = user?.isPlatformOwner == true ||
         user?.hasPermission('developments.publish') == true;
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppDirectionality(
+
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('إدارة المطورين والمشاريع'),
+          title: const AppText('إدارة المطورين والمشاريع'),
           actions: [
             IconButton(
                 tooltip: 'تحديث المطورين والمشاريع',
@@ -108,7 +109,7 @@ class _DevelopmentAdminScreenState
             ? EbrokerButton(
                 onPressed: _createMenu,
                 icon: const EbrokerIcon(Icons.add),
-                child: const Text('إضافة'),
+                child: const AppText('إضافة'),
               )
             : null,
         body: _body(canManage: canManage, canPublish: canPublish),
@@ -140,7 +141,7 @@ class _DevelopmentAdminScreenState
       padding: const EdgeInsets.all(12),
       children: [
         AppRefreshStatus(loading: _loading, error: _error, onRetry: _load),
-        Text(
+        AppText(
           'المطورون (${_developers.length})',
           style: Theme.of(context)
               .textTheme
@@ -184,19 +185,19 @@ class _DevelopmentAdminScreenState
                         EbrokerOutlinedButton.icon(
                           onPressed: () => _addUnit(project),
                           icon: const EbrokerIcon(Icons.add_home_work_outlined),
-                          label: const Text('إضافة وحدة'),
+                          label: const AppText('إضافة وحدة'),
                         ),
                       if (canPublish && project.status != 'published')
                         EbrokerFilledButton.tonalIcon(
                           onPressed: () => _publish(project, true),
                           icon: const EbrokerIcon(Icons.public),
-                          label: const Text('نشر'),
+                          label: const AppText('نشر'),
                         ),
                       if (canPublish && project.status == 'published')
                         EbrokerOutlinedButton.icon(
                           onPressed: () => _publish(project, false),
                           icon: const EbrokerIcon(Icons.public_off),
-                          label: const Text('إلغاء النشر'),
+                          label: const AppText('إلغاء النشر'),
                         ),
                     ],
                   ),
@@ -219,12 +220,12 @@ class _DevelopmentAdminScreenState
           children: [
             ListTile(
               leading: const EbrokerIcon(Icons.business),
-              title: const Text('إضافة مطور'),
+              title: const AppText('إضافة مطور'),
               onTap: () => Navigator.pop(sheetContext, 'developer'),
             ),
             ListTile(
               leading: const EbrokerIcon(Icons.apartment),
-              title: const Text('إضافة مشروع'),
+              title: const AppText('إضافة مشروع'),
               onTap: () => Navigator.pop(sheetContext, 'project'),
             ),
           ],
@@ -261,14 +262,14 @@ class _DevelopmentAdminScreenState
             }));
     if (!mounted || !_current || accepted != true) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('تمت إضافة المطور')));
+        .showSnackBar(const SnackBar(content: AppText('تمت إضافة المطور')));
     await _load();
   }
 
   Future<void> _createProject() async {
     if (_developers.isEmpty) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('أضف مطوراً أولاً')));
+          .showSnackBar(const SnackBar(content: AppText('أضف مطوراً أولاً')));
       return;
     }
     final repo = ref.read(developmentRepositoryProvider);
@@ -292,7 +293,7 @@ class _DevelopmentAdminScreenState
             }));
     if (!mounted || !_current || accepted != true) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('تم إنشاء المشروع كمسودة')));
+        .showSnackBar(const SnackBar(content: AppText('تم إنشاء المشروع كمسودة')));
     await _load();
   }
 
@@ -324,7 +325,7 @@ class _DevelopmentAdminScreenState
             }));
     if (!mounted || !_current || accepted != true) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('تمت إضافة الوحدة')));
+        .showSnackBar(const SnackBar(content: AppText('تمت إضافة الوحدة')));
     await _load();
   }
 
@@ -341,7 +342,7 @@ class _DevelopmentAdminScreenState
         return;
       }
       messenger.showSnackBar(
-        SnackBar(content: Text(publish ? 'تم نشر المشروع' : 'تم إلغاء النشر')),
+        SnackBar(content: AppText(publish ? 'تم نشر المشروع' : 'تم إلغاء النشر')),
       );
       await _load();
     } catch (error) {
@@ -444,7 +445,7 @@ class _DevelopmentFormState extends State<_DevelopmentForm> {
                         // ignore: deprecated_member_use
                         value: _developer,
                         isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'المطور'),
+                        decoration: (const InputDecoration(labelText: 'المطور')).localized(context),
                         items: [
                           for (final developer in widget.developers)
                             DropdownMenuItem(
@@ -467,12 +468,12 @@ class _DevelopmentFormState extends State<_DevelopmentForm> {
                                     decimal: true)
                                 : TextInputType.text,
                             decoration:
-                                InputDecoration(labelText: field.value))),
+                                (InputDecoration(labelText: field.value)).localized(context))),
                 ])),
             actions: [
               TextButton(
                   onPressed: _busy ? null : () => Navigator.pop(context, false),
-                  child: const Text('إلغاء')),
+                  child: const AppText('إلغاء')),
               EbrokerFilledButton(
                   onPressed: _busy ? null : _save,
                   child: Text(widget.submitLabel))

@@ -1,3 +1,4 @@
+import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 class ConversationMessageBubble extends StatelessWidget {
@@ -176,7 +177,7 @@ class ConversationComposer extends StatelessWidget {
             minLines: 1,
             maxLines: 4,
             maxLength: maxLength,
-            decoration: InputDecoration(hintText: hintText),
+            decoration: (InputDecoration(hintText: hintText)).localized(context),
             onChanged: onChanged,
             onSubmitted: (_) { if (!sending && enabled) onSend?.call(); },
           )),
