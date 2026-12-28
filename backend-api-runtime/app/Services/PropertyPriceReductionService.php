@@ -132,7 +132,10 @@ class PropertyPriceReductionService
     private function state(Property $property, PropertySaiTerm $term): string
     {
         $fields = array_merge(Property::PRICE_FIELDS, ['advance_months', 'rental_term_months',
-            'listing_input_version', 'sai_policy_version', 'current_sai_term_id', 'user_id', 'updated_at']);
+            'listing_input_version', 'sai_policy_version', 'current_sai_term_id', 'user_id',
+            'status', 'review_status', 'availability_status', 'financial_hold_at', 'financial_hold_reason']);
+        // Views and media bookkeeping may touch updated_at without changing the
+        // quoted price. PRICE_EDITED/REDUCED log IDs still fence an ABA price edit.
         return hash('sha256', json_encode([
             $property->only($fields), $term->getAttributes(),
             $property->latestPriceEvent?->id,

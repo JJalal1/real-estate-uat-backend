@@ -90,6 +90,19 @@ class DohaPriceReductionTest extends TestCase
         $this->assertStringNotContainsString($a['preview_id'],json_encode($log->metadata));
     }
 
+    public function test_unrelated_views_do_not_invalidate_a_financially_unchanged_preview(): void
+    {
+        [$u,$h]=$this->actor('view-counter');$p=$this->listing($u);
+        $q=$this->withHeaders($h)->postJson($this->url($p).'/quote',['new_price'=>'90000.00'])
+            ->assertOk()->json('data.preview_id');
+        $this->travel(2)->seconds();
+        $p->forceFill(['view_count'=>20,'updated_at'=>now()])->saveQuietly();
+        $this->withHeaders($h)->patchJson($this->url($p),['preview_id'=>$q])->assertOk()
+            ->assertJsonPath('data.saved',true)->assertJsonPath('data.property.price',90000);
+        $this->assertSame(20,$p->fresh()->view_count);
+        $this->assertSame(1,AuditLog::where('action',Property::PRICE_REDUCED)->count());
+    }
+
     public function test_old_receipt_does_not_undo_a_later_reduction(): void
     {
         [$u,$h]=$this->actor('later');$p=$this->listing($u);$url=$this->url($p);
