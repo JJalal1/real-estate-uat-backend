@@ -68,13 +68,10 @@ class UgcPolicyInterceptor extends Interceptor {
   final Dio _dio;
   final void Function(UgcPolicyPrompt) _prompt;
   static final _post = RegExp(
-    r'^/api/(?:properties(?:/\d+(?:/submit|/comments|/conversation)?)?|'
-    r'brokers/\d+/conversation|messages/threads/\d+/messages|broker/profile/photo|'
-    r'listing-editor-drafts/[^/]+/(?:images/[^/]+|uploads/[^/]+(?:/(?:offset|complete))?))$',
+    r'^/api/(?:properties/\d+/(?:comments|conversation)|'
+    r'brokers/\d+/conversation|messages/threads/\d+/messages|broker/profile/photo)$',
   );
-  static final _put = RegExp(
-    r'^/api/(?:listing-editor-drafts/[^/]+|advertisers/\d+/rating)$',
-  );
+  static final _put = RegExp(r'^/api/advertisers/\d+/rating$');
   static final _patch = RegExp(r'^/api/(?:comments/\d+|broker/profile)$');
   int? _checkedEpoch;
   DateTime? _checkedAt;
