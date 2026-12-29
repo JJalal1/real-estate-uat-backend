@@ -167,21 +167,21 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
         ->whereUuid('video')->middleware('throttle:30,1,listing-video-grant');
     Route::post('/listing-editor-drafts/restart', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'restart'])->middleware('throttle:60,1');
     Route::get('/listing-editor-drafts/{key}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'show']);
-    Route::put('/listing-editor-drafts/{key}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'save'])->middleware('throttle:120,1')->middleware('ugc.accepted');
+    Route::put('/listing-editor-drafts/{key}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'save'])->middleware('throttle:120,1');
     Route::delete('/listing-editor-drafts/{key}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'destroy']);
-    Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}', [ListingMediaIntakeController::class, 'issue'])->middleware('throttle:60,1')->middleware('ugc.accepted');
-    Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}/offset', [ListingMediaIntakeController::class, 'offset'])->middleware('throttle:60,1')->middleware('ugc.accepted');
-    Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}/complete', [ListingMediaIntakeController::class, 'complete'])->middleware('throttle:60,1')->middleware('ugc.accepted');
+    Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}', [ListingMediaIntakeController::class, 'issue'])->middleware('throttle:60,1');
+    Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}/offset', [ListingMediaIntakeController::class, 'offset'])->middleware('throttle:60,1');
+    Route::post('/listing-editor-drafts/{key}/uploads/{imageKey}/complete', [ListingMediaIntakeController::class, 'complete'])->middleware('throttle:60,1');
     Route::delete('/listing-editor-drafts/{key}/uploads/{imageKey}', [ListingMediaIntakeController::class, 'cancel']);
     Route::prefix('/listing-editor-drafts/{key}/video')->where(['key'=>'[0-9a-fA-F-]{36}'])->group(function () {
         Route::get('/', [ListingVideoController::class, 'status'])->middleware('throttle:120,1,listing-video-status');
-        Route::put('/files/{fileKey}', [ListingVideoController::class, 'issue'])->whereUuid('fileKey')->middleware(['ugc.accepted', 'throttle:30,1,listing-video-issue']);
-        Route::post('/{video}/offset', [ListingVideoController::class, 'offset'])->whereUuid('video')->middleware(['ugc.accepted', 'throttle:60,1,listing-video-offset']);
-        Route::post('/{video}/complete', [ListingVideoController::class, 'complete'])->whereUuid('video')->middleware(['ugc.accepted', 'throttle:30,1,listing-video-complete']);
-        Route::post('/{video}/retry', [ListingVideoController::class, 'retry'])->whereUuid('video')->middleware(['ugc.accepted', 'throttle:10,1,listing-video-retry']);
+        Route::put('/files/{fileKey}', [ListingVideoController::class, 'issue'])->whereUuid('fileKey')->middleware('throttle:30,1,listing-video-issue');
+        Route::post('/{video}/offset', [ListingVideoController::class, 'offset'])->whereUuid('video')->middleware('throttle:60,1,listing-video-offset');
+        Route::post('/{video}/complete', [ListingVideoController::class, 'complete'])->whereUuid('video')->middleware('throttle:30,1,listing-video-complete');
+        Route::post('/{video}/retry', [ListingVideoController::class, 'retry'])->whereUuid('video')->middleware('throttle:10,1,listing-video-retry');
         Route::delete('/{video}', [ListingVideoController::class, 'remove'])->whereUuid('video')->middleware('throttle:30,1,listing-video-remove');
     });
-    Route::post('/listing-editor-drafts/{key}/images/{imageKey}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'upload'])->middleware('throttle:30,1')->middleware('ugc.accepted');
+    Route::post('/listing-editor-drafts/{key}/images/{imageKey}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'upload'])->middleware('throttle:30,1');
     Route::get('/listing-editor-drafts/{key}/images/{imageKey}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'image']);
     Route::delete('/listing-editor-drafts/{key}/images/{imageKey}', [\App\Http\Controllers\Api\ListingEditorDraftController::class,'removeImage']);
 
@@ -195,10 +195,10 @@ Route::middleware(['auth.api', 'account.active'])->group(function () {
     Route::get('/properties/{property}/sai-management', [PropertySaiController::class, 'management']);
     Route::get('/services/hub', [FreeServicesHubController::class, 'show']);
     Route::get('/properties/mine/list', [PropertyController::class, 'mine']);
-    Route::post('/properties', [PropertyController::class, 'store'])->middleware('ugc.accepted');
-    Route::post('/properties/{property}', [PropertyController::class, 'update'])->middleware('ugc.accepted');
+    Route::post('/properties', [PropertyController::class, 'store');
+    Route::post('/properties/{property}', [PropertyController::class, 'update');
     Route::delete('/properties/{property}', [PropertyController::class, 'destroy']);
-    Route::post('/properties/{property}/submit', [PropertyController::class, 'submit'])->middleware('ugc.accepted');
+    Route::post('/properties/{property}/submit', [PropertyController::class, 'submit');
     Route::post('/properties/{property}/identity/check', [PropertyIdentityController::class, 'check']);
     Route::post('/properties/{property}/identity/self-verify', [PropertyIdentityController::class, 'selfVerify']);
     Route::put('/properties/{property}/sai', [PropertySaiController::class, 'update']);

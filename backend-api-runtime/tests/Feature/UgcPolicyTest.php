@@ -61,38 +61,51 @@ class UgcPolicyTest extends TestCase
         $this->getJson($comments)->assertOk()->assertJsonCount(0, 'data');
     }
 
-    public function test_missing_policy_blocks_writes_only_when_enabled(): void
+    public function test_missing_policy_blocks_guarded_content_only_when_enabled(): void
     {
         [, $headers] = $this->actor();
         $this->getJson('/api/ugc-policy')->assertOk()->assertJsonPath('data.policy', null);
         $this->getJson('/api/account/ugc-policy', $headers)->assertOk()->assertJsonPath('data.accepted', true);
 
         config(['ugc_policy.enabled' => true]);
-        $this->postJson('/api/properties', [], $headers)->assertServiceUnavailable();
+        $this->postJson('/api/broker/profile/photo', [], $headers)->assertServiceUnavailable();
         $this->getJson('/api/properties')->assertOk();
         $this->getJson('/api/account/blocked-users', $headers)->assertOk();
         $this->assertDatabaseCount('ugc_policy_acceptances', 0);
     }
 
-    public function test_listing_uploads_and_message_writes_use_the_gate_at_the_effective_routes(): void
+    public function test_listing_writes_use_account_guards_without_the_policy_required_for_other_content(): void
     {
         $this->enablePolicy();
         [, $headers] = $this->actor();
-        $writes = [
+        $this->postJson('/api/broker/profile/photo', [], $headers)->assertUnprocessable()
+            ->assertJsonPath('code', 'ugc_policy_acceptance_required');
+
+        $draft = '/api/listing-editor-drafts/5fcd3428-83ad-4b85-8c54-457918e98282';
+        $video = '0d8f93cb-e4cc-4b3e-9c1f-289642701c48';
+        $listingWrites = [
             ['POST', '/api/properties'],
-            ['PUT', '/api/listing-editor-drafts/manual'],
-            ['POST', '/api/listing-editor-drafts/manual/images/photo'],
-            ['POST', '/api/listing-editor-drafts/manual/uploads/photo'],
-            ['POST', '/api/listing-editor-drafts/manual/uploads/photo/complete'],
-            ['POST', '/api/broker/profile/photo'],
+            ['POST', '/api/properties/1'],
+            ['POST', '/api/properties/1/submit'],
+            ['PUT', $draft],
+            ['POST', "$draft/images/photo"],
+            ['POST', "$draft/uploads/photo"],
+            ['POST', "$draft/uploads/photo/offset"],
+            ['POST', "$draft/uploads/photo/complete"],
+            ['PUT', "$draft/video/files/$video"],
+            ['POST', "$draft/video/$video/offset"],
+            ['POST', "$draft/video/$video/complete"],
+            ['POST', "$draft/video/$video/retry"],
         ];
-        foreach ($writes as [$method, $path]) {
-            $this->json($method, $path, [], $headers)->assertUnprocessable()
-                ->assertJsonPath('code', 'ugc_policy_acceptance_required');
-        }
         $routes = app('router')->getRoutes();
-        foreach (['/api/properties/1/submit', '/api/properties/1/conversation', '/api/brokers/1/conversation',
-            '/api/messages/threads/1/messages', '/api/listing-editor-drafts/manual/uploads/photo/offset'] as $path) {
+        foreach ($listingWrites as [$method, $path]) {
+            $middleware = $routes->match(Request::create($path, $method))->gatherMiddleware();
+            $this->assertContains('auth.api', $middleware);
+            $this->assertContains('account.active', $middleware);
+            $this->assertNotContains('ugc.accepted', $middleware);
+        }
+        foreach (['/api/properties/1/comments', '/api/properties/1/conversation', '/api/brokers/1/conversation',
+            '/api/messages/threads/1/messages'] as $path) {
             $this->assertContains('ugc.accepted', $routes->match(Request::create($path, 'POST'))->gatherMiddleware());
         }
         foreach (['/api/reports', '/api/messages/threads/1/report', '/api/support/cases/1/messages'] as $path) {

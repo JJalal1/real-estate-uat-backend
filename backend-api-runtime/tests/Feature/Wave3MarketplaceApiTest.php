@@ -23,9 +23,21 @@ class Wave3MarketplaceApiTest extends TestCase
         Storage::fake('local');
     }
 
-    public function test_email_verified_account_can_submit_a_listing_without_a_verified_phone(): void
+    public function test_email_verified_account_can_submit_a_listing_without_phone_or_policy_acceptance(): void
     {
+        config([
+            'ugc_policy.enabled' => true,
+            'ugc_policy.version' => 'synthetic-1',
+            'ugc_policy.effective_at' => '2026-01-01T00:00:00+03:00',
+            'ugc_policy.locale' => 'ar',
+            'ugc_policy.terms_url' => 'https://example.test/policy/synthetic-1/terms',
+            'ugc_policy.rules_url' => 'https://example.test/policy/synthetic-1/rules',
+            'ugc_policy.approval_reference' => 'synthetic-fixture',
+        ]);
         [$owner, $headers] = $this->actor('email-only-publisher', 'owner');
+        $headers['X-Aqari-UGC'] = '1';
+        $this->getJson('/api/account/ugc-policy', $headers)
+            ->assertOk()->assertJsonPath('data.accepted', false);
         $owner->accountVerificationProfile()->delete();
         $owner->forceFill(['phone'=>null,'phone_verified_at'=>null,'email_verified_at'=>now()])->save();
 
@@ -34,6 +46,7 @@ class Wave3MarketplaceApiTest extends TestCase
             ->assertOk()->assertJsonPath('data.review_status', 'submitted');
         $this->assertQueuedForReview($id);
         $this->assertNull($owner->fresh()->phone_verified_at);
+        $this->assertDatabaseCount('ugc_policy_acceptances', 0);
         $this->assertFalse($owner->fresh()->hasPermission('listings.moderate'));
     }
 
