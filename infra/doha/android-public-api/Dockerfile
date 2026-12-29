@@ -10,3 +10,6 @@ ENV APACHE_DOCUMENT_ROOT=/var/www/aqari-android-api
 RUN php -l /var/www/aqari-android-api/path-policy.php \
     && php -l /var/www/aqari-android-api/index.php \
     && test ! -f /var/www/html/bootstrap/cache/config.php
+# The public API retains its approved APP_URL; it must not inherit the website's
+# HTML injection wrapper, which intentionally accepts aqariye.com only.
+ENTRYPOINT ["/bin/sh", "/var/www/html/docker/uat-entrypoint.sh"]

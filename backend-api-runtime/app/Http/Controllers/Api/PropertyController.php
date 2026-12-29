@@ -668,7 +668,12 @@ class PropertyController extends Controller
             'new_price' => ['prohibited'], 'expected_price' => ['prohibited'], 'expected_sai_term_id' => ['prohibited'],
         ]);
         $receipt = $prices->confirm($request->user(), $property, $validated['preview_id'], $request);
-        $receipt['property'] = $this->detailData($receipt['property'], $request, true);
+        $listing = $receipt['property'];
+        // Use the same public Sai fields as the financial read, retaining the
+        // detail contract's monthly display basis for historical rent records.
+        $receipt['property'] = array_merge($this->detailData($listing, $request, true),
+            array_intersect_key($this->publicPriceData($listing, $listing->currentSaiTerm),
+                array_flip(['sai', 'price_display_note'])));
         $receipt['property']['is_owner'] = true;
         return response()->json(['data' => $receipt])->header('Cache-Control', 'private, no-store');
     }

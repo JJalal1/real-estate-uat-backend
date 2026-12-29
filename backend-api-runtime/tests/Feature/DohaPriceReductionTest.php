@@ -172,6 +172,50 @@ class DohaPriceReductionTest extends TestCase
             'explicit zero rent'=>['rent','platform_fallback','percentage',0,null,20000,18000,20000,18000]];
     }
 
+    public static function fixedZeroDisplays(): array
+    {
+        return ['sale'=>['sale',500,450], 'monthly rent'=>['rent',20000,18000]];
+    }
+
+    #[DataProvider('fixedZeroDisplays')]
+    public function test_fixed_zero_display_tracks_current_price_without_rewriting_the_saved_selection(string $purpose,int $before,int $after): void
+    {
+        [$u,$h]=$this->actor('fixed-zero-display-'.$purpose);$p=$this->listing($u,$purpose);
+        $p->forceFill(['listing_input_version'=>9,'sai_policy_version'=>2])->saveQuietly();
+        $t=$p->currentSaiTerm->replicate();$t->fill(['version'=>2,'sai_policy_version'=>2,
+            'selection_amount_type'=>'fixed','selection_basis_amount'=>100000,'selection_currency'=>'YER',
+            'source_mode'=>'platform_fallback','sai_amount_type'=>'percentage','requested_broker_rate_percent'=>0,
+            'sai_rate_percent'=>$purpose==='rent'?20:0.5,'fixed_sai_amount'=>null,'fixed_sai_currency'=>null,
+            'platform_share_percent'=>100,'broker_share_percent'=>0])->save();
+        $p->forceFill(['current_sai_term_id'=>$t->id])->saveQuietly();$snapshot=$t->fresh()->getAttributes();
+        $this->withHeaders($h)->getJson('/api/properties/'.$p->id)->assertOk()
+            ->assertJsonPath('data.sai.amount_type','fixed')->assertJsonPath('data.sai.amount',$before);
+        $quote=$this->postJson($this->url($p).'/quote',['new_price'=>90000])->assertOk()
+            ->assertJsonPath('data.after.total_sai',$after)->json('data.preview_id');
+        $this->patchJson($this->url($p),['preview_id'=>$quote])->assertOk()
+            ->assertJsonPath('data.property.sai.amount',$after);
+        $this->getJson('/api/properties?per_page=10')->assertOk()->assertJsonPath('data.0.sai.amount',$after);
+        $this->getJson('/api/properties/'.$p->id.'/sai')->assertOk()->assertJsonPath('data.sai.fixed_amount',$after);
+        $this->assertEquals($before,\App\Services\PropertySaiService::publicFixedSai($t)['amount']);
+        $this->assertSame($snapshot,$t->fresh()->getAttributes());
+        $this->assertDatabaseCount('property_platform_receivables',0);
+        $this->assertDatabaseCount('property_sai_settlements',0);
+    }
+
+    public function test_genuine_fixed_sai_amount_stays_fixed_after_a_price_reduction(): void
+    {
+        [$u,$h]=$this->actor('genuine-fixed-display');$p=$this->listing($u);
+        $t=$p->currentSaiTerm->replicate();$t->fill(['version'=>2,'sai_amount_type'=>'fixed',
+            'requested_broker_rate_percent'=>null,'sai_rate_percent'=>0,'fixed_sai_amount'=>1000,
+            'fixed_sai_currency'=>'YER'])->save();
+        $p->forceFill(['current_sai_term_id'=>$t->id])->saveQuietly();$snapshot=$t->fresh()->getAttributes();
+        $quote=$this->withHeaders($h)->postJson($this->url($p).'/quote',['new_price'=>90000])->assertOk()
+            ->assertJsonPath('data.after.total_sai',1000)->json('data.preview_id');
+        $this->patchJson($this->url($p),['preview_id'=>$quote])->assertOk()
+            ->assertJsonPath('data.property.sai.amount',1000);
+        $this->assertSame($snapshot,$t->fresh()->getAttributes());
+    }
+
     #[DataProvider('charges')]
     public function test_saved_sai_rules_and_platform_estimates_are_preserved(string $purpose,string $source,string $mode,int $rate,?int $fixed,int $before,int $after,int $platformBefore,int $platformAfter): void
     {

@@ -1,2 +1,3 @@
 # Keep the upstream Cairo license verbatim, including its CRLF and original spacing.
 mobile_app/assets/fonts/OFL-Cairo.txt -text -whitespace
+infra/doha/web-public/entrypoint.sh text eol=lf
