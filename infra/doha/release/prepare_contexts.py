@@ -4,6 +4,25 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[3]
 WEB_SOURCE='d0fa19f84c964615ca658a7f84e26dcc7b257d1a'
 API_SOURCE='2ed5a2329d7acf6f3963afa6eed6e09f3e43a3ff'
+RUNTIME_SECURITY_PATCHES={
+    'doctrine/lexer':('3.0.1','3.0.3'),
+    'egulias/email-validator':('4.0.4','4.0.7'),
+    'league/commonmark':('2.11.1','2.12.1'),
+    'nesbot/carbon':('3.15.2','3.17.0'),
+    'nette/utils':('v4.1.5','v4.1.7'),
+}
+
+def validate_lock_overlay(before,after):
+    """Permit only the audited five-package lock delta; keep application bytes pinned."""
+    assert {k:v for k,v in before.items() if k!='packages'}=={k:v for k,v in after.items() if k!='packages'}
+    old={p['name']:p for p in before['packages']};new={p['name']:p for p in after['packages']}
+    assert set(old)==set(new)
+    changed={name for name in old if old[name]!=new[name]}
+    assert changed==set(RUNTIME_SECURITY_PATCHES)
+    for name,(prior,current) in RUNTIME_SECURITY_PATCHES.items():
+        assert old[name]['version']==prior and new[name]['version']==current
+    assert new['egulias/email-validator']['require']['doctrine/lexer']=='^3.0.3'
+    return [{'name':name,'from':old[name]['version'],'to':new[name]['version']} for name in sorted(changed)]
 def git(*args):return subprocess.check_output(['git','-C',str(ROOT),*args])
 def revision(*args):return git('rev-parse',*args).decode().strip()
 def main():
@@ -12,7 +31,13 @@ def main():
     if output.exists() or output.is_relative_to(ROOT) or git('status','--porcelain').strip():
         raise SystemExit('Use a clean reviewed checkout and a new output directory outside it')
     web=revision('HEAD:web');laravel=revision('HEAD:backend-api-runtime')
-    assert web==revision(WEB_SOURCE+':web') and laravel==revision(API_SOURCE+':backend-api-runtime')
+    assert web==revision(WEB_SOURCE+':web')
+    patches=[]
+    if laravel!=revision(API_SOURCE+':backend-api-runtime'):
+        changed=git('diff','--name-only',API_SOURCE,'HEAD','--','backend-api-runtime').decode().splitlines()
+        assert changed==['backend-api-runtime/composer.lock'],'Unreviewed Laravel application delta'
+        patches=validate_lock_overlay(json.loads(git('show',API_SOURCE+':backend-api-runtime/composer.lock')),
+                                      json.loads(git('show','HEAD:backend-api-runtime/composer.lock')))
     source=revision('HEAD');main_context=output/'primary';android=output/'android-public'
     main_context.mkdir(parents=True);android.mkdir()
     archive=git('archive','HEAD','backend-api-runtime','web/aqer-yemen/dist','infra/doha/web-public')
@@ -24,6 +49,7 @@ def main():
         (android/name).write_bytes(git('show','HEAD:infra/doha/android-public-api/'+name))
     files={str(f.relative_to(output)).replace('\\','/'):hashlib.sha256(f.read_bytes()).hexdigest() for f in output.rglob('*') if f.is_file()}
     manifest={'source_commit':source,'web_source':WEB_SOURCE,'api_source':API_SOURCE,'web_tree':web,'laravel_tree':laravel,
+              'runtime_security_patches':patches,
               'primary_dockerfile':'primary/infra/doha/web-public/Dockerfile','android_dockerfile':'android-public/Dockerfile',
               'required_android_base':'digest of the primary image built from this exact manifest',
               'database':'aqer_yemen','region':'me-central1','db_migration_required':False,
