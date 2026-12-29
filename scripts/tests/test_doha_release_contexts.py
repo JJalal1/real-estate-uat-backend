@@ -24,7 +24,10 @@ class ReleaseContextsTest(unittest.TestCase):
                 self.assertEqual(hashlib.sha256((out/name).read_bytes()).hexdigest(),digest,name)
             self.assertEqual(manifest['web_tree'],subprocess.check_output(['git','rev-parse','d0fa19f8:web'],cwd=ROOT,text=True).strip())
             self.assertEqual(manifest['laravel_tree'],subprocess.check_output(['git','rev-parse','HEAD:backend-api-runtime'],cwd=ROOT,text=True).strip())
-            self.assertEqual(subprocess.check_output(['git','diff','--name-only','2ed5a232','HEAD','--','backend-api-runtime'],cwd=ROOT,text=True).splitlines(),['backend-api-runtime/composer.lock'])
+            self.assertEqual(manifest['runtime_api_source'],release.RUNTIME_API_SOURCE)
+            self.assertEqual(manifest['laravel_tree'],subprocess.check_output(['git','rev-parse',release.RUNTIME_API_SOURCE+':backend-api-runtime'],cwd=ROOT,text=True).strip())
+            self.assertEqual(subprocess.check_output(['git','diff','--name-only','2ed5a232','HEAD','--','backend-api-runtime'],cwd=ROOT,text=True).splitlines(),release.RUNTIME_API_PATHS)
+            self.assertEqual(manifest['runtime_api_changed_paths'],release.RUNTIME_API_PATHS)
             self.assertEqual({p['name'] for p in manifest['runtime_security_patches']},set(release.RUNTIME_SECURITY_PATCHES))
     def test_existing_output_is_never_overwritten(self):
         with tempfile.TemporaryDirectory(prefix='aqari-context-denial-') as directory:
