@@ -669,10 +669,11 @@ class PropertyController extends Controller
         ]);
         $receipt = $prices->confirm($request->user(), $property, $validated['preview_id'], $request);
         $listing = $receipt['property'];
-        // Keep the confirmation (including a saved-receipt replay) on the same
-        // public price/Sai serializer used by the subsequent financial read.
+        // Use the same public Sai fields as the financial read, retaining the
+        // detail contract's monthly display basis for historical rent records.
         $receipt['property'] = array_merge($this->detailData($listing, $request, true),
-            $this->publicPriceData($listing, $listing->currentSaiTerm));
+            array_intersect_key($this->publicPriceData($listing, $listing->currentSaiTerm),
+                array_flip(['sai', 'price_display_note'])));
         $receipt['property']['is_owner'] = true;
         return response()->json(['data' => $receipt])->header('Cache-Control', 'private, no-store');
     }
