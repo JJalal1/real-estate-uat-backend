@@ -10,6 +10,8 @@
 
 كشف بناء صورة التشغيل أيضًا تحويل نهايات الأسطر إلى CRLF في `infra/doha/web-public/entrypoint.sh` أثناء تجهيز السياق على Windows. يثبت التصحيح LF لهذا الملف وحده عبر .gitattributes دون تغيير أوامره، ويضيف فحصًا لبايتات الملف الملتزم والملف المجهز فعليًا. لا يدخل أي تعديل آخر إلى إعداد تشغيل الخدمة.
 
+يثبت Dockerfile مدخل أندرويد أمر بدء Laravel الأصلي `/var/www/html/docker/uat-entrypoint.sh` صراحةً. بذلك لا يرث مغلف حقن HTML الخاص بالموقع الذي يشترط `APP_URL=https://aqariye.com`، ويبقى عنوان API المعتمد لأندرويد كما هو. تظل بوابة المسارات وفحص الإنتاج وعدم تشغيل الترحيلات محفوظة، ولا تتغير إعدادات Cloud Run لهذا الغرض.
+
 - https://github.com/egulias/EmailValidator/security/advisories/GHSA-gqww-hx7q-rvqm
 - https://github.com/egulias/EmailValidator/security/advisories/GHSA-8fc8-4g95-gg3h
 - https://github.com/egulias/EmailValidator/security/advisories/GHSA-9h5m-6mj8-8r36

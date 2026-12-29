@@ -18,6 +18,7 @@ class ReleaseContextsTest(unittest.TestCase):
             self.assertFalse(manifest['cloud_commands_executed'])
             self.assertNotIn(b'\r',(out/'primary/infra/doha/web-public/entrypoint.sh').read_bytes())
             self.assertIn('ARG AQARI_LARAVEL_IMAGE\nFROM ${AQARI_LARAVEL_IMAGE}',(out/'android-public/Dockerfile').read_text())
+            self.assertIn('ENTRYPOINT ["/bin/sh", "/var/www/html/docker/uat-entrypoint.sh"]',(out/'android-public/Dockerfile').read_text())
             self.assertNotIn('8985793b40a7cf4b15844bff9732fa35ddf66d4257c344756ac0ae996354322e',(out/'android-public/Dockerfile').read_text())
             for name,digest in manifest['files_sha256'].items():
                 self.assertEqual(hashlib.sha256((out/name).read_bytes()).hexdigest(),digest,name)
