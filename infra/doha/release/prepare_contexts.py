@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[3]
 WEB_SOURCE='d0fa19f84c964615ca658a7f84e26dcc7b257d1a'
 API_SOURCE='2ed5a2329d7acf6f3963afa6eed6e09f3e43a3ff'
-RUNTIME_API_SOURCE='aa7139fc556149b7f94909a9b00335c48857c901'
+RUNTIME_API_SOURCE='65a8d8e3d8009548919847e3890e6c4744d51326'
 RUNTIME_API_PATHS=[
     'backend-api-runtime/app/Http/Controllers/Api/PropertyController.php',
     'backend-api-runtime/app/Http/Controllers/Concerns/SerializesPropertyCards.php',
