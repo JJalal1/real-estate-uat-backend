@@ -1,0 +1,64 @@
+name: Direct listing regression checks
+
+on:
+  push:
+    branches:
+      - work/check-direct-listing-20261230
+    paths:
+      - .github/workflows/direct-listing-regression-20261230.yml
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: backend-api-runtime
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8caf22bcb3d0ed5051fb33c8abe2f15bb0e83008
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bcmath, curl, dom, fileinfo, gd, intl, mbstring, pdo_sqlite, sqlite3
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Prepare the disposable test environment
+        run: |
+          key="$(php -r 'echo base64_encode(random_bytes(32));')"
+          printf 'APP_KEY=base64:%s\n' "$key" > .env
+      - name: Validate direct listing submission and private draft uploads
+        run: >-
+          php artisan test
+          tests/Feature/UgcPolicyTest.php
+          tests/Feature/Wave3MarketplaceApiTest.php
+          tests/Feature/CloudMediaIntakeTest.php
+          --display-warnings --fail-on-warning --fail-on-risky
+  android-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: mobile_app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d608fe2d2d43c4478c41498745f1d980f7ab124a
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Run request routing and draft recovery tests
+        run: >-
+          flutter test --no-pub
+          test/ugc_policy_test.dart
+          test/phase23_draft_network_recovery_test.dart
+          --reporter expanded
