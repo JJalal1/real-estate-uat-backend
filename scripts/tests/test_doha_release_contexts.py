@@ -4,6 +4,10 @@ ROOT=Path(__file__).resolve().parents[2]
 spec=importlib.util.spec_from_file_location('release_contexts',ROOT/'infra/doha/release/prepare_contexts.py')
 release=importlib.util.module_from_spec(spec);spec.loader.exec_module(release)
 class ReleaseContextsTest(unittest.TestCase):
+    def test_runtime_shell_is_committed_with_unix_newlines(self):
+        script=subprocess.check_output(['git','show','HEAD:infra/doha/web-public/entrypoint.sh'],cwd=ROOT)
+        self.assertTrue(script.startswith(b'#!/bin/sh\n'))
+        self.assertNotIn(b'\r',script)
     def test_exact_staged_contexts_and_shared_runtime(self):
         with tempfile.TemporaryDirectory(prefix='aqari-context-proof-') as directory:
             out=Path(directory)/'contexts'
@@ -12,6 +16,7 @@ class ReleaseContextsTest(unittest.TestCase):
             manifest=json.loads((out/'RELEASE_MANIFEST.json').read_text())
             self.assertFalse(manifest['db_migration_required'])
             self.assertFalse(manifest['cloud_commands_executed'])
+            self.assertNotIn(b'\r',(out/'primary/infra/doha/web-public/entrypoint.sh').read_bytes())
             self.assertIn('ARG AQARI_LARAVEL_IMAGE\nFROM ${AQARI_LARAVEL_IMAGE}',(out/'android-public/Dockerfile').read_text())
             self.assertNotIn('8985793b40a7cf4b15844bff9732fa35ddf66d4257c344756ac0ae996354322e',(out/'android-public/Dockerfile').read_text())
             for name,digest in manifest['files_sha256'].items():
