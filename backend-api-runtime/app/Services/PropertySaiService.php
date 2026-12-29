@@ -293,7 +293,7 @@ class PropertySaiService
         $rate = self::publicRate($term);
         $payer = self::publicPayer($term);
         $label = $this->payerLabel($term->purpose, $payer);
-        $fixed = self::publicFixedSai($term);
+        $fixed = self::publicFixedSai($term, $this->listingBasis($property));
 
         return [
             'rate_percent' => $fixed === null ? $rate : null,
@@ -310,7 +310,7 @@ class PropertySaiService
     }
 
     /** Keep the publisher's amount display for a zero selection with a percentage-based platform fee. */
-    public static function publicFixedSai(object $term): ?array
+    public static function publicFixedSai(object $term, ?float $currentBasis = null): ?array
     {
         if (($term->sai_amount_type ?? '') === 'fixed') {
             return ['amount'=>(float) $term->fixed_sai_amount, 'currency'=>$term->fixed_sai_currency];
@@ -318,7 +318,12 @@ class PropertySaiService
         if (($term->selection_amount_type ?? null) !== 'fixed' || ($term->source_mode ?? null) !== 'platform_fallback') {
             return null;
         }
-        return ['amount'=>round((float) $term->selection_basis_amount * (self::publicRate($term) / 100), 2),
+        // The zero choice still uses a percentage platform fee. Its amount on
+        // the current listing follows the current price, while the immutable
+        // selection basis remains available to historical conversation snapshots.
+        $basis = $currentBasis !== null && is_finite($currentBasis) && $currentBasis > 0
+            ? $currentBasis : (float) $term->selection_basis_amount;
+        return ['amount'=>round($basis * (self::publicRate($term) / 100), 2),
             'currency'=>$term->selection_currency];
     }
 

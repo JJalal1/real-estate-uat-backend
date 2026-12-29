@@ -102,7 +102,7 @@ trait SerializesPropertyCards
         $buyerPays=false;
         if($term){
             $basis=$property->purpose==='rent'?(float)($property->monthly_rent?:0):(float)$property->price;
-            $fixed = PropertySaiService::publicFixedSai($term);
+            $fixed = PropertySaiService::publicFixedSai($term, $basis);
             $rate = PropertySaiService::publicRate($term);
             $payer = PropertySaiService::publicPayer($term);
             if($fixed !== null)$saiAmount=$fixed['amount'];
