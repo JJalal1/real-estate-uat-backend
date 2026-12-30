@@ -8,7 +8,7 @@
   function open(source) {
     trigger=source;
     const admin=window.AqerAdmin;
-    const choices=admin.mode()?[...entries,[admin.initial(),'لوحة الإدارة','grid']]:entries;
+    const choices=admin.mode()?[...entries,[admin.initial(),admin.entryLabel(),'grid']]:entries;
     links.innerHTML=choices.map(([key,label,icon])=>`<a href="#${key}" ${key.includes('?')?'data-catalog-map':'data-view="'+key+'"'}>${window.aqIcon(icon,21)}<span>${label}</span></a>`).join('');
     source.setAttribute('aria-expanded','true');
     if(!menu.open) menu.showModal();

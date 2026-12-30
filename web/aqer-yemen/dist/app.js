@@ -241,7 +241,8 @@
     const button = ([label, asset], value = label) =>
       '<button class="type-button" data-type="' + esc(value) + '" aria-pressed="' + (value === selected)
       + '">' + (asset ? art(asset) : '') + esc(label) + '</button>';
-    return button(['الكل', null], '') + types.map(type => button(type)).join('');
+    return '<button class="type-button" data-type="" aria-pressed="' + (selected === '') + '">'
+      + icon('grid', 18) + 'الكل</button>' + types.map(type => button(type)).join('');
   }
 
   function modelHome() {
@@ -322,9 +323,12 @@
     const pair = purposes.map(([purpose, label, glyph]) => '<button class="purpose-button" data-purpose="'
       + purpose + '" aria-pressed="' + (purpose === categoryPurpose) + '">' + icon(glyph, 20) + label + '</button>').join('');
     if (!previewEnabled()) {
-      return '<div class="purpose-row">' + pair + '</div><div class="type-rail" role="group" aria-label="أنواع العقارات">'
+      const typeLabel = categoryType === '__multiple__' ? 'أنواع عقارية متعددة' : categoryType || 'عقارات';
+      const purposeLabel = purposes.find(([purpose]) => purpose === categoryPurpose)?.[1];
+      return '<div class="purpose-row" role="group" aria-label="غرض الإعلان">' + pair
+        + '</div><div class="type-rail" data-category-types role="group" aria-label="أنواع العقارات">'
         + typeRow(categoryType) + '</div>' + live.listPage({
-          categoryTitle: categoryPurpose === 'إيجار' ? 'عقارات للإيجار' : categoryPurpose === 'بيع' ? 'عقارات للبيع' : 'العقارات',
+          categoryTitle: [typeLabel, purposeLabel].filter(Boolean).join(' '),
         });
     }
     const rows = matching({ ...categoryFilters, purpose: categoryPurpose, type: categoryType });
@@ -509,12 +513,15 @@
       link.querySelector('i').style.setProperty('--art', 'url(assets/android/' + navItems[view][Number(isActive)] + '.svg)');
     });
     desktopNavigation();
+    const other = byId('other-view');
+    const categoryScroll = other.querySelector('[data-category-types]')?.scrollLeft ?? 0;
     if (home) {
-      byId('other-view').replaceChildren();
+      other.replaceChildren();
       modelHome();
-    }
-    else byId('other-view').innerHTML = otherView();
-    byId('other-view').querySelector('[data-map-back]')?.addEventListener('click', () => goBack('home'));
+    } else other.innerHTML = otherView();
+    const categoryRail = other.querySelector('[data-category-types]');
+    if (categoryRail) categoryRail.scrollLeft = categoryScroll;
+    other.querySelector('[data-map-back]')?.addEventListener('click', () => goBack('home'));
     if (currentView === 'account') void window.AqerAccountView.mount();
     if (previewEnabled() && currentView === 'map') explore.mountMap(matching(mapCriteria));
     live.mount();
@@ -914,6 +921,7 @@
       const target = connectedRoute(platform.parent(currentView));
       return target === currentView ? 'account' : target;
     }
+    if (currentView === 'compare') return 'categories';
     return ['saved', 'recent', 'login', 'profile'].includes(currentView) ? 'account' : 'home';
   }
 
@@ -944,6 +952,21 @@
   };
   byId('notifications').onclick = () => go('notifications');
   byId('quick-search').onclick = byId('float-search').onclick = smart;
+  const homeShortcuts = document.querySelector('.home-shortcuts');
+  const bottomNav = byId('bottom-nav');
+  const comparisonTray = byId('comparison-tray');
+  function positionHomeShortcuts() {
+    const tray = comparisonTray.getBoundingClientRect();
+    const clearance = Math.max(bottomNav.getBoundingClientRect().height,
+      tray.height ? window.innerHeight - tray.top : 0);
+    if (clearance > 0) homeShortcuts.style.setProperty('--home-shortcuts-clearance', clearance + 'px');
+    else homeShortcuts.style.removeProperty('--home-shortcuts-clearance');
+  }
+  const homeClearanceObserver = new ResizeObserver(positionHomeShortcuts);
+  homeClearanceObserver.observe(bottomNav);
+  homeClearanceObserver.observe(comparisonTray);
+  window.addEventListener('resize', positionHomeShortcuts);
+  positionHomeShortcuts();
   document.querySelector('.nav-create-scrim').onclick = event => {
     const menu = event.currentTarget.closest('details');
     menu.open = false;
@@ -1106,12 +1129,16 @@
   window.addEventListener('popstate', route);
   window.addEventListener('hashchange', route);
   workspace.init();
-  auth.onChange?.(() => {
+  auth.onChange?.(({reason} = {}) => {
     smartDraft = null;
     live.cancelSemantic(true);
     explore.disposeMap(true);
     live.clearAccount();
     dismissPanel(false);
+    if (currentView === 'login' && ['signed-in','cookie-restored'].includes(reason) && window.AqerAdmin.mode()) {
+      go('admin-live');
+      return;
+    }
     render();
   });
   if (location.hash && location.hash !== '#home') navigate(location.hash.slice(1));

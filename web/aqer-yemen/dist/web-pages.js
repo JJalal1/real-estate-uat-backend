@@ -168,13 +168,16 @@
   function compareView() {
     const rows = ui().compared();
     return page(`<div class="web-page-section">
-      <section class="web-surface"><h2>الإعلانات المنشورة</h2>${window.AqerLive.comparison()}
-        <div class="web-actions">${anchor('server-catalog','تصفّح الإعلانات المنشورة','primary')}</div></section>
+      <div class="aq-comparison-toolbar">
+        <button class="secondary" type="button" data-web-action="live-compare-refresh">${icon('restart', 18)}تحديث البيانات</button>
+      </div>
+      ${window.AqerLive.comparison()}
+      <p class="web-meta aq-comparison-note">اختيارات المقارنة محفوظة في هذا المتصفح.</p>
       ${previewEnabled() ? `<section class="web-surface"><h2>كتالوج المعاينة</h2>
         ${rows.length ? `<div class="web-rows">${rows.map(window.AqerExplore.listingLink).join('')}</div>` : '<p>اختر عقارين من بطاقاتهما، ثم افتح جدول المقارنة.</p>'}
         <div class="web-actions"><button type="button" class="primary" data-open-compare ${rows.length < 2 ? 'disabled' : ''}>افتح جدول المقارنة</button>
         ${anchor('search', 'تصفّح كتالوج المعاينة', 'secondary')}</div>
-      </section>` : ''}</div>`, 'المقارنة محفوظة في هذا المتصفح من إعلانات سبق فتحها؛ افتح الإعلان للتحقق من أحدث تفاصيله.');
+      </section>` : ''}</div>`, '', 'data-aq-comparison-page');
   }
 
   const information = {

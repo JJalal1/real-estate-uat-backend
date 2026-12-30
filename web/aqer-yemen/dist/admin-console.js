@@ -18,11 +18,11 @@
   };
   const managerTabs = [
     ['admin-home','الرئيسية','home'], ['admin-market','السوق','search'], ['admin-tools','الإدارة','grid'],
-    ['admin-cash','المالية','tag'], ['admin-account','حسابي','account'],
+    ['admin-cash','المالية','coins'], ['admin-account','حسابي','user-circle'],
   ];
   const supportTabs = [
     ['admin-support','لوحة الدعم','grid'], ['admin-inbox','الوارد','inbox'], ['admin-map','الخريطة','map'],
-    ['admin-support-messages','الرسائل','chat'], ['admin-account','حسابي','account'],
+    ['admin-support-messages','الرسائل','assets/android/chat.svg'], ['admin-account','حسابي','user-circle'],
   ];
   const states = {
     pending:'قيد الانتظار', pending_review:'بانتظار المراجعة', under_review:'قيد المراجعة', draft:'مسودة',
@@ -56,7 +56,8 @@
     return mode() === 'support' ? 'admin-support' : mode() === 'manager' ? 'admin-home' : 'admin-tools';
   }
 
-  const entry = (style = 'primary') => mode() ? web.anchor(initial(),'لوحة الإدارة',style) : '';
+  const entryLabel = () => mode() === 'support' ? 'لوحة الدعم' : 'لوحة الإدارة';
+  const entry = (style = 'primary') => mode() ? web.anchor(initial(),entryLabel(),style) : '';
   const inline = (value, fallback = '—') => {
     if (typeof value === 'boolean') return value ? 'نعم' : 'لا';
     if (typeof value !== 'string' && typeof value !== 'number') return fallback;
@@ -86,7 +87,7 @@
     const required = spec.requires ?? ['@access'];
     const allowed = () => has(...required) && (!spec.desktopOnly || window.matchMedia('(min-width: 1000px)').matches);
     screens.set(key,{ ...spec, allowed });
-    p.register(key,{ ...spec, admin:true, allowed,
+    p.register(key,{ ...spec, admin:true, allowed, clearOnForbidden:true,
       deniedMessage:()=>has(...required) && spec.desktopOnly
         ? 'هذه اللوحة للكمبيوتر بعرض 1000 بكسل على الأقل. كبّر نافذة المتصفح أو قلّل تكبير الصفحة ثم أعد فتحها.' : '',
       after(ctx,slot) {
@@ -102,7 +103,7 @@
       ? 'admin-tools' : group;
     const visibleTabs = tabs.filter(([key]) => screens.get(key)?.allowed());
     const nav = visibleTabs.map(([key,label,icon]) => `<a href="#${key}" data-view="${key}"${key === active ? ' aria-current="page"' : ''}>
-      ${window.aqIcon(icon,19)}<span>${label}</span></a>`).join('');
+      ${icon.startsWith('assets/') ? `<img src="${icon}" alt="" width="19" height="19">` : window.aqIcon(icon,19)}<span>${label}</span></a>`).join('');
     const shortcuts = [...screens].filter(([,spec])=>!spec.detail && !spec.hidden && spec.allowed())
       .map(([key,spec]) => `<li>${routeLink(key,spec.title)}</li>`).join('');
     const current = screens.get(ctx.key);
@@ -341,7 +342,7 @@
     if (search && !search.contains(event.target)) search.open = false;
   });
 
-  window.AqerAdmin = { register, collection, chrome, entry, mode, has, initial, screens, rootPath, executivePath,
+  window.AqerAdmin = { register, collection, chrome, entry, entryLabel, mode, has, initial, screens, rootPath, executivePath,
     section, actions, routeLink, select, field, checkbox, note, caption, rowId, status, inline, prettyDate,
     list, button, table, cards, facts, stats, listColumns, pager, pages, fillQuery, movePage, fetchList,
     actionForm, assertConfirm, required, member, change, webPreview, filePreview };

@@ -35,23 +35,42 @@
 
   const unreadInbox = new WeakSet();
   const unreadNumber = new Intl.NumberFormat('ar-YE');
-  const inboxTime = new Intl.DateTimeFormat('ar-YE', {
-    day:'numeric', month:'short', hour:'numeric', minute:'2-digit', timeZone:'Asia/Aden',
-  });
+  const localDay = new Intl.DateTimeFormat('en-CA', { dateStyle:'short' });
+  const localClock = new Intl.DateTimeFormat('en-GB', { hour:'2-digit', minute:'2-digit', hourCycle:'h23' });
+  const localDate = new Intl.DateTimeFormat('ar-YE', { day:'numeric', month:'short', year:'numeric' });
+  const weekday = new Intl.DateTimeFormat('ar-YE', { day:'numeric', month:'short' });
+  const fullTime = new Intl.DateTimeFormat('ar-YE', { dateStyle:'full', timeStyle:'short' });
+  function messageTime(value, includeDay = false) {
+    if (!value) return '';
+    const date = new Date(value), today = new Date();
+    if (!Number.isFinite(date.getTime())) return '';
+    const clock = `<bdi dir="ltr">${esc(localClock.format(date))}</bdi>`;
+    const label = localDay.format(date) === localDay.format(today) ? clock
+      : includeDay ? `${esc(weekday.format(date))} · ${clock}` : esc(localDate.format(date));
+    return `<time datetime="${date.toISOString()}" title="${esc(fullTime.format(date))}">${label}</time>`;
+  }
+
+  function avatar(url) {
+    const src = window.AqerApi.mediaUrl(url);
+    return `<span class="message-avatar" aria-hidden="true">${window.aqIcon('user-circle',24)}${src
+      ? `<img src="${esc(src)}" width="48" height="48" loading="lazy" decoding="async" alt="">` : ''}</span>`;
+  }
+
   function inboxRow(item) {
-    const title = text(item.title,item.other_user?.name,item.peer?.name,item.other_user_name,'محادثة');
+    const title = text(item.other_user?.name,item.peer?.name,item.other_user_name,item.title,'محادثة');
     const preview = text(item.last_message?.body,item.last_message_preview);
+    const mine = item.last_message_is_mine === true || item.last_message?.is_mine === true;
     const thread = id(item.id);
     if (!thread) return row(title,preview);
     const unread = Number(item.unread_count);
-    const avatar = window.AqerApi.mediaUrl(item.other_user?.avatar_url);
-    const timestamp = new Date(item.last_message_at || '');
-    return `<a class="web-row inbox-row" data-web-detail="platform/message/${thread}" href="#platform/message/${thread}">
-      <span class="web-card-icon inbox-avatar">${avatar ? `<img src="${esc(avatar)}" width="42" height="42" loading="lazy" decoding="async" alt="">` : window.aqIcon('user-circle', 24)}</span>
-      <span class="web-row-title"><strong dir="auto">${esc(title)}</strong><small dir="auto">${esc(preview)}</small></span>
+    const hasUnread = Number.isInteger(unread) && unread > 0;
+    return `<a class="web-row inbox-row" data-unread="${hasUnread}" data-web-detail="platform/message/${thread}" href="#platform/message/${thread}">
+      ${avatar(item.other_user?.avatar_url ?? item.peer?.avatar_url)}
+      <span class="web-row-title inbox-row-title"><strong dir="auto" title="${esc(title)}">${esc(title)}</strong>
+        ${preview ? `<small>${mine ? 'أنت: ' : ''}<bdi>${esc(preview)}</bdi></small>` : ''}</span>
       <span class="inbox-row-meta">
-        ${Number.isNaN(timestamp.valueOf()) ? '' : `<time datetime="${timestamp.toISOString()}">${inboxTime.format(timestamp)}</time>`}
-        ${Number.isInteger(unread) && unread > 0 ? `<span class="inbox-unread" aria-label="${unreadNumber.format(unread)} غير مقروءة">${unreadNumber.format(unread)}</span>` : ''}
+        ${messageTime(item.last_message_at)}
+        ${hasUnread ? `<span class="inbox-unread" aria-label="${unreadNumber.format(unread)} غير مقروءة">${unreadNumber.format(unread)}</span>` : ''}
       </span>
     </a>`;
   }
@@ -59,7 +78,7 @@
   function inboxLayout(ctx, body) {
     const unread = unreadInbox.has(ctx.root);
     return `<section class="web-surface platform-surface inbox-surface">
-      <h2>محادثاتك</h2><div class="web-actions inbox-filters" role="group" aria-label="حالة الرسائل">
+      <h2>الرسائل</h2><div class="web-actions inbox-filters" role="group" aria-label="حالة الرسائل">
         <button type="button" class="secondary" data-web-action="platform:inbox-all" aria-pressed="${!unread}">كل الحالات</button>
         <button type="button" class="secondary" data-web-action="platform:inbox-unread" aria-pressed="${unread}">غير المقروء فقط</button>
       </div>${body}</section>`;
@@ -92,23 +111,107 @@
     },
   });
 
+  const messageLimit = 2000;
+  const composerDrafts = new WeakMap();
+
+  function listingPreview(preview) {
+    const property = id(preview?.id);
+    if (!property) return '';
+    const image = window.AqerApi.mediaUrl(preview.thumbnail_url);
+    return `<div class="message-listing">
+      ${image ? `<img src="${esc(image)}" alt="" width="55" height="55" loading="lazy" decoding="async">` : ''}
+      <div><strong dir="auto">${esc(text(preview.title,'إعلان عقاري'))}</strong>
+        ${preview.excerpt ? `<p dir="auto">${esc(preview.excerpt)}</p>` : ''}
+        ${p.documentLink('live-property/'+property,'عرض الإعلان')}</div></div>`;
+  }
+
+  function threadLines(messages, thread) {
+    if (!messages.length) return `<p class="thread-empty">لا توجد رسائل بعد.</p>`;
+    return `<ol class="thread-messages" aria-label="الرسائل">${messages.map(message => {
+      const mine = message.is_mine === true || message.mine === true || Number(message.sender_user_id) === auth.accountId();
+      const report = !mine && id(message.id) && id(message.sender_user_id) && message.message_type !== 'call_started'
+        ? `<span class="thread-report-message">${p.documentLink('platform/report-conversation/'+thread+'-'+id(message.id),'أبلغ عن الرسالة')}</span>` : '';
+      return `<li data-mine="${mine}" aria-label="${mine ? 'رسالة مرسلة' : 'رسالة مستلمة'}">
+        ${listingPreview(message.listing_preview)}<p class="thread-message-body" dir="auto">${esc(text(message.body,message.message))}</p>
+        <div class="thread-message-meta">${messageTime(message.created_at,true)}${report}</div>
+      </li>`;
+    }).join('')}</ol>`;
+  }
+
+  function threadHeader(info, thread) {
+    const name = text(info.other_user?.name,info.other_user_name,info.title,'المحادثة');
+    const call = info.can_call_advertiser === true && id(info.property_id);
+    return `<header class="thread-header">
+      <a href="#account-inbox" data-view="account-inbox" class="thread-tool thread-back" aria-label="كل الرسائل" title="كل الرسائل">${window.aqIcon('arrow-left',22)}</a>
+      <a class="thread-peer" href="#platform/message-profile/${thread}" data-web-detail="platform/message-profile/${thread}" title="${esc(name)}">
+        ${avatar(info.other_user?.avatar_url)}<h2 dir="auto">${esc(name)}</h2></a>
+      ${call ? `<button type="button" class="thread-tool" data-web-action="platform:call/${call}" aria-label="اتصل بالمعلن" title="اتصل بالمعلن">${window.aqIcon('phone',21)}</button>` : ''}
+      <a class="thread-tool" href="#platform/report-conversation/${thread}" data-web-detail="platform/report-conversation/${thread}" aria-label="أبلغ عن المحادثة" title="أبلغ عن المحادثة">${window.aqIcon('shield',21)}</a>
+      <details class="thread-more"><summary class="thread-tool" aria-label="المزيد من أدوات المحادثة" title="المزيد">⋮</summary>
+        <div class="thread-more-menu"><a href="#platform/message-profile/${thread}" data-web-detail="platform/message-profile/${thread}">ملف طرف المحادثة</a>
+          ${button('read-message','علّم المحادثة كمقروءة')}${button('reload','تحديث')}
+          ${web.anchor('support','الدعم','web-link')}${web.anchor('privacy','الخصوصية والبيانات','web-link')}</div>
+      </details></header>`;
+  }
+
+  function composer(value) {
+    return `<form method="post" class="thread-composer" data-web-form="platform:send-message">
+      <textarea name="body" rows="1" required aria-label="الرسالة" aria-describedby="thread-count" placeholder="اكتب رسالة…">${esc(value)}</textarea>
+      <button class="thread-send" type="submit" aria-label="أرسل الرسالة" title="أرسل الرسالة">${window.aqIcon('arrow-left',23)}</button>
+      <output id="thread-count" class="thread-count" dir="ltr">${[...value].length}/${messageLimit}</output>
+    </form>`;
+  }
+
+  function sizeThread(ctx, panel) {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const resize = () => {
+      const height = viewport.height + viewport.offsetTop - panel.getBoundingClientRect().top;
+      panel.style.setProperty('--thread-available', `${Math.floor(height)}px`);
+    };
+    const cleanup = new MutationObserver(() => {
+      if (panel.isConnected && ctx.active()) return;
+      viewport.removeEventListener('resize',resize);
+      viewport.removeEventListener('scroll',resize);
+      cleanup.disconnect();
+    });
+    resize();
+    viewport.addEventListener('resize',resize);
+    viewport.addEventListener('scroll',resize);
+    cleanup.observe(document.querySelector('#other-view'),{childList:true,subtree:true});
+  }
+
   register('message', {
     detail:true,title:'المحادثة',parent:'account-inbox',
     async show(ctx) {
       const raw = await ctx.api('/messages/threads/' + ctx.id + '?unified=1');
       const info = raw?.thread ?? raw ?? {};
       const messages = list(raw?.messages,['items','data']);
-      return surface(text(info.title,info.other_user?.name,info.other_user_name,'المحادثة'),lines(messages,ctx.id)
-        + (info.can_send === false || info.blocked_by_me || info.blocked_by_other ? web.notice('إرسال الرسائل متوقف في هذه المحادثة.')
-          : form('send-message',p.paragraph('الرسالة','body',2000),'أرسل الرسالة'))
-        + links(['platform/message-profile/' + ctx.id,'ملف طرف المحادثة'],['account-inbox','كل الرسائل'],
-          ['platform/report-conversation/' + ctx.id,'أبلغ عن المحادثة'])
-        + '<div class="web-actions">' + button('read-message','علّم المحادثة كمقروءة') + button('reload','تحديث') + '</div>');
+      return `<section class="message-thread" aria-label="المحادثة">${threadHeader(info,ctx.id)}
+        <div class="thread-scroll" tabindex="0" role="region" aria-label="سجل المحادثة">${threadLines(messages,ctx.id)}</div>
+        ${info.can_send === false || info.blocked_by_me || info.blocked_by_other
+          ? `<div class="thread-disabled">${web.notice('إرسال الرسائل متوقف في هذه المحادثة.')}</div>`
+          : composer(composerDrafts.get(ctx.root) ?? '')}</section>`;
+    },
+    after(ctx,slot) {
+      const panel = slot.querySelector('.message-thread');
+      const log = panel.querySelector('.thread-scroll');
+      sizeThread(ctx,panel);
+      log.scrollTop = log.scrollHeight;
+      const field = panel.querySelector('textarea');
+      const count = panel.querySelector('.thread-count');
+      field?.addEventListener('input', () => {
+        const characters = [...field.value];
+        if (characters.length > messageLimit) field.value = characters.slice(0,messageLimit).join('');
+        count.value = `${Math.min(characters.length,messageLimit)}/${messageLimit}`;
+        composerDrafts.set(ctx.root,field.value);
+      });
     },
     async submit(ctx,op,input) {
       if (op !== 'send-message') return;
       const body = plain(input,'body');
       if (!body) throw p.valueError('اكتب الرسالة أولًا.');
+      if ([...body].length > messageLimit) throw p.valueError(`الحد الأقصى ${messageLimit} حرف للرسالة.`);
       const key=stableId(ctx,body);
       const saved=await ctx.api('/messages/threads/' + ctx.id + '/messages',{
         method:'POST',body:{body,client_message_id:key},
@@ -117,12 +220,23 @@
         throw p.valueError('تعذّر تأكيد إرسال الرسالة. راجع المحادثة قبل إعادة المحاولة.');
       }
       requestIds.delete(ctx.root);
+      composerDrafts.delete(ctx.root);
       return {reload:true,message:'أُرسلت الرسالة.'};
     },
     async action(ctx,op) {
-      if (op !== 'read-message') return;
-      await ctx.api('/messages/threads/' + ctx.id + '/read',{method:'POST',body:{}});
-      return {message:'عُلّمت المحادثة كمقروءة.'};
+      if (op === 'read-message') {
+        await ctx.api('/messages/threads/' + ctx.id + '/read?unified=1',{method:'POST',body:{}});
+        return {message:'عُلّمت المحادثة كمقروءة.'};
+      }
+      const property = op.startsWith('call/') && id(op.slice(5));
+      if (!property) return;
+      const result = await ctx.api('/messages/threads/' + ctx.id + '/external-call', {
+        method:'POST',body:{property_id:Number(property)},
+      });
+      const phone = typeof result?.phone === 'string' ? result.phone.replace(/[\s().-]/g,'') : '';
+      if (!/^\+?[0-9]{5,18}$/.test(phone)) throw p.valueError('رقم الاتصال غير متاح.');
+      if (ctx.active()) window.location.href = `tel:${phone}`;
+      return {reload:true};
     },
   });
 

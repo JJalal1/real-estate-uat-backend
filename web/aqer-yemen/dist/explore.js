@@ -166,6 +166,7 @@
       if (options.loadViewport) {
         const map = await createInteractiveMap(element, {
           showList: options.showList, fallbackOnly: options.fallbackOnly,
+          catalog: Boolean(options.catalog),
           onFailure: () => {
             if (!element.isConnected || activeMap?.element !== element) return;
             disposeMap();
@@ -189,7 +190,7 @@
     if (!element.isConnected) return null;
     element.replaceChildren();
     const maxZoom = options.picker ? 19 : 18;
-    const map = leaflet.map(element, { scrollWheelZoom: false, minZoom: 5, maxZoom });
+    const map = leaflet.map(element, { scrollWheelZoom: false, minZoom: 5, maxZoom, zoomSnap: options.catalog ? 0.5 : 1 });
     const pins = leaflet.layerGroup().addTo(map);
     let outline, pin, initialized = false;
 
@@ -208,8 +209,12 @@
       setView(coords, zoom) { map.setView(coords, zoom); background(); },
       fitBounds(coords, options) { map.fitBounds(coords, options); background(); },
       clearPins: () => pins.clearLayers(),
-      cluster(coords, count, label, contents, expand) {
-        const labelIcon = leaflet.divIcon({ className: 'aq-map-marker', html: count, iconSize: [38, 38] });
+      cluster(coords, count, label, contents, expand, price) {
+        const width = price ? Math.max(67, price.text.length * 8 + 16) : 38;
+        const labelIcon = price
+          ? leaflet.divIcon({ className: 'aq-map-price' + (price.rent ? ' aq-map-price-rent' : ''),
+            html: esc(price.text), iconSize: [width, 26], iconAnchor: [width / 2, 31] })
+          : leaflet.divIcon({ className: 'aq-map-marker', html: count, iconSize: [38, 38] });
         const marker = leaflet.marker(leaflet.latLngBounds(coords).getCenter(), { icon: labelIcon, title: label, alt: label })
           .addTo(pins);
         if (expand) marker.on('click', expand);
@@ -364,10 +369,11 @@
       for (const { points, items } of clusterViewport(rows, point => map.project(point), map.getCenter().lng, map.getZoom())) {
         const caption = options.caption(items[0]);
         const label = items.length === 1 ? items[0].title : `${number.format(items.length)} عقار`;
+        const price = items.length === 1 && options.markerPrice ? options.markerPrice(items[0]) : undefined;
         const expand = map.getZoom() < 18 && points.some(point => point[0] !== points[0][0] || point[1] !== points[0][1])
           ? () => map.fitBounds(points, { maxZoom: 18, padding: [42, 42] }) : null;
         map.cluster(points, number.format(items.length), label,
-          () => `<div dir="rtl" class="map-popup"><strong>${esc(caption)}</strong>${items.map(options.link).join('')}</div>`, expand);
+          () => `<div dir="rtl" class="map-popup"><strong>${esc(caption)}</strong>${items.map(options.link).join('')}</div>`, expand, price);
       }
     }
 
