@@ -57,6 +57,7 @@ class UxApi(FIXTURES.RouteApi):
         self.viewport_requests = []
         self.viewport_fail = False
         self.empty_home = False
+        self.held_home = None
         self.policy_required = False
         self.policy_accepted = False
         self.policy_requests = []
@@ -99,6 +100,9 @@ class UxApi(FIXTURES.RouteApi):
             return route.abort("failed")
         if self.thumbnail_error and address.startswith("/api/property-media/") and url.query == "variant=thumb":
             return route.abort("failed")
+        if self.held_home is True and address == "/api/properties":
+            self.held_home = route
+            return None
         if self.empty_home and address == "/api/properties" and "representation" not in parse_qs(url.query):
             return route.fulfill(json={"data": [], "meta": {"total": 0}}, headers={"Cache-Control": "no-store"})
         if self.viewport_test and address == "/api/properties":
@@ -165,19 +169,22 @@ def go(page, origin, fragment):
     page.goto(f"{origin}/#{fragment}", wait_until="domcontentloaded")
 
 
-def login(page, origin, account_name="حساب القبول الاصطناعي"):
+def login(page, origin, account_name="حساب القبول الاصطناعي", destination=None):
     go(page, origin, "login")
     page.locator("[name='contact']").fill("+967700000099")
     page.locator("[data-web-form='auth-start'] button").click()
     page.locator("[name='code']").fill("123456")
     page.locator("[data-web-form='auth-verify'] button").click()
-    expect(page.locator(".auth-card")).to_contain_text(account_name)
+    if destination:
+        expect(page).to_have_url(f"{origin}/#{destination}")
+        expect(page.locator(".admin-identity")).to_have_accessible_name(f"حسابي، {account_name}")
+    else:
+        expect(page.locator(".auth-card")).to_contain_text(account_name)
 
 
 def support_header(page, api):
     api.role = "support_agent"
-    login(page, api.origin, "حساب الدعم الاصطناعي")
-    go(page, api.origin, "admin-support")
+    login(page, api.origin, "حساب الدعم الاصطناعي", destination="admin-support")
     search = page.locator(".admin-search > summary")
     identity = page.locator(".admin-identity")
     expect(search).to_have_accessible_name("انتقل إلى صفحة")
@@ -279,6 +286,7 @@ def live_viewport(page, api):
     assert len(api.viewport_requests) == 3 and api.viewport_requests[-1] == moved
 
     # Return to the global list with its original filters and working details.
+    page.get_by_role("button", name="البحث على الخريطة", exact=True).click()
     page.locator(".catalog-more summary").click()
     page.locator('[data-web-action="live-mode/list"]').click()
     expect(page.locator(".live-list-mode")).to_contain_text("منزل القبول الاصطناعي")
@@ -412,27 +420,128 @@ def home_empty_shortcuts(page, api):
     expect(page.locator("#property-map")).to_be_visible()
 
 
+def fixed_home_shortcuts(page, api, out):
+    api.held_home = True
+    page.route("**/api/property-media/**", lambda route: route.fulfill(
+        content_type="image/webp", path=SITE / "dist/assets/photos/sanaa-house.webp"))
+    go(page, api.origin, "home")
+    map_button = page.get_by_role("button", name="البحث على الخريطة", exact=True)
+    smart_button = page.locator("#float-search")
+    expect(page.locator("#home-uat-feed .home-feed-placeholders")).to_be_visible()
+    expect(map_button).to_be_in_viewport(ratio=1)
+    expect(smart_button).to_be_in_viewport(ratio=1)
+    initial = (map_button.bounding_box(), smart_button.bounding_box())
+    assert initial[0]["x"] == initial[1]["x"]
+    assert initial[0]["y"] + initial[0]["height"] < initial[1]["y"]
+    assert initial[1]["y"] + initial[1]["height"] < page.locator("#bottom-nav").bounding_box()["y"]
+    page.screenshot(path=str(out / "home-phone-loading.png"))
+
+    for _ in range(50):
+        if api.held_home is not True:
+            break
+        page.wait_for_timeout(20)
+    assert api.held_home is not True
+    api.handle(api.held_home)
+    expect(page.locator("#home-uat-feed")).to_contain_text("منزل القبول الاصطناعي")
+    for portion in (0.5, 1):
+        page.evaluate("portion => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * portion)", portion)
+        page.wait_for_function("scrollY > 0")
+        assert (map_button.bounding_box(), smart_button.bounding_box()) == initial
+    page.screenshot(path=str(out / "home-phone-scrolled.png"))
+
+    page.evaluate("document.getElementById('comparison-tray').hidden = false")
+    page.wait_for_function("""() => document.querySelector('#float-search').getBoundingClientRect().bottom
+      < document.getElementById('comparison-tray').getBoundingClientRect().top""")
+    page.evaluate("document.getElementById('comparison-tray').hidden = true")
+    page.wait_for_function("y => document.querySelector('#float-search').getBoundingClientRect().top === y",
+                           arg=initial[1]["y"])
+
+    smart_button.click()
+    expect(page.locator("#panel.smart-search")).to_be_visible()
+    expect(map_button).to_be_hidden()
+    page.keyboard.press("Escape")
+    expect(smart_button).to_be_visible()
+    page.evaluate("scrollTo(0, 0)")
+    page.locator("#home-search input").focus()
+    expect(smart_button).to_be_hidden()
+    page.locator("#home-search input").blur()
+    expect(smart_button).to_be_visible()
+    page.locator(".nav-create summary").click()
+    expect(map_button).to_be_hidden()
+    page.locator(".nav-create-scrim").click(position={"x": 12, "y": 12})
+
+    page.set_viewport_size({"width": 430, "height": 730})
+    page.evaluate("document.documentElement.dataset.theme='dark'; document.body.classList.add('web-large-text')")
+    expect(map_button).to_be_in_viewport(ratio=1)
+    expect(smart_button).to_be_in_viewport(ratio=1)
+    page.screenshot(path=str(out / "home-phone-dark.png"))
+    page.set_viewport_size({"width": 730, "height": 430})
+    expect(smart_button).to_be_in_viewport(ratio=1)
+    map_button.click()
+    expect(page.locator("#property-map")).to_be_visible()
+    expect(page.locator("#float-search")).to_be_hidden()
+    page.go_back()
+    expect(page.locator("#float-search")).to_be_in_viewport(ratio=1)
+    page.set_viewport_size({"width": 1280, "height": 820})
+    page.evaluate("document.documentElement.dataset.theme='light'; scrollTo(0, 0)")
+    expect(page.locator("#bottom-nav")).to_be_hidden()
+    expect(smart_button).to_be_in_viewport(ratio=1)
+    page.screenshot(path=str(out / "home-desktop.png"))
+
+
 def discovery_layout(page, api):
+    api.tile_error = False
     go(page, api.origin, "server-catalog?type=house&mode=map")
     map_box = page.locator("#property-map")
     results = page.locator(".map-results")
+    map_controls = page.get_by_role("group", name="أدوات الخريطة").locator(":scope > *")
+    results_control = page.get_by_role("button", name="قائمة", exact=True)
+    options = page.get_by_role("dialog", name="البحث على الخريطة")
     expect(map_box).to_be_visible()
-    if page.viewport_size["width"] >= 900:
+    expect(page.locator(".leaflet-marker-icon.aq-map-price")).to_contain_text("بيع")
+    expect(page.locator(".privacy-note")).to_be_visible()
+    desktop = page.viewport_size["width"] >= 900
+    if desktop:
         expect(results).to_be_visible()
         assert map_box.bounding_box()["width"] > results.bounding_box()["width"]
         expect(page.locator(".desktop-navigation [data-open-map]")).to_have_attribute("aria-current", "page")
     else:
         expect(results).to_be_hidden()
-        results_control = page.get_by_role("button", name="قائمة", exact=True)
         expect(results_control).to_be_in_viewport(ratio=1)
-        expect(page.locator("[data-map-draw]")).to_be_in_viewport(ratio=1)
+        assert page.evaluate("document.documentElement.scrollHeight <= innerHeight + 1")
         assert map_box.bounding_box()["height"] >= page.viewport_size["height"] / 2
-        results_control.click()
+    bounds = map_box.bounding_box()
+    bar = page.locator(".map-result-bar").bounding_box()
+    for control in map_controls.all():
+        box = control.bounding_box()
+        assert bounds["y"] <= box["y"] < box["y"] + box["height"] <= bar["y"]
+    expect(page.locator(".catalog-map-header .type-rail [data-web-action]")).to_have_count(9)
+    results_control.click()
+    expect(results_control).to_have_attribute("aria-expanded", "false" if desktop else "true")
+    if desktop:
+        expect(results).to_be_hidden()
+    else:
         expect(results).to_be_visible()
         expect(results).to_contain_text("منزل القبول الاصطناعي")
-        results_control.click()
-        expect(results).to_be_hidden()
-    page.locator(".catalog-more summary").click()
+    results_control.click()
+    page.get_by_role("button", name="تصفية الخريطة").click()
+    expect(options).to_be_visible()
+    expect(options.get_by_label("المحافظة")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(options).to_be_hidden()
+    page.get_by_role("button", name="البحث على الخريطة", exact=True).click()
+    expect(options.get_by_role("searchbox", name="الكلمات الرئيسية")).to_be_focused()
+    options.locator(".catalog-more summary").click()
+    options.get_by_role("button", name="ملء الشاشة", exact=True).click()
+    page.wait_for_function(
+        "document.fullscreenElement || document.querySelector('.catalog-map-layout.map-is-expanded')"
+    )
+    page.get_by_role("button", name="البحث على الخريطة", exact=True).click()
+    options.get_by_role("button", name="إنهاء ملء الشاشة").click()
+    page.wait_for_function(
+        "!document.fullscreenElement && !document.querySelector('.map-is-expanded')"
+    )
+    page.get_by_role("button", name="البحث على الخريطة", exact=True).click()
     page.locator('[data-web-action="live-mode/list"]').click()
     page.locator('[data-live-content] .live-card-main').first.click()
     detail = page.locator(".live-detail")
@@ -597,6 +706,7 @@ def focused_checks(browser, origin, out):
         ("phone-assets", 320, 680, home_assets),
         ("desktop-assets", 1280, 820, home_assets),
         ("empty-home-phone-controls", 390, 844, home_empty_shortcuts),
+        ("fixed-home-shortcuts", 320, 620, lambda page, api: fixed_home_shortcuts(page, api, out)),
         ("app-style-map-and-detail-phone", 320, 680, discovery_layout),
         ("app-style-map-and-detail-desktop", 1280, 820, discovery_layout),
         ("desktop-listing-entry-and-sections", 900, 820, desktop_listing_entry),

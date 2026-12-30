@@ -213,7 +213,7 @@ def owner_price(page, api, out):
     go(page, api, "home")
     expect(page.locator("#home-uat-feed del").first).to_be_visible()
     go(page, api, "compare")
-    expect(page.locator(".live-compare-table tbody del")).to_be_visible()
+    expect(page.locator(".aq-comparison-facts tbody del")).to_be_visible()
     go(page, api, "server-catalog")
     expect(page.locator("#other-view .live-card del").first).to_be_visible()
     favorite = page.locator("#other-view [data-web-action='live-saved/42']").first

@@ -168,6 +168,10 @@
     try {
       await auth.ready?.();
       if (!page.active()) return;
+      if (context.spec.admin) {
+        await auth.refresh();
+        if (!page.active()) return;
+      }
       const markup = await context.spec.show(page);
       if (page.active()) {
         slot.innerHTML = markup;

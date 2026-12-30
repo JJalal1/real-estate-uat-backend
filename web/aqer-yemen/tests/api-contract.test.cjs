@@ -24,7 +24,7 @@ function environment({ base = 'http://127.0.0.1:8765/api', hostname = '127.0.0.1
     AQARI_PRIVATE_IAP_ORIGIN: privateOrigin, AQER_LEGACY_MEDIA_ORIGINS: legacyMedia,
     AqerWeb: { notice: value => `<p>${ui.esc(value)}</p>`, anchor: () => '', page: value => value },
     AqerExplore: { mountMap() {} } };
-  const context = vm.createContext({ window, document, console, URL, URLSearchParams, Intl, Date, AbortController, crypto: webcrypto,
+  const context = vm.createContext({ window, document, console, URL, URLSearchParams, Intl, Date, AbortController, AbortSignal, crypto: webcrypto,
     FormData, File, Blob, Response, setTimeout, clearTimeout, fetch: fetch ?? (() => { throw new Error('Unexpected fetch'); }),
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key,value) => storage.set(key,value) } });
   const run = filename => vm.runInContext(fs.readFileSync(path.join(dist, filename), 'utf8'), context, { filename });
@@ -340,14 +340,17 @@ test('comparison revalidates local property IDs and reads current display prices
       return json({data:{id:18, title:'current fixture', status:'published', purpose:'sale', currency:'YER',
         price:89000, display_price:90000, previous_price:99000, previous_display_price:100000}});
     }
+    if (request.pathname === '/api/properties/18/sai') return json({data:{sai:{display_text:'السعي ٢٪'}}});
     assert.equal(request.pathname,'/api/properties/visible');
     assert.deepEqual(request.searchParams.getAll('ids[]'), unavailable ? ['18'] : ['17','18']);
     return unavailable ? json({},503) : json({data:{property_ids:[18]}},200,{'Cache-Control':'no-store'});
   }});
-  const target = {dataset:{liveStored:'compare'},isConnected:true,innerHTML:''};
+  const target = {dataset:{liveStored:'compare'},isConnected:true,innerHTML:'',
+    setAttribute() {}, removeAttribute() {}};
   env.ui.view = () => 'compare';
   env.document.querySelector = selector => selector === '[data-live-stored]' ? target : null;
   env.context.localStorage.setItem(key,JSON.stringify(stored));
+  env.run('web-listing-schema.js');
   env.run('web-live.js');
   assert.doesNotMatch(env.window.AqerLive.comparison(), /archived fixture|local fixture/);
   await env.window.AqerLive.mount();
@@ -355,15 +358,16 @@ test('comparison revalidates local property IDs and reads current display prices
   assert.match(target.innerHTML,/current fixture/);
   assert.match(target.innerHTML,/<del[^>]*aria-label="السعر السابق ١٠٠٬٠٠٠"/);
   assert.match(target.innerHTML,/<bdi>٩٠٬٠٠٠<\/bdi>/);
+  assert.match(target.innerHTML,/السعي ٢٪/);
   assert.doesNotMatch(target.innerHTML,/archived fixture|local fixture|excluded\.test|٩٩٬٠٠٠/);
-  assert.deepEqual(paths,['/api/properties/visible','/api/properties/18']);
+  assert.deepEqual(paths,['/api/properties/visible','/api/properties/18','/api/properties/18/sai']);
   assert.deepEqual(JSON.parse(env.context.localStorage.getItem(key)).map(row => row.id),['18']);
   unavailable = true;
   await env.window.AqerLive.mount();
   await flush();
   assert.doesNotMatch(target.innerHTML,/current fixture/);
   assert.match(target.innerHTML,/تعذّر التحقق/);
-  assert.deepEqual(paths,['/api/properties/visible','/api/properties/18','/api/properties/visible']);
+  assert.deepEqual(paths,['/api/properties/visible','/api/properties/18','/api/properties/18/sai','/api/properties/visible']);
 });
 
 test('public forbidden/not-found/rate-limit states remain distinct and escape server validation text', async () => {

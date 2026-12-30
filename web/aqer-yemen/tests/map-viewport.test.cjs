@@ -64,15 +64,22 @@ function googleStartup() {
   const timers = new Map();
   let timerId = 0;
   let clock = 0;
-  const scripts = [];
+  const scripts = [], maps = [], markers = [];
   const window = {};
   class FakeMap {
+    constructor(_element, options) { maps.push(options); }
     addListener() { return { remove() {} }; }
   }
   const api = {
     importLibrary: async name => name === 'maps'
       ? { Map: FakeMap, InfoWindow: class {}, Polyline: class {}, Polygon: class {} }
-      : { Marker: class {} },
+      : { Marker: class {
+        constructor(options) { markers.push(options); }
+        addListener() {}
+      } },
+    SymbolPath: { CIRCLE: 'circle' },
+    ControlPosition: { RIGHT_CENTER: 9 },
+    Point: class { constructor(x, y) { this.x = x; this.y = y; } },
   };
   const context = {
     window, URL, URLSearchParams, location: { origin: 'https://example.test' },
@@ -92,7 +99,7 @@ function googleStartup() {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../dist/web-google-maps.js'), 'utf8'), context);
   const el = () => ({ isConnected: true, classList: { add() {}, remove() {} }, replaceChildren() {} });
   return {
-    scripts, window, el, api,
+    scripts, window, el, api, maps, markers,
     advance(ms) {
       clock += ms;
       for (const [id, timer] of timers) {
@@ -125,6 +132,23 @@ test('Google Maps safely falls back if the SDK cannot load', async () => {
   const fastFallback = failed.window.AqerGoogleMaps.create(failed.el());
   failed.scripts[0].onerror();
   assert.equal(await fastFallback, null);
+});
+
+test('the catalogue uses the Arabic road map, fractional zoom and distinct price and cluster markers', async () => {
+  const fixture = googleStartup();
+  const created = fixture.window.AqerGoogleMaps.create(fixture.el(), { catalog: true });
+  assert.equal(new URL(fixture.scripts[0].src).searchParams.get('language'), 'ar');
+  fixture.ready();
+  const map = await created;
+  assert.equal(fixture.maps[0].mapTypeId, 'roadmap');
+  assert.equal(fixture.maps[0].isFractionalZoomEnabled, true);
+  assert.equal(fixture.maps[0].gestureHandling, 'greedy');
+  map.cluster([[15, 44]], '١', 'House', () => '', null, { text: 'بيع ٩ مليون', rent: false });
+  map.cluster([[15, 44], [15, 45]], '٢', 'Cluster', () => '');
+  assert.equal(fixture.markers[0].label.text, 'بيع ٩ مليون');
+  assert.equal(fixture.markers[0].icon.fillColor, '#fff');
+  assert.equal(fixture.markers[1].label.text, '٢');
+  assert.equal(fixture.markers[1].icon.path, 'circle');
 });
 
 test('Leaflet exposes retry for stalled tiles, then recovers on a successful load', () => {

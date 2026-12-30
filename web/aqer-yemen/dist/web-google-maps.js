@@ -56,7 +56,26 @@
     })]).finally(() => clearTimeout(timer));
   }
 
-  async function create(element, { onFailure, picker = false } = {}) {
+  function markerOptions(api, count, price) {
+    if (!price) return {
+      label: { text: count, color: '#fff' },
+      icon: { path: api.SymbolPath.CIRCLE, scale: 17, fillColor: '#087c7c',
+        fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 },
+    };
+    const width = Math.max(67, price.text.length * 8 + 16);
+    const middle = width / 2;
+    const color = price.rent ? '#294f82' : '#087c7c';
+    return {
+      label: { text: price.text, color, fontSize: '13px', fontWeight: '600' },
+      icon: {
+        path: `M7 0H${width - 7}Q${width} 0 ${width} 7V17Q${width} 24 ${width - 7} 24H${middle + 5}L${middle} 29L${middle - 5} 24H7Q0 24 0 17V7Q0 0 7 0Z`,
+        anchor: new api.Point(middle, 29), labelOrigin: new api.Point(middle, 12),
+        scale: 1, fillColor: '#fff', fillOpacity: 1, strokeColor: color, strokeWeight: 2,
+      },
+    };
+  }
+
+  async function create(element, { onFailure, picker = false, catalog = false } = {}) {
     const api = await load();
     if (!api || !element.isConnected) return null;
     try {
@@ -69,7 +88,8 @@
       element.replaceChildren(surface);
       const map = new Map(surface, { center: point(defaults), zoom: 6, minZoom: 5, maxZoom: picker ? 19 : 18,
         mapTypeControl: false, streetViewControl: false, fullscreenControl: false, clickableIcons: false,
-        gestureHandling: 'cooperative' });
+        mapTypeId: 'roadmap', gestureHandling: catalog ? 'greedy' : 'cooperative',
+        ...(catalog ? { isFractionalZoomEnabled: true, zoomControlOptions: { position: api.ControlPosition.RIGHT_CENTER } } : {}) });
       const popup = new InfoWindow({ maxWidth: 310, disableAutoPan: true });
       const markers = [];
       const listeners = [];
@@ -115,14 +135,12 @@
             marker.setMap(null);
           }
         },
-        cluster(coords, count, label, contents, expand) {
+        cluster(coords, count, label, contents, expand, price) {
           const center = [0, 1].map(index => {
             const values = coords.map(value => value[index]);
             return (Math.max(...values) + Math.min(...values)) / 2;
           });
-          const marker = new Marker({ map, position: point(center), label: { text: count, color: '#fff' }, title: label,
-            icon: { path: api.SymbolPath.CIRCLE, scale: 17, fillColor: '#087c7c',
-              fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 } });
+          const marker = new Marker({ map, position: point(center), title: label, ...markerOptions(api, count, price) });
           markers.push(marker);
           marker.addListener('click', expand || (() => {
             popup.setContent(contents());

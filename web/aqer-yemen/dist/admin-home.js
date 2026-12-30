@@ -279,15 +279,27 @@
     title:'لوحة الدعم',group:'admin-support',requires:['@support'],
     async show(ctx) {
       const data = await ctx.api(support + '/dashboard?workspace_v2=1');
-      const counts = data?.counts ?? data?.metrics ?? data?.summary ?? data;
-      return section('مركز الدعم',stats([
-        ['الوارد الجديد',text(counts?.inbox,counts?.inbox_new),'admin-inbox'],
-        ['المهام المسندة إليك',counts?.assigned,'admin-inbox'],['المهام المستلمة',counts?.received,'admin-inbox'],
-        ['بانتظار المستخدم',counts?.waiting_user,'admin-inbox'],['المهام المنجزة',counts?.completed,'admin-inbox'],
-        ['غير مقروء',text(data?.unread_conversations,counts?.unread_conversations),'admin-support-messages'],
-        ['المتأخر',text(counts?.unreceived_overdue,counts?.overdue),'admin-inbox'],
-      ])) + section('مساحة فريق الدعم',cards([['admin-inbox','المهام والوارد'],['admin-reported','البلاغات'],['admin-content-moderation','الرقابة على المحتوى'],
-        ['admin-support-messages','محادثات الدعم والتواصل الداخلي'],['admin-map','الخريطة'],['admin-support-receivables','مستحقات المستخدمين'],
+      const counts = {...(data?.counts ?? data?.metrics ?? data?.summary),...data};
+      const number = new Intl.NumberFormat('ar-YE');
+      const totals = [
+        ['المهام المسندة إليك',counts.assigned,'admin-inbox','list'],
+        ['المهام المستلمة',counts.received,'admin-inbox','inbox'],
+        ['محادثات الدعم المفتوحة',counts.open_tickets,'admin-support-messages','mail'],
+        ['بانتظار المستخدم',counts.waiting_user,'admin-inbox','user-circle'],
+        ['المنجزة',counts.completed,'admin-inbox','check-circle'],
+        ['المتأخر',counts.unreceived_overdue ?? counts.overdue,'admin-inbox','clock'],
+      ];
+      const primary = [['admin-support-receivables','مستحقات المستخدمين','coins'],
+        ['admin-content-moderation','الرقابة على المحتوى','shield']];
+      const permitted = ([target]) => a.screens.get(target)?.allowed();
+      return `<div class="support-dashboard"><div class="support-totals" aria-label="حالة مهام الدعم">${totals.filter(([, ,target])=>a.screens.get(target)?.allowed())
+        .map(([label,value,target,icon])=>`<a class="support-tile" href="#${target}" data-view="${target}">${window.aqIcon(icon,24)}<span>${esc(label)}</span><b>${Number.isInteger(value)?number.format(value):'—'}</b></a>`).join('')}</div></div>`
+        + `<div class="support-primary">${primary.filter(permitted).map(([target,label,icon])=>`<a href="#${target}" data-view="${target}">${window.aqIcon(icon,22)}${esc(label)}${window.aqIcon('chevron-left',16)}</a>`).join('')}</div>`
+        + section('مساحة فريق الدعم',stats([
+          ['الوارد الجديد',text(counts.inbox,counts.inbox_new),'admin-inbox'],
+          ['غير مقروء',text(counts.unread_conversations,counts.unread_support_conversations),'admin-support-messages'],
+        ]) + cards([['admin-inbox','المهام والوارد'],['admin-reported','البلاغات'],
+        ['admin-support-messages','محادثات الدعم والتواصل الداخلي'],['admin-map','الخريطة'],
         ['admin-team','حسابات الدعم'],['admin-support-users','المستخدمون - الدعم'],['admin-support-log','سجل عمل الدعم']]));
     },
   });
