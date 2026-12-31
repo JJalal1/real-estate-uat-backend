@@ -38,7 +38,12 @@
   }
 
   function proposalValue(control, meta, value) {
-    if (!control || !meta || control.disabled || control.readOnly || control.closest('[hidden]')) return '';
+    // Wizard steps hide otherwise applicable controls. This presentation state
+    // must not discard their facts or reviewable proposals. Category-inapplicable,
+    // disabled and financial read-only controls still stay excluded.
+    const hidden = control?.closest('[hidden]');
+    if (!control || !meta || control.disabled || control.readOnly
+        || hidden && !hidden.matches('[data-listing-step]')) return '';
     const text = scalar(value, meta);
     if (control.options && ![...control.options].some(option => option.value === text && !option.disabled)) return '';
     return text;

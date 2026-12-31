@@ -244,6 +244,11 @@ def exercise(browser, origin, ids, otp, root, checked):
     proposal = post(page, "/api/ai/listing-draft", extract.click)
     assert proposal.ok and proposal.json()["data"]["source"] == "ai"
     expect(assistant.locator("[data-assistant-proposals]")).to_contain_text("غرف")
+    bedrooms = page.locator('[data-web-form="platform:listing-save"] [name="bedrooms"]')
+    expect(bedrooms).to_have_value("1")
+    assistant.locator('[data-assistant-proposals] label').filter(has_text="غرف").locator('input[type="checkbox"]').check()
+    assistant.get_by_role("button", name="طبّق الحقول المحددة").click()
+    expect(bedrooms).to_have_value("3")
     checked("listing-extraction-with-existing-category-facts")
 
     description = post(page, "/api/ai/listing-description", assistant.locator('[data-assistant-request="description"]').click)
