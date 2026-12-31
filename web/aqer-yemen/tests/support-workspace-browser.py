@@ -62,6 +62,18 @@ def ready(page,origin,route):
     ux.go(page,origin,route)
     expect(page.locator('[data-platform-body]')).not_to_have_attribute('aria-busy','true')
 
+def readable_ink(page,selector):
+    contrast=page.locator(selector).evaluate('''el=>{
+      const rgb=value=>(value.match(/[\\d.]+/g)||[]).slice(0,3).map(Number);
+      const luminance=values=>values.map(x=>x/255).map(x=>x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4)
+        .reduce((sum,x,i)=>sum+x*[0.2126,0.7152,0.0722][i],0);
+      let node=el,bg;
+      while(node){bg=getComputedStyle(node).backgroundColor;if(bg!=='rgba(0, 0, 0, 0)'&&bg!=='transparent')break;node=node.parentElement;}
+      const a=luminance(rgb(getComputedStyle(el).color)),b=luminance(rgb(bg||'rgb(255,255,255)'));
+      return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+    }''')
+    assert contrast>=4.5,{'selector':selector,'contrast':contrast}
+
 def checks(browser,origin,out,width):
     api=Api(origin);ctx=ux.make_context(browser,origin,width,844 if width<900 else 1000,api)
     page=ctx.new_page();page.set_default_timeout(7000)
@@ -72,6 +84,7 @@ def checks(browser,origin,out,width):
     expect(page.locator('#toast')).not_to_have_class('on')
     assert page.locator('.admin-nav a').count()==5
     assert not page.locator('[data-admin-back]').count()
+    readable_ink(page,'.admin-nav a[aria-current]')
     page.screenshot(path=out/f'support-center-{width}.png')
     api.identity['permissions'].append('payments.review');api.receivables_denied=True
     page.get_by_role('button',name='تحديث',exact=True).click()
@@ -155,6 +168,10 @@ def checks(browser,origin,out,width):
     ready(page,origin,'admin-account')
     expect(page.locator('.support-preferences')).to_contain_text('Account and preferences')
     page.screenshot(path=out/f'support-account-en-{width}.png')
+    page.evaluate("document.documentElement.dataset.theme='dark'")
+    readable_ink(page,'.admin-nav a[aria-current]')
+    readable_ink(page,'.support-preferences .support-account-row:first-of-type')
+    page.screenshot(path=out/f'support-account-dark-{width}.png')
     assert page.locator('.support-shell').evaluate('el=>el.scrollWidth<=document.documentElement.clientWidth+1')
     ctx.close()
     print(f'PASS AQ016 A-F {width}px: scoped map, filters, privacy tabs, lost-reply idempotency, persistent locale, five-root navigation',flush=True)

@@ -2,38 +2,38 @@
 .support-shell{--support-accent:#087780;--support-petrol:#073d49;--support-muted:#74858a;background:var(--admin-bg)}
 .support-shell .admin-header{min-height:64px;padding:12px 20px;background:var(--admin-surface)}
 .support-shell .admin-header h1{font-size:22px}
-.support-shell .support-refresh{display:grid;place-items:center;min-width:44px;min-height:44px;border:0;border-radius:50%;background:transparent;color:var(--support-accent)}
+.support-shell .support-refresh{display:grid;place-items:center;min-width:44px;min-height:44px;border:0;border-radius:50%;background:transparent;color:var(--admin-accent)}
 .support-shell .admin-nav a{border-radius:0}
-.support-shell .admin-nav a[aria-current]{color:var(--support-accent);background:transparent}
+.support-shell .admin-nav a[aria-current]{color:var(--admin-accent);background:transparent}
 .support-shell .support-primary{margin-block:0 18px}
 .support-shell .support-primary a{border-radius:15px;min-height:58px;box-shadow:0 3px 12px #143d4510}
 .support-shell .support-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .support-shell .support-tile{min-height:136px;border:0;border-radius:17px;padding:18px;position:relative;box-shadow:0 3px 12px #143d4510;font:inherit;cursor:pointer}
-.support-shell .support-tile b{font-size:28px;color:var(--support-petrol)}
-.support-shell .support-tile svg{color:var(--support-accent)}
+.support-shell .support-tile b{font-size:28px;color:var(--admin-accent)}
+.support-shell .support-tile svg{color:var(--admin-accent)}
 .support-shell .support-tools{margin-block-start:22px}
 .support-shell .support-chips,.support-shell .support-message-tabs{display:flex;overflow-x:auto;gap:9px;padding:6px 0 13px;scrollbar-width:thin}
 .support-shell .support-chips button{min-height:44px;flex:none;border-radius:24px;padding:7px 17px;border:1px solid var(--admin-line);background:var(--admin-surface);color:var(--admin-subtle)}
 .support-shell .support-chips button[aria-pressed=true]{background:var(--support-accent);border-color:var(--support-accent);color:white}
 .support-shell .support-advanced{margin-block:9px 18px;border:1px solid var(--admin-line);border-radius:12px;padding:12px}
-.support-shell .support-advanced summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:10px;color:var(--support-petrol);font-weight:700}
-.support-shell .support-active-filters{font-size:12px;color:var(--support-accent)}
+.support-shell .support-advanced summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:10px;color:var(--admin-accent);font-weight:700}
+.support-shell .support-active-filters{font-size:12px;color:var(--admin-accent)}
 .support-shell .support-empty{display:grid;place-items:center;text-align:center;gap:12px;min-height:210px;padding:32px 12px;color:var(--support-muted)}
 .support-shell .support-message-tabs{gap:0;border-bottom:1px solid var(--admin-line);padding:0;margin-bottom:18px}
 .support-shell .support-message-tabs button{flex:1;min-height:54px;border:0;border-bottom:3px solid transparent;border-radius:0;white-space:nowrap;background:transparent;color:var(--support-muted)}
-.support-shell .support-message-tabs button[aria-pressed=true]{color:var(--support-accent);border-bottom-color:var(--support-accent);font-weight:800}
+.support-shell .support-message-tabs button[aria-pressed=true]{color:var(--admin-accent);border-bottom-color:var(--admin-accent);font-weight:800}
 .support-shell .support-account{max-width:720px;margin-inline:auto}
 .support-shell .support-account-hero{height:140px;background:var(--support-petrol);border-radius:18px 18px 0 0;color:white;text-align:center;padding:24px}
 .support-shell .support-account-hero h2{font-size:24px}
 .support-shell .support-profile{position:relative;margin:-52px 20px 24px;padding:22px;text-align:center;background:var(--admin-surface);border-radius:18px;box-shadow:0 5px 16px #0b354314}
-.support-shell .support-avatar{display:inline-grid;place-items:center;width:66px;height:66px;background:var(--admin-bg);border-radius:50%;color:var(--support-accent)}
+.support-shell .support-avatar{display:inline-grid;place-items:center;width:66px;height:66px;background:var(--admin-bg);border-radius:50%;color:var(--admin-accent)}
 .support-shell .support-profile h3{margin:10px 0 6px;overflow-wrap:anywhere;font-size:20px}
 .support-shell .support-profile p{display:flex;align-items:center;justify-content:center;gap:9px;color:var(--admin-subtle);overflow-wrap:anywhere;font-size:14px}
 .support-shell .support-preferences{border-radius:17px;background:var(--admin-surface);padding:6px 18px 12px;box-shadow:0 3px 12px #143d4510}
 .support-shell .support-preferences h2{font-size:18px;margin:12px 0}
 .support-shell .support-account-row{display:flex;align-items:center;gap:12px;min-height:59px;color:var(--admin-text);border-bottom:1px solid var(--admin-line)}
 .support-shell .support-account-row>span{flex:1}
-.support-shell .support-account-row>svg:first-child{color:var(--support-accent);flex:none}
+.support-shell .support-account-row>svg:first-child{color:var(--admin-accent);flex:none}
 .support-shell .support-account-row>small{font-size:12px;color:var(--support-muted)}
 .support-shell .support-account-row:last-child{border-bottom:0}
 .support-shell .support-logout{display:flex;align-items:center;justify-content:center;gap:9px;min-height:48px;width:100%;margin-block:22px 14px;color:#b73d43;background:var(--admin-surface);border:1px solid var(--admin-line);border-radius:14px}
@@ -54,6 +54,12 @@
 .support-shell .support-scoped-map .catalog-map-layout:is(:fullscreen,.map-is-expanded){flex:none;height:100dvh;padding-top:env(safe-area-inset-top);z-index:40}
 .support-shell :is(button,a,summary,select):focus-visible{outline:3px solid #36a9b4;outline-offset:3px}
 .support-shell[dir=ltr] .support-account-row>svg:last-child{transform:rotate(180deg)}
+@media(min-width:900px){
+ .support-shell .admin-sidebar{background:var(--admin-surface);color:var(--admin-subtle);border-inline-end:1px solid var(--admin-line)}
+ .support-shell .admin-brand,.support-shell .admin-sidebar-foot a{color:var(--admin-accent)}
+ .support-shell .admin-nav a{color:var(--admin-subtle)}
+ .support-shell .admin-nav a:is(:hover,[aria-current]){color:var(--admin-accent);background:var(--admin-bg)}
+}
 @media(max-width:899px){
  .support-shell{display:block;padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
  .support-shell .admin-sidebar{position:static;height:0;padding:0;background:none;display:block}
