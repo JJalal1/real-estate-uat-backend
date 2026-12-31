@@ -333,37 +333,38 @@
     return true;
   }
 
-  function searchTools() {
+  function searchTools(current = parameters, allowSmart = true) {
     return `<div class="app-search catalog-query">
-      <input name="search" type="search" maxlength="120" placeholder="ابحث عن عقار أو منطقة…" aria-label="الكلمات الرئيسية" value="${esc(parameters.search)}">
+      <input name="search" type="search" maxlength="120" placeholder="ابحث عن عقار أو منطقة…" aria-label="الكلمات الرئيسية" value="${esc(current.search)}">
       <button type="submit" aria-label="ابحث">${icon('search', 21)}</button>
     </div>
-    <button type="button" class="catalog-smart secondary" data-smart>${icon('sparkles', 17)}حسّن البحث بالوصف</button>`;
+    ${allowSmart ? `<button type="button" class="catalog-smart secondary" data-smart>${icon('sparkles', 17)}حسّن البحث بالوصف</button>` : ''}`;
   }
 
-  function mapFilters() {
+  function mapFilters(current = parameters, embedded = false) {
     const mapTypes = [['apartment','شقق'],['house','منازل'],['villa','فلل'],['land','أراضٍ'],['shop','محلات'],
       ['building','عمائر'],['floor','أدوار'],['office','مكاتب'],['farm','مزارع']];
     return `<div class="catalog-map-header">
       <div class="catalog-map-primary">
-        <button type="button" class="square map-back" data-map-back aria-label="رجوع">${icon('arrow-left', 22)}</button>
+        ${embedded ? '' : `<button type="button" class="square map-back" data-map-back aria-label="رجوع">${icon('arrow-left', 22)}</button>`}
         ${[['sale','بيع'],['rent','إيجار']].map(([key, label]) =>
-          `<button type="button" class="secondary" data-web-action="live-map-purpose/${key}" aria-pressed="${parameters.purpose === key}">${label}</button>`).join('')}
+          `<button type="button" class="secondary" data-web-action="live-map-purpose/${key}" aria-pressed="${current.purpose === key}">${label}</button>`).join('')}
         <button type="button" class="primary" data-web-action="live-open-search" aria-label="البحث على الخريطة" aria-haspopup="dialog" aria-controls="catalog-map-options">${icon('search', 23)}</button>
       </div>
       <div class="type-rail" role="group" aria-label="أنواع العقارات">
         ${mapTypes.map(([key, label]) => `<button type="button" class="type-button" data-web-action="live-map-type/${key}"
-          aria-pressed="${parameters.type === key || parameters.types.includes(key)}">${label}</button>`).join('')}
+          aria-pressed="${current.type === key || current.types.includes(key)}">${label}</button>`).join('')}
       </div>
     </div>`;
   }
 
-  function listPage({ categoryTitle = '' } = {}) {
-    if (filterError) return web.page(web.notice(filterError) + '<button type="button" class="secondary" data-web-action="live-reset">ابدأ بحثًا جديدًا</button>');
-    const summary=filterSummary();
-    const editing=window.AqerDiscovery?.editingName();
+  function listPage({ categoryTitle = '', embeddedFilters = null, embeddedMap = false, governorates = null } = {}) {
+    const current = embeddedFilters ? chooseFilters(embeddedFilters) : parameters;
+    if (!embeddedMap && filterError) return web.page(web.notice(filterError) + '<button type="button" class="secondary" data-web-action="live-reset">ابدأ بحثًا جديدًا</button>');
+    const summary=filterSummary(current);
+    const editing=embeddedMap ? '' : window.AqerDiscovery?.editingName();
     const extras = Object.entries(extraFilters).map(([key,definition])=>{
-      const selected=parameters[key], visible=appliesFilter(key,parameters);
+      const selected=current[key], visible=appliesFilter(key,current);
       let field;
       if (['boolean','enum'].includes(definition.kind)) field=ui().select(definition.label,key,
         [['','أي اختيار'],...(definition.kind==='boolean' ? [['1','نعم'],['0','لا']] : definition.choices)],selected);
@@ -371,49 +372,49 @@
       if (!visible) field=field.replace(/<(input|select)\b/g,'<$1 disabled');
       return `<div data-search-filter="${key}"${visible?'':' hidden'}>${field}</div>`;
     }).join('');
-    const context=Object.keys(contextFilters).filter(key=>parameters[key]!=='');
-    const map = mode === 'map';
+    const context=Object.keys(contextFilters).filter(key=>current[key]!=='');
+    const map = embeddedMap || mode === 'map';
     const appLayout = map || Boolean(categoryTitle);
     const criteria = summary.length ? `<div class="criteria-tags" aria-label="شروط البحث الحالية">${summary.map(value=>`<span>${esc(value)}</span>`).join('')}</div>` : '';
     const activeEdit = editing ? `<div class="web-actions"><p class="web-status">تعديل شروط البحث «${esc(editing)}». احفظ التغييرات بعد المراجعة.</p><button type="button" class="secondary" data-web-action="live-cancel-saved-edit">إلغاء تعديل البحث المحفوظ</button></div>` : '';
-    const aiReport = searchReceipt?.scope === accountScope() ? window.AqerAiPrivacy?.reportButton(searchReceipt.value) ?? '' : '';
+    const aiReport = !embeddedMap && searchReceipt?.scope === accountScope() ? window.AqerAiPrivacy?.reportButton(searchReceipt.value) ?? '' : '';
     return web.page(`<div class="catalog-layout${appLayout ? ' catalog-app-layout' : ''}${map ? ' catalog-map-layout' : ''}">
       <form class="catalog-search" role="search" aria-label="البحث عن عقار" data-web-form="live-search">
-        ${map ? mapFilters() : ''}
+        ${map ? mapFilters(current,embeddedMap) : ''}
         ${categoryTitle && !map ? `<h2 class="catalog-category-title">${esc(categoryTitle)}</h2>` : ''}
-        ${appLayout ? '' : searchTools()}
+        ${appLayout ? '' : searchTools(current)}
         ${map ? `<dialog class="catalog-map-options" id="catalog-map-options" aria-labelledby="catalog-map-options-title">
           <div class="catalog-map-options-head">
             <h2 id="catalog-map-options-title">البحث على الخريطة</h2>
             <button type="button" class="square" data-map-options-close aria-label="إغلاق">${icon('close', 20)}</button>
           </div>
-          <div class="catalog-map-options-search">${searchTools()}</div>
+          <div class="catalog-map-options-search">${searchTools(current,!embeddedMap)}</div>
           ${window.AqerGoogleMaps?.placesMarkup() ?? ''}
           ${criteria}${activeEdit}${aiReport}` : ''}
         <details class="catalog-filter">
           <summary>${icon('sliders')}${appLayout ? 'تصفية' : 'تصفية الإعلانات'}</summary>
           <div class="explore-filters">
-          ${ui().select('المحافظة', 'governorate', ui().cityOptions.some(([code])=>code===parameters.governorate) ? ui().cityOptions : [...ui().cityOptions,[parameters.governorate,parameters.governorate]], parameters.governorate)}
-          ${ui().select('نوع العقار', 'type', types, parameters.type)}
-          ${ui().select('الغرض', 'purpose', purposes, parameters.purpose)}
-          ${ui().select('العملة', 'currency', [['', 'كل العملات'], ...currencies], parameters.currency)}
-          ${ui().select('الترتيب', 'sort', sorts, parameters.sort)}
-          <label>السعر الأدنى<input name="min_price" type="number" min="0" step="0.01" value="${esc(parameters.min_price)}"></label>
-          <label>السعر الأعلى<input name="max_price" type="number" min="0" step="0.01" value="${esc(parameters.max_price)}"></label>
-          <div data-search-filter="min_bedrooms"${appliesFilter('min_bedrooms',parameters)?'':' hidden'}><label>الحد الأدنى لغرف النوم<input name="min_bedrooms" type="number" min="0" max="50" step="1" value="${esc(parameters.min_bedrooms)}"${appliesFilter('min_bedrooms',parameters)?'':' disabled'}></label></div>
+          ${ui().select('المحافظة', 'governorate', governorates ?? (ui().cityOptions.some(([code])=>code===current.governorate) ? ui().cityOptions : [...ui().cityOptions,[current.governorate,current.governorate]]), current.governorate)}
+          ${ui().select('نوع العقار', 'type', types, current.type)}
+          ${ui().select('الغرض', 'purpose', purposes, current.purpose)}
+          ${ui().select('العملة', 'currency', [['', 'كل العملات'], ...currencies], current.currency)}
+          ${ui().select('الترتيب', 'sort', sorts, current.sort)}
+          <label>السعر الأدنى<input name="min_price" type="number" min="0" step="0.01" value="${esc(current.min_price)}"></label>
+          <label>السعر الأعلى<input name="max_price" type="number" min="0" step="0.01" value="${esc(current.max_price)}"></label>
+          <div data-search-filter="min_bedrooms"${appliesFilter('min_bedrooms',current)?'':' hidden'}><label>الحد الأدنى لغرف النوم<input name="min_bedrooms" type="number" min="0" max="50" step="1" value="${esc(current.min_bedrooms)}"${appliesFilter('min_bedrooms',current)?'':' disabled'}></label></div>
           <details class="web-surface catalog-extra"><summary>أنواع متعددة وخيارات إضافية</summary>
             <fieldset><legend>اختيار أكثر من نوع</legend><p class="web-meta">اختيار نوع من القائمة الرئيسية يلغي التحديد المتعدد.</p>
-              <div class="web-actions">${types.filter(([type])=>type && type!=='floor').map(([type,label])=>`<label class="platform-toggle"><input type="checkbox" name="types" value="${type}"${parameters.types.includes(type)?' checked':''}>${esc(label)}</label>`).join('')}</div>
+              <div class="web-actions">${types.filter(([type])=>type && type!=='floor').map(([type,label])=>`<label class="platform-toggle"><input type="checkbox" name="types" value="${type}"${current.types.includes(type)?' checked':''}>${esc(label)}</label>`).join('')}</div>
             </fieldset><div class="platform-listing-fields">${extras}</div>
           </details>
-          ${context.map(key=>`<input type="hidden" name="${key}" value="${esc(parameters[key])}">`).join('')}
-          ${context.length ? '<p class="web-meta">يحافظ هذا البحث على النطاق المحفوظ الموضح أعلاه.</p><button type="button" class="secondary" data-web-action="live-clear-context">أزل نطاق البحث المحفوظ</button>':''}
+          ${context.map(key=>`<input type="hidden" name="${key}" value="${esc(current[key])}">`).join('')}
+          ${context.length && !embeddedMap ? '<p class="web-meta">يحافظ هذا البحث على النطاق المحفوظ الموضح أعلاه.</p><button type="button" class="secondary" data-web-action="live-clear-context">أزل نطاق البحث المحفوظ</button>':''}
           <div class="filter-actions"><button class="primary" type="submit">عرض النتائج</button><button type="button" class="secondary" data-web-action="live-reset">مسح الفلاتر</button></div>
           </div>
         </details>
         ${appLayout ? `<details class="catalog-more">
           <summary aria-label="المزيد">${categoryTitle && !map ? icon('more', 18) : icon('menu', 16) + 'المزيد'}</summary>
-          <div class="catalog-more-tools">${map ? '<button type="button" class="secondary" data-map-fullscreen>ملء الشاشة</button>' : searchTools()}${catalogActions()}<div data-live-share-fallback></div>${map ? `<div data-compare-slot>${compareTray()}</div>` : ''}</div>
+          <div class="catalog-more-tools">${map ? '<button type="button" class="secondary" data-map-fullscreen>ملء الشاشة</button>' : searchTools(current)}${embeddedMap ? '' : catalogActions()}<div data-live-share-fallback></div>${map && !embeddedMap ? `<div data-compare-slot>${compareTray()}</div>` : ''}</div>
         </details>` : ''}
         <p class="web-status catalog-validation" data-live-validation role="status"></p>
         ${map ? '</dialog>' : ''}
@@ -719,8 +720,9 @@
     if (layout.isConnected) layout.classList.add('map-is-expanded');
   }
 
-  function mountCatalogMap(target) {
-    const filters = { ...parameters, search: parameters.search.toLowerCase() };
+  function mountCatalogMap(target, embedded = null) {
+    const source = embedded ? chooseFilters(embedded.filters) : parameters;
+    const filters = { ...source, search: source.search.toLowerCase() };
     const query = appendFilters(new URLSearchParams(), filters);
     const catalog = 'uat:' + accountScope() + ':' + query;
     const edges = ['south', 'west', 'north', 'east'];
@@ -731,7 +733,7 @@
       initialBounds = [Math.min(...latitudes), Math.min(...longitudes), Math.max(...latitudes), Math.max(...longitudes)];
     }
     const localCamera = ['صنعاء','أمانة العاصمة',''].includes(filters.governorate)
-      && ['', 'YE-AM', 'YE-SN'].includes(filters.governorate_code);
+      && ['', 'YE-AM', 'YE-SN', 'SANAA', 'AMANAT_AL_ASIMAH'].includes(filters.governorate_code);
     const frame = target.closest('.catalog-map-layout');
     const optionsDialog = frame.querySelector('#catalog-map-options');
     const fullscreenButton = optionsDialog.querySelector('[data-map-fullscreen]');
@@ -743,19 +745,19 @@
         <div class="map-layout">
           <div class="live-map-body">
             <div class="explore-map" id="property-map" aria-label="خريطة الإعلانات المنشورة"></div>
-            <button type="button" class="secondary map-icon map-filter-button" data-web-action="live-open-search/filter"
+            <button type="button" class="secondary map-icon map-filter-button" ${embedded ? 'data-support-map-open="filter"' : 'data-web-action="live-open-search/filter"'}
               aria-label="تصفية الخريطة" title="تصفية الخريطة" aria-haspopup="dialog" aria-controls="catalog-map-options">${icon('filter', 22)}</button>
             <div class="live-map-tools" role="group" aria-label="أدوات الخريطة">
                 <details class="map-layers">
                   <summary aria-label="طبقات الخريطة" title="طبقات الخريطة">${icon('layers', 22)}</summary>
                   <div><label>نوع الخريطة<select data-map-layer disabled><option value="roadmap">خريطة الشوارع</option>
                     <option value="satellite">الأقمار الصناعية</option><option value="hybrid">الأقمار الصناعية مع أسماء الشوارع</option>
-                    <option value="terrain">التضاريس</option></select></label>
+                    <option value="terrain">التضاريس</option><option value="leaflet">خريطة الشوارع البديلة</option></select></label>
                     <p data-map-layer-info></p></div>
                 </details>
                 <button type="button" class="secondary map-icon" data-map-location aria-label="حدّد موقعي" title="حدّد موقعي">${icon('locate', 22)}</button>
                 <button type="button" class="secondary map-icon" data-map-draw aria-label="ارسم منطقة البحث" title="ارسم منطقة البحث" aria-pressed="false" disabled>${icon('draw', 22)}</button>
-                <button type="button" class="secondary map-icon" data-smart aria-label="البحث الذكي" title="البحث الذكي"><img src="assets/android/robot.svg" width="25" height="25" alt=""></button>
+                ${embedded ? '' : '<button type="button" class="secondary map-icon" data-smart aria-label="البحث الذكي" title="البحث الذكي"><img src="assets/android/robot.svg" width="25" height="25" alt=""></button>'}
             </div>
             <div class="map-overlay-status">
               <p data-map-location-status role="status"></p><p data-map-area-status role="status"></p>
@@ -777,7 +779,7 @@
         <div class="map-result-bar">
           <button type="button" class="secondary" data-map-list-toggle aria-controls="map-visible-results" aria-expanded="false">${icon('list', 19)}قائمة</button>
           <strong data-live-total role="status">جارٍ التحميل…</strong>
-          <a class="secondary" href="#add-listing" data-view="add-listing">${icon('plus', 19)}إضافة</a>
+          ${embedded ? '' : `<a class="secondary" href="#add-listing" data-view="add-listing">${icon('plus', 19)}إضافة</a>`}
         </div>
       </div>`;
     target.removeAttribute('aria-live');
@@ -814,7 +816,7 @@
       ? [Number(filters.latitude), Number(filters.longitude)] : undefined;
     let lastVisibleRows = [];
     window.AqerExplore.mountMap([], {
-      catalog, initialBounds, initialCenter: selectedLocation ?? (localCamera ? [15.3694, 44.1910] : undefined),
+      catalog, initialBounds, initialCenter: selectedLocation ?? embedded?.initialCenter ?? (localCamera ? [15.3694, 44.1910] : undefined),
       initialZoom: 13.5, controls, caption: item => item.type, link: liveLink, markerPrice: mapMarkerPrice,
       bindTools: map => {
         const draw = target.querySelector('[data-map-draw]');
@@ -824,11 +826,14 @@
         const areaStatus = target.querySelector('[data-map-area-status]');
         const layer = target.querySelector('[data-map-layer]');
         layer.disabled = !map.setLayer;
-        layer.onchange = () => map.setLayer?.(layer.value);
+        const fallbackOption=layer.querySelector('option[value="leaflet"]');
+        fallbackOption.disabled=!map.useFallback;
+        layer.onchange = () => layer.value==='leaflet' ? map.useFallback?.() : map.setLayer?.(layer.value);
         target.querySelector('[data-map-layer-info]').textContent = map.setLayer ? '' : 'خريطة الشوارع متاحة في هذا العرض.';
         const previous = ring.slice(0, -1).map(([lng, lat]) => [lat, lng]);
         let corners = [...previous], drawing = false;
         const update = () => {
+          fallbackOption.disabled=!map.useFallback || drawing;
           draw.setAttribute('aria-pressed', String(drawing));
           draw.title = drawing ? 'ألغِ الرسم' : 'ارسم منطقة البحث';
           draw.setAttribute('aria-label', draw.title);
@@ -841,8 +846,9 @@
             : ring.length ? 'البحث مقيّد بالمنطقة المرسومة.' : '';
         };
         function updateFilter(area_polygon) {
-          const next = { ...parameters, area_polygon };
+          const next = { ...(embedded ? filters : parameters), area_polygon };
           if (area_polygon) for (const key of [...edges, 'latitude', 'longitude', 'radius_km']) next[key] = '';
+          if (embedded) { embedded.updateFilters(chooseFilters(next)); return; }
           parameters = chooseFilters(next);
           page = 1;
           window.AqerExplore.disposeMap();
@@ -916,12 +922,41 @@
       onLocation: message => { target.querySelector('[data-map-location-status]').textContent = message; },
       showList: () => {
         if (!target.isConnected) return;
+        if (embedded) { showResults(true); return; }
         window.AqerExplore.disposeMap();
         applyMode('list');
         ui().catalogAddress();
         mapListFallback = lastVisibleRows;
         ui().refresh();
       },
+    });
+  }
+
+  // The support map reuses the public map renderer, filter parser and viewport
+  // contract. The caller supplies an already-authorized governorate intersection;
+  // no staff records or scoped task coordinates enter the public marker feed.
+  function scopedMapPage(filters, governorates) {
+    return listPage({embeddedFilters:filters, embeddedMap:true, governorates})
+      .replaceAll('data-web-form="live-search"','data-web-form="platform:map-filter"')
+      .replaceAll('data-web-action="live-map-','data-web-action="platform:map-')
+      .replaceAll('data-web-action="live-reset"','data-web-action="platform:map-reset"')
+      .replaceAll('data-web-action="live-open-search/filter"','data-support-map-open="filter"')
+      .replaceAll('data-web-action="live-open-search"','data-support-map-open="search"');
+  }
+
+  function mountScopedMap(target, options) {
+    mountCatalogMap(target,options);
+    const frame=target.closest('.catalog-map-layout');
+    const dialog=frame.querySelector('#catalog-map-options');
+    frame.querySelectorAll('[data-support-map-open]').forEach(button=>{
+      button.onclick=()=>{
+        const filter=dialog.querySelector('.catalog-filter');
+        filter.open=button.dataset.supportMapOpen==='filter';
+        const full=document.fullscreenElement===frame || frame.classList.contains('map-is-expanded');
+        dialog.querySelector('[data-map-fullscreen]').textContent=full?'إنهاء ملء الشاشة':'ملء الشاشة';
+        dialog.showModal();
+        (filter.open ? filter.querySelector('[name=governorate]') : dialog.querySelector('[name=search]'))?.focus();
+      };
     });
   }
 
@@ -1602,7 +1637,7 @@
     return true;
   }
 
-  window.AqerLive = { listPage, detail, mount, collection, comparison, submit, action, applyMode, applyFilters, applySelection,
+  window.AqerLive = { listPage, scopedMapPage, mountScopedMap, chooseFilters, detail, mount, collection, comparison, submit, action, applyMode, applyFilters, applySelection,
     get mode() { return mode; }, filters:() => ({...parameters,types:[...parameters.types]}),
     catalogRoute, restoreRoute, refineSearch, cancelSemantic, cancelPageLoad,
     useSemanticQuery: value => { semanticQuery = value; }, clearAccount, changeFilter, savedFilters, filterSummary, readRouteFilters, invalidSavedEnums,

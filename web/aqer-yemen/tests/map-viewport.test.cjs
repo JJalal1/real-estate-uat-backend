@@ -83,6 +83,7 @@ function googleStartup() {
   };
   const context = {
     window, URL, URLSearchParams, location: { origin: 'https://example.test' },
+    performance:{getEntriesByType:()=>[]},console:{warn(){}},
     setTimeout(fn, delay) {
       const id = ++timerId;
       timers.set(id, { fn, due: clock + delay });
@@ -91,13 +92,14 @@ function googleStartup() {
     clearTimeout(id) { timers.delete(id); },
     document: {
       createElement: () => ({ remove() {} }),
+      querySelector:()=>null,
       head: { append: script => scripts.push(script) },
     },
   };
   window.isSecureContext = true;
   window.AQER_GOOGLE_MAPS_WEB = { origin: 'https://example.test', browserKey: 'test_only_fake_maps_configuration' };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../dist/web-google-maps.js'), 'utf8'), context);
-  const el = () => ({ isConnected: true, classList: { add() {}, remove() {} }, replaceChildren() {} });
+  const el = () => ({ isConnected: true, dataset:{}, classList: { add() {}, remove() {} }, replaceChildren() {} });
   return {
     scripts, window, el, api, maps, markers,
     advance(ms) {
@@ -132,6 +134,61 @@ test('Google Maps safely falls back if the SDK cannot load', async () => {
   const fastFallback = failed.window.AqerGoogleMaps.create(failed.el());
   failed.scripts[0].onerror();
   assert.equal(await fastFallback, null);
+});
+
+test('the existing Leaflet fallback is an explicit user option without changing Google as the default',async()=>{
+  const fixture=googleStartup();let selected=0;
+  const created=fixture.window.AqerGoogleMaps.create(fixture.el(),{catalog:true,onFailure:()=>selected++});
+  fixture.ready();const map=await created;
+  assert.equal(fixture.maps[0].mapTypeId,'roadmap');assert.equal(selected,0);
+  map.useFallback();assert.equal(selected,1);
+});
+
+test('map diagnostics retain stage and provider status while discarding keys, queries and raw error text',()=>{
+  const lines=[],element={isConnected:true,dataset:{}};
+  const context={window:{},console:{warn:value=>lines.push(value)},URL,
+    performance:{getEntriesByType:()=>[
+      {name:'https://places.googleapis.com/$rpc/google.maps.places.v1.Places/AutocompletePlaces?key=synthetic-secret&input=private-search',responseStatus:403,duration:2810},
+      {name:'https://tile.openstreetmap.org/13/5078/3741.png',responseStatus:0,duration:6500},
+      {name:'https://private.example.test/files/customer-id',responseStatus:200,duration:50},
+    ]}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../dist/web-google-maps.js'),'utf8'),context);
+  const data=context.window.AqerGoogleMaps.diagnostic(element,'places_autocomplete',{status:'REQUEST_DENIED',message:'private@example.test private-search synthetic-secret'});
+  assert.equal(data.code,'REQUEST_DENIED');assert.equal(data.resources.length,2);
+  assert.equal(data.resources[0].status,403);assert.equal(data.resources[1].path,'/[tile].png');
+  const log=lines.join('')+element.dataset.mapDiagnostic;
+  assert.doesNotMatch(log,/synthetic-secret|private-search|private@example|customer-id|5078/);
+});
+
+function placesFixture(reject=false) {
+  const fixture=googleStartup(),query={value:'جامعة صنعاء'},button={},status={textContent:''};
+  const results={children:[],replaceChildren(){this.children=[];},append(node){this.children.push(node);},get childElementCount(){return this.children.length;}};
+  const nodes={'[data-place-query]':query,'[data-place-find]':button,'[data-place-status]':status,'[data-place-results]':results};
+  const box={isConnected:true,hidden:true,dataset:{},querySelector:key=>nodes[key]};
+  const moves=[];
+  fixture.api.importLibrary=async()=>({AutocompleteSessionToken:class{},AutocompleteSuggestion:{fetchAutocompleteSuggestions:async()=>{
+    if(reject)throw Object.assign(new Error('provider rejected synthetic request'),{code:7});
+    return {suggestions:[{placePrediction:{text:'جامعة صنعاء، اليمن',toPlace:()=>({location:{lat:()=>15.37,lng:()=>44.19},fetchFields:async()=>{}})}}]};
+  }}});
+  fixture.window.AqerGoogleMaps.bindPlaces({querySelector:()=>box},{provider:'leaflet',setView:(coords,zoom)=>moves.push({coords,zoom})});
+  return {...fixture,box,button,status,results,moves};
+}
+
+test('explicit Google Places search can center the existing Leaflet fallback without changing provider or filters',async()=>{
+  const fixture=placesFixture();assert.equal(fixture.box.hidden,false);
+  const request=fixture.button.onclick();fixture.ready();await request;
+  assert.equal(fixture.results.children.length,1);
+  await fixture.results.children[0].onclick();
+  assert.equal(fixture.moves.length,1);assert.equal(fixture.moves[0].coords[0],15.37);assert.equal(fixture.moves[0].zoom,15);
+  assert.match(fixture.status.textContent,/تم تحديد المكان/);
+});
+
+test('Places denial on the fallback retains manual map use and exposes only a classified diagnostic',async()=>{
+  const fixture=placesFixture(true);const request=fixture.button.onclick();fixture.ready();await request;
+  assert.equal(fixture.moves.length,0);assert.equal(fixture.results.children.length,0);assert.equal(fixture.button.disabled,false);
+  const diagnostic=JSON.parse(fixture.box.dataset.mapDiagnostic);
+  assert.equal(diagnostic.stage,'places_autocomplete');assert.equal(diagnostic.code,'PERMISSION_DENIED');
+  assert.match(fixture.status.textContent,/يمكنك تحديد الموقع/);
 });
 
 test('the catalogue uses the Arabic road map, fractional zoom and distinct price and cluster markers', async () => {

@@ -21,7 +21,7 @@
     ['admin-cash','المالية','coins'], ['admin-account','حسابي','user-circle'],
   ];
   const supportTabs = [
-    ['admin-support','لوحة الدعم','grid'], ['admin-inbox','الوارد','inbox'], ['admin-map','الخريطة','map'],
+    ['admin-support','الدعم','grid'], ['admin-inbox','الوارد','inbox'], ['admin-map','الخريطة','map'],
     ['admin-support-messages','الرسائل','assets/android/chat.svg'], ['admin-account','حسابي','user-circle'],
   ];
   const states = {
@@ -88,6 +88,7 @@
     const allowed = () => has(...required) && (!spec.desktopOnly || window.matchMedia('(min-width: 1000px)').matches);
     screens.set(key,{ ...spec, allowed });
     p.register(key,{ ...spec, admin:true, allowed, clearOnForbidden:true,
+      action(ctx,op) { return op === 'refresh' ? {reload:true} : spec.action?.(ctx,op); },
       deniedMessage:()=>has(...required) && spec.desktopOnly
         ? 'هذه اللوحة للكمبيوتر بعرض 1000 بكسل على الأقل. كبّر نافذة المتصفح أو قلّل تكبير الصفحة ثم أعد فتحها.' : '',
       after(ctx,slot) {
@@ -97,18 +98,22 @@
 
   function chrome(ctx,body) {
     const account = auth.account();
+    const support = mode() === 'support';
+    const t = label => support ? window.AqerSupportUI?.t(label) ?? label : label;
     const tabs = mode() === 'support' ? supportTabs : managerTabs;
     const group = scope(ctx) || ctx.key;
     const active = mode() !== 'support' && (group.startsWith('admin-support') || group === 'admin-inbox')
       ? 'admin-tools' : group;
     const visibleTabs = tabs.filter(([key]) => screens.get(key)?.allowed());
     const nav = visibleTabs.map(([key,label,icon]) => `<a href="#${key}" data-view="${key}"${key === active ? ' aria-current="page"' : ''}>
-      ${icon.startsWith('assets/') ? `<img src="${icon}" alt="" width="19" height="19">` : window.aqIcon(icon,19)}<span>${label}</span></a>`).join('');
+      ${icon.startsWith('assets/') ? `<img src="${icon}" alt="" width="19" height="19">` : window.aqIcon(icon,19)}<span>${esc(t(label))}</span></a>`).join('');
     const shortcuts = [...screens].filter(([,spec])=>!spec.detail && !spec.hidden && spec.allowed())
       .map(([key,spec]) => `<li>${routeLink(key,spec.title)}</li>`).join('');
     const current = screens.get(ctx.key);
-    const parent = current?.parent && screens.get(current.parent)?.allowed() && current.parent !== ctx.key ? current.parent : '';
-    return `<div class="admin-shell">
+    const isRoot = support && supportTabs.some(([key])=>key===ctx.key);
+    const parent = !isRoot && current?.parent && screens.get(current.parent)?.allowed() && current.parent !== ctx.key ? current.parent : '';
+    const title = support && ctx.key==='admin-support' ? 'مركز الدعم' : current?.title || 'لوحة الإدارة';
+    return `<div class="admin-shell${support?' support-shell':''}"${support ? ` lang="${window.AqerSupportUI?.locale() ?? 'ar'}" dir="${window.AqerSupportUI?.locale()==='en'?'ltr':'rtl'}"` : ''}>
       <aside class="admin-sidebar" aria-label="التنقل الإداري">
         <a class="admin-brand" href="#${initial()}" data-view="${initial()}">
           <img alt="" width="40" height="40" src="assets/aqer-mark.svg"><span><strong>عقاري</strong><small>مساحة الإدارة</small></span>
@@ -118,8 +123,9 @@
       </aside>
       <div class="admin-main">
         <header class="admin-header"><div class="admin-header-title">
-          ${parent ? `<button type="button" class="admin-back" data-admin-back="${esc(parent)}">رجوع</button>` : ''}<h1>${esc(current?.title || 'لوحة الإدارة')}</h1></div>
+          ${parent ? `<button type="button" class="admin-back" data-admin-back="${esc(parent)}">${esc(t('رجوع'))}</button>` : ''}<h1>${esc(t(title))}</h1></div>
           <div class="admin-header-actions">
+            ${support && ctx.key!=='admin-account' ? window.AqerSupportUI?.refresh() ?? '' : ''}
             <details class="admin-search"><summary aria-label="انتقل إلى صفحة" aria-keyshortcuts="Control+K Meta+K">${window.aqIcon('search',18)} <span>انتقل إلى صفحة</span><kbd>Ctrl K</kbd></summary>
               <div class="admin-search-popup"><label>ابحث في أقسام الإدارة<input type="search" data-admin-search autocomplete="off"></label>
               <ul>${shortcuts}</ul><p data-admin-no-results hidden>لا توجد صفحات مطابقة.</p></div>
@@ -336,6 +342,7 @@
     }
   });
   document.addEventListener('click',event=>{
+    if (event.target.closest('[data-admin-refresh]')) { window.aqUI.refresh(); return; }
     const back = event.target.closest('[data-admin-back]');
     if (back) { window.aqUI.goBack(back.dataset.adminBack); return; }
     const search = document.querySelector('.admin-search[open]');

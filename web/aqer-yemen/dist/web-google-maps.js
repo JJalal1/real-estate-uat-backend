@@ -7,7 +7,36 @@
   const validPoint = value => Array.isArray(value) && value.length === 2
     && value.every(Number.isFinite) && Math.abs(value[0]) <= 90 && Math.abs(value[1]) <= 180;
   const fallbacks = new Set();
+  const diagnostics = new WeakMap();
   let loading, unavailable = false;
+
+  function diagnostic(element, stage, error) {
+    const codes=['TIMEOUT','REQUEST_DENIED','PERMISSION_DENIED','INVALID_REQUEST','INVALID_ARGUMENT','OVER_QUERY_LIMIT',
+      'RESOURCE_EXHAUSTED','UNAUTHENTICATED','SDK_NETWORK_ERROR','SDK_AUTH_FAILURE','SDK_UNAVAILABLE','ZERO_RESULTS','API_KEY_SERVICE_BLOCKED','API_KEY_HTTP_REFERRER_BLOCKED','SERVICE_DISABLED','UNKNOWN_ERROR'];
+    const candidate=[error?.code,error?.status].find(value=>codes.includes(value));
+    const matched=codes.find(code=>String(error?.message ?? '').includes(code));
+    const http=[error?.status,error?.code].find(value=>Number.isInteger(value) && value>=400 && value<=599);
+    const rpc={3:'INVALID_ARGUMENT',4:'TIMEOUT',7:'PERMISSION_DENIED',8:'RESOURCE_EXHAUSTED',16:'UNAUTHENTICATED'};
+    const code=candidate ?? matched ?? rpc[error?.code] ?? (http ? 'HTTP_'+http : error?.name==='TypeError' ? 'NETWORK_OR_TYPE_ERROR' : 'UNCLASSIFIED');
+    const field=['includedRegionCodes','language','region','sessionToken','input','fetchFields','location'].find(value=>String(error?.message ?? '').includes(value));
+    const hosts=new Set(['maps.googleapis.com','places.googleapis.com','tile.openstreetmap.org']);
+    const resources=(performance.getEntriesByType?.('resource') ?? []).flatMap(entry=>{
+      try {
+        const url=new URL(entry.name);
+        return hosts.has(url.hostname) ? [{host:url.hostname,path:url.hostname==='tile.openstreetmap.org'?'/[tile].png':url.pathname,status:Number(entry.responseStatus)||0,duration_ms:Math.round((Number(entry.duration)||0)/100)*100}] : [];
+      } catch { return []; }
+    }).slice(-5);
+    // Never log query strings, key values, search text, coordinates or raw errors.
+    const result={stage,code,...(field?{field}:{}),resources};
+    if (element?.isConnected) {
+      const history=[...(diagnostics.get(element) ?? []),result].slice(-6);
+      diagnostics.set(element,history);
+      element.dataset.mapDiagnostic=JSON.stringify(result);
+      element.dataset.mapDiagnostics=JSON.stringify(history);
+    }
+    console.warn('[AQARI_MAP_DIAGNOSTIC] '+JSON.stringify(result));
+    return result;
+  }
 
   function configuration() {
     const config = window.AQER_GOOGLE_MAPS_WEB ?? {
@@ -26,24 +55,29 @@
       const url = new URL('https://maps.googleapis.com/maps/api/js');
       url.search = new URLSearchParams({ key: config.browserKey, v: 'quarterly', loading: 'async',
         callback: 'aqerGoogleMapsReady', auth_referrer_policy: 'origin', language: 'ar', region: 'YE' });
-      const finish = (ready) => {
+      const finish = (ready, code='SDK_UNAVAILABLE') => {
         clearTimeout(timeout);
         delete window.aqerGoogleMapsReady;
         if (ready && !unavailable && window.google?.maps?.importLibrary) resolve(window.google.maps);
-        else { script.remove(); reject(new Error('Google Maps unavailable')); }
+        else {
+          script.remove();
+          const error=Object.assign(new Error('Google Maps unavailable'),{code});
+          diagnostic(document.querySelector('#property-map'),'maps_sdk',error);
+          reject(error);
+        }
       };
       // The initial Maps SDK is fetched over the visitor's connection. Allow
       // a bounded slower startup before falling back to Leaflet.
-      const timeout = setTimeout(() => finish(false), 20000);
+      const timeout = setTimeout(() => finish(false,'TIMEOUT'), 20000);
       window.aqerGoogleMapsReady = () => finish(true);
       window.gm_authFailure = () => {
         unavailable = true;
-        finish(false);
-        for (const fallback of [...fallbacks]) fallback();
+        finish(false,'SDK_AUTH_FAILURE');
+        for (const fallback of [...fallbacks]) fallback('SDK_AUTH_FAILURE');
       };
       script.src = url.href;
       script.referrerPolicy = 'strict-origin';
-      script.onerror = () => finish(false);
+      script.onerror = () => finish(false,'SDK_NETWORK_ERROR');
       document.head.append(script);
     }).catch(() => { unavailable = true; return null; });
     return loading;
@@ -52,7 +86,7 @@
   function deadline(request, milliseconds) {
     let timer;
     return Promise.race([request, new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Google Maps request timed out')), milliseconds);
+      timer = setTimeout(() => reject(Object.assign(new Error('Google Maps request timed out'),{code:'TIMEOUT'})), milliseconds);
     })]).finally(() => clearTimeout(timer));
   }
 
@@ -96,8 +130,8 @@
       let pin, outline, zoomLimit, removed = false;
       const on = (event, callback) => listeners.push(map.addListener(event, callback));
       const stopWatch = () => { clearTimeout(timeout); fallbacks.delete(fail); };
-      const fail = () => { if (!removed) { stopWatch(); onFailure?.(); } };
-      const timeout = setTimeout(fail, 9000);
+      const fail = code => { if (!removed) { diagnostic(element,'google_tiles',{code}); stopWatch(); onFailure?.(); } };
+      const timeout = setTimeout(()=>fail('TIMEOUT'), 9000);
       fallbacks.add(fail);
       on('tilesloaded', () => clearTimeout(timeout));
       on('idle', () => {
@@ -115,6 +149,7 @@
         },
         setView(coords, zoom) { map.setCenter(point(Array.isArray(coords) ? coords : [coords.lat, coords.lng])); map.setZoom(zoom); },
         setLayer(layer) { map.setMapTypeId(layer); },
+        useFallback: onFailure ? () => { if (!removed) onFailure(); } : undefined,
         fitBounds(coords, { padding = [20, 20], maxZoom } = {}) {
           const latitudes = coords.map(value => value[0]);
           const longitudes = coords.map(value => value[1]);
@@ -178,7 +213,8 @@
           surface.remove();
         },
       };
-    } catch {
+    } catch (error) {
+      diagnostic(element,'maps_library',error);
       element.classList.remove('aqer-google-container');
       element.replaceChildren();
       return null;
@@ -195,7 +231,9 @@
 
   function bindPlaces(root, map, select) {
     const box = root.querySelector('[data-map-places]');
-    if (!box || map.provider !== 'google') return () => {};
+    // Places is an explicit Google request, independent of the rendering engine.
+    // Its reviewed coordinates can also center the existing Leaflet fallback.
+    if (!box) return () => {};
     const query = box.querySelector('[data-place-query]');
     const button = box.querySelector('[data-place-find]');
     const status = box.querySelector('[data-place-status]');
@@ -215,10 +253,12 @@
       results.replaceChildren();
       status.textContent = 'جارٍ البحث عن أماكن…';
       button.disabled = true;
+      let stage='places_library';
       try {
         const { AutocompleteSessionToken, AutocompleteSuggestion } = await deadline((await load()).importLibrary('places'), 6000);
         if (!current(revision)) return;
         sessionToken ??= new AutocompleteSessionToken();
+        stage='places_autocomplete';
         const { suggestions } = await deadline(AutocompleteSuggestion.fetchAutocompleteSuggestions({
           input, includedRegionCodes: ['ye'], language: 'ar', sessionToken,
         }), 6500);
@@ -243,15 +283,21 @@
               map.setView(coordinates, 15);
               select?.(coordinates);
               status.textContent = 'تم تحديد المكان على الخريطة.';
-            } catch {
-              if (current(selection)) status.textContent = 'تعذّر تحديد المكان. اختر نقطة من الخريطة.';
+            } catch (error) {
+              if (current(selection)) {
+                diagnostic(box,'places_details',error);
+                status.textContent = 'تعذّر تحديد المكان. اختر نقطة من الخريطة.';
+              }
             }
           };
           results.append(result);
         }
         status.textContent = results.childElementCount ? '' : 'لا توجد أماكن مطابقة. جرّب اسمًا آخر أو حرّك الخريطة.';
-      } catch {
-        if (current(revision)) status.textContent = 'تعذّر البحث في الأماكن. يمكنك تحديد الموقع على الخريطة.';
+      } catch (error) {
+        if (current(revision)) {
+          diagnostic(box,stage,error);
+          status.textContent = 'تعذّر البحث في الأماكن. يمكنك تحديد الموقع على الخريطة.';
+        }
       } finally {
         if (current(revision)) button.disabled = false;
       }
@@ -264,5 +310,5 @@
     };
   }
 
-  window.AqerGoogleMaps = Object.freeze({ create, placesMarkup, bindPlaces });
+  window.AqerGoogleMaps = Object.freeze({ create, placesMarkup, bindPlaces, diagnostic });
 })();

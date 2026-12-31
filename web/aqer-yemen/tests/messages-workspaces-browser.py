@@ -164,7 +164,7 @@ def message_checks(browser, origin, out):
 def role_checks(browser, origin, out):
     profiles = [
         ("owner", {"is_platform_owner":True}, "admin-home", "الرئيسية"),
-        ("support", {"roles":["support_agent"],"permissions":["support.handle_reports"]}, "admin-support", "لوحة الدعم"),
+        ("support", {"roles":["support_agent"],"permissions":["support.handle_reports"]}, "admin-support", "مركز الدعم"),
         ("limited", {"roles":[],"permissions":["users.view"]}, "admin-tools", "الإدارة"),
     ]
     for role, profile, target, label in profiles:
