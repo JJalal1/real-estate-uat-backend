@@ -130,8 +130,9 @@
       layer.on({
         loading,
         tileerror: () => {
+          const firstFailure=!failed;
           failed = true;
-          window.AqerGoogleMaps?.diagnostic?.(element,'osm_tile',null);
+          if (firstFailure) window.AqerGoogleMaps?.diagnostic?.(element,'osm_tile',null);
           showFailure();
         },
         load: () => {

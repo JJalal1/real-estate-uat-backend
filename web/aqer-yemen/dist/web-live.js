@@ -752,7 +752,7 @@
                   <summary aria-label="طبقات الخريطة" title="طبقات الخريطة">${icon('layers', 22)}</summary>
                   <div><label>نوع الخريطة<select data-map-layer disabled><option value="roadmap">خريطة الشوارع</option>
                     <option value="satellite">الأقمار الصناعية</option><option value="hybrid">الأقمار الصناعية مع أسماء الشوارع</option>
-                    <option value="terrain">التضاريس</option></select></label>
+                    <option value="terrain">التضاريس</option><option value="leaflet">خريطة الشوارع البديلة</option></select></label>
                     <p data-map-layer-info></p></div>
                 </details>
                 <button type="button" class="secondary map-icon" data-map-location aria-label="حدّد موقعي" title="حدّد موقعي">${icon('locate', 22)}</button>
@@ -826,7 +826,9 @@
         const areaStatus = target.querySelector('[data-map-area-status]');
         const layer = target.querySelector('[data-map-layer]');
         layer.disabled = !map.setLayer;
-        layer.onchange = () => map.setLayer?.(layer.value);
+        const fallbackOption=layer.querySelector('option[value="leaflet"]');
+        fallbackOption.disabled=!map.useFallback;
+        layer.onchange = () => layer.value==='leaflet' ? map.useFallback?.() : map.setLayer?.(layer.value);
         target.querySelector('[data-map-layer-info]').textContent = map.setLayer ? '' : 'خريطة الشوارع متاحة في هذا العرض.';
         const previous = ring.slice(0, -1).map(([lng, lat]) => [lat, lng]);
         let corners = [...previous], drawing = false;

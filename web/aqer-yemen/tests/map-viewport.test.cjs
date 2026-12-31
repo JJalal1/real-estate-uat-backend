@@ -134,6 +134,30 @@ test('Google Maps safely falls back if the SDK cannot load', async () => {
   assert.equal(await fastFallback, null);
 });
 
+test('the existing Leaflet fallback is an explicit user option without changing Google as the default',async()=>{
+  const fixture=googleStartup();let selected=0;
+  const created=fixture.window.AqerGoogleMaps.create(fixture.el(),{catalog:true,onFailure:()=>selected++});
+  fixture.ready();const map=await created;
+  assert.equal(fixture.maps[0].mapTypeId,'roadmap');assert.equal(selected,0);
+  map.useFallback();assert.equal(selected,1);
+});
+
+test('map diagnostics retain stage and provider status while discarding keys, queries and raw error text',()=>{
+  const lines=[],element={isConnected:true,dataset:{}};
+  const context={window:{},console:{warn:value=>lines.push(value)},URL,
+    performance:{getEntriesByType:()=>[
+      {name:'https://places.googleapis.com/$rpc/google.maps.places.v1.Places/AutocompletePlaces?key=synthetic-secret&input=private-search',responseStatus:403,duration:2810},
+      {name:'https://tile.openstreetmap.org/13/5078/3741.png',responseStatus:0,duration:6500},
+      {name:'https://private.example.test/files/customer-id',responseStatus:200,duration:50},
+    ]}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../dist/web-google-maps.js'),'utf8'),context);
+  const data=context.window.AqerGoogleMaps.diagnostic(element,'places_autocomplete',{status:'REQUEST_DENIED',message:'private@example.test private-search synthetic-secret'});
+  assert.equal(data.code,'REQUEST_DENIED');assert.equal(data.resources.length,2);
+  assert.equal(data.resources[0].status,403);assert.equal(data.resources[1].path,'/[tile].png');
+  const log=lines.join('')+element.dataset.mapDiagnostic;
+  assert.doesNotMatch(log,/synthetic-secret|private-search|private@example|customer-id|5078/);
+});
+
 test('the catalogue uses the Arabic road map, fractional zoom and distinct price and cluster markers', async () => {
   const fixture = googleStartup();
   const created = fixture.window.AqerGoogleMaps.create(fixture.el(), { catalog: true });

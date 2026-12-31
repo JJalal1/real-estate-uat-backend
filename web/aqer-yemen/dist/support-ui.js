@@ -4,7 +4,7 @@
   const a = window.AqerAdmin, p = window.AqerPlatform, auth = window.AqerAuth;
   const key = 'aqer.web.support.locale';
   const en = {
-    'مركز الدعم':'Support center','لوحة الدعم':'Support','الوارد':'Inbox','الخريطة':'Map','الرسائل':'Messages','حسابي':'My account',
+    'مركز الدعم':'Support center','لوحة الدعم':'Support','الدعم':'Support','الوارد':'Inbox','الخريطة':'Map','الرسائل':'Messages','حسابي':'My account',
     'تحديث':'Refresh','واجهة الموقع':'Website','مساحة الإدارة':'Workspace','انتقل إلى صفحة':'Go to page','رجوع':'Back',
     'مستحقات المستخدمين':'User receivables','المهام المسندة إليك':'Assigned to you','المهام المستلمة':'Received tasks',
     'محادثات الدعم المفتوحة':'Open support conversations','بانتظار المستخدم':'Waiting for user','المنجزة':'Completed','المتأخر':'Overdue',
@@ -25,7 +25,7 @@
   function locale() { try { return localStorage.getItem(key) === 'en' ? 'en' : 'ar'; } catch { return 'ar'; } }
   const t = label => locale() === 'en' ? en[label] ?? label : label;
   const empty = (message, icon = 'inbox') => `<div class="support-empty" role="status">${window.aqIcon(icon,42)}<p>${p.esc(t(message))}</p></div>`;
-  const refresh = () => `<button type="button" class="support-refresh" data-admin-refresh aria-label="${p.esc(t('تحديث'))}" title="${p.esc(t('تحديث'))}">${window.aqIcon('refresh',20)}</button>`;
+  const refresh = () => `<button type="button" class="support-refresh" data-admin-refresh aria-label="${p.esc(t('تحديث'))}" title="${p.esc(t('تحديث'))}">${window.aqIcon('restart',20)}</button>`;
   const regionCode = value => {
     const code = String(value ?? '').trim().toUpperCase().replaceAll('-','_');
     return code === 'AMANAT_AL_ASIMAH' ? 'SANAA' : code;
@@ -41,9 +41,9 @@
       ${email ? `<p>${window.aqIcon('mail',17)}<bdi>${p.esc(email)}</bdi></p>` : ''}</section>
       <section class="support-preferences"><h2>${p.esc(t('الحساب والتفضيلات'))}</h2>
       ${row('account-profile','الملف الشخصي','user-circle')}${row('account-privacy','الأمان والخصوصية','shield')}
-      ${row('appearance','المظهر','sun',theme)}${row('admin-language','اللغة','globe',locale()==='en'?'الإنجليزية':'العربية')}
+      ${row('appearance','المظهر','contrast',theme)}${row('admin-language','اللغة','globe',locale()==='en'?'الإنجليزية':'العربية')}
       ${row('account-alerts','إشعارات العمل','bell')}</section>
-      <button type="button" class="support-logout" data-web-action="auth-logout">${window.aqIcon('logout',20)}${p.esc(t('تسجيل الخروج'))}</button>
+      <button type="button" class="support-logout" data-web-action="auth-logout">${window.aqIcon('arrow-left',20)}${p.esc(t('تسجيل الخروج'))}</button>
       <details class="support-secondary"><summary>${p.esc(t('إجراءات أخرى'))}</summary>${row('payments-live','مدفوعاتي','coins')}${row('login','إدارة الجلسة','user-circle')}${row('home','واجهة الموقع','home')}</details>
       <footer><a class="web-link" href="${p.esc(window.AqerApi?.publicPolicyUrl?.('/legal') ?? '/legal')}">${p.esc(t('المعلومات القانونية'))}</a></footer></div>`;
   }

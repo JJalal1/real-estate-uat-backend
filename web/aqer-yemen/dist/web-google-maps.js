@@ -11,20 +11,22 @@
 
   function diagnostic(element, stage, error) {
     const codes=['TIMEOUT','REQUEST_DENIED','PERMISSION_DENIED','INVALID_REQUEST','INVALID_ARGUMENT','OVER_QUERY_LIMIT',
-      'RESOURCE_EXHAUSTED','ZERO_RESULTS','API_KEY_SERVICE_BLOCKED','API_KEY_HTTP_REFERRER_BLOCKED','SERVICE_DISABLED','UNKNOWN_ERROR'];
+      'RESOURCE_EXHAUSTED','UNAUTHENTICATED','ZERO_RESULTS','API_KEY_SERVICE_BLOCKED','API_KEY_HTTP_REFERRER_BLOCKED','SERVICE_DISABLED','UNKNOWN_ERROR'];
     const candidate=[error?.code,error?.status].find(value=>codes.includes(value));
     const matched=codes.find(code=>String(error?.message ?? '').includes(code));
     const http=[error?.status,error?.code].find(value=>Number.isInteger(value) && value>=400 && value<=599);
-    const code=candidate ?? matched ?? (http ? 'HTTP_'+http : error?.name==='TypeError' ? 'NETWORK_OR_TYPE_ERROR' : 'UNCLASSIFIED');
+    const rpc={3:'INVALID_ARGUMENT',4:'TIMEOUT',7:'PERMISSION_DENIED',8:'RESOURCE_EXHAUSTED',16:'UNAUTHENTICATED'};
+    const code=candidate ?? matched ?? rpc[error?.code] ?? (http ? 'HTTP_'+http : error?.name==='TypeError' ? 'NETWORK_OR_TYPE_ERROR' : 'UNCLASSIFIED');
+    const field=['includedRegionCodes','language','region','sessionToken','input','fetchFields','location'].find(value=>String(error?.message ?? '').includes(value));
     const hosts=new Set(['maps.googleapis.com','places.googleapis.com','tile.openstreetmap.org']);
     const resources=(performance.getEntriesByType?.('resource') ?? []).flatMap(entry=>{
       try {
         const url=new URL(entry.name);
-        return hosts.has(url.hostname) ? [{host:url.hostname,path:url.hostname==='tile.openstreetmap.org'?'/[tile].png':url.pathname,status:Number(entry.responseStatus)||0}] : [];
+        return hosts.has(url.hostname) ? [{host:url.hostname,path:url.hostname==='tile.openstreetmap.org'?'/[tile].png':url.pathname,status:Number(entry.responseStatus)||0,duration_ms:Math.round((Number(entry.duration)||0)/100)*100}] : [];
       } catch { return []; }
     }).slice(-5);
     // Never log query strings, key values, search text, coordinates or raw errors.
-    const result={stage,code,resources};
+    const result={stage,code,...(field?{field}:{}),resources};
     if (element?.isConnected) element.dataset.mapDiagnostic=JSON.stringify(result);
     console.warn('[AQARI_MAP_DIAGNOSTIC] '+JSON.stringify(result));
     return result;
@@ -136,6 +138,7 @@
         },
         setView(coords, zoom) { map.setCenter(point(Array.isArray(coords) ? coords : [coords.lat, coords.lng])); map.setZoom(zoom); },
         setLayer(layer) { map.setMapTypeId(layer); },
+        useFallback: onFailure ? () => { if (!removed) onFailure(); } : undefined,
         fitBounds(coords, { padding = [20, 20], maxZoom } = {}) {
           const latitudes = coords.map(value => value[0]);
           const longitudes = coords.map(value => value[1]);

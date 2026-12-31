@@ -20,7 +20,7 @@ class Api(suite.Api):
         super().__init__(origin)
         self.identity={'roles':['support_agent'],'permissions':['support.handle_reports']}
         self.scope=['AMANAT_AL_ASIMAH'];self.denied=False;self.empty=False
-        self.requests=[];self.viewport_test=True;self.tile_error=False;self.fail_message=False
+        self.workspace_requests=[];self.viewport_test=True;self.tile_error=False;self.fail_message=False
         self.sent={};self.attempts=[]
 
     def handle(self,route):
@@ -28,7 +28,7 @@ class Api(suite.Api):
         if f'{url.scheme}://{url.netloc}' != self.origin:
             return super().handle(route)
         if path.startswith('/api/admin/workspace/'):
-            self.requests.append((req.method,path,parse_qs(url.query)))
+            self.workspace_requests.append((req.method,path,parse_qs(url.query)))
             assert req.headers.get('authorization')=='Bearer synthetic-browser-acceptance-only'
             if self.denied:return route.fulfill(status=403,json={'message':'Synthetic denied','code':'SUPPORT_SCOPE_DENIED'})
         if path.endswith('/dashboard'):
@@ -65,18 +65,24 @@ def checks(browser,origin,out,width):
     suite.sign_in(page,origin)
     expect(page.locator('.admin-header h1')).to_have_text('مركز الدعم')
     expect(page.locator('.support-tile')).to_have_count(6)
+    expect(page.locator('#toast')).not_to_have_class('on')
     assert page.locator('.admin-nav a').count()==5
     assert not page.locator('[data-admin-back]').count()
     page.screenshot(path=out/f'support-center-{width}.png')
     ready(page,origin,'admin-inbox')
-    page.get_by_role('button',name='بلاغ',exact=True).click()
+    with page.expect_response(lambda response:urlsplit(response.url).path.endswith('/admin/workspace/tasks')
+            and parse_qs(urlsplit(response.url).query).get('type')==['report']):
+        page.get_by_role('button',name='بلاغ',exact=True).click()
+    expect(page.locator('[name=type]')).to_have_value('report')
     expect(page.locator('.support-empty')).to_contain_text('لا توجد مهام مطابقة لهذه الفلاتر.')
     page.locator('.support-advanced summary').click()
     page.locator('[name=priority]').select_option('urgent')
     page.locator('[name=created_from]').fill('2026-12-01')
-    page.get_by_role('button',name='تطبيق الفلاتر',exact=True).click()
+    with page.expect_response(lambda response:urlsplit(response.url).path.endswith('/admin/workspace/tasks')
+            and parse_qs(urlsplit(response.url).query).get('priority')==['urgent']):
+        page.get_by_role('button',name='تطبيق الفلاتر',exact=True).click()
     assert any(query.get('type')==['report'] and query.get('priority')==['urgent'] and query.get('created_from')==['2026-12-01']
-        for method,path,query in api.requests if path.endswith('/tasks'))
+        for method,path,query in api.workspace_requests if path.endswith('/tasks')), api.workspace_requests
     page.screenshot(path=out/f'support-inbox-{width}.png')
     ready(page,origin,'admin-map')
     expect(page.locator('#property-map .leaflet-container, #property-map.leaflet-container')).to_have_count(1)

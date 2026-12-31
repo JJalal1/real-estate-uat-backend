@@ -21,7 +21,7 @@
     ['admin-cash','المالية','coins'], ['admin-account','حسابي','user-circle'],
   ];
   const supportTabs = [
-    ['admin-support','لوحة الدعم','grid'], ['admin-inbox','الوارد','inbox'], ['admin-map','الخريطة','map'],
+    ['admin-support','الدعم','grid'], ['admin-inbox','الوارد','inbox'], ['admin-map','الخريطة','map'],
     ['admin-support-messages','الرسائل','assets/android/chat.svg'], ['admin-account','حسابي','user-circle'],
   ];
   const states = {

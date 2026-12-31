@@ -59,7 +59,7 @@
  .support-shell .admin-header-actions{gap:3px}
  .support-shell .admin-header .admin-identity{display:flex;min-width:44px;min-height:44px;padding:10px;border:0;background:transparent}
  .support-shell .admin-header .admin-identity span{display:none}
- .support-shell .admin-search>summary{font-size:0;min-width:40px;min-height:44px;padding:10px;background:transparent;border:0}
+ .support-shell .admin-search>summary{font-size:0;min-width:44px;min-height:44px;padding:10px;background:transparent;border:0}
  .support-shell .admin-search>summary :is(span,kbd){display:none}
  .support-shell .admin-main-content{padding:16px 14px}
  .support-shell .admin-card{padding:15px 12px;border-radius:16px}
