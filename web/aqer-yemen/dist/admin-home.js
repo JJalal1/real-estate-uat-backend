@@ -294,10 +294,22 @@
         ['admin-content-moderation','الرقابة على المحتوى','shield']];
       const permitted = ([target]) => a.screens.get(target)?.allowed();
       const t = label => a.mode()==='support' ? window.AqerSupportUI.t(label) : label;
-      const receivables = primary.filter(([target])=>target==='admin-support-receivables').filter(permitted);
+      let receivables = primary.filter(([target])=>target==='admin-support-receivables').filter(permitted);
+      let receivablesNotice = '';
+      if (receivables.length) {
+        try {
+          // payments.review is necessary; Laravel also verifies team eligibility.
+          // Keep that decision on the existing authenticated read endpoint.
+          await ctx.api(a.rootPath+'/receivables');
+        } catch (error) {
+          if (error.status !== 403) throw error;
+          receivables = [];
+          receivablesNotice = window.AqerWeb.notice(t('مستحقات المستخدمين غير متاحة لهذا الحساب وفق تفويض الخادم.'));
+        }
+      }
       const otherTools = primary.filter(([target])=>target!=='admin-support-receivables').filter(permitted);
       const primaryRow = entries => `<div class="support-primary">${entries.map(([target,label,icon])=>`<a href="#${target}" data-view="${target}">${window.aqIcon(icon,22)}${esc(t(label))}${window.aqIcon('chevron-left',16)}</a>`).join('')}</div>`;
-      return primaryRow(receivables)
+      return receivablesNotice + primaryRow(receivables)
         + `<div class="support-dashboard"><div class="support-totals" aria-label="حالة مهام الدعم">${totals.filter(()=>a.screens.get('admin-inbox')?.allowed())
         .map(([label,value,bucket,icon])=>`<button type="button" class="support-tile" data-web-action="platform:support-bucket/${bucket}">${window.aqIcon(icon,24)}<span>${esc(t(label))}</span><b>${Number.isInteger(value)?number.format(value):'—'}</b></button>`).join('')}</div></div>`
         + `<details class="support-tools"><summary>${esc(t('أدوات الدعم الأخرى'))}</summary>` + primaryRow(otherTools)

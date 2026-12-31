@@ -21,6 +21,7 @@
     'لا توجد محافظات متاحة الآن.':'No governorates are available.','المحافظة':'Governorate','اعرض الخريطة':'Show map',
     'الرسالة':'Message','أرسل للفريق':'Send to team','المحادثة مؤرشفة.':'This conversation is archived.',
     'لا توجد رسائل بعد.':'No messages yet.','أنت':'You','موظف الدعم':'Support agent',
+    'مستحقات المستخدمين غير متاحة لهذا الحساب وفق تفويض الخادم.':'The server has not authorized user receivables for this account.',
   };
   function locale() { try { return localStorage.getItem(key) === 'en' ? 'en' : 'ar'; } catch { return 'ar'; } }
   const t = label => locale() === 'en' ? en[label] ?? label : label;

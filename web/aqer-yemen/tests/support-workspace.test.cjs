@@ -83,6 +83,19 @@ test('all six dashboard metrics open their exact inbox bucket and remove stale f
   }
   assert.throws(()=>screen.action(e.ctx('admin-support'),'support-bucket/not-allowed'),/غير متاح/);
 });
+test('receivables team403 hides its dashboard action with an explicit denial, while transient failures remain errors',async()=>{
+  const e=environment();e.user.permissions.push('payments.review');
+  const screen=e.registrations.get('admin-support');
+  const context=status=>e.ctx('admin-support',async path=>{
+    if(path.endsWith('/receivables')) throw Object.assign(new Error('synthetic denied'),{status});
+    return {assigned:3,received:0,completed:1};
+  });
+  const html=await screen.show(context(403));
+  assert.doesNotMatch(html,/href="#admin-support-receivables"/);
+  assert.match(html,/غير متاحة لهذا الحساب وفق تفويض الخادم/);
+  assert.equal((html.match(/class="support-tile"/g)??[]).length,6);
+  await assert.rejects(screen.show(context(500)),/synthetic denied/);
+});
 test('support map joins native governorate codes with actual governorate/label fields and Sanaa alias',async()=>{
   const e=environment(),screen=e.registrations.get('admin-map'),requests=[];
   const c=e.ctx('admin-map',async path=>{requests.push(path);return path.startsWith('/admin/')?{governorate_codes:['AMANAT_AL_ASIMAH']}:

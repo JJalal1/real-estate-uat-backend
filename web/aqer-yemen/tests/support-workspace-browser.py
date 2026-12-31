@@ -19,7 +19,7 @@ class Api(suite.Api):
     def __init__(self,origin):
         super().__init__(origin)
         self.identity={'roles':['support_agent'],'permissions':['support.handle_reports']}
-        self.scope=['AMANAT_AL_ASIMAH'];self.denied=False;self.empty=False
+        self.scope=['AMANAT_AL_ASIMAH'];self.denied=False;self.empty=False;self.receivables_denied=False
         self.workspace_requests=[];self.viewport_test=True;self.tile_error=False;self.fail_message=False
         self.sent={};self.attempts=[]
 
@@ -38,6 +38,9 @@ class Api(suite.Api):
                 {'governorate_code':'ADEN','governorate':'عدن','label':'عدن','latitude':12.8,'longitude':45.03}]})
         if path.endswith('/tasks'):
             return route.fulfill(json={'data':[],'meta':{'current_page':1,'last_page':1,'total':0}})
+        if path=='/api/admin/workspace/receivables':
+            if self.receivables_denied:return route.fulfill(status=403,json={'code':'PAYMENT_TEAM_DENIED','message':'Synthetic team denial'})
+            return route.fulfill(json={'data':[]})
         if path.endswith('/support-messages'):
             return route.fulfill(json={'data':[] if self.empty else [{'id':71,'title':'طلب دعم اصطناعي','status':'waiting_user','updated_at':self.stamp}]})
         if path.endswith('/staff-contacts'):
@@ -70,6 +73,15 @@ def checks(browser,origin,out,width):
     assert page.locator('.admin-nav a').count()==5
     assert not page.locator('[data-admin-back]').count()
     page.screenshot(path=out/f'support-center-{width}.png')
+    api.identity['permissions'].append('payments.review');api.receivables_denied=True
+    page.get_by_role('button',name='تحديث',exact=True).click()
+    expect(page.locator('[data-platform-body]')).to_contain_text('مستحقات المستخدمين غير متاحة لهذا الحساب وفق تفويض الخادم.')
+    expect(page.locator('.support-primary [data-view=admin-support-receivables]')).to_have_count(0)
+    expect(page.locator('.support-tile')).to_have_count(6)
+    page.screenshot(path=out/f'support-receivables-team-denied-{width}.png')
+    api.receivables_denied=False;page.get_by_role('button',name='تحديث',exact=True).click()
+    expect(page.locator('.support-primary [data-view=admin-support-receivables]')).to_be_visible()
+    page.screenshot(path=out/f'support-receivables-authorized-{width}.png')
     with page.expect_response(lambda response:urlsplit(response.url).path.endswith('/admin/workspace/tasks')
             and parse_qs(urlsplit(response.url).query).get('scope')==['assigned']):
         page.locator('[data-web-action="platform:support-bucket/assigned"]').click()
