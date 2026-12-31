@@ -833,6 +833,7 @@
         const previous = ring.slice(0, -1).map(([lng, lat]) => [lat, lng]);
         let corners = [...previous], drawing = false;
         const update = () => {
+          fallbackOption.disabled=!map.useFallback || drawing;
           draw.setAttribute('aria-pressed', String(drawing));
           draw.title = drawing ? 'ألغِ الرسم' : 'ارسم منطقة البحث';
           draw.setAttribute('aria-label', draw.title);
