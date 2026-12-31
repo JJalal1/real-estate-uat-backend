@@ -497,7 +497,7 @@
   collection('admin-support-log',{title:'سجل عمل الدعم',group:'admin-support',parent:'admin-support',requires:['support.view_worklog'],
     path:support+'/worklog',slots:['events','logs','items'],
     columns:[['الإجراء',row=>text(row.action,row.event_type,row.title)],['المسؤول','actor_name'],['المرجع','reference'],['التاريخ','created_at','date']]});
-  collection('admin-support-receivables',{title:'مستحقات المستخدمين',group:'admin-support',parent:'admin-support',requires:supportAccess,
+  collection('admin-support-receivables',{title:'مستحقات المستخدمين',group:'admin-support',parent:'admin-support',requires:['payments.review'],
     path:root+'/receivables',detail:'admin-receivable',slots:['receivables','items'],idFrom:row=>row.receivable_id??row.id,
     columns:[['المستحق','reference'],['المستخدم','debtor_name'],['المتبقي','remaining_amount'],['العملة','currency'],['الحالة','status','status']]});
 })();

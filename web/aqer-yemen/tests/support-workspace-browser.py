@@ -65,6 +65,7 @@ def checks(browser,origin,out,width):
     suite.sign_in(page,origin)
     expect(page.locator('.admin-header h1')).to_have_text('مركز الدعم')
     expect(page.locator('.support-tile')).to_have_count(6)
+    expect(page.locator('[data-view=admin-support-receivables]')).to_have_count(0)
     expect(page.locator('#toast')).not_to_have_class('on')
     assert page.locator('.admin-nav a').count()==5
     assert not page.locator('[data-admin-back]').count()

@@ -62,6 +62,17 @@ test('refresh reloads the current authorized route without performing a write',(
   assert.deepEqual(JSON.parse(JSON.stringify(e.registrations.get('admin-support').action(e.ctx('admin-support',()=>calls++),'refresh'))),{reload:true});
   assert.equal(calls,0);
 });
+test('support receivables require payments.review as in Laravel and native 2341',async()=>{
+  const e=environment(),screen=e.registrations.get('admin-support-receivables');
+  assert.equal(screen.allowed(),false);
+  const dashboard=e.registrations.get('admin-support');
+  assert.doesNotMatch(await dashboard.show(e.ctx('admin-support')),/href="#admin-support-receivables"/);
+  e.user.permissions.push('payments.review');
+  assert.equal(screen.allowed(),true);
+  const html=await dashboard.show(e.ctx('admin-support'));
+  assert.match(html,/href="#admin-support-receivables"/);
+  assert.ok(html.indexOf('support-primary')<html.indexOf('support-totals'));
+});
 test('all six dashboard metrics open their exact inbox bucket and remove stale filters',()=>{
   const e=environment(),a=e.window.AqerAdmin,screen=e.registrations.get('admin-support'),inbox=e.ctx('admin-inbox');
   for(const scope of ['assigned','received','open_tickets','waiting_user','completed','unreceived_overdue']) {
