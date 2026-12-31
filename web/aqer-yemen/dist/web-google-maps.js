@@ -9,6 +9,27 @@
   const fallbacks = new Set();
   let loading, unavailable = false;
 
+  function diagnostic(element, stage, error) {
+    const codes=['TIMEOUT','REQUEST_DENIED','PERMISSION_DENIED','INVALID_REQUEST','INVALID_ARGUMENT','OVER_QUERY_LIMIT',
+      'RESOURCE_EXHAUSTED','ZERO_RESULTS','API_KEY_SERVICE_BLOCKED','API_KEY_HTTP_REFERRER_BLOCKED','SERVICE_DISABLED','UNKNOWN_ERROR'];
+    const candidate=[error?.code,error?.status].find(value=>codes.includes(value));
+    const matched=codes.find(code=>String(error?.message ?? '').includes(code));
+    const http=[error?.status,error?.code].find(value=>Number.isInteger(value) && value>=400 && value<=599);
+    const code=candidate ?? matched ?? (http ? 'HTTP_'+http : error?.name==='TypeError' ? 'NETWORK_OR_TYPE_ERROR' : 'UNCLASSIFIED');
+    const hosts=new Set(['maps.googleapis.com','places.googleapis.com','tile.openstreetmap.org']);
+    const resources=(performance.getEntriesByType?.('resource') ?? []).flatMap(entry=>{
+      try {
+        const url=new URL(entry.name);
+        return hosts.has(url.hostname) ? [{host:url.hostname,path:url.hostname==='tile.openstreetmap.org'?'/[tile].png':url.pathname,status:Number(entry.responseStatus)||0}] : [];
+      } catch { return []; }
+    }).slice(-5);
+    // Never log query strings, key values, search text, coordinates or raw errors.
+    const result={stage,code,resources};
+    if (element?.isConnected) element.dataset.mapDiagnostic=JSON.stringify(result);
+    console.warn('[AQARI_MAP_DIAGNOSTIC] '+JSON.stringify(result));
+    return result;
+  }
+
   function configuration() {
     const config = window.AQER_GOOGLE_MAPS_WEB ?? {
       origin: document.querySelector('meta[name="aqer-maps-origin"]')?.content,
@@ -52,7 +73,7 @@
   function deadline(request, milliseconds) {
     let timer;
     return Promise.race([request, new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Google Maps request timed out')), milliseconds);
+      timer = setTimeout(() => reject(Object.assign(new Error('Google Maps request timed out'),{code:'TIMEOUT'})), milliseconds);
     })]).finally(() => clearTimeout(timer));
   }
 
@@ -215,10 +236,12 @@
       results.replaceChildren();
       status.textContent = 'جارٍ البحث عن أماكن…';
       button.disabled = true;
+      let stage='places_library';
       try {
         const { AutocompleteSessionToken, AutocompleteSuggestion } = await deadline((await load()).importLibrary('places'), 6000);
         if (!current(revision)) return;
         sessionToken ??= new AutocompleteSessionToken();
+        stage='places_autocomplete';
         const { suggestions } = await deadline(AutocompleteSuggestion.fetchAutocompleteSuggestions({
           input, includedRegionCodes: ['ye'], language: 'ar', sessionToken,
         }), 6500);
@@ -243,15 +266,21 @@
               map.setView(coordinates, 15);
               select?.(coordinates);
               status.textContent = 'تم تحديد المكان على الخريطة.';
-            } catch {
-              if (current(selection)) status.textContent = 'تعذّر تحديد المكان. اختر نقطة من الخريطة.';
+            } catch (error) {
+              if (current(selection)) {
+                diagnostic(box,'places_details',error);
+                status.textContent = 'تعذّر تحديد المكان. اختر نقطة من الخريطة.';
+              }
             }
           };
           results.append(result);
         }
         status.textContent = results.childElementCount ? '' : 'لا توجد أماكن مطابقة. جرّب اسمًا آخر أو حرّك الخريطة.';
-      } catch {
-        if (current(revision)) status.textContent = 'تعذّر البحث في الأماكن. يمكنك تحديد الموقع على الخريطة.';
+      } catch (error) {
+        if (current(revision)) {
+          diagnostic(box,stage,error);
+          status.textContent = 'تعذّر البحث في الأماكن. يمكنك تحديد الموقع على الخريطة.';
+        }
       } finally {
         if (current(revision)) button.disabled = false;
       }
@@ -264,5 +293,5 @@
     };
   }
 
-  window.AqerGoogleMaps = Object.freeze({ create, placesMarkup, bindPlaces });
+  window.AqerGoogleMaps = Object.freeze({ create, placesMarkup, bindPlaces, diagnostic });
 })();

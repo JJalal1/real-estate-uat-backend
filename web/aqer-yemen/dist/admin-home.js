@@ -225,6 +225,7 @@
         web.notice('هذه جلسة مؤقتة لقراءة الخدمات والتكاليف فقط. لإدارة بريد حساب عقاري الشخصي، سجّل الخروج من هذه الجلسة ثم ادخل ببريدك.')
           + actions(routeLink('admin-infrastructure','الخدمات والتكاليف'),routeLink('login','إدارة الجلسة')));
       const label = a.mode() === 'manager' ? 'المدير العام' : a.mode() === 'support' ? 'الدعم' : 'إدارة المنصة';
+      if (a.mode() === 'support') return window.AqerSupportUI.account(account);
       return section('حساب الإدارة',p.details([['الاسم',account.name],['مساحة العمل',label]]) + actions(
         routeLink('account-profile','الملف الشخصي'),routeLink('account-privacy','الأمان والخصوصية'),
         routeLink('account-alerts',a.mode() === 'support' ? 'إشعارات العمل' : 'الإشعارات'),
@@ -292,70 +293,84 @@
       const primary = [['admin-support-receivables','مستحقات المستخدمين','coins'],
         ['admin-content-moderation','الرقابة على المحتوى','shield']];
       const permitted = ([target]) => a.screens.get(target)?.allowed();
-      return `<div class="support-dashboard"><div class="support-totals" aria-label="حالة مهام الدعم">${totals.filter(([, ,target])=>a.screens.get(target)?.allowed())
-        .map(([label,value,target,icon])=>`<a class="support-tile" href="#${target}" data-view="${target}">${window.aqIcon(icon,24)}<span>${esc(label)}</span><b>${Number.isInteger(value)?number.format(value):'—'}</b></a>`).join('')}</div></div>`
-        + `<div class="support-primary">${primary.filter(permitted).map(([target,label,icon])=>`<a href="#${target}" data-view="${target}">${window.aqIcon(icon,22)}${esc(label)}${window.aqIcon('chevron-left',16)}</a>`).join('')}</div>`
+      const t = label => a.mode()==='support' ? window.AqerSupportUI.t(label) : label;
+      const receivables = primary.filter(([target])=>target==='admin-support-receivables').filter(permitted);
+      const otherTools = primary.filter(([target])=>target!=='admin-support-receivables').filter(permitted);
+      const primaryRow = entries => `<div class="support-primary">${entries.map(([target,label,icon])=>`<a href="#${target}" data-view="${target}">${window.aqIcon(icon,22)}${esc(t(label))}${window.aqIcon('chevron-left',16)}</a>`).join('')}</div>`;
+      return primaryRow(receivables)
+        + `<div class="support-dashboard"><div class="support-totals" aria-label="حالة مهام الدعم">${totals.filter(([, ,target])=>a.screens.get(target)?.allowed())
+        .map(([label,value,target,icon])=>`<a class="support-tile" href="#${target}" data-view="${target}">${window.aqIcon(icon,24)}<span>${esc(t(label))}</span><b>${Number.isInteger(value)?number.format(value):'—'}</b></a>`).join('')}</div></div>`
+        + `<details class="support-tools"><summary>${esc(t('أدوات الدعم الأخرى'))}</summary>` + primaryRow(otherTools)
         + section('مساحة فريق الدعم',stats([
           ['الوارد الجديد',text(counts.inbox,counts.inbox_new),'admin-inbox'],
           ['غير مقروء',text(counts.unread_conversations,counts.unread_support_conversations),'admin-support-messages'],
         ]) + cards([['admin-inbox','المهام والوارد'],['admin-reported','البلاغات'],
         ['admin-support-messages','محادثات الدعم والتواصل الداخلي'],['admin-map','الخريطة'],
-        ['admin-team','حسابات الدعم'],['admin-support-users','المستخدمون - الدعم'],['admin-support-log','سجل عمل الدعم']]));
+        ['admin-team','حسابات الدعم'],['admin-support-users','المستخدمون - الدعم'],['admin-support-log','سجل عمل الدعم']])) + '</details>';
     },
   });
 
-  const mapLoad = async (ctx,slot) => {
-    const map = slot.querySelector('#property-map');
-    if (!map) return;
-    try {
-      const region = a.pages(ctx,{defaults:{governorate:''}}).governorate;
-      if (!region) return;
-      const data = await ctx.api('/properties?per_page=30&governorate=' + encodeURIComponent(region),{authorized:false});
-      const entries = list(data,'items','properties');
-      if (!ctx.active() || !map.isConnected) return;
-      const pins = entries.flatMap(item => {
-        const lat = Number(item.latitude), lng = Number(item.longitude);
-        return id(item.id) && lat >= 11 && lat <= 20.5 && lng >= 40 && lng <= 56
-          ? [{...item,position:[Number(lat.toFixed(2)),Number(lng.toFixed(2))]}] : [];
-      });
-      if (!pins.length) { map.textContent='لا توجد إعلانات بإحداثيات في هذه المحافظة.'; return; }
-      window.AqerExplore.mountMap(pins,{locate:item=>item.position,caption:item=>text(item.type,item.title),catalog:'support-admin',
-        link:item=>routeLink('live-property/' + id(item.id),caption(item))});
-    } catch {
-      if (map.isConnected) map.textContent='تعذّر تحميل الخريطة الآن.';
-    }
-  };
+  const mapScopes = new WeakMap();
+  const mapState = ctx => a.pages(ctx,{defaults:{mapFilters:{}}});
+  function checkedMapFilters(ctx, input) {
+    const choices=mapScopes.get(ctx.root) ?? [];
+    const row=choices.find(item=>item.name===input.governorate);
+    if (!row) throw valueError('اختر محافظة متاحة لحسابك.');
+    return window.AqerLive.chooseFilters({...input,governorate:row.name,governorate_code:row.code});
+  }
   register('admin-map',{
-    title:'الخريطة',group:'admin-map',requires:['@support'],parent:'admin-support',after:(ctx,slot)=>{void mapLoad(ctx,slot);},
+    title:'الخريطة',group:'admin-map',requires:['@support'],parent:'admin-support',
     async show(ctx) {
-      const data = await ctx.api(support + '/dashboard?workspace_v2=1');
-      const current = a.pages(ctx,{defaults:{governorate:''}});
-      const explicit = list(data,'governorates','regions');
-      const choices = explicit.map(item=>[text(item.name_ar,item.governorate_name,item.name),text(item.name_ar,item.governorate_name,item.name)]).filter(x=>x[0]);
-      let names = list(data,'governorate_codes','governorateCodes');
-      if (!choices.length && names.length) {
-        try {
-          const regions = await ctx.api('/marketplace/locations',{authorized:false});
-          names = names.map(s=>String(s).trim().toLowerCase().replaceAll('_','-'));
-          for (const item of list(regions,'governorates','items','locations')) {
-            const code=String(item.code ?? item.governorate_code ?? '').trim().toLowerCase().replaceAll('_','-');
-            const name=text(item.name_ar,item.governorate_name,item.name);
-            if (names.includes(code) && name) choices.push([name,name]);
-          }
-        } catch { /* Explicit region labels are used when available. */ }
-      }
-      if (!choices.length && a.mode() === 'manager') choices.push(...window.aqUI.cityOptions.filter(([value])=>value));
-      if (!choices.some(([value])=>value===current.governorate)) current.governorate=choices[0]?.[0] ?? '';
-      return section('خريطة العقارات',choices.length ? form('map-area',select('المحافظة','governorate',choices,current.governorate),'اعرض الخريطة')
-        + '<div id="property-map" class="explore-map admin-map" aria-label="خريطة إعلانات المحافظة"></div>'
-        : web.notice('لا تظهر على حسابك محافظات مرتبطة بفريق الدعم.'));
+      const data=await ctx.api(support+'/dashboard?workspace_v2=1');
+      // Same intersection as native 2341. Never infer permission from map pins,
+      // public cities or the user's location. A failed endpoint stays an error.
+      const codes=new Set(list(data,'governorate_codes','governorateCodes').map(window.AqerSupportUI.regionCode));
+      const regions=await ctx.api('/marketplace/locations',{authorized:false});
+      const choices=list(regions,'governorates','items','locations').flatMap(item=>{
+        const code=window.AqerSupportUI.regionCode(item.governorate_code ?? item.code);
+        const name=window.AqerSupportUI.regionName(text(item.governorate,item.label,item.name_ar,item.name));
+        const center=[Number(item.latitude),Number(item.longitude)];
+        return code && name && codes.has(code) ? [{code,name,center:center.every(Number.isFinite)?center:undefined}] : [];
+      });
+      mapScopes.set(ctx.root,choices);
+      if (!choices.length) return section('خريطة العقارات',window.AqerSupportUI.empty('لا توجد محافظات متاحة الآن.','map')
+        + button('refresh',window.AqerSupportUI.t('تحديث')));
+      const state=mapState(ctx);
+      const selected=choices.find(item=>item.name===state.mapFilters.governorate) ?? choices[0];
+      state.mapFilters=checkedMapFilters(ctx,{...state.mapFilters,governorate:selected.name});
+      return '<div class="support-scoped-map">'+window.AqerLive.scopedMapPage(state.mapFilters,choices.map(item=>[item.name,item.name]))+'</div>';
+    },
+    after(ctx,slot) {
+      const target=slot.querySelector('[data-live-content="list"]');
+      if (!target) return;
+      window.AqerLive.mountScopedMap(target,{filters:mapState(ctx).mapFilters,
+        initialCenter:(mapScopes.get(ctx.root)??[]).find(item=>item.name===mapState(ctx).mapFilters.governorate)?.center,
+        updateFilters:filters=>{
+          if (!ctx.active()) return;
+          mapState(ctx).mapFilters=checkedMapFilters(ctx,filters);
+          window.AqerExplore.disposeMap();
+          window.aqUI.refresh();
+        }});
     },
     submit(ctx,op,input) {
-      if (op !== 'map-area') return;
-      const chosen = plain(input,'governorate');
-      const choices = [...ctx.root.querySelectorAll('select[name=governorate] option')].map(node=>node.value);
-      if (!choices.includes(chosen)) throw valueError('اختر محافظة متاحة لحسابك.');
-      return a.fillQuery(ctx,input,{filterKeys:['governorate']});
+      if (op!=='map-filter') return;
+      const values=Object.fromEntries(input.entries());
+      values.types=input.getAll('types');
+      mapState(ctx).mapFilters=checkedMapFilters(ctx,values);
+      return {reload:true};
+    },
+    action(ctx,op) {
+      const current=mapState(ctx).mapFilters;
+      if (op==='map-reset') mapState(ctx).mapFilters=checkedMapFilters(ctx,{governorate:current.governorate});
+      else if (op.startsWith('map-purpose/')) {
+        const value=op.slice('map-purpose/'.length);
+        if (!['sale','rent'].includes(value)) return;
+        mapState(ctx).mapFilters=checkedMapFilters(ctx,{...current,purpose:current.purpose===value?'':value});
+      } else if (op.startsWith('map-type/')) {
+        const value=op.slice('map-type/'.length);
+        mapState(ctx).mapFilters=checkedMapFilters(ctx,{...current,type:current.type===value?'':value,types:[]});
+      } else return;
+      return {reload:true};
     },
   });
 })();

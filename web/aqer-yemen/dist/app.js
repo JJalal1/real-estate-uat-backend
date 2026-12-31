@@ -73,7 +73,7 @@
   const menu = ['home', 'categories', 'messages', 'account'];
   const dialog = byId('panel');
   const routeAssets = [
-    [/^(?:platform\/)?admin(?:-|$)/, ['admin-console.css','web-content-moderation.js','admin-home.js',
+    [/^(?:platform\/)?admin(?:-|$)/, ['admin-console.css','support-ui.css','support-ui.js','web-content-moderation.js','admin-home.js',
       'admin-infrastructure.js','admin-accounts.js','admin-listings.js','admin-support.js','admin-finance.js']],
     [/^(?:listing-create(?:-assisted)?|account-drafts)$|^platform\/(?:listing-edit|account-draft)\//,
       ['account-drafts.css','web-voice.js','web-listing-assistant.js','web-account-drafts.js']],

@@ -37,14 +37,24 @@
       const config = {...taskConfig,query:{...taskConfig.query,...(a.mode()==='support'?{acting_as_agent:1}:{})}};
       const current = a.pages(ctx,config);
       const response = await a.fetchList(ctx,tasks,current,config);
-      return section('مهام الدعم',form('filter',select('الصندوق','scope',visibleScopes(),current.scope)
+      const t = window.AqerSupportUI.t;
+      const chips = [['','الكل'],['report','بلاغ'],['support_ticket','محادثة دعم'],['listing_review','مراجعة إعلان'],
+        ['contact_followup','متابعة'],['receivable_followup','متابعة مستحق']];
+      const active = taskConfig.filterKeys.filter(key=>current[key] && !(key==='scope' && current[key]==='inbox'));
+      const rows = list(response?.data,'tasks','items');
+      return section('مهام الدعم',`<div class="support-chips" role="group" aria-label="نوع المهمة">${chips.map(([value,label])=>
+        `<button type="button" data-web-action="platform:task-type/${value || 'all'}" aria-pressed="${(current.type || '')===value}">${esc(t(label))}</button>`).join('')}</div>`
+        + `<details class="support-advanced"><summary>${esc(t('الفلاتر المتقدمة'))}${active.length ? `<span class="support-active-filters">${esc(t('فلاتر نشطة'))}: ${active.length}</span>` : ''}</summary>`
+        + form('filter',select('الصندوق','scope',visibleScopes(),current.scope)
         + select('نوع المهمة','type',types,current.type) + select('الحالة','status',taskStatuses,current.status)
         + select('الأولوية','priority',[['','الكل'],...priorities],current.priority)
         + select('المحافظة','governorate',window.aqUI.cityOptions,current.governorate)
         + field('من تاريخ','created_from',{type:'date',value:current.created_from})
         + field('إلى تاريخ','created_to',{type:'date',value:current.created_to})
-        + select('المهام المتأخرة','overdue',[['','الكل'],['1','المتأخرة فقط']],current.overdue),'تصفية المهام')
-        + table(list(response?.data,'tasks','items'),taskColumns,{detail:'admin-task',preview:true}) + a.pager(response?.meta,current));
+        + select('المهام المتأخرة','overdue',[['','الكل'],['1','المتأخرة فقط']],current.overdue),t('تطبيق الفلاتر'))
+        + button('clear-filters',t('مسح الفلاتر')) + '</details>'
+        + (rows.length ? table(rows,taskColumns,{detail:'admin-task',preview:true}) : window.AqerSupportUI.empty('لا توجد مهام مطابقة لهذه الفلاتر.'))
+        + a.pager(response?.meta,current));
     },
     submit(ctx,op,input) {
       if (op !== 'filter') return;
@@ -52,6 +62,14 @@
       return a.fillQuery(ctx,input,taskConfig);
     },
     async action(ctx,op) {
+      if (op.startsWith('task-type/')) {
+        const type=op.slice('task-type/'.length);
+        if (!['all',...types.map(([value])=>value)].includes(type)) throw valueError('نوع مهمة غير متاح.');
+        const current=a.pages(ctx,taskConfig);
+        current.type=type==='all'?'':type;
+        current.page=1;
+        return {reload:true};
+      }
       const result = a.movePage(ctx,op,taskConfig);
       if (result) return result;
       const ref = /^preview\/([1-9]\d{0,11})$/.exec(op)?.[1];
@@ -228,15 +246,32 @@
   register('admin-support-messages',{
     title:'الرسائل',group:'admin-support-messages',parent:'admin-support',requires:supportAccess,
     async show(ctx) {
-      const [internal,contacts,customer] = await Promise.all([ctx.api(threads),ctx.api(root+'/staff-contacts'),
-        ctx.api(root+'/support-messages'+agentQuery()).catch(error=>error.status===401?Promise.reject(error):[])]);
+      const current=a.pages(ctx,{defaults:{tab:'support'}});
+      const t=window.AqerSupportUI.t;
+      const tabs=`<div class="support-message-tabs" role="group" aria-label="${esc(t('الرسائل'))}">${[['support','محادثات الدعم'],['staff','مراسلات الدعم']].map(([value,label])=>
+        `<button type="button" data-web-action="platform:message-tab/${value}" aria-pressed="${current.tab===value}">${esc(t(label))}</button>`).join('')}</div>`;
+      if (current.tab!=='staff') {
+        const customer=await ctx.api(root+'/support-messages'+agentQuery());
+        const rows=list(customer,'tasks','items');
+        contactsByPage.delete(ctx.root);
+        return section(t('محادثات الدعم'),tabs+(rows.length ? table(rows,taskColumns,{detail:'admin-task'})
+          : window.AqerSupportUI.empty('لا توجد محادثات دعم مستلمة.','mail')));
+      }
+      const [internal,contacts] = await Promise.all([ctx.api(threads),ctx.api(root+'/staff-contacts')]);
       const members = list(contacts,'contacts','members').filter(member=>directContacts(member));
       contactsByPage.set(ctx.root,members);
       const open = members.length ? form('new-thread',select('الموظف','member',members.map(member=>[
         directContacts(member),text(member.name,member.user_name,'موظف الدعم')])), 'افتح محادثة داخلية') : '';
-      return section('التواصل الداخلي',table(list(internal,'threads','items'),[['المحادثة',item=>text(item.name,item.peer_name,item.title,'محادثة الفريق')],
-        ['آخر رسالة',item=>text(item.last_message_preview,item.last_message)],['غير مقروء','unread_count'],['الوقت','last_message_at','date']],{detail:'admin-staff-message'}) + open)
-        + section('محادثات الدعم',table(list(customer,'tasks','items'),taskColumns,{detail:'admin-task'}));
+      const rows=list(internal,'threads','items');
+      return section(t('مراسلات الدعم'),tabs+(rows.length ? table(rows,[['المحادثة',item=>text(item.name,item.peer_name,item.title,'محادثة الفريق')],
+        ['آخر رسالة',item=>text(item.last_message_preview,item.last_message)],['غير مقروء','unread_count'],['الوقت','last_message_at','date']],{detail:'admin-staff-message'})
+        : window.AqerSupportUI.empty('لا توجد مراسلات داخلية.','mail')) + open);
+    },
+    action(ctx,op) {
+      const tab=/^message-tab\/(support|staff)$/.exec(op)?.[1];
+      if (!tab) return;
+      a.pages(ctx,{defaults:{tab:'support'}}).tab=tab;
+      return {reload:true};
     },
     async submit(ctx,op,input) {
       if(op!=='new-thread')return;
@@ -254,7 +289,7 @@
       const data=await ctx.api(threads+'/'+ctx.id);
       const thread=data?.thread??data;
       return section(text(thread?.title,thread?.peer_name,'محادثة الفريق'),
-        table(list(data?.messages??thread?.messages,'items'),[['المرسل',row=>text(row.sender_name,row.sender?.name)],['النص','body'],['الوقت','created_at','date']])
+        window.AqerSupportUI.messages(list(data?.messages??thread?.messages,'items'))
         + (thread?.can_reply === false ? web.notice('المحادثة مؤرشفة.') : form('staff-send',note('الرسالة','body'),'أرسل للفريق')));
     },
     async submit(ctx,op,input) {

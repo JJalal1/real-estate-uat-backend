@@ -129,7 +129,11 @@
       };
       layer.on({
         loading,
-        tileerror: () => { failed = true; showFailure(); },
+        tileerror: () => {
+          failed = true;
+          window.AqerGoogleMaps?.diagnostic?.(element,'osm_tile',null);
+          showFailure();
+        },
         load: () => {
           if (current()) {
             stopWaiting();

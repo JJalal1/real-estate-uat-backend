@@ -203,7 +203,7 @@ def exercise(browser, origin, ids, otp, root, checked):
     page.get_by_role("button", name="حسّن البحث بالوصف").click()
     search = page.locator("#smart-form")
     search.locator("#smart-text").fill("أبحث عن شقة هادئة قريبة من الحديقة فيها ثلاث غرف")
-    send_search = search.get_by_role("button", name="تنفيذ")
+    send_search = search.locator('button[type="submit"]')
     assert post(page, "/api/ai/search", send_search.click).status == 428
     expect(page.get_by_role("dialog", name="خصوصية المساعد الذكي")).to_have_count(0)
     approve(page, search)
@@ -304,7 +304,7 @@ def exercise(browser, origin, ids, otp, root, checked):
     go(page, "server-catalog?mode=list&type=apartment&purpose=sale")
     page.get_by_role("button", name="حسّن البحث بالوصف").click()
     search.locator("#smart-text").fill("أريد عقارًا هادئًا بالقرب من الخدمات")
-    assert post(page, "/api/ai/search", search.get_by_role("button", name="تنفيذ").click).status == 503
+    assert post(page, "/api/ai/search", search.locator('button[type="submit"]').click).status == 503
     expect(search.locator("#smart-text")).to_have_value("أريد عقارًا هادئًا بالقرب من الخدمات")
     (root / "provider-mode").write_text("ok")
     checked("provider-failure-keeps-manual-search-input")
