@@ -283,12 +283,12 @@
       const counts = {...(data?.counts ?? data?.metrics ?? data?.summary),...data};
       const number = new Intl.NumberFormat('ar-YE');
       const totals = [
-        ['المهام المسندة إليك',counts.assigned,'admin-inbox','list'],
-        ['المهام المستلمة',counts.received,'admin-inbox','inbox'],
-        ['محادثات الدعم المفتوحة',counts.open_tickets,'admin-support-messages','mail'],
-        ['بانتظار المستخدم',counts.waiting_user,'admin-inbox','user-circle'],
-        ['المنجزة',counts.completed,'admin-inbox','check-circle'],
-        ['المتأخر',counts.unreceived_overdue ?? counts.overdue,'admin-inbox','clock'],
+        ['المهام المسندة إليك',counts.assigned,'assigned','list'],
+        ['المهام المستلمة',counts.received,'received','inbox'],
+        ['محادثات الدعم المفتوحة',counts.open_tickets,'open_tickets','mail'],
+        ['بانتظار المستخدم',counts.waiting_user,'waiting_user','user-circle'],
+        ['المنجزة',counts.completed,'completed','check-circle'],
+        ['المتأخر',counts.unreceived_overdue ?? counts.overdue,'unreceived_overdue','clock'],
       ];
       const primary = [['admin-support-receivables','مستحقات المستخدمين','coins'],
         ['admin-content-moderation','الرقابة على المحتوى','shield']];
@@ -298,8 +298,8 @@
       const otherTools = primary.filter(([target])=>target!=='admin-support-receivables').filter(permitted);
       const primaryRow = entries => `<div class="support-primary">${entries.map(([target,label,icon])=>`<a href="#${target}" data-view="${target}">${window.aqIcon(icon,22)}${esc(t(label))}${window.aqIcon('chevron-left',16)}</a>`).join('')}</div>`;
       return primaryRow(receivables)
-        + `<div class="support-dashboard"><div class="support-totals" aria-label="حالة مهام الدعم">${totals.filter(([, ,target])=>a.screens.get(target)?.allowed())
-        .map(([label,value,target,icon])=>`<a class="support-tile" href="#${target}" data-view="${target}">${window.aqIcon(icon,24)}<span>${esc(t(label))}</span><b>${Number.isInteger(value)?number.format(value):'—'}</b></a>`).join('')}</div></div>`
+        + `<div class="support-dashboard"><div class="support-totals" aria-label="حالة مهام الدعم">${totals.filter(()=>a.screens.get('admin-inbox')?.allowed())
+        .map(([label,value,bucket,icon])=>`<button type="button" class="support-tile" data-web-action="platform:support-bucket/${bucket}">${window.aqIcon(icon,24)}<span>${esc(t(label))}</span><b>${Number.isInteger(value)?number.format(value):'—'}</b></button>`).join('')}</div></div>`
         + `<details class="support-tools"><summary>${esc(t('أدوات الدعم الأخرى'))}</summary>` + primaryRow(otherTools)
         + section('مساحة فريق الدعم',stats([
           ['الوارد الجديد',text(counts.inbox,counts.inbox_new),'admin-inbox'],
@@ -307,6 +307,16 @@
         ]) + cards([['admin-inbox','المهام والوارد'],['admin-reported','البلاغات'],
         ['admin-support-messages','محادثات الدعم والتواصل الداخلي'],['admin-map','الخريطة'],
         ['admin-team','حسابات الدعم'],['admin-support-users','المستخدمون - الدعم'],['admin-support-log','سجل عمل الدعم']])) + '</details>';
+    },
+    action(ctx,op) {
+      if (!op.startsWith('support-bucket/')) return;
+      const scope=op.slice('support-bucket/'.length);
+      if (!['assigned','received','open_tickets','waiting_user','completed','unreceived_overdue'].includes(scope)
+          || !a.screens.get('admin-inbox')?.allowed()) throw valueError('صندوق مهام غير متاح.');
+      const inbox={...ctx,route:'admin-inbox'};
+      a.movePage(inbox,'clear-filters');
+      a.pages(inbox,{defaults:{scope}});
+      return {route:'admin-inbox'};
     },
   });
 

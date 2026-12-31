@@ -952,6 +952,8 @@
       button.onclick=()=>{
         const filter=dialog.querySelector('.catalog-filter');
         filter.open=button.dataset.supportMapOpen==='filter';
+        const full=document.fullscreenElement===frame || frame.classList.contains('map-is-expanded');
+        dialog.querySelector('[data-map-fullscreen]').textContent=full?'إنهاء ملء الشاشة':'ملء الشاشة';
         dialog.showModal();
         (filter.open ? filter.querySelector('[name=governorate]') : dialog.querySelector('[name=search]'))?.focus();
       };

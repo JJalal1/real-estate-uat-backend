@@ -69,6 +69,10 @@ def checks(browser,origin,out,width):
     assert page.locator('.admin-nav a').count()==5
     assert not page.locator('[data-admin-back]').count()
     page.screenshot(path=out/f'support-center-{width}.png')
+    with page.expect_response(lambda response:urlsplit(response.url).path.endswith('/admin/workspace/tasks')
+            and parse_qs(urlsplit(response.url).query).get('scope')==['assigned']):
+        page.locator('[data-web-action="platform:support-bucket/assigned"]').click()
+    expect(page.locator('[name=scope]')).to_have_value('assigned')
     ready(page,origin,'admin-inbox')
     with page.expect_response(lambda response:urlsplit(response.url).path.endswith('/admin/workspace/tasks')
             and parse_qs(urlsplit(response.url).query).get('type')==['report']):
@@ -90,6 +94,16 @@ def checks(browser,origin,out,width):
     assert page.locator('.support-scoped-map [name=governorate] option').all_text_contents()==['صنعاء']
     page.get_by_role('button',name='شقق',exact=True).click()
     expect(page.locator('[data-web-action="platform:map-type/apartment"]')).to_have_attribute('aria-pressed','true')
+    expect(page.locator('.map-result-bar strong')).not_to_contain_text('جارٍ')
+    geometry=page.locator('.support-scoped-map').evaluate('''root=>{
+      const nav=document.querySelector('.admin-nav').getBoundingClientRect();
+      const bottom=getComputedStyle(document.querySelector('.admin-nav')).position==='fixed'?nav.top:innerHeight;
+      return [...root.querySelectorAll('[data-map-location],[data-map-draw],.map-layers>summary,.map-result-bar')].map(el=>{
+        const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,hit=document.elementFromPoint(x,y);
+        return {control:el.getAttribute('aria-label')||el.className,top:r.top,bottom:r.bottom,limit:bottom,
+          visible:r.width>0&&r.height>0&&r.top>=0&&r.bottom<=bottom,uncovered:el===hit||el.contains(hit)};
+      });}''')
+    assert len(geometry)==4 and all(item['visible'] and item['uncovered'] for item in geometry),geometry
     page.screenshot(path=out/f'support-map-{width}.png')
     api.scope=[];page.get_by_role('button',name='تحديث',exact=True).click()
     expect(page.locator('.support-empty')).to_contain_text('لا توجد محافظات متاحة الآن.')

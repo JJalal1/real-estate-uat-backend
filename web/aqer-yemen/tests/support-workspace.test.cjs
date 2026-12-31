@@ -62,6 +62,16 @@ test('refresh reloads the current authorized route without performing a write',(
   assert.deepEqual(JSON.parse(JSON.stringify(e.registrations.get('admin-support').action(e.ctx('admin-support',()=>calls++),'refresh'))),{reload:true});
   assert.equal(calls,0);
 });
+test('all six dashboard metrics open their exact inbox bucket and remove stale filters',()=>{
+  const e=environment(),a=e.window.AqerAdmin,screen=e.registrations.get('admin-support'),inbox=e.ctx('admin-inbox');
+  for(const scope of ['assigned','received','open_tickets','waiting_user','completed','unreceived_overdue']) {
+    Object.assign(a.pages(inbox),{scope:'all',page:7,type:'report',priority:'urgent',created_from:'2026-12-01'});
+    const result=screen.action(e.ctx('admin-support'),'support-bucket/'+scope);
+    assert.equal(result.route,'admin-inbox');assert.equal(a.pages(inbox).scope,scope);assert.equal(a.pages(inbox).page,1);
+    assert.equal(a.pages(inbox).type,undefined);assert.equal(a.pages(inbox).priority,undefined);assert.equal(a.pages(inbox).created_from,undefined);
+  }
+  assert.throws(()=>screen.action(e.ctx('admin-support'),'support-bucket/not-allowed'),/غير متاح/);
+});
 test('support map joins native governorate codes with actual governorate/label fields and Sanaa alias',async()=>{
   const e=environment(),screen=e.registrations.get('admin-map'),requests=[];
   const c=e.ctx('admin-map',async path=>{requests.push(path);return path.startsWith('/admin/')?{governorate_codes:['AMANAT_AL_ASIMAH']}:
