@@ -131,8 +131,8 @@
       const mine = message.is_mine === true || message.mine === true || Number(message.sender_user_id) === auth.accountId();
       const report = !mine && id(message.id) && id(message.sender_user_id) && message.message_type !== 'call_started'
         ? `<span class="thread-report-message">${p.documentLink('platform/report-conversation/'+thread+'-'+id(message.id),'أبلغ عن الرسالة')}</span>` : '';
-      return `<li data-mine="${mine}" aria-label="${mine ? 'رسالة مرسلة' : 'رسالة مستلمة'}">
-        ${listingPreview(message.listing_preview)}<p class="thread-message-body" dir="auto">${esc(text(message.body,message.message))}</p>
+      return `<li data-mine="${mine}"${message.message_type === 'call_started' ? ' data-event="call"' : ''} aria-label="${message.message_type === 'call_started' ? 'حدث اتصال' : mine ? 'رسالة مرسلة' : 'رسالة مستلمة'}">
+        <p class="thread-message-body" dir="auto">${esc(text(message.body,message.message))}</p>
         <div class="thread-message-meta">${messageTime(message.created_at,true)}${report}</div>
       </li>`;
     }).join('')}</ol>`;
@@ -140,7 +140,7 @@
 
   function threadHeader(info, thread) {
     const name = text(info.other_user?.name,info.other_user_name,info.title,'المحادثة');
-    const call = info.can_call_advertiser === true && id(info.property_id);
+    const call = info.can_call_advertiser === true ? id(info.property_id) : '';
     return `<header class="thread-header">
       <a href="#account-inbox" data-view="account-inbox" class="thread-tool thread-back" aria-label="كل الرسائل" title="كل الرسائل">${window.aqIcon('arrow-left',22)}</a>
       <a class="thread-peer" href="#platform/message-profile/${thread}" data-web-detail="platform/message-profile/${thread}" title="${esc(name)}">
@@ -152,6 +152,19 @@
           ${button('read-message','علّم المحادثة كمقروءة')}${button('reload','تحديث')}
           ${web.anchor('support','الدعم','web-link')}${web.anchor('privacy','الخصوصية والبيانات','web-link')}</div>
       </details></header>`;
+  }
+
+  function threadProperty(info) {
+    const property = id(info.property_id);
+    if (!property) return '';
+    // The authorized thread owns its context. Never derive a pinned property
+    // from an unrelated historical message or fetch a private listing.
+    const preview = info.listing_preview;
+    const available = (!info.property_status || info.property_status === 'published')
+      && id(preview?.id) === property;
+    const body = available ? listingPreview(preview)
+      : `<p class="thread-unavailable">الإعلان المرتبط بالمحادثة غير متاح حاليًا.</p>`;
+    return `<aside class="thread-property" aria-label="عقار المحادثة">${body}</aside>`;
   }
 
   function composer(value) {
@@ -187,7 +200,7 @@
       const raw = await ctx.api('/messages/threads/' + ctx.id + '?unified=1');
       const info = raw?.thread ?? raw ?? {};
       const messages = list(raw?.messages,['items','data']);
-      return `<section class="message-thread" aria-label="المحادثة">${threadHeader(info,ctx.id)}
+      return `<section class="message-thread" aria-label="المحادثة"><div class="thread-context">${threadHeader(info,ctx.id)}${threadProperty(info)}</div>
         <div class="thread-scroll" tabindex="0" role="region" aria-label="سجل المحادثة">${threadLines(messages,ctx.id)}</div>
         ${info.can_send === false || info.blocked_by_me || info.blocked_by_other
           ? `<div class="thread-disabled">${web.notice('إرسال الرسائل متوقف في هذه المحادثة.')}</div>`

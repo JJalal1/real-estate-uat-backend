@@ -27,6 +27,8 @@ class Api(ux.UxApi):
         self.fail_once = True
         self.inbox_fail_once = True
         self.blocked = False
+        self.no_property = False
+        self.unavailable = False
         self.stamp = dt.datetime.now(dt.timezone.utc).isoformat()
         self.preview = {"id": 42, "title": "منزل القبول الاصطناعي", "excerpt": "معاينة من الخادم"}
 
@@ -64,12 +66,16 @@ class Api(ux.UxApi):
             return route.fulfill(json={"data":items})
         if path == "/api/messages/threads/72":
             thread = {"other_user":{"id":81,"name":"حساب الطرف الثاني"},"can_send":not self.blocked,
-                      "can_call_advertiser":not self.blocked,"property_id":42}
+                      "can_call_advertiser":not self.blocked and not self.unavailable,"property_id":None if self.no_property else 42,
+                      "property_status":"unavailable" if self.unavailable else "published",
+                      "listing_preview":None if self.unavailable else self.preview}
             messages = [{"id":31,"sender_user_id":81,"is_mine":False,"body":"هذه رسالة واردة بلا إعلان",
                          "created_at":self.stamp},
                         {"id":32,"sender_user_id":self.actor,"is_mine":True,"body":"تفاصيل المنزل",
                          "listing_preview":self.preview,"created_at":self.stamp}]
             messages.extend(self.receipts.values())
+            messages.append({"id":34,"sender_user_id":self.actor,"is_mine":True,"body":"بدأت اتصالاً بالمعلن",
+                             "message_type":"call_started","listing_preview":self.preview,"created_at":self.stamp})
             return route.fulfill(json={"data":{"thread":thread,"messages":messages}})
         if path == "/api/messages/threads/72/messages":
             body = request.post_data_json
@@ -115,8 +121,10 @@ def message_checks(browser, origin, out):
     page.get_by_role("button",name="غير المقروء فقط").click()
     expect(page.locator(".inbox-row")).to_have_count(1)
     page.locator(".inbox-row").click()
-    expect(page.locator(".thread-messages li")).to_have_count(2)
-    expect(page.locator(".thread-messages .message-listing")).to_have_count(1)
+    expect(page.locator(".thread-messages li")).to_have_count(3)
+    expect(page.locator(".thread-messages .message-listing")).to_have_count(0)
+    expect(page.locator(".thread-property .message-listing")).to_have_count(1)
+    expect(page.locator("[data-event=call]")).to_have_count(1)
     expect(page.get_by_role("link",name="عرض الإعلان")).to_have_attribute("href","#live-property/42")
     expect(page.get_by_role("link",name="أبلغ عن الرسالة")).to_have_attribute("href","#platform/report-conversation/72-31")
     expect(page.get_by_role("button",name="اتصل بالمعلن")).to_be_visible()
@@ -143,9 +151,21 @@ def message_checks(browser, origin, out):
     expect(page.locator("[data-platform-status]")).not_to_be_empty()
     expect(field).to_have_value("🙂نص متعدد الأسطر\nالرسالة الثالثة")
     page.get_by_role("button",name="أرسل الرسالة").click()
-    expect(page.locator(".thread-messages li")).to_have_count(3)
+    expect(page.locator(".thread-messages li")).to_have_count(4)
+    expect(page.locator(".message-listing")).to_have_count(1)
     expect(field).to_have_value("")
     assert api.posts[0] == api.posts[1] and len(api.receipts) == 1
+    api.no_property = True
+    page.locator(".thread-more summary").click()
+    page.get_by_role("button",name="تحديث",exact=True).click()
+    expect(page.locator(".thread-property")).to_have_count(0)
+    expect(page.locator(".message-listing")).to_have_count(0)
+    api.no_property = False
+    api.unavailable = True
+    page.locator(".thread-more summary").click()
+    page.get_by_role("button",name="تحديث",exact=True).click()
+    expect(page.locator(".thread-property")).to_contain_text("غير متاح")
+    expect(page.get_by_role("link",name="عرض الإعلان")).to_have_count(0)
     page.locator(".thread-more summary").click()
     page.get_by_role("button",name="علّم المحادثة كمقروءة").click()
     assert api.marked_read

@@ -70,6 +70,10 @@
   border-end-end-radius:0;
   border-bottom:1px solid var(--line);
 }
+.thread-context { min-width:0; }
+.thread-property { padding:4px 12px 8px; border-bottom:1px solid var(--line); background:var(--surface); }
+.thread-property .message-listing { margin:0; }
+.thread-unavailable { margin:4px 0; color:var(--muted); font-size:.9rem; }
 .thread-header a { text-decoration:none; }
 .thread-tool {
   display:grid;
@@ -237,3 +241,5 @@ body:has(.message-thread) > .web-footer { display:none; }
   .inbox-surface .inbox-row { gap:7px; padding-inline:8px; }
   .inbox-row .message-avatar { width:38px; height:38px; }
 }
+
+.thread-messages > li[data-event=call] { justify-self:center; background:var(--page); color:var(--muted); border-radius:8px; font-size:.9em; }
