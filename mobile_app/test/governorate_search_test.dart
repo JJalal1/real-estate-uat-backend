@@ -139,7 +139,10 @@ void main() {
     expect(map.snapshot.filters.values['governorate_code'], 'SANAA');
     expect(map.snapshot.filters.hasMapArea, isFalse);
     controller.leaveMap();
-    expect(home.snapshot, same(parent));
+    await Future<void>.delayed(Duration.zero);
+    expect(identical(home.snapshot,parent),isFalse);
+    expect(home.snapshot.filters.values['governorate_code'],'SANAA');
+    expect(home.snapshot.filters.hasMapArea,isFalse);
   });
 
   test('typed or transcribed smart turns replace only incompatible scoped geometry', () async {
