@@ -41,9 +41,11 @@ class _Credentials implements AuthRepository {
 
 class _Messages implements MessageRepository {
   int reads = 0;
+  MessageThreadDetails? reply;
   @override
   Future<MessageThreadDetails> details(int threadId, {int? beforeId, int? propertyId}) async {
     reads++;
+    if (reply case final data?) return data;
     return const MessageThreadDetails(
         thread: MessageThreadSummary(
             id: 10,
@@ -147,6 +149,31 @@ class _Harness {
 }
 
 void main() {
+  for (final scenario in ['published', 'no-property', 'unavailable', 'mismatch']) {
+    testWidgets('one pinned property for $scenario, never on bubbles or call events', (tester) async {
+      const preview = MessageListingPreview(id: 42, title: 'Synthetic authorized property');
+      final h = _Harness();
+      h.messages.reply = MessageThreadDetails(
+        thread: MessageThreadSummary(id: 10, otherUserId: 41, otherUserName: 'Synthetic peer', unreadCount: 0,
+          propertyId: scenario == 'no-property' ? null : 42,
+          propertyStatus: scenario == 'unavailable' ? 'unavailable' : 'published',
+          listingPreview: scenario == 'mismatch' ? const MessageListingPreview(id: 43, title: 'Other property') : preview),
+        messages: [for (var i = 1; i <= 3; i++) PrivateMessageItem(id: i, senderUserId: 1,
+          senderName: 'Synthetic actor', body: 'Message $i', isMine: true, listingPreview: preview,
+          messageType: i == 3 ? 'call_started' : 'text')]);
+      await h.open(tester);
+      expect(find.byKey(const ValueKey('conversation-property-42')), scenario == 'published' ? findsOneWidget : findsNothing);
+      expect(find.byKey(const ValueKey('conversation-property-43')), findsNothing);
+      expect(find.byKey(const ValueKey('conversation-property-context')), scenario == 'no-property' ? findsNothing : findsOneWidget);
+      expect(find.text('بدأت اتصالاً بالمعلن'), findsOneWidget);
+      if (scenario == 'unavailable' || scenario == 'mismatch') {
+        expect(find.text('الإعلان المرتبط بالمحادثة غير متاح حاليًا.'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('received conversation renders before delayed outbox restoration',
       (tester) async {
     final h = _Harness();

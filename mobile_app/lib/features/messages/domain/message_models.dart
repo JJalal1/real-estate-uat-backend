@@ -33,6 +33,7 @@ class MessageThreadSummary {
     this.propertyId,
     this.propertyTitle,
     this.propertyStatus,
+    this.listingPreview,
     this.lastMessagePreview,
     this.lastMessageIsMine = false,
     this.lastMessageAt,
@@ -56,6 +57,7 @@ class MessageThreadSummary {
   final int? propertyId;
   final String? propertyTitle;
   final String? propertyStatus;
+  final MessageListingPreview? listingPreview;
   final String? lastMessagePreview;
   final bool lastMessageIsMine;
   final DateTime? lastMessageAt;
@@ -84,6 +86,7 @@ class MessageThreadSummary {
       propertyId: _asInt(json['property_id']),
       propertyTitle: _nullable(json['property_title']),
       propertyStatus: _nullable(json['property_status']),
+      listingPreview: MessageListingPreview.fromJson(json['listing_preview']),
       lastMessagePreview: _nullable(json['last_message_preview']),
       lastMessageIsMine: json['last_message_is_mine'] == true,
       lastMessageAt: _date(json['last_message_at']),
