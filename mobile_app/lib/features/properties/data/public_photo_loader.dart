@@ -82,9 +82,9 @@ class PublicPhotoLoader {
     // Set-Cookie still wins and invalidates persistence.
     final cacheHeaders = response.statusCode == 304 && cached != null ? Headers.fromMap({
       ...response.headers.map,
-      'content-type': [response.headers.value('content-type') ?? 'image/jpeg'],
-      'cache-control': [response.headers.value('cache-control') ?? 'public, max-age=86400'],
-      'etag': [response.headers.value('etag') ?? cached.etag],
+      'content-type': response.headers['content-type'] ?? ['image/jpeg'],
+      'cache-control': response.headers['cache-control'] ?? ['public, max-age=86400'],
+      'etag': response.headers['etag'] ?? [cached.etag],
     }) : response.headers;
     if (!disk.accepts(cacheHeaders)) {
       unawaited(disk.forget(url, expectedEpoch: epoch));

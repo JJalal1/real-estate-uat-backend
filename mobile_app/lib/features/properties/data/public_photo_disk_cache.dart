@@ -107,17 +107,23 @@ class PublicPhotoDiskCache {
   }
 
   Duration? _lifetime(Headers headers) {
-    final rules = (headers.value('cache-control') ?? '').toLowerCase().split(',').map((v) => v.trim()).toSet();
-    if (!rules.contains('public') || rules.contains('private') || rules.contains('no-store') ||
+    // Cache-Control is a list-valued HTTP field. Doha's gateway and Laravel can
+    // each supply one; Headers.value throws before valid foreground bytes render.
+    final directives = (headers['cache-control'] ?? const <String>[])
+        .join(',').toLowerCase().split(',').map((v) => v.trim()).toList();
+    final rules = directives.toSet();
+    final mime = headers['content-type'];
+    final etag = headers['etag'];
+    if (!rules.contains('public') || rules.any((v) => v == 'private' || v.startsWith('private=')) || rules.contains('no-store') ||
         rules.contains('no-cache') || headers['set-cookie']?.isNotEmpty == true ||
-        !(headers.value('content-type') ?? '').toLowerCase().startsWith('image/') ||
-        (headers.value('etag') ?? '').isEmpty) { return null; }
-    for (final rule in rules) {
-      if (!rule.startsWith('max-age=')) continue;
-      final seconds = int.tryParse(rule.substring(8));
-      if (seconds != null && seconds > 0) return Duration(seconds: seconds.clamp(1, 86400).toInt());
-    }
-    return null;
+        mime == null || mime.length != 1 || !mime.single.toLowerCase().startsWith('image/') ||
+        mime.single.contains(',') || etag == null || etag.length != 1 || etag.single.isEmpty) { return null; }
+    final ages = directives.where((v) => v.startsWith('max-age=')).toList();
+    // Conflicting/duplicate freshness directives never authorize persistence.
+    if (ages.length != 1) { return null; }
+    final seconds = int.tryParse(ages.single.substring(8));
+    return seconds != null && seconds > 0
+        ? Duration(seconds: seconds.clamp(1, 86400).toInt()) : null;
   }
   bool accepts(Headers headers) => _lifetime(headers) != null;
 
