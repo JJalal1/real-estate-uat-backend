@@ -2,7 +2,8 @@
 import argparse,hashlib,importlib.util,json,re,subprocess,tarfile,io
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[3]
-WEB_SOURCE='d0fa19f84c964615ca658a7f84e26dcc7b257d1a'
+WEB_SOURCE='fac358c11dfec795f5a32b6a395c29d0ac39b35a'
+WORK_W1_SOURCE='d1cc47a65335d0d0852e068d92a36a5f929ca6b6'
 API_SOURCE='2ed5a2329d7acf6f3963afa6eed6e09f3e43a3ff'
 RUNTIME_API_SOURCE='65a8d8e3d8009548919847e3890e6c4744d51326'
 RUNTIME_API_PATHS=[
@@ -40,6 +41,7 @@ def main():
         raise SystemExit('Use a clean reviewed checkout and a new output directory outside it')
     web=revision('HEAD:web');laravel=revision('HEAD:backend-api-runtime')
     assert web==revision(WEB_SOURCE+':web')
+    git('merge-base','--is-ancestor',WORK_W1_SOURCE,'HEAD')
     assert laravel==revision(RUNTIME_API_SOURCE+':backend-api-runtime'),'Unreviewed Laravel application tree'
     changed=git('diff','--name-only',API_SOURCE,'HEAD','--','backend-api-runtime').decode().splitlines()
     assert changed==RUNTIME_API_PATHS,'Unreviewed Laravel application delta'
@@ -55,7 +57,7 @@ def main():
     for name in ('Dockerfile','apache.conf','path-policy.php','index.php'):
         (android/name).write_bytes(git('show','HEAD:infra/doha/android-public-api/'+name))
     files={str(f.relative_to(output)).replace('\\','/'):hashlib.sha256(f.read_bytes()).hexdigest() for f in output.rglob('*') if f.is_file()}
-    manifest={'source_commit':source,'web_source':WEB_SOURCE,'api_source':API_SOURCE,'runtime_api_source':RUNTIME_API_SOURCE,
+    manifest={'source_commit':source,'web_source':WEB_SOURCE,'work_w1_source':WORK_W1_SOURCE,'api_source':API_SOURCE,'runtime_api_source':RUNTIME_API_SOURCE,
               'runtime_api_changed_paths':changed,'web_tree':web,'laravel_tree':laravel,
               'runtime_security_patches':patches,
               'primary_dockerfile':'primary/infra/doha/web-public/Dockerfile','android_dockerfile':'android-public/Dockerfile',
