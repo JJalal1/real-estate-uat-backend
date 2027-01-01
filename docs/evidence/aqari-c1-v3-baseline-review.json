@@ -1,0 +1,454 @@
+{
+  "original_source": "e3a3f174aa39cad5df7e745a0071b27f95feefd7",
+  "reviewed_application_source": "bab2acdc3398d15c284c0ef830976015028580ad",
+  "original_catalog_info_count": 45,
+  "before_fix_observed_info_count": 41,
+  "retained_info_count": 40,
+  "new_waivers": 0,
+  "removed": "access_control_screen uses initialValue; four older unused catalog entries are also removed, never broadened.",
+  "removed_catalog_entries": [
+    {
+      "path": "lib/core/widgets/ai_privacy_actions.dart",
+      "info": [
+        73,
+        15,
+        "curly_braces_in_flow_control_structures"
+      ]
+    },
+    {
+      "path": "lib/core/widgets/ai_privacy_actions.dart",
+      "info": [
+        141,
+        9,
+        "curly_braces_in_flow_control_structures"
+      ]
+    },
+    {
+      "path": "lib/features/account/presentation/access_control_screen.dart",
+      "info": [
+        402,
+        13,
+        "deprecated_member_use"
+      ]
+    },
+    {
+      "path": "lib/features/discovery/presentation/semantic_suggestions.dart",
+      "info": [
+        95,
+        9,
+        "curly_braces_in_flow_control_structures"
+      ]
+    },
+    {
+      "path": "lib/features/properties/presentation/listing_editor_screen.dart",
+      "info": [
+        2126,
+        11,
+        "deprecated_member_use"
+      ]
+    }
+  ],
+  "rule": "Every retained info matches one previously approved path/code/column/member anchor; exact new file blobs remain mandatory.",
+  "diagnostics": [
+    {
+      "path": "lib/features/account/presentation/account_screen.dart",
+      "original_blob": "64f7d61e763f37d341f864ef6838b7f61bdc29ca",
+      "reviewed_blob": "5ce4077907087f9edc96b9fc08a805d37df9d0da",
+      "old_line": 447,
+      "reviewed_line": 454,
+      "column": 19,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "1fa62b3ca8d7d129030548426cd60fe7c3398c5e5e74970b1b2b7bbe1faa1efd"
+    },
+    {
+      "path": "lib/features/account/presentation/account_screen.dart",
+      "original_blob": "64f7d61e763f37d341f864ef6838b7f61bdc29ca",
+      "reviewed_blob": "5ce4077907087f9edc96b9fc08a805d37df9d0da",
+      "old_line": 450,
+      "reviewed_line": 457,
+      "column": 19,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "ca1f7c28377edb8a82d52aba9954976145e68fab396ae79be100f603bed0e6f6"
+    },
+    {
+      "path": "lib/features/account/presentation/account_verification_admin_screen.dart",
+      "original_blob": "eda454ab46f0d634b1a5ac7579a5a715d12500de",
+      "reviewed_blob": "843f8956acc44e0c628184dd6e13053d5a6523b9",
+      "old_line": 72,
+      "reviewed_line": 73,
+      "column": 29,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "2b6b29c09680437ae6bd98c7035671255c8b59f894c1e9881642f69b02c4c911"
+    },
+    {
+      "path": "lib/features/account/presentation/account_verification_admin_screen.dart",
+      "original_blob": "eda454ab46f0d634b1a5ac7579a5a715d12500de",
+      "reviewed_blob": "843f8956acc44e0c628184dd6e13053d5a6523b9",
+      "old_line": 109,
+      "reviewed_line": 110,
+      "column": 29,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "558e3b7b78cc106343e39d4c43fcec4abab0aff13779c67d3e9dc89b8e0bcdba"
+    },
+    {
+      "path": "lib/features/account/presentation/account_verification_screen.dart",
+      "original_blob": "67fa76e8591d745acc559969c346f48d83dcb385",
+      "reviewed_blob": "1ce5a4b250e22cca43108c74e1670793976ef075",
+      "old_line": 299,
+      "reviewed_line": 300,
+      "column": 9,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "11a61cac9bae1fbbb506a5e8fa40008134d41745f4551701e54f368ecae68a5b"
+    },
+    {
+      "path": "lib/features/admin/presentation/general_manager_assistant_panel.dart",
+      "original_blob": "066c385bb7ab54e1e58b391b002516e4a6a44a61",
+      "reviewed_blob": "91875eab2efb2ce332ca2d941052014114f69841",
+      "old_line": 100,
+      "reviewed_line": 101,
+      "column": 9,
+      "code": "curly_braces_in_flow_control_structures",
+      "unchanged_member_anchor_sha256": "e40d7cf203dbc2904118a480f8cadb5178fd9cc3c444c3011ad8217e2f15f6b7"
+    },
+    {
+      "path": "lib/features/admin/presentation/general_manager_finance_payment_methods.dart",
+      "original_blob": "505f3880ed2c7c8d8a12f2b925821a456b850b59",
+      "reviewed_blob": "46614c01fff81dc448de488769841713ca2e6d4d",
+      "old_line": 388,
+      "reviewed_line": 388,
+      "column": 7,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "e3d4bf04b599cb69127193b509cea88edc56fb151ffd03e15733f8fe9700d051"
+    },
+    {
+      "path": "lib/features/agreements/presentation/agreement_forms.dart",
+      "original_blob": "95cb5b55f7077f9f7fb565dfe3dba8b491d82909",
+      "reviewed_blob": "839bd59bb75a104b55d41e0988ffde9537a2cf6e",
+      "old_line": 174,
+      "reviewed_line": 175,
+      "column": 19,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "ba3827e6e5765cf1b6e0bf3b7119edfe72f894d24ff2f5c8e9eb383e51a063e7"
+    },
+    {
+      "path": "lib/features/agreements/presentation/agreement_forms.dart",
+      "original_blob": "95cb5b55f7077f9f7fb565dfe3dba8b491d82909",
+      "reviewed_blob": "839bd59bb75a104b55d41e0988ffde9537a2cf6e",
+      "old_line": 366,
+      "reviewed_line": 367,
+      "column": 19,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "ba3827e6e5765cf1b6e0bf3b7119edfe72f894d24ff2f5c8e9eb383e51a063e7"
+    },
+    {
+      "path": "lib/features/bookings/presentation/booking_request_sheet.dart",
+      "original_blob": "cb92122b2ed82e64d607b4d5ecae8f918b7a76d2",
+      "reviewed_blob": "645e1677c88e17289c30cda09889fed898e8b9ee",
+      "old_line": 134,
+      "reviewed_line": 135,
+      "column": 19,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "dd93df994875684866a6f6daad4adda44a9bce42afc88af20441cf388d0df37b"
+    },
+    {
+      "path": "lib/features/broker/presentation/broker_directory.dart",
+      "original_blob": "a469093967d086b01110da49288fc4bad2c56524",
+      "reviewed_blob": "229237a9b094955ef1a2939ad525186a7456d2cf",
+      "old_line": 77,
+      "reviewed_line": 78,
+      "column": 87,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "c9078746f6ed65be73ae8f55098b62e7a32f68d7beab0469448254349d21296b"
+    },
+    {
+      "path": "lib/features/discovery/presentation/smart_search_filter_editor.dart",
+      "original_blob": "ced4b29682c361f4f177178a0265568a5e954ab0",
+      "reviewed_blob": "7de2f4344583a597d5fe65a233762773a007749b",
+      "old_line": 111,
+      "reviewed_line": 112,
+      "column": 35,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "823c4a1f0be186a21322bbdc9f8f8073cbebdefa774edf692896343f42671602"
+    },
+    {
+      "path": "lib/features/discovery/presentation/smart_search_filter_editor.dart",
+      "original_blob": "ced4b29682c361f4f177178a0265568a5e954ab0",
+      "reviewed_blob": "7de2f4344583a597d5fe65a233762773a007749b",
+      "old_line": 171,
+      "reviewed_line": 172,
+      "column": 105,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "0b23150f53d3f34b7aeaadff7686217509ba2b85afdd66fe66667579b5e541ca"
+    },
+    {
+      "path": "lib/features/discovery/presentation/smart_search_filter_editor.dart",
+      "original_blob": "ced4b29682c361f4f177178a0265568a5e954ab0",
+      "reviewed_blob": "7de2f4344583a597d5fe65a233762773a007749b",
+      "old_line": 181,
+      "reviewed_line": 182,
+      "column": 11,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "7a55443540473da0e0e6013c322d9b1926543ba982195f87966b3c6426dea5f5"
+    },
+    {
+      "path": "lib/features/discovery/presentation/smart_search_filter_editor.dart",
+      "original_blob": "ced4b29682c361f4f177178a0265568a5e954ab0",
+      "reviewed_blob": "7de2f4344583a597d5fe65a233762773a007749b",
+      "old_line": 193,
+      "reviewed_line": 194,
+      "column": 92,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "4c535cf21266b23171280d9b887fbf8271dd8bd59da880c835b0cbd3e72e1ed8"
+    },
+    {
+      "path": "lib/features/discovery/presentation/smart_search_filter_editor.dart",
+      "original_blob": "ced4b29682c361f4f177178a0265568a5e954ab0",
+      "reviewed_blob": "7de2f4344583a597d5fe65a233762773a007749b",
+      "old_line": 197,
+      "reviewed_line": 198,
+      "column": 76,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "c2c09298493dcd9c55ad72b7a6d4bcd411a72f4f583a6f2ec30b3f84e57d5c69"
+    },
+    {
+      "path": "lib/features/properties/presentation/listing_sai_section.dart",
+      "original_blob": "2bc638d3ad63cc737376e1fd777813e8ce3372af",
+      "reviewed_blob": "af01cf04f46106adf6c3ce043a7ed1000e7d15e1",
+      "old_line": 102,
+      "reviewed_line": 103,
+      "column": 13,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "a501cddea319dbcc2dd379fa91a8189da39783f9f1a507432c0d0f3baad772d8"
+    },
+    {
+      "path": "lib/features/properties/presentation/location_landmark_review_sheet.dart",
+      "original_blob": "ccc12a22a9f1e96c6d19837464942af556802acf",
+      "reviewed_blob": "8258c296b5178f2ab27786f92e8aade9cacc878a",
+      "old_line": 27,
+      "reviewed_line": 28,
+      "column": 91,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "ec5e8e963cd64dbc5accd643173a7a134baf013e67dd8f3353eec01354283db9"
+    },
+    {
+      "path": "lib/features/properties/presentation/location_landmark_review_sheet.dart",
+      "original_blob": "ccc12a22a9f1e96c6d19837464942af556802acf",
+      "reviewed_blob": "8258c296b5178f2ab27786f92e8aade9cacc878a",
+      "old_line": 29,
+      "reviewed_line": 30,
+      "column": 15,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "091baa06e411257e8afa84037dce2255d43804443f07a8842446514b3fe36384"
+    },
+    {
+      "path": "lib/features/properties/presentation/property_fullscreen_gallery.dart",
+      "original_blob": "4a638704bfb6abb85e56b597fc5fc8a7dcc3e6cb",
+      "reviewed_blob": "98ad7eb79a97bdf6a37c6afe0c7001e434db0397",
+      "old_line": 207,
+      "reviewed_line": 208,
+      "column": 9,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "010c3ed82fdaccb6c9af03e2fa5bb22931178edbdcb69d327959996c49d1b662"
+    },
+    {
+      "path": "lib/features/properties/presentation/property_fullscreen_gallery.dart",
+      "original_blob": "4a638704bfb6abb85e56b597fc5fc8a7dcc3e6cb",
+      "reviewed_blob": "98ad7eb79a97bdf6a37c6afe0c7001e434db0397",
+      "old_line": 208,
+      "reviewed_line": 209,
+      "column": 9,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "45d18c6e778faacdcd6cd980b4c5a78819f283f0a82b24ae7cf334e1dcbd6718"
+    },
+    {
+      "path": "lib/features/properties/presentation/rental_conditions_editor.dart",
+      "original_blob": "fc6a0f0092cf40bdd74ea3f43bb84a9d5a18cbca",
+      "reviewed_blob": "d6e7b00a2832dcec02ff4e2caa68e0e4440e8c19",
+      "old_line": 159,
+      "reviewed_line": 160,
+      "column": 7,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "16f36b2f8974b0b472c2b38f78fcfb85c41d4d8790290a73a3fbc3bf861b2573"
+    },
+    {
+      "path": "lib/features/properties/presentation/saved_search_builder_screen.dart",
+      "original_blob": "a0bba58277bcefc1824ae1f19738ad4635d7f4f2",
+      "reviewed_blob": "54b1b60741c51a3372c0cb3ae6a3f2fa90d68c84",
+      "old_line": 211,
+      "reviewed_line": 212,
+      "column": 45,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "5c6076c656b1f15756887e20f3377c9bd80da48a37a9f2964415a4377a8d7e13"
+    },
+    {
+      "path": "lib/features/properties/presentation/saved_search_builder_screen.dart",
+      "original_blob": "a0bba58277bcefc1824ae1f19738ad4635d7f4f2",
+      "reviewed_blob": "54b1b60741c51a3372c0cb3ae6a3f2fa90d68c84",
+      "old_line": 344,
+      "reviewed_line": 345,
+      "column": 15,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "534d1540519e27d185e6cbe7049e256d2c2f6caa29a8d0bf7512d37e36ba5b12"
+    },
+    {
+      "path": "lib/features/properties/presentation/saved_search_builder_screen.dart",
+      "original_blob": "a0bba58277bcefc1824ae1f19738ad4635d7f4f2",
+      "reviewed_blob": "54b1b60741c51a3372c0cb3ae6a3f2fa90d68c84",
+      "old_line": 347,
+      "reviewed_line": 348,
+      "column": 15,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "8e9433e1ba4ff747e9399f13be9d40bee8f50daf7230a3c4eb49fb60785db208"
+    },
+    {
+      "path": "lib/features/properties/presentation/saved_search_builder_screen.dart",
+      "original_blob": "a0bba58277bcefc1824ae1f19738ad4635d7f4f2",
+      "reviewed_blob": "54b1b60741c51a3372c0cb3ae6a3f2fa90d68c84",
+      "old_line": 352,
+      "reviewed_line": 353,
+      "column": 15,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "534d1540519e27d185e6cbe7049e256d2c2f6caa29a8d0bf7512d37e36ba5b12"
+    },
+    {
+      "path": "lib/features/properties/presentation/saved_search_builder_screen.dart",
+      "original_blob": "a0bba58277bcefc1824ae1f19738ad4635d7f4f2",
+      "reviewed_blob": "54b1b60741c51a3372c0cb3ae6a3f2fa90d68c84",
+      "old_line": 354,
+      "reviewed_line": 355,
+      "column": 15,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "8e9433e1ba4ff747e9399f13be9d40bee8f50daf7230a3c4eb49fb60785db208"
+    },
+    {
+      "path": "lib/features/properties/presentation/saved_search_builder_screen.dart",
+      "original_blob": "a0bba58277bcefc1824ae1f19738ad4635d7f4f2",
+      "reviewed_blob": "54b1b60741c51a3372c0cb3ae6a3f2fa90d68c84",
+      "old_line": 360,
+      "reviewed_line": 361,
+      "column": 17,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "b427e0cd49bbb61e0a66b3f05d8629ddeabdf0c6a9ac4cf5a4ba9473e8b45aea"
+    },
+    {
+      "path": "lib/features/properties/presentation/saved_search_builder_screen.dart",
+      "original_blob": "a0bba58277bcefc1824ae1f19738ad4635d7f4f2",
+      "reviewed_blob": "54b1b60741c51a3372c0cb3ae6a3f2fa90d68c84",
+      "old_line": 365,
+      "reviewed_line": 366,
+      "column": 17,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "13ad9473b1e508bae012df3e662784c501c3ddfbed21862cff206c9a904c0d40"
+    },
+    {
+      "path": "lib/features/support/presentation/support_tasks_screen.dart",
+      "original_blob": "a9b14bfb5fbcf24f55b4bd69b48856293c989c6f",
+      "reviewed_blob": "120053ea3800cbc5183ede9025fc7cde9f8b11bd",
+      "old_line": 1052,
+      "reviewed_line": 1053,
+      "column": 35,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "131b67d63ba16072bcc13d3a02b5e7a974fa08ed3016a43a1a4d75e490e4d3ea"
+    },
+    {
+      "path": "lib/features/support/presentation/support_tasks_screen.dart",
+      "original_blob": "a9b14bfb5fbcf24f55b4bd69b48856293c989c6f",
+      "reviewed_blob": "120053ea3800cbc5183ede9025fc7cde9f8b11bd",
+      "old_line": 1055,
+      "reviewed_line": 1056,
+      "column": 17,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "249d74a520d92fe06b5810738c12a7fc4f9323a9c10824ea2905daa3fceac5f2"
+    },
+    {
+      "path": "lib/features/support/presentation/support_tasks_screen.dart",
+      "original_blob": "a9b14bfb5fbcf24f55b4bd69b48856293c989c6f",
+      "reviewed_blob": "120053ea3800cbc5183ede9025fc7cde9f8b11bd",
+      "old_line": 1090,
+      "reviewed_line": 1091,
+      "column": 17,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "21fe4b19c4655048762be58780b314b1e88a33d30afcf4fedd7d5e12d0680847"
+    },
+    {
+      "path": "lib/features/support/presentation/support_tasks_screen.dart",
+      "original_blob": "a9b14bfb5fbcf24f55b4bd69b48856293c989c6f",
+      "reviewed_blob": "120053ea3800cbc5183ede9025fc7cde9f8b11bd",
+      "old_line": 1102,
+      "reviewed_line": 1103,
+      "column": 17,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "9d3b4a027621e5fd9772795a54472852a40b8f813998d22bb006a2d2bb754eb2"
+    },
+    {
+      "path": "lib/features/support/presentation/support_tasks_screen.dart",
+      "original_blob": "a9b14bfb5fbcf24f55b4bd69b48856293c989c6f",
+      "reviewed_blob": "120053ea3800cbc5183ede9025fc7cde9f8b11bd",
+      "old_line": 1116,
+      "reviewed_line": 1117,
+      "column": 19,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "4acda4c099b27b4eb413b477437f77e8bdac199fbd241ed37dbc70fcdf91495a"
+    },
+    {
+      "path": "lib/features/support/presentation/support_work_log_screen.dart",
+      "original_blob": "2783f71d869373dc7a6dab07ef78e9674b1ea063",
+      "reviewed_blob": "e7c66f8f5477f5f2bd5f47e43ff6fcbb507aa40f",
+      "old_line": 85,
+      "reviewed_line": 86,
+      "column": 21,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "fca5f9a7dbf99e54cffa47aae8c958777c8411ddc85f87c33700d428f159a4b1"
+    },
+    {
+      "path": "test/final_uat_polish_contract_test.dart",
+      "original_blob": "c6ec3d063d22c0b3bfd11a77fe019ba3b9396e5d",
+      "reviewed_blob": "c6ec3d063d22c0b3bfd11a77fe019ba3b9396e5d",
+      "old_line": 31,
+      "reviewed_line": 31,
+      "column": 29,
+      "code": "prefer_single_quotes",
+      "unchanged_member_anchor_sha256": "e2475298b61308189c5b704752014e86471bb4cb4347f4cd5d3f9cc8db3cc459"
+    },
+    {
+      "path": "test/final_uat_polish_contract_test.dart",
+      "original_blob": "c6ec3d063d22c0b3bfd11a77fe019ba3b9396e5d",
+      "reviewed_blob": "c6ec3d063d22c0b3bfd11a77fe019ba3b9396e5d",
+      "old_line": 33,
+      "reviewed_line": 33,
+      "column": 29,
+      "code": "prefer_single_quotes",
+      "unchanged_member_anchor_sha256": "7520773c1f92ee8132f0d9a71978d3fbfda099ae3d2ee62e289bd5dfdcd1e938"
+    },
+    {
+      "path": "test/final_uat_polish_contract_test.dart",
+      "original_blob": "c6ec3d063d22c0b3bfd11a77fe019ba3b9396e5d",
+      "reviewed_blob": "c6ec3d063d22c0b3bfd11a77fe019ba3b9396e5d",
+      "old_line": 35,
+      "reviewed_line": 35,
+      "column": 29,
+      "code": "prefer_single_quotes",
+      "unchanged_member_anchor_sha256": "3201329ce6d63a76315e8b39ae447f6d314add281d69fad51ae9a50e6dde188c"
+    },
+    {
+      "path": "test/saved_search_persistence_ui_test.dart",
+      "original_blob": "16d6988bfaa3bbc9c31f25b9f9f8f85b70bf668b",
+      "reviewed_blob": "16d6988bfaa3bbc9c31f25b9f9f8f85b70bf668b",
+      "old_line": 140,
+      "reviewed_line": 140,
+      "column": 91,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "3e2027340e157ca6b162421440bcf96c6dc0cdf49b6afe7870ef1884fc607e93"
+    },
+    {
+      "path": "test/saved_search_persistence_ui_test.dart",
+      "original_blob": "16d6988bfaa3bbc9c31f25b9f9f8f85b70bf668b",
+      "reviewed_blob": "16d6988bfaa3bbc9c31f25b9f9f8f85b70bf668b",
+      "old_line": 188,
+      "reviewed_line": 188,
+      "column": 31,
+      "code": "deprecated_member_use",
+      "unchanged_member_anchor_sha256": "8fbfb20e7b0f28650567414faf0e07eb42a901c336c741bc6e925d032870d32f"
+    }
+  ]
+}
