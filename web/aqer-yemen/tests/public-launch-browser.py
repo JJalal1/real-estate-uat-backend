@@ -40,20 +40,28 @@ class TestMap {
   }
   setCenter(center) { this.center = center; }
   setZoom(zoom) { this.zoom = zoom; }
+  setMapTypeId(type) { this.mapType = type; }
 }
 class Overlay {
-  constructor(options) { this.options=options; }
-  setMap() {}
-  addListener() {}
+  constructor(options) {
+    this.options=options; this.handlers={}; (window.launchFixture.overlays ??= []).push(this);
+  }
+  setMap(map) { this.options.map=map; }
+  addListener(key, callback) { this.handlers[key]=callback; return {remove:()=>delete this.handlers[key]}; }
+  setContent(content) { this.content=content; }
+  open() {}
   close() {}
 }
 window.google = {maps:{
   LatLng: function(lat,lng) { return latLng(lat,lng); },
+  Point: class { constructor(x,y) { this.x=x; this.y=y; } },
+  ControlPosition: {RIGHT_CENTER:1},
   SymbolPath: {CIRCLE:0}, event:{clearInstanceListeners(){}, trigger(){}},
   async importLibrary(name) {
     if (name==='places') return {
       AutocompleteSessionToken:class {},
       AutocompleteSuggestion:{async fetchAutocompleteSuggestions(options) {
+        window.launchFixture.placesRequests++;
         if (!options.includedRegionCodes.includes('ye') || !options.sessionToken) throw new Error('Invalid Places contract');
         return {suggestions:[{placePrediction:{text:'عدن الاختبار',toPlace() {
           return {location:latLng(12.79,45.01), async fetchFields({fields}) {
@@ -174,13 +182,31 @@ def exercise(page, api, results):
         page.evaluate("route => { location.hash = route; }", route)
 
     page.goto(api.origin)
-    go("server-catalog?mode=map")
+    go("server-catalog?type=house&purpose=sale&currency=YER&min_price=100&mode=map")
     expect(page.locator("[data-google-fixture]")).to_be_visible()
-    page.locator("[data-place-query]").fill("عدن")
-    page.locator("[data-place-find]").click()
-    page.locator("[data-place-results] button").click()
-    expect(page.locator("[data-place-status]")).to_contain_text("تم تحديد المكان")
-    assert page.evaluate("window.launchFixture.map.getCenter().lat()") == 12.79
+    page.wait_for_function("launchFixture.overlays.some(item=>item.options?.position)")
+    page.get_by_role("button", name="البحث على الخريطة", exact=True).click()
+    options = page.locator("#catalog-map-options")
+    expect(options.locator('input[type="search"]')).to_have_count(1)
+    expect(options.locator("[data-place-query],[data-map-places]")).to_have_count(0)
+    expect(options.locator("[name='type']")).to_have_value("house")
+    expect(options.locator("[name='purpose']")).to_have_value("sale")
+    options.locator("[name='search']").fill("منزل")
+    with page.expect_request(lambda req: "/api/properties?" in req.url
+                             and parse_qs(urlsplit(req.url).query).get("search") == ["منزل"]) as searched:
+        options.get_by_role("button", name="ابحث", exact=True).click()
+    query = parse_qs(urlsplit(searched.value.url).query)
+    assert query["type"] == ["house"] and query["purpose"] == ["sale"]
+    assert query["currency"] == ["YER"] and query["min_price"] == ["100"]
+    expect(page.locator("[data-google-fixture]")).to_be_visible()
+    if page.locator("[data-map-list-toggle]").get_attribute("aria-expanded") == "false":
+        page.locator("[data-map-list-toggle]").click()
+    expect(page.locator(".live-map-list a[data-web-detail='live-property/42']")).to_be_visible()
+    page.locator(".map-layers summary").click()
+    page.locator("[data-map-layer]").select_option("terrain")
+    assert page.evaluate("launchFixture.map.mapType") == "terrain"
+    page.locator(".map-layers summary").click()
+    assert page.evaluate("launchFixture.placesRequests") == 0
     page.locator("[data-map-location]").click()
     page.wait_for_function("window.launchFixture.map.getCenter().lat() === 15.37")
     page.locator("[data-map-draw]").click()
@@ -190,7 +216,7 @@ def exercise(page, api, results):
     ring = json.loads(parse_qs(urlsplit(matched.value.url).query)["area_polygon"][0])
     assert ring == [[44.1,15.3],[44.3,15.3],[44.2,15.5],[44.1,15.3]]
     expect(page.locator("[data-map-clear-area]")).to_be_visible()
-    results.append("google-places-gps-polygon-contract")
+    results.append("google-property-search-filters-markers-layers-gps-polygon-contract")
 
     go("login")
     page.locator("[name='contact']").fill("+967700000099")
@@ -201,7 +227,12 @@ def exercise(page, api, results):
     go("listing-create")
     page.locator("[name='type']").select_option("house")
     page.locator("[name='purpose']").select_option("sale")
-    page.locator("[name='price']").fill("42000")
+    page.locator("[name='tenure_type']").select_option("freehold")
+    page.locator("[name='title']").fill("منزل القبول الاصطناعي")
+    page.locator("[data-listing-next]").click()
+    expect(page.locator("[data-listing-step='location']")).to_be_visible()
+    page.locator("[name='governorate']").fill("صنعاء")
+    page.locator("[name='address']").fill("عنوان اصطناعي للاختبار")
     page.locator("[data-editor-map] summary").click()
     expect(page.locator("[data-pin-map] [data-google-fixture]")).to_be_visible()
     page.evaluate("window.launchFixture.clickMap(15.123456,44.765432)")
@@ -209,9 +240,28 @@ def exercise(page, api, results):
     expect(page.locator("[name='longitude']")).to_have_value("44.765432")
     results.append("google-listing-point-picker")
 
+    page.locator("[data-listing-next]").click()
+    expect(page.locator("[data-listing-step='specifications']")).to_be_visible()
+    page.locator("[name='area_value']").fill("100")
+    page.locator("[name='area_unit']").select_option("libna_sanaani")
+    page.locator("[name='bedrooms']").fill("1")
+    page.locator("[name='bathrooms']").fill("1")
+    page.locator("[name='has_parking']").select_option("0")
+    page.locator("[name='building_facade']").select_option("east")
+    page.locator("[data-listing-step='specifications'] details summary").click()
+    page.locator("[name='floors_count']").fill("1")
+    page.locator("[name='units_per_floor']").fill("1")
+    page.locator("[data-listing-next]").click()
+    expect(page.locator("[data-listing-step='pricing']")).to_be_visible()
+    page.locator("[name='price']").fill("42000")
+    for _ in range(3):
+        page.locator("[data-listing-prev]").click()
+    expect(page.locator("[data-listing-step='identity']")).to_be_visible()
+
     page.locator("[data-listing-assistant] summary").click()
-    page.locator("[data-voice-check]").click()
-    review = page.locator("[data-voice-status]").get_by_role("button", name="راجع الموافقة")
+    voice = page.locator("[data-listing-assistant]")
+    voice.locator("[data-voice-check]").click()
+    review = voice.locator("[data-voice-status]").get_by_role("button", name="راجع الموافقة")
     expect(review).to_be_visible()
     consent = page.get_by_role("dialog", name="خصوصية المساعد الذكي")
     expect(consent).to_have_count(0)
@@ -221,18 +271,18 @@ def exercise(page, api, results):
     consent.get_by_role("button", name="أوافق على الإرسال").click()
     expect(consent.get_by_role("status")).to_contain_text("حُفظ اختيارك")
     consent.get_by_role("button", name="إغلاق").click()
-    page.locator("[data-voice-check]").click()
-    page.locator("[data-voice-start]").click()
-    expect(page.locator("[data-voice-status]")).to_contain_text("الميكروفون يسجّل الآن")
+    voice.locator("[data-voice-check]").click()
+    voice.locator("[data-voice-start]").click()
+    expect(voice.locator("[data-voice-status]")).to_contain_text("الميكروفون يسجّل الآن")
     page.wait_for_timeout(350)
-    page.locator("[data-voice-stop]").click()
-    expect(page.locator("[data-voice-send]")).to_be_visible()
+    voice.locator("[data-voice-stop]").click()
+    expect(voice.locator("[data-voice-send]")).to_be_visible()
     assert not api.recordings
-    page.locator("[data-voice-send]").click()
-    expect(page.locator("[data-voice-text]")).to_have_value("المطبخ مجهز")
+    voice.locator("[data-voice-send]").click()
+    expect(voice.locator("[data-voice-text]")).to_have_value("المطبخ مجهز")
     expect(consent).to_have_count(0)
     expect(page.locator("[data-assistant-notes]")).to_have_value("")
-    page.locator("[data-voice-apply]").click()
+    voice.locator("[data-voice-apply]").click()
     expect(page.locator("[data-assistant-notes]")).to_have_value("المطبخ مجهز")
     assert len(api.recordings) == 1
     results.append("consent-before-microphone-and-verified-wav-review")
@@ -297,7 +347,7 @@ def exercise(page, api, results):
     expect(page.locator("[data-google-fixture]")).to_be_visible()
     page.evaluate("window.gm_authFailure()")
     expect(page.locator("#property-map.leaflet-container")).to_be_visible()
-    expect(page.locator("[data-map-places]")).to_be_hidden()
+    expect(page.locator("[data-map-places]")).to_have_count(0)
     expect(page.locator("[data-map-draw]")).to_be_enabled()
     assert api.maps_loads == 1
     results.append("google-auth-failure-keeps-leaflet-and-drawing")
@@ -321,7 +371,7 @@ def main():
                 geolocation={"latitude": 15.3694, "longitude": 44.191}, viewport={"width": 1200, "height": 900})
             context.add_init_script("""
                 window.AQER_GOOGLE_MAPS_WEB={origin:location.origin,browserKey:'fixture-maps-browser-configuration'};
-                window.launchFixture={microphone:0,measure:[]};
+                window.launchFixture={microphone:0,measure:[],overlays:[],placesRequests:0};
                 const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
                 navigator.mediaDevices.getUserMedia = options => { launchFixture.microphone++; return capture(options); };
             """)
