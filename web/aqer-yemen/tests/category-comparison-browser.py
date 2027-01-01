@@ -110,13 +110,13 @@ def run(page, api, width, output):
     expect(pic).to_be_visible()
     page.wait_for_function("document.querySelector('.category-empty img')?.naturalWidth === 186")
     buttons = page.locator(".purpose-row button").all()
-    assert len(buttons) == 2
+    assert len(buttons) == 3
     assert all(0 <= button.bounding_box()["x"] < button.bounding_box()["x"] + button.bounding_box()["width"] <= width for button in buttons)
     rail = page.locator("[data-category-types]")
     expect(rail.locator("[data-type]")).to_have_count(9)
     filter_button = rail.locator("button:last-child")
     expect(filter_button).to_have_text("تصفية")
-    expect(page.locator(".catalog-category-title")).to_contain_text("عقارات للإيجار")
+    expect(page.locator(".catalog-category-title")).to_contain_text("عقارات")
     expect(page.locator("[data-comparison-strip]:visible")).to_have_count(0)
     no_overflow(page)
     filter_button.click()

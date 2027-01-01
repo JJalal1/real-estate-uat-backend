@@ -80,6 +80,7 @@
   const accountScope = () => `${window.AqerAuth?.accountId?.() ?? 0}:${window.AqerAuth?.scope?.() ?? 0}`;
 
   function clearAccount() {
+    cancelSuggestions();
     favoriteScope = ''; favoriteIds = null; favoritePending = null; favoriteWrites.clear();
     favoriteRevision += 1; favoriteStates.clear();
     updateFavoriteButtons();
@@ -175,7 +176,8 @@
 
   function applySelection(selection) {
     const next={...parameters,...selection};
-    if (Object.hasOwn(selection,'type')) next.types=[];
+    if (Object.hasOwn(selection,'type') && !Object.hasOwn(selection,'types')) next.types=[];
+    if (Object.hasOwn(selection,'types') && !Object.hasOwn(selection,'type')) next.type='';
     for (const key of Object.keys(definitions)) if (!appliesFilter(key,next)) next[key]='';
     applyFilters(next);
   }
@@ -411,7 +413,7 @@
           ${embeddedMap ? window.AqerGoogleMaps?.placesMarkup() ?? '' : ''}
           ${criteria}${activeEdit}${aiReport}` : ''}
         ${categoryList ? `<div class="catalog-filter catalog-category-filter" id="catalog-category-filter" hidden>
-          <div class="catalog-more-tools">${searchTools(current)}${catalogActions()}<div data-live-share-fallback></div></div>
+          <div class="catalog-more-tools">${searchTools(current)}<button type="button" class="secondary" data-open-map>الموقع</button>${catalogActions()}<div data-live-share-fallback></div></div>
           ${fields}
         </div>` : `<details class="catalog-filter">
           <summary>${icon('sliders')}${map ? 'تصفية' : 'تصفية الإعلانات'}</summary>
@@ -444,6 +446,60 @@
       row.querySelectorAll('input,select').forEach(input=>{input.disabled=!visible;});
     });
     return true;
+  }
+
+  const suggestionStates = new Set();
+  function cancelSuggestions() { for (const state of suggestionStates) state.dispose(); }
+  function suggest(input, inherited) {
+    const form = input.closest?.('form');
+    if (!form || (!inherited && (!input.matches('[name=search]') || form.dataset.webForm !== 'live-search'))) return;
+    for (const old of suggestionStates) if (old.input === input) old.dispose();
+    let box = form.querySelector('[data-published-suggestions]');
+    if (!box) {
+      box = document.createElement('div'); box.dataset.publishedSuggestions = '';
+      box.className = 'published-listing-suggestions'; box.setAttribute('aria-label','اقتراحات عقارات منشورة');
+      box.setAttribute('aria-live','polite'); form.append(box);
+    }
+    box.replaceChildren(); box.hidden = true;
+    const text = input.value.trim();
+    if (!text || text.length > 120) return;
+    const transfer = new AbortController(), scope = accountScope();
+    const current = () => input.isConnected && !input.closest('[hidden]') && scope === accountScope() && !transfer.signal.aborted;
+    const observer = new MutationObserver(() => { if (!current()) state.dispose(); });
+    const escape = event => { if (event.key === 'Escape') { state.dispose(); box.hidden = true; } };
+    const state = {input,dispose() {
+      clearTimeout(state.timer); transfer.abort(); observer.disconnect(); input.removeEventListener('keydown',escape);
+      box.hidden = true;
+      suggestionStates.delete(state);
+    }};
+    suggestionStates.add(state); input.addEventListener('keydown',escape);
+    observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden']});
+    state.timer = setTimeout(async () => {
+      try {
+        let filters;
+        if (inherited) filters = chooseFilters({...inherited,search:text});
+        else {
+          const data = new FormData(form), values = Object.fromEntries(data);
+          values.types = data.getAll('types'); values.search = text;
+          filters = chooseFilters(values);
+        }
+        const query = appendFilters(new URLSearchParams({page:'1',per_page:'6'}),filters);
+        const payload = await request('/properties?' + query,transfer.signal);
+        if (!current()) return;
+        if (!Array.isArray(payload.data)) throw new Error('Invalid published suggestions');
+        const selected = filters.types.length ? filters.types : filters.type ? [filters.type] : [];
+        const seen = new Set();
+        const rows = payload.data.filter(item => item?.status === 'published' && (!filters.purpose || item.purpose === filters.purpose)
+          && (!selected.length || selected.includes(item.type) || item.type === 'floor' && selected.includes('apartment')))
+          .map(normalize).filter(item => item && !seen.has(item.id) && seen.add(item.id)).slice(0,6);
+        box.innerHTML = rows.length ? rows.map(item => `<a href="#live-property/${item.id}" data-web-detail="live-property/${item.id}">
+          <strong>${esc(item.title)}</strong><small>${esc(item.address)}</small></a>`).join('')
+          : '<p>لا توجد عقارات منشورة مطابقة لهذه الكلمات والفلاتر.</p>';
+        box.hidden = false;
+      } catch (error) {
+        if (current()) { box.textContent = 'تعذّر جلب اقتراحات العقارات. يمكنك متابعة البحث يدويًا.'; box.hidden = false; }
+      }
+    },250);
   }
 
   function detail(id) {
@@ -1662,7 +1718,7 @@
     return true;
   }
 
-  window.AqerLive = { listPage, scopedMapPage, mountScopedMap, chooseFilters, detail, mount, collection, comparison, submit, action, applyMode, applyFilters, applySelection,
+  window.AqerLive = { suggest, listPage, scopedMapPage, mountScopedMap, chooseFilters, detail, mount, collection, comparison, submit, action, applyMode, applyFilters, applySelection,
     get mode() { return mode; }, filters:() => ({...parameters,types:[...parameters.types]}),
     catalogRoute, restoreRoute, refineSearch, cancelSemantic, cancelPageLoad,
     useSemanticQuery: value => { semanticQuery = value; }, clearAccount, changeFilter, savedFilters, filterSummary, readRouteFilters, invalidSavedEnums,
