@@ -79,7 +79,7 @@
           const effect = plain(input,'permission-' + permission.key);
           return ['allow','deny'].includes(effect) ? [{permission_key:permission.key,effect,...(reason ? {reason} : {})}] : [];
         });
-        if (overrides.length > 50) throw valueError('يمكن حفظ ٥٠ صلاحية مباشرة في المرة الواحدة.');
+        if (overrides.length > 50) throw valueError('يمكن حفظ 50 صلاحية مباشرة في المرة الواحدة.');
         return a.change(ctx,input,base + '/permission-overrides','PUT',{overrides},'حُفظت الصلاحيات المباشرة.');
       }
       if (op === 'restrict' && a.has('@manager')) {
@@ -87,7 +87,7 @@
         const reason = a.required(input,'reason','اكتب سبب القيد.');
         const days = Number(plain(input,'duration_days'));
         const receivable = id(plain(input,'receivable_id'));
-        if (kind === 'account_temporary' && (!Number.isInteger(days) || days < 1 || days > 365)) throw valueError('أدخل مدة من يوم إلى ٣٦٥ يومًا.');
+        if (kind === 'account_temporary' && (!Number.isInteger(days) || days < 1 || days > 365)) throw valueError('أدخل مدة من يوم إلى 365 يومًا.');
         if (kind === 'debt_payment_only' && !receivable) throw valueError('أدخل رقم المستحق المرتبط بالحساب.');
         const body = {kind,reason,...(kind === 'account_temporary' || kind === 'debt_payment_only' && days > 0 ? {duration_days:days} : {}),
           ...(kind === 'debt_payment_only' ? {receivable_id:Number(receivable)} : {})};
@@ -243,7 +243,7 @@
       }
       return {latitude:values[0],longitude:values[1]};
     });
-    if (points.length<3 || points.length>100) throw valueError('أدخل من ٣ إلى ١٠٠ نقطة حدود.');
+    if (points.length<3 || points.length>100) throw valueError('أدخل من 3 إلى 100 نقطة حدود.');
     return points;
   }
   register('admin-regions',{

@@ -4,7 +4,7 @@
   const { register, collection, section, cards, stats, table, list, caption, prettyDate, routeLink, select, actions } = a;
   const { esc, form, button, text, id, plain, valueError } = p;
   const exec = a.executivePath, support = a.rootPath;
-  const periods = [['day','اليوم'],['7d','آخر ٧ أيام'],['30d','آخر ٣٠ يومًا']];
+  const periods = [['day','اليوم'],['7d','آخر 7 أيام'],['30d','آخر 30 يومًا']];
   const groups = [
     ['مراجعات المنصة',[
       ['admin-listings','الإعلانات والمراجعة','قائمة الطلبات والصور والمستندات والقرار'],
@@ -66,7 +66,7 @@
     if (typeof value === 'number' || typeof value === 'string') return value;
     if (!value || Array.isArray(value)) return undefined;
     return Object.entries(value).filter(([key,amount])=>/^(YER|YER_NEW|USD|SAR)$/.test(key)&&Number.isFinite(Number(amount)))
-      .map(([currency,amount])=>new Intl.NumberFormat('ar-YE').format(Number(amount)) + ' ' + currency).join(' · ') || undefined;
+      .map(([currency,amount])=>new Intl.NumberFormat('ar-YE-u-nu-latn').format(Number(amount)) + ' ' + currency).join(' · ') || undefined;
   }
 
   function managerAssistant() {
@@ -93,7 +93,7 @@
     const cancel = form.querySelector('[data-cancel-manager]');
     let transfer;
     const range = period => period ? esc(`من ${period.from} إلى ${period.to} · ${period.timezone}`) : '';
-    const number = (value, unit) => esc(Number.isFinite(value) ? value.toLocaleString('ar-YE') + (unit ? ' ' + unit : '') : '—');
+    const number = (value, unit) => esc(Number.isFinite(value) ? value.toLocaleString('ar-YE-u-nu-latn') + (unit ? ' ' + unit : '') : '—');
     cancel.onclick = () => transfer?.abort();
     form.onsubmit = async event => {
       event.preventDefault();
@@ -281,7 +281,7 @@
     async show(ctx) {
       const data = await ctx.api(support + '/dashboard?workspace_v2=1');
       const counts = {...(data?.counts ?? data?.metrics ?? data?.summary),...data};
-      const number = new Intl.NumberFormat('ar-YE');
+      const number = new Intl.NumberFormat('ar-YE-u-nu-latn');
       const totals = [
         ['المهام المسندة إليك',counts.assigned,'assigned','list'],
         ['المهام المستلمة',counts.received,'received','inbox'],

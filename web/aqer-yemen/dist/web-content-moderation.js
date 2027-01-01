@@ -32,8 +32,8 @@
     public_name:{name:'الاسم',display_name:'الاسم الظاهر',office_name:'اسم المكتب'},
     public_text:{title:'العنوان',body:'المحتوى',description:'الوصف',text:'النص',bio:'النبذة'},
   };
-  const number=new Intl.NumberFormat('ar-YE');
-  const clock=new Intl.DateTimeFormat('ar-YE',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Aden'});
+  const number=new Intl.NumberFormat('ar-YE-u-nu-latn');
+  const clock=new Intl.DateTimeFormat('ar-YE-u-nu-latn',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Aden'});
   const date=value=>typeof value === 'string' && Number.isFinite(Date.parse(value)) ? clock.format(new Date(value)) : '—';
   const named=(labels,key)=>Object.hasOwn(labels,key) ? labels[key] : '—';
   const options=rows=>rows.map(({key,label})=>[key,label]);

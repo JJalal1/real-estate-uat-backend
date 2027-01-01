@@ -73,7 +73,7 @@
     </nav>
     <div class="desktop-actions">
       <button class="desktop-location" type="button" data-regions title="تغيير المحافظة"><i data-icon="pin" data-size="19"></i><span id="desktop-city">صنعاء</span></button>
-      <a class="web-icon" href="#notifications" data-view="notifications" aria-label="الإشعارات"><i data-art="notification" data-size="22"></i><span data-notification-badge hidden aria-hidden="true"></span></a>
+      <a class="web-icon notification-bell" href="#notifications" data-view="notifications" aria-label="الإشعارات"><i data-art="notification" data-size="22"></i><span data-notification-badge hidden aria-hidden="true"></span></a>
       <a class="desktop-account" id="desktop-account-link" href="#login" data-view="login"><i data-art="account" data-size="20"></i><span>تسجيل الدخول</span></a>
       <details class="site-menu desktop-create">
         <summary class="primary"><i data-art="plus_btn" data-size="15"></i>إضافة إعلان</summary>
@@ -82,7 +82,7 @@
           <a href="#add-listing" data-view="add-listing"><i data-art="properties_icon" data-size="20"></i>تعبئة يدوي</a>
         </div>
       </details>
-      <button class="web-icon" type="button" data-site-menu aria-controls="site-navigation" aria-label="فتح القائمة"><i data-icon="menu" data-size="22"></i></button>
+      <button class="web-icon" type="button" data-site-menu aria-controls="site-navigation" aria-expanded="false" aria-haspopup="dialog" aria-label="فتح القائمة"><i data-icon="menu" data-size="22"></i></button>
     </div>
   </div>
 </header>
@@ -91,12 +91,12 @@
     <a class="home-brand" href="#home" data-view="home" aria-label="عقاري، الرئيسية"><img src="assets/aqer-mark.svg" alt="" width="32" height="32"></a>
     <button class="location-button flat" id="region-top" aria-label="تغيير المنطقة"><i data-art="location" data-size="17"></i><span id="header-city">صنعاء</span></button>
     <h1>عقاري</h1>
-    <button id="notifications" class="square flat" aria-label="الإشعارات"><i data-art="notification" data-size="21"></i><span data-notification-badge hidden aria-hidden="true"></span></button>
-    <button class="square flat" type="button" data-site-menu aria-controls="site-navigation" aria-label="فتح القائمة"><i data-icon="menu" data-size="22"></i></button>
+    <button id="notifications" class="square flat notification-bell" aria-label="الإشعارات"><i data-art="notification" data-size="21"></i><span data-notification-badge hidden aria-hidden="true"></span></button>
+    <button class="square flat" type="button" data-site-menu aria-controls="site-navigation" aria-expanded="false" aria-haspopup="dialog" aria-label="فتح القائمة"><i data-icon="menu" data-size="22"></i></button>
   </div>
 </header>
 <header id="sub-bar" class="sub-bar" hidden>
-  <div class="shell sub-bar-inner"><button id="back" type="button" class="square flat" aria-label="الرجوع إلى الصفحة السابقة"><i data-icon="arrow-left" data-size="20"></i></button><h1 id="screen-title"></h1><button class="square flat sub-directory" type="button" data-site-menu aria-controls="site-navigation" aria-label="فتح القائمة"><i data-icon="menu" data-size="22"></i></button></div>
+  <div class="shell sub-bar-inner"><button id="back" type="button" class="square flat" aria-label="الرجوع إلى الصفحة السابقة"><i data-icon="arrow-left" data-size="20"></i></button><h1 id="screen-title"></h1><button class="square flat sub-directory" type="button" data-site-menu aria-controls="site-navigation" aria-expanded="false" aria-haspopup="dialog" aria-label="فتح القائمة"><i data-icon="menu" data-size="22"></i></button></div>
 </header>
 <main id="main" class="shell" tabindex="-1">
   <div id="home">
@@ -182,7 +182,11 @@
   <div id="dialog-body"></div>
 </dialog>
 <dialog id="site-navigation" aria-labelledby="site-navigation-title">
-  <header><h2 id="site-navigation-title">القائمة</h2><button type="button" class="square flat" data-close-site-menu aria-label="إغلاق القائمة"><i data-icon="close" data-size="22"></i></button></header>
+  <header>
+    <div class="site-drawer-brand"><img src="assets/aqer-mark.svg" alt="" width="34" height="34"><span>عقاري</span></div>
+    <button type="button" class="square flat" data-close-site-menu aria-label="إغلاق القائمة" autofocus><i data-icon="close" data-size="22"></i></button>
+    <h2 id="site-navigation-title">القائمة</h2>
+  </header>
   <nav aria-label="أقسام الموقع" data-site-links></nav>
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>

@@ -34,12 +34,12 @@
   }
 
   const unreadInbox = new WeakSet();
-  const unreadNumber = new Intl.NumberFormat('ar-YE');
+  const unreadNumber = new Intl.NumberFormat('ar-YE-u-nu-latn');
   const localDay = new Intl.DateTimeFormat('en-CA', { dateStyle:'short' });
   const localClock = new Intl.DateTimeFormat('en-GB', { hour:'2-digit', minute:'2-digit', hourCycle:'h23' });
-  const localDate = new Intl.DateTimeFormat('ar-YE', { day:'numeric', month:'short', year:'numeric' });
-  const weekday = new Intl.DateTimeFormat('ar-YE', { day:'numeric', month:'short' });
-  const fullTime = new Intl.DateTimeFormat('ar-YE', { dateStyle:'full', timeStyle:'short' });
+  const localDate = new Intl.DateTimeFormat('ar-YE-u-nu-latn', { day:'numeric', month:'short', year:'numeric' });
+  const weekday = new Intl.DateTimeFormat('ar-YE-u-nu-latn', { day:'numeric', month:'short' });
+  const fullTime = new Intl.DateTimeFormat('ar-YE-u-nu-latn', { dateStyle:'full', timeStyle:'short' });
   function messageTime(value, includeDay = false) {
     if (!value) return '';
     const date = new Date(value), today = new Date();
@@ -366,11 +366,30 @@
     return null;
   }
 
-  function noticeLink(notice) {
+  function notificationRow(notice) {
     const target = notificationTarget(notice);
-    if (!target) return '';
-    const label = notice.entity_type === 'property_platform_receivable' ? 'افتح المستحق' : 'افتح التفاصيل';
-    return target.includes('/') ? p.documentLink(target,label,'secondary') : web.anchor(target,label,'secondary');
+    const unread = !notice.read_at;
+    const noticeId = id(notice.id);
+    const glyph = notice.type === 'external_call_started' ? 'phone'
+      : notice.entity_type === 'message_thread' ? 'mail'
+      : notice.entity_type === 'property_platform_receivable' ? 'coins'
+      : String(notice.type ?? '').startsWith('listing_') ? 'home' : 'bell';
+    const summary = text(notice.body,notice.message);
+    const content = `<span class="notification-icon">${window.aqIcon(glyph, 21)}</span>
+      <span class="notification-copy">
+        <strong dir="auto">${esc(text(notice.title,'إشعار'))}</strong>
+        ${summary ? `<small dir="auto">${esc(summary)}</small>` : ''}
+        ${messageTime(notice.created_at,true)}
+      </span>
+      ${unread ? '<span class="notification-unread" role="img" aria-label="غير مقروء"></span>' : ''}
+      ${target ? window.aqIcon('chevron-left', 17) : ''}`;
+    const route = target?.includes('/') ? 'data-web-detail' : 'data-view';
+    return `<li class="notification-row" data-unread="${unread}">
+      ${target ? `<a class="notification-main" href="#${esc(target)}" ${route}="${esc(target)}">${content}</a>`
+        : `<div class="notification-main">${content}</div>`}
+      ${unread && noticeId ? `<button type="button" class="notification-read" data-web-action="platform:read/${noticeId}"
+        aria-label="علّم كمقروء" title="علّم كمقروء">${window.aqIcon('check', 17)}</button>` : ''}
+    </li>`;
   }
 
   register('publication-hold', {
@@ -450,18 +469,25 @@
         ctx.raw('/notifications?per_page=25'+(history?'&platform_history=1':'')),
         history?null:ctx.api('/notifications/unread-count').catch(()=>null),
       ]);
-      const alertRows = list(response?.data,['notifications','items']).map(notice => `<div class="web-row"><span>
-        <strong>${esc(text(notice.title,'إشعار'))}</strong><small>${esc(text(notice.body,notice.message,notice.created_at))}</small></span>
-        ${noticeLink(notice)}
-        ${!notice.read_at && id(notice.id) ? button('read/' + id(notice.id),'علّم كمقروء') : ''}</div>`);
+      const alertRows = list(response?.data,['notifications','items']).map(notificationRow);
       const unread=history?response?.meta?.unread_count:badge?.count;
-      return surface('الإشعارات من الخادم', '<div class="web-actions">' + button('read-all','علّم الكل كمقروء') + button('reload','حدّث الإشعارات') + '</div>'
-        + '<p class="web-meta" data-notifications-fresh role="status" hidden>وصل إشعار جديد. حدّث القائمة لعرضه.</p>'
-        + '<div class="web-actions inbox-filters" role="group" aria-label="نوع قائمة الإشعارات">'
-        + `<button type="button" class="secondary" data-web-action="platform:alerts-unread" aria-pressed="${!history}">غير المقروءة</button>
-          <button type="button" class="secondary" data-web-action="platform:alerts-history" aria-pressed="${history}">السجل الأخير</button></div>`
-        + (Number.isInteger(unread) && unread>=0 ? '<p class="web-meta">'+new Intl.NumberFormat('ar-YE').format(unread)+' غير مقروء</p>' : '')
-        + rows(alertRows) + links(['notification-preferences','تفضيلات الإشعارات']));
+      return `<section class="notification-list" aria-label="إشعارات الحساب">
+        <div class="notification-toolbar">
+          <div class="notification-tabs" role="group" aria-label="نوع قائمة الإشعارات">
+            <button type="button" class="secondary" data-web-action="platform:alerts-unread" aria-pressed="${!history}">غير المقروءة</button>
+            <button type="button" class="secondary" data-web-action="platform:alerts-history" aria-pressed="${history}">السجل الأخير</button>
+          </div>
+          <button type="button" class="square secondary" data-web-action="platform:reload" aria-label="حدّث الإشعارات" title="حدّث الإشعارات">${window.aqIcon('restart', 20)}</button>
+        </div>
+        <div class="notification-toolbar notification-summary">
+          ${Number.isInteger(unread) && unread>=0 ? `<p class="web-meta">${unreadNumber.format(unread)} غير مقروء</p>` : ''}
+          ${button('read-all','علّم الكل كمقروء')}
+        </div>
+        <p class="web-meta" data-notifications-fresh role="status" hidden>وصل إشعار جديد. حدّث القائمة لعرضه.</p>
+        ${alertRows.length ? `<ul class="notification-rows">${alertRows.join('')}</ul>`
+          : web.notice(history ? 'لا توجد إشعارات في السجل الأخير.' : 'لا توجد إشعارات غير مقروءة.')}
+        ${links(['notification-preferences','تفضيلات الإشعارات'])}
+      </section>`;
     },
     async action(ctx,op) {
       if (op==='alerts-history' || op==='alerts-unread') {
@@ -482,7 +508,7 @@
     const size = attachment?.size || 0;
     if (!size && body.length < 2) throw p.valueError('اكتب وصف المشكلة أو أرفق ملفًا.');
     if (size > 10 * 1024 * 1024 || (size && !/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(attachment.type))) {
-      throw p.valueError('المرفق المقبول صورة أو PDF بحجم يصل إلى ١٠ ميغابايت.');
+      throw p.valueError('المرفق المقبول صورة أو PDF بحجم يصل إلى 10 ميغابايت.');
     }
     const pair = new FormData();
     if (body) pair.append('body',body);

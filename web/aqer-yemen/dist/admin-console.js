@@ -10,7 +10,7 @@
   let previewObjects = [];
   const rootPath = '/admin/workspace';
   const executivePath = rootPath + '/general-manager';
-  const format = new Intl.NumberFormat('ar-YE');
+  const format = new Intl.NumberFormat('ar-YE-u-nu-latn');
   const permissions = {
     support:['support.handle_reports','support.manage'],
     administration:['dashboard.view','users.view','audit.view','regions.manage','listings.moderate','accounts.verify_profiles',

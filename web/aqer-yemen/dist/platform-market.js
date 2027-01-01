@@ -613,12 +613,12 @@
     for(const [key,value] of Object.entries(serialized.fields)) upload.append(key,value);
     const files=input.getAll('images').filter(file=>file.size);
     if(files.length>12 || files.some(file=>file.size>8*1024*1024 || !/^image\/(jpeg|png|webp)$/.test(file.type))) {
-      throw p.valueError('أرفق حتى ١٢ صورة JPEG أو PNG أو WebP، بحجم يصل إلى ٨ ميغابايت للصورة.');
+      throw p.valueError('أرفق حتى 12 صورة JPEG أو PNG أو WebP، بحجم يصل إلى 8 ميغابايت للصورة.');
     }
     for(const file of files) upload.append('images[]',file);
     const documents=input.getAll('proof_documents').filter(file=>file.size);
     if(documents.length>5 || documents.some(file=>file.size>10*1024*1024 || !/^image\/(jpeg|png|webp)$/.test(file.type))) {
-      throw p.valueError('أرفق حتى ٥ صور للمستندات بحجم يصل إلى ١٠ ميغابايت لكل صورة.');
+      throw p.valueError('أرفق حتى 5 صور للمستندات بحجم يصل إلى 10 ميغابايت لكل صورة.');
     }
     for(const file of documents) upload.append('proof_documents[]',file);
     if(input.has('replace_images') && files.length) upload.append('replace_images','1');
@@ -709,7 +709,7 @@
       : 'تعذّر التحقق من السعر أو سياسة السعي الحالية. أعد فتح الإعلان بعد تحديث بيانات الخادم.')+button('reload-sai','أعد تحميل حالة الإعلان');
     const confirmed=sai.confirmed(property,management,policy), chosen=confirmed ? sai.selection(management) : null;
     const mode=chosen?.mode || 'fixed';
-    const summary=confirmed ? details([['السعي المحفوظ',management.public_display_text || (mode === 'fixed' ? chosen.text+' '+property.currency : chosen.value+'%')],
+    const summary=confirmed ? details([['السعي المحفوظ',schema.digits(management.public_display_text) || (mode === 'fixed' ? chosen.text+' '+property.currency : chosen.value+'%')],
       ['من يتحمل السعي',management.payer_label || management.payer]])
       + '<p class="web-meta">تبقى شروط السعي المحفوظة كما هي عند إرسال الإعلان دون تغيير اختيارها.</p>'
       : web.notice(management?.configured ? 'تغير أساس السعي أو كانت الشروط من إصدار سابق. اختر السعي للسعر والعملة الحاليين.' : 'اختر نوع السعي وقيمته للسعر والعملة الحاليين.');
@@ -812,7 +812,7 @@
       map.onClick(([lat, rawLongitude]) => {
         const lng = ((rawLongitude + 180) % 360 + 360) % 360 - 180;
         if (drawing) {
-          if (corners.length >= 30) {status.textContent='الحد الأقصى ٣٠ نقطة.';return;}
+          if (corners.length >= 30) {status.textContent='الحد الأقصى 30 نقطة.';return;}
           corners.push([Number(lng.toFixed(6)),Number(lat.toFixed(6))]);
           showBoundary();
           status.textContent = 'عدد نقاط الحدود: ' + corners.length;
@@ -959,7 +959,7 @@
           +(items.length?rows(items.map(accountPropertyCard)):web.notice('لا توجد عقارات في هذه القائمة.'))
           + (state.last>1 || page>1 ? '<nav class="web-actions" aria-label="صفحات إعلانات حسابي">'
             + (page>1?button('listings-prev','السابق'):'')
-            + '<span>صفحة '+new Intl.NumberFormat('ar-YE').format(page)+'</span>'
+            + '<span>صفحة '+new Intl.NumberFormat('ar-YE-u-nu-latn').format(page)+'</span>'
             + (page<state.last?button('listings-next','التالي'):'')+'</nav>' : ''));
       },
       after(ctx,slot) {return window.AqerPrivateMedia?.mount(slot,ctx.scope);},

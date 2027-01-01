@@ -42,9 +42,9 @@
     },
   ];
 
-  const countFormat = new Intl.NumberFormat('ar-YE', { numberingSystem: 'arab' });
-  const scoreFormat = new Intl.NumberFormat('ar-YE', {
-    numberingSystem: 'arab', minimumFractionDigits: 1, maximumFractionDigits: 1,
+  const countFormat = new Intl.NumberFormat('ar-YE-u-nu-latn', { numberingSystem: 'latn' });
+  const scoreFormat = new Intl.NumberFormat('ar-YE-u-nu-latn', {
+    numberingSystem: 'latn', minimumFractionDigits: 1, maximumFractionDigits: 1,
   });
   const escape = value => String(value).replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',

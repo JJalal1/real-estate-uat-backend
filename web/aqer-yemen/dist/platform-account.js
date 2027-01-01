@@ -25,7 +25,7 @@
       const fields = [[due.reference, `${due.remaining_amount} ${due.currency}`], ['السبب',due.reason],
         ['الحالة',dueStates[due.status] ?? due.status]];
       if (due.proof_under_review) fields.push(['الدفع','إثبات سداد قيد المراجعة']);
-      if (due.due_at) fields.push(['موعد السداد', new Intl.DateTimeFormat('ar-YE', {
+      if (due.due_at) fields.push(['موعد السداد', new Intl.DateTimeFormat('ar-YE-u-nu-latn', {
         timeZone:'Asia/Aden', dateStyle:'short', timeStyle:'short',
       }).format(new Date(due.due_at))]);
       const permitted = id(due.id) && (!user.temporary_account_suspension_id || user.automatic_account_suspension === true) &&

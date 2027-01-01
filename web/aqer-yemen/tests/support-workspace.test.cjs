@@ -55,7 +55,7 @@ test('dashboard keeps actual six counts, unavailable differs from zero, and rece
   const html=await spec.show(e.ctx('admin-support',async()=>({assigned:4,received:0,open_tickets:2,waiting_user:1,completed:9})));
   assert.equal((html.match(/class="support-tile"/g)??[]).length,6);
   assert.ok(html.indexOf('support-primary')<html.indexOf('support-totals'));
-  assert.match(html,/<b>٠<\/b>/);assert.match(html,/<b>—<\/b>/);assert.match(html,/الرقابة على المحتوى/);
+  assert.match(html,/<b>0<\/b>/);assert.match(html,/<b>—<\/b>/);assert.match(html,/الرقابة على المحتوى/);
 });
 test('refresh reloads the current authorized route without performing a write',()=>{
   const e=environment();let calls=0;

@@ -128,7 +128,7 @@ def exercise(browser, fixture, api, width, checked):
     expect(main).to_contain_text("تذكير لمستحق قائم آخر")
     expect(main).to_contain_text("رد دعم عام")
     go("platform/receivable/101")
-    expect(main).to_contain_text("٠ ريال")
+    expect(main).to_contain_text("0 ريال")
     expect(main).to_contain_text("تم سداد مستحق المنصة")
     checked("confirmed-payment-removes-old-reminder-cards")
 

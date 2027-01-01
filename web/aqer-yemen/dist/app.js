@@ -21,7 +21,7 @@
   const cityOptions = [['', 'كل المحافظات'], ...cities.map(city => [city, city])];
   const typeOptions = [['', 'كل الأنواع'], ...categories.map(([type]) => [type, type])];
   const purposeOptions = [['', 'الكل'], ['بيع', 'للبيع'], ['إيجار', 'للإيجار']];
-  const number = new Intl.NumberFormat('ar-YE');
+  const number = new Intl.NumberFormat('ar-YE-u-nu-latn');
   const esc = text => String(text ?? '').replace(/[&<>"']/g, c =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const normalize = text => String(text || '').replace(/[\u064b-\u065f\u0670\u0640]/g, '')
@@ -305,11 +305,10 @@
     return '<label class="results-sort">الترتيب<select data-results-sort>' + options(values, sort) + '</select></label>';
   }
 
-  function summary(rows, title, filter = false) {
+  function summary(rows, title) {
     return '<section class="results">'
       + (title ? '<div class="results-head"><h2>' + esc(title) + '</h2>'
-        + '<div class="results-tools">' + (filter ? '<button class="filter-toggle" data-filter>' + art('filter', 14) + 'تصفية</button>' : '')
-        + (filter || currentView === 'search' ? sortControl() : '') + '</div></div>' : '')
+        + '<div class="results-tools">' + (['categories', 'search'].includes(currentView) ? sortControl() : '') + '</div></div>' : '')
       + cards(rows) + '</section>';
   }
 
@@ -327,14 +326,18 @@
       const purposeLabel = purposes.find(([purpose]) => purpose === categoryPurpose)?.[1];
       return '<div class="purpose-row" role="group" aria-label="غرض الإعلان">' + pair
         + '</div><div class="type-rail" data-category-types role="group" aria-label="أنواع العقارات">'
-        + typeRow(categoryType) + '</div>' + live.listPage({
+        + typeRow(categoryType)
+        + (live.mode === 'map' ? '' : '<button type="button" class="type-button category-filter-button" data-web-action="live-category-filter" aria-expanded="false" aria-controls="catalog-category-filter">'
+          + icon('sliders', 18) + 'تصفية</button>')
+        + '</div>' + live.listPage({
           categoryTitle: [typeLabel, purposeLabel].filter(Boolean).join(' '),
         });
     }
     const rows = matching({ ...categoryFilters, purpose: categoryPurpose, type: categoryType });
     const title = categoryType || (categoryPurpose === 'إيجار' ? 'عقارات للإيجار' : 'عقارات للبيع');
-    return '<div class="purpose-row">' + pair + '</div><div class="type-rail" role="group" aria-label="أنواع العقارات">'
-      + typeRow(categoryType) + '</div>' + summary(rows, title, true);
+    return '<div class="purpose-row">' + pair + '</div><div class="type-rail" data-category-types role="group" aria-label="أنواع العقارات">'
+      + typeRow(categoryType) + '<button type="button" class="type-button category-filter-button" data-filter>'
+      + icon('sliders', 18) + 'تصفية</button></div>' + summary(rows, title);
   }
 
   function searchFields(selection, inputId = '') {
@@ -527,7 +530,7 @@
     live.mount();
     platform.mount();
     byId('comparison-tray').hidden = !previewEnabled() || compareIds.length === 0;
-    byId('compare-button').textContent = compareIds.length === 2 ? 'قارن العقارين (٢/٢)' : 'اختر العقار الثاني (١/٢)';
+    byId('compare-button').textContent = compareIds.length === 2 ? 'قارن العقارين (2/2)' : 'اختر العقار الثاني (1/2)';
     byId('compare-button').disabled = compareIds.length < 2;
   }
 
