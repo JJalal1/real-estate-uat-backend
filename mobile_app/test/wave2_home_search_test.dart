@@ -327,12 +327,14 @@ void main() {
     expect(scope.read(homeSearchResultsProvider).filters.values.containsKey('south'),isFalse);
     expect(scope.read(marketplaceMapResultsProvider).filters.values['south'],15);
     navigation.pop(); await tester.pumpAndSettle();
-    expect(identical(scope.read(homeSearchResultsProvider), parentSnapshot), isTrue);
+    expect(identical(scope.read(homeSearchResultsProvider), parentSnapshot), isFalse);
+    expect(scope.read(homeSearchResultsProvider).filters.values['south'], 15);
+    expect(scope.read(homeSearchResultsProvider).filters.values['type'], 'apartment');
     expect(scope.read(marketplaceSearchControllerProvider).editing, isFalse);
     expect(homeScroll.position.maxScrollExtent, greaterThanOrEqualTo(150));
     expect(homeScroll.offset,150);
     final restoredQuery = tester.widget<TextField>(find.byKey(const ValueKey('home-search')));
-    expect(restoredQuery.controller!.text, 'ش');
+    expect(restoredQuery.controller!.text, 'شقة');
     expect(restoredQuery.focusNode!.hasFocus, isFalse);
     expect(tester.takeException(),isNull); await closeUx(tester);
   });
