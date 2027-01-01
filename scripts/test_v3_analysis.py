@@ -19,6 +19,18 @@ class AnalysisBaselineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unaccepted"):
             assess(diagnostic(code="unused_import"), 0, True)
 
+    def test_windows_plain_console_and_paths_keep_exact_diagnostic_policy(self):
+        windows = diagnostic().replace('•', '-').replace(BASELINE_FILE, BASELINE_FILE.replace('/', '\\'))
+        self.assertEqual(assess(windows + '1 issue found.\n', 0, True), 1)
+        for output in (windows.replace(':543:', ':548:'), windows.replace('info -', 'warning -'),
+                       windows.replace(BASELINE_CODE, 'unused_import')):
+            with self.subTest(output=output), self.assertRaises(ValueError):
+                assess(output, 0, True)
+
+    def test_malformed_windows_diagnostic_is_not_ignored(self):
+        with self.assertRaisesRegex(ValueError, 'Unrecognized'):
+            assess(' info - unparseable diagnostic\n', 0, True)
+
     def test_warnings_and_errors_are_always_rejected(self):
         for severity in ("warning", "error"):
             with self.subTest(severity=severity), self.assertRaises(ValueError):

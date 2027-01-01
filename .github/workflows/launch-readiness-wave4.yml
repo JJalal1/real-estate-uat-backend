@@ -178,7 +178,15 @@ jobs:
           packages: platform-tools
       - name: Install the Android SDK packages used by the UAT build
         if: github.event.pull_request.number != 286 && github.head_ref != 'work/uat-acceptance-1830-20261121'
-        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.1.13356709'
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v sdkmanager
+          sdkmanager --version
+          sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.1.13356709'
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -f "$ANDROID_HOME/build-tools/36.0.0/source.properties"
+          test -f "$ANDROID_HOME/ndk/28.1.13356709/source.properties"
       - name: Apply the reviewed Kotlin metadata overlay in the disposable CI checkout
         if: github.event.pull_request.number != 286 && github.head_ref != 'work/uat-acceptance-1830-20261121'
         run: |
