@@ -472,6 +472,12 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
               ],
             ]),
         body: Column(children: [
+          if (thread?.propertyId case final int propertyId when propertyId > 0) Padding(
+            key: const ValueKey('conversation-property-context'),
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+            child: thread!.listingPreview?.id == propertyId && !thread.isPropertyUnavailable
+              ? _ConversationListingPreview(listing: thread.listingPreview!)
+              : const AppText('الإعلان المرتبط بالمحادثة غير متاح حاليًا.')),
           if (_details != null && (_loading || _error != null)) AppRefreshStatus(loading: _loading, error: _error, onRetry: _load),
           if (!_loading && thread?.canSend == false) Padding(padding: const EdgeInsets.all(12), child: AppText(thread!.blockedByMe
             ? 'هذا الحساب محظور لديك. تبقى المحادثة السابقة محفوظة.' : 'الرسائل الجديدة غير متاحة حاليًا. تبقى المحادثة السابقة محفوظة.')),
@@ -569,10 +575,6 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                if (item.listingPreview case final listing?) ...[
-                  _ConversationListingPreview(listing: listing),
-                  const SizedBox(height: 8),
-                ],
                 Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -610,9 +612,6 @@ class _ConversationScreenState extends ConsumerState<_ConversationBody> with Wid
                   item.body.trim().isNotEmpty
               ? (press) => _showMessageMenu(item, press.globalPosition)
               : null,
-          beforeBody: item.listingPreview == null
-              ? null
-              : _ConversationListingPreview(listing: item.listingPreview!),
         );
       },
     );
