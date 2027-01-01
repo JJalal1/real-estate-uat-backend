@@ -17,8 +17,10 @@ SPEC = importlib.util.spec_from_file_location(
 COMPARISON = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(COMPARISON)
 UX = COMPARISON.SUITE
-WIDTHS = (320, 390, 430, 1280, 1440)
+PHONE_WIDTHS = (320, 390, 430)
+WIDTHS = (*PHONE_WIDTHS, 1280, 1440)
 SCREENSHOTS = (390, 1440)
+LONG_TITLE = "شقة الدوحة الثانية بإطلالة على المدينة وبالقرب من الأسواق والمدارس والخدمات الرئيسية في مديرية الثورة"
 
 GOOGLE_SPEC = importlib.util.spec_from_file_location(
     "public_launch", Path(__file__).with_name("public-launch-browser.py")
@@ -63,6 +65,12 @@ class W1Api(COMPARISON.Api):
         for notice in self.notices:
             notice.update(created_at="2026-12-31T12:34:00Z", read_at=None)
 
+    def listing(self, listing_id=42):
+        listing = super().listing(listing_id)
+        if listing_id == 43:
+            listing["title"] = LONG_TITLE
+        return listing
+
     def reply(self, route, payload, status=200):
         return route.fulfill(status=status, json=payload, headers={"Cache-Control": "no-store"})
 
@@ -95,7 +103,7 @@ class W1Api(COMPARISON.Api):
 
 def capture(page, out, name):
     width = page.viewport_size["width"]
-    if width in SCREENSHOTS:
+    if width in SCREENSHOTS or name.startswith("property-card"):
         expect(page.locator("#toast.on")).to_have_count(0)
         page.screenshot(path=out / f"{width}-{name}.png", animations="disabled")
 
@@ -191,9 +199,85 @@ def notifications(page, api, out):
         expect(feed).to_contain_text("لا توجد إشعارات غير مقروءة")
 
 
+def home_card_sizes(rail):
+    return rail.evaluate("""rail => {
+        const frame = rail.getBoundingClientRect();
+        return Array.from(rail.querySelectorAll('.live-card'), card => {
+            const box = card.getBoundingClientRect();
+            return {
+                width: box.width,
+                visible: Math.max(0, Math.min(frame.right, box.right) - Math.max(frame.left, box.left))
+            };
+        });
+    }""")
+
+
+def mobile_card_readable(card):
+    problem = card.evaluate("""card => {
+        const frame = card.getBoundingClientRect();
+        const parts = card.querySelectorAll('h3, .web-listing-price, .live-facts, .live-action-saved, .live-action-compare');
+        const contained = box => box.left >= frame.left - 1 && box.right <= frame.right + 1 &&
+            box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1;
+        return Array.from(parts).filter(part => {
+            if (!contained(part.getBoundingClientRect()) || part.scrollWidth > part.clientWidth + 1) return true;
+            if (getComputedStyle(part).overflowY !== 'visible' && part.scrollHeight > part.clientHeight + 1) return true;
+            if (part.matches('button')) return false;
+            const text = document.createRange();
+            text.selectNodeContents(part);
+            return !contained(text.getBoundingClientRect());
+        }).map(part => part.className || part.tagName);
+    }""")
+    assert not problem, problem
+    for selector in ("h3", ".web-listing-price"):
+        assert card.locator(selector).evaluate("el => parseFloat(getComputedStyle(el).fontSize)") >= 16
+    heart = card.locator(".live-action-saved")
+    compare = card.locator(".live-action-compare")
+    for button in (heart, compare):
+        assert button.bounding_box()["height"] >= 44
+    cover = card.locator(".live-card-cover").bounding_box()
+    heart_box = heart.bounding_box()
+    assert cover["y"] <= heart_box["y"] <= cover["y"] + cover["height"] - heart_box["height"]
+    assert compare.bounding_box()["width"] < card.bounding_box()["width"] * .8
+
+
+def mobile_home_rail(page, rail, out):
+    width = page.viewport_size["width"]
+    cards = rail.locator(".live-card")
+    sizes = home_card_sizes(rail)
+    assert sizes[0]["width"] >= width * .65, sizes
+    assert abs(sizes[0]["width"] - sizes[0]["visible"]) < 2, sizes
+    assert all(card["visible"] < 2 for card in sizes[1:]), sizes
+    mobile_card_readable(cards.first)
+    no_overflow(page)
+    print(f"HOME CARD {width}px: {sizes[0]['width']:.0f}px, next visible {sizes[1]['visible']:.0f}px", flush=True)
+
+    rail.evaluate("rail => rail.scrollBy({left: -rail.clientWidth, behavior: 'instant'})")
+    after_scroll = home_card_sizes(rail)
+    assert after_scroll[0]["visible"] < 2, after_scroll
+    assert abs(after_scroll[1]["width"] - after_scroll[1]["visible"]) < 2, after_scroll
+    next_card = cards.nth(1)
+    expect(next_card.locator("h3")).to_have_text(LONG_TITLE)
+    mobile_card_readable(next_card)
+    if width == 320:
+        scroll_y = page.evaluate("scrollY")
+        next_card.evaluate("card => card.scrollIntoView({block: 'center', inline: 'nearest', behavior: 'instant'})")
+        capture(page, out, "property-card-next")
+        page.evaluate("y => scrollTo({top: y, behavior: 'instant'})", scroll_y)
+    rail.evaluate("rail => rail.scrollTo({left: 0, behavior: 'instant'})")
+    assert home_card_sizes(rail)[1]["visible"] < 2
+
+
 def cards_and_filters(page, api, out):
     UX.go(page, api.origin, "home")
-    card = page.locator(".home-latest .live-card").filter(has_text="شقة الدوحة الأولى")
+    rail = page.locator("#home-uat-feed .web-cards")
+    cards = rail.locator(".live-card")
+    expect(cards).to_have_count(3)
+    if page.viewport_size["width"] in PHONE_WIDTHS:
+        mobile_home_rail(page, rail, out)
+    else:
+        sizes = home_card_sizes(rail)
+        assert all(abs(card["width"] - card["visible"]) < 2 for card in sizes), sizes
+    card = cards.filter(has_text="شقة الدوحة الأولى")
     expect(card).to_be_visible()
     card.scroll_into_view_if_needed()
     expect(card.locator(".live-card-purpose")).to_have_text("بيع")
