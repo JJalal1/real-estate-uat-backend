@@ -61,7 +61,7 @@
     ['كيف أستخدم صفحات الحساب والدعم؟', 'سجّل الدخول ثم افتح الرسائل أو الإشعارات أو مركز المساعدة. تعرض الصفحات بيانات حسابك وفق الصلاحيات التي يسمح بها الخادم.'],
   ];
   const marketFilters = { city: '', type: '', purpose: 'بيع' };
-  const number = new Intl.NumberFormat('ar-YE');
+  const number = new Intl.NumberFormat('ar-YE-u-nu-latn');
   const ui = () => window.aqUI;
   const esc = value => ui().esc(value);
   const icon = (name, size = 20) => window.aqIcon(name, size);

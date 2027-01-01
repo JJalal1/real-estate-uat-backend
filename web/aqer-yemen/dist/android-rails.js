@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const numbers = new Intl.NumberFormat('ar-YE-u-nu-arab', {maximumFractionDigits: 6});
+  const numbers = new Intl.NumberFormat('ar-YE-u-nu-latn', {maximumFractionDigits: 6});
   const currencyLabels = new Map([
     ['YER', 'ريال'], ['ر.ي', 'ريال'], ['ريال يمني', 'ريال'],
     ['YER_NEW', 'ريال يمني جديد'], ['SAR', 'ريال سعودي'], ['ر.س', 'ريال سعودي'],

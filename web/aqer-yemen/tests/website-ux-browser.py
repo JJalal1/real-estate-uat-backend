@@ -621,9 +621,9 @@ def categories_empty(page, api):
     expect(page.get_by_text("لا توجد عقارات في هذا القسم الآن")).to_be_visible()
     page.locator(".purpose-row").get_by_role("button",name="للبيع").click()
     expect(page.get_by_role("heading",name="عقارات للبيع")).to_be_visible()
-    expect(page.locator(".catalog-more [name=search]")).to_be_hidden()
-    page.locator(".catalog-more summary").click()
-    expect(page.locator(".catalog-more [name=search]")).to_be_visible()
+    expect(page.locator("#catalog-category-filter [name=search]")).to_be_hidden()
+    page.get_by_role("button", name="تصفية", exact=True).click()
+    expect(page.locator("#catalog-category-filter [name=search]")).to_be_visible()
     expect(page.get_by_role("button",name="احفظ البحث")).to_be_visible()
     expect(page.get_by_role("button",name="شارك البحث")).to_be_visible()
 

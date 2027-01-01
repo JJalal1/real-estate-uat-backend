@@ -146,7 +146,7 @@
       }
       if (op === 'transfer' && a.has('listings.manage_blocks')) {
         const reason = a.required(input,'reason','اكتب سبب النقل من عشرة أحرف.',10);
-        if (reason.length > 500) throw valueError('سبب النقل يجب أن يكون ٥٠٠ حرف أو أقل.');
+        if (reason.length > 500) throw valueError('سبب النقل يجب أن يكون 500 حرف أو أقل.');
         return a.change(ctx,input,path + 'transfer-representation','POST',{reason},'سُجل نقل التمثيل.');
       }
     },

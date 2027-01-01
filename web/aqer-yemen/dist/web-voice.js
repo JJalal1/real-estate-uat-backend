@@ -156,7 +156,7 @@
         const accepted = await hasConsent(controller.signal);
         if (current() && transfer === controller && accepted) {
           allowed = true;
-          status.textContent = 'التسجيل حتى ٣٠ ثانية. يبقى الصوت في الصفحة حتى تختار إرساله إلى Gemini.';
+          status.textContent = 'التسجيل حتى 30 ثانية. يبقى الصوت في الصفحة حتى تختار إرساله إلى Gemini.';
         }
       } catch {
         if (current() && transfer === controller) status.textContent = 'تعذّر التحقق من موافقة الصوت. يمكنك الكتابة يدويًا.';

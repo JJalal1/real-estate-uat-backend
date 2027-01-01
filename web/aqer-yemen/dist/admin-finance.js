@@ -5,7 +5,7 @@
   const {text,id,plain,form,button,valueError}=p;
   const finance='/admin/finance', support=a.rootPath, group='admin-cash';
   const access=['finance.view','@manager'];
-  const periods=[['day','اليوم'],['7d','آخر ٧ أيام'],['30d','آخر ٣٠ يومًا'],['all','كل الفترات']];
+  const periods=[['day','اليوم'],['7d','آخر 7 أيام'],['30d','آخر 30 يومًا'],['all','كل الفترات']];
   const markets=[['','كل الأغراض'],['sale','بيع'],['rent','إيجار']];
   const ledger=[
     ['deals','الصفقات'],['payments','الإيصالات والمدفوعات'],['receivables','المستحقات'],
@@ -27,7 +27,7 @@
     if (typeof value === 'number' || typeof value === 'string') return value;
     if (!value || Array.isArray(value)) return undefined;
     return Object.entries(value).filter(([key,total])=>/^(YER|YER_NEW|USD|SAR)$/.test(key)&&Number.isFinite(Number(total)))
-      .map(([key,total])=>new Intl.NumberFormat('ar-YE').format(Number(total))+' '+key).join(' · ') || undefined;
+      .map(([key,total])=>new Intl.NumberFormat('ar-YE-u-nu-latn').format(Number(total))+' '+key).join(' · ') || undefined;
   }
   function filters(state,governorates,includeLedger) {
     return select('الفترة','period',periods,state.period)

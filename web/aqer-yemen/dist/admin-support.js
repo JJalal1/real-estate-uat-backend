@@ -417,7 +417,7 @@
         if ((action === 'unhide') !== ((report.content_status ?? receipts.get(tracked)) === 'hidden')) throw valueError('حدّث حالة المحتوى قبل تنفيذ الإجراء.');
         a.assertConfirm(input);
         const body=action === 'hide' ? {reason:a.required(input,'reason','أدخل سبب الإخفاء من خمسة أحرف على الأقل.',5)} : undefined;
-        if (body?.reason.length>500) throw valueError('سبب الإخفاء لا يتجاوز ٥٠٠ حرف.');
+        if (body?.reason.length>500) throw valueError('سبب الإخفاء لا يتجاوز 500 حرف.');
         const response=await ctx.raw('/admin/community/'+content.kind+'s/'+content.target+'/'+action,{method:'POST',body});
         const status=action === 'hide' ? 'hidden' : 'visible';
         const confirmed=content.kind === 'comment'

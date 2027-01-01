@@ -214,7 +214,7 @@
         ${feedback}
         <form class="form-stack" method="post" data-web-form="auth-verify" aria-busy="${busy}">
           <label>رمز التحقق<input name="code" class="auth-input" dir="ltr" inputmode="numeric" autocomplete="one-time-code"
-            type="text" minlength="6" maxlength="6" required placeholder="٦ أرقام"${disabled}></label>
+            type="text" minlength="6" maxlength="6" required placeholder="6 أرقام"${disabled}></label>
           <button type="submit" class="primary"${disabled}>${busy ? 'جارٍ التحقق…' : registering ? 'تأكيد الحساب' : 'تأكيد الدخول'}</button>
         </form>
         <div class="web-actions">
@@ -229,13 +229,13 @@
     const field = method === 'email'
       ? `<label>البريد الإلكتروني<input name="contact" class="auth-input" type="email" dir="ltr" autocomplete="email" maxlength="190"
           aria-describedby="auth-contact-hint" required value="${esc(contact)}" placeholder="name@example.com"${disabled}></label>
-         <p class="web-meta" id="auth-contact-hint">سنرسل رمز تحقق من ٦ أرقام إلى ${registering ? 'بريدك الإلكتروني' : 'البريد الموثّق على حسابك'}.</p>`
+         <p class="web-meta" id="auth-contact-hint">سنرسل رمز تحقق من 6 أرقام إلى ${registering ? 'بريدك الإلكتروني' : 'البريد الموثّق على حسابك'}.</p>`
       : `<label>رقم واتساب<span class="auth-phone-box" dir="ltr">
           <input name="contact" class="auth-input" type="tel" dir="ltr" autocomplete="tel" maxlength="32"
             aria-describedby="auth-contact-hint" required value="${esc(contact)}" placeholder="+967"${disabled}>
           ${window.aqIcon?.('phone') ?? ''}
         </span></label>
-        <p class="web-meta" id="auth-contact-hint">سنرسل لك رمز تحقق من ٦ أرقام عبر واتساب.</p>`;
+        <p class="web-meta" id="auth-contact-hint">سنرسل لك رمز تحقق من 6 أرقام عبر واتساب.</p>`;
     return authScreen(`${heading}
       <div class="auth-methods" role="group" aria-label="وسيلة تسجيل الدخول">
         ${Object.entries(channels).map(([name, option]) => `<button type="button" class="secondary"

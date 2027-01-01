@@ -4,7 +4,7 @@
   const ui = () => window.aqUI;
   const esc = value => ui().esc(String(value ?? ''));
   const icon = (name, size = 18) => ui().icon(name, size);
-  const numbers = new Intl.NumberFormat('ar-YE');
+  const numbers = new Intl.NumberFormat('ar-YE-u-nu-latn');
   const draftKey = 'aqer-web-property-drafts-v1';
   const emptyValue = 'غير محدد';
   const typeOptions = ['شقق', 'منازل', 'فلل', 'عمائر', 'أراضٍ', 'محلات', 'مكاتب', 'مزارع'];
@@ -104,7 +104,7 @@
     const isCompared = () => ui().compared().some(row => String(row.id) === String(item.id));
     ui().open('تفاصيل العقار', `<article class="aq-panel aq-detail" data-aq-panel="details">
       <div class="aq-detail-media">
-        ${hasPhoto ? `<button type="button" class="aq-detail-photo-trigger" data-aq-action="gallery" aria-label="فتح صورة العقار ١ من ١">${photo(item, 'aq-detail-photo')}</button>
+        ${hasPhoto ? `<button type="button" class="aq-detail-photo-trigger" data-aq-action="gallery" aria-label="فتح صورة العقار 1 من 1">${photo(item, 'aq-detail-photo')}</button>
           <button type="button" class="aq-photo-count" data-aq-action="gallery" aria-label="تكبير الصور">${icon('image', 14)}${numbers.format(1)}</button>` : photo(item, 'aq-detail-photo')}
       </div>
       <div class="aq-detail-content">

@@ -17,7 +17,7 @@
   ];
 
   let activeMap, savedCamera, leafletRequest;
-  const number = new Intl.NumberFormat('ar-YE');
+  const number = new Intl.NumberFormat('ar-YE-u-nu-latn');
   const esc = value => window.aqUI.esc(value);
   const icon = (name, size) => window.aqIcon(name, size);
 

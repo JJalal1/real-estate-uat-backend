@@ -186,12 +186,12 @@
 
   const validationText = error => Object.values(error.validationErrors ?? {}).flat().join(' ');
   const retryMessage = error => Number.isFinite(error.retryAfterSeconds)
-    ? 'طلبات كثيرة. أعد المحاولة بعد ' + new Intl.NumberFormat('ar-YE').format(error.retryAfterSeconds) + ' ثانية.'
+    ? 'طلبات كثيرة. أعد المحاولة بعد ' + new Intl.NumberFormat('ar-YE-u-nu-latn').format(error.retryAfterSeconds) + ' ثانية.'
     : 'طلبات كثيرة خلال وقت قصير. انتظر قليلًا ثم حاول مرة أخرى.';
   const restrictionMessage = error => {
     if (error.code === 'ACCOUNT_PAYMENT_ONLY') return 'حسابك مقيّد بالإجراءات المتعلقة بسداد المستحق المسموح.';
     if (error.code !== 'ACCOUNT_MODERATED' || error.status !== 403) return '';
-    const time = error.moderationEnds && new Intl.DateTimeFormat('ar-YE',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Aden'}).format(error.moderationEnds);
+    const time = error.moderationEnds && new Intl.DateTimeFormat('ar-YE-u-nu-latn',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Aden'}).format(error.moderationEnds);
     const scope = restrictionScopeLabel(error.moderationScope);
     const message = scope && error.moderationScope !== 'account'
       ? 'يوجد قيد على '+scope+(time ? ' حتى '+time+' (بتوقيت اليمن).' : '.')

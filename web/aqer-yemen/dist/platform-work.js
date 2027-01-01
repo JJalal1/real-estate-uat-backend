@@ -35,8 +35,8 @@
     }));
   };
   const brokerMonth = /^\d{4}-(?:0[1-9]|1[0-2])$/;
-  const metric = new Intl.NumberFormat('ar-YE',{maximumFractionDigits:2});
-  const localDate = new Intl.DateTimeFormat('ar-YE',{dateStyle:'medium',timeZone:'Asia/Aden'});
+  const metric = new Intl.NumberFormat('ar-YE-u-nu-latn',{maximumFractionDigits:2});
+  const localDate = new Intl.DateTimeFormat('ar-YE-u-nu-latn',{dateStyle:'medium',timeZone:'Asia/Aden'});
   function displayedDate(value) {
     const time=Date.parse(value);
     return Number.isFinite(time) ? localDate.format(time) : '';
@@ -84,8 +84,8 @@
     async show(ctx) {
       const data=await ctx.api('/broker/achievements/ratings');
       if (!Number.isFinite(data?.average) || !Number.isInteger(data?.count) || !Array.isArray(data?.latest)) throw p.valueError('تعذّر تأكيد ملخص التقييمات.');
-      return surface('تقييمات العملاء',details([['متوسط التقييم',metric.format(data.average)+' / ٥'],['عدد التقييمات',metric.format(data.count)]])
-        + rows(data.latest.map(item=>row(text(item.rater_name,'عميل'),[metric.format(item.rating)+' / ٥',text(item.comment),displayedDate(item.created_at)].filter(Boolean).join(' · '))
+      return surface('تقييمات العملاء',details([['متوسط التقييم',metric.format(data.average)+' / 5'],['عدد التقييمات',metric.format(data.count)]])
+        + rows(data.latest.map(item=>row(text(item.rater_name,'عميل'),[metric.format(item.rating)+' / 5',text(item.comment),displayedDate(item.created_at)].filter(Boolean).join(' · '))
           + (id(item.id) ? links(['platform/report-rating/'+id(item.id),'أبلغ عن التقييم']) : ''))));
     },
   });
@@ -315,7 +315,7 @@
       if (op !== 'upload-proof') return;
       const file = input.get('proof');
       if (!file?.size || file.size > 10 * 1024 * 1024 || !/^image\/(jpeg|png|webp)$/.test(file.type)) {
-        throw p.valueError('أرفق صورة JPEG أو PNG أو WebP بحجم يصل إلى ١٠ ميغابايت.');
+        throw p.valueError('أرفق صورة JPEG أو PNG أو WebP بحجم يصل إلى 10 ميغابايت.');
       }
       const body = new FormData();
       body.append('proof',file);

@@ -241,7 +241,7 @@
     const selected = new Map();
     for (const [field,kind] of [['rental_term_months','duration'],['advance_months','advance']]) {
       if (!values[field]) continue;
-      if (!/^\d{1,2}$/.test(values[field]) || +values[field] < 1 || +values[field] > 24) throw fault(field,'مدة العقد وأشهر المقدم يجب أن تكون بين شهر واحد و٢٤ شهرًا.');
+      if (!/^\d{1,2}$/.test(values[field]) || +values[field] < 1 || +values[field] > 24) throw fault(field,'مدة العقد وأشهر المقدم يجب أن تكون بين شهر واحد و24 شهرًا.');
       selected.set(kind,{kind,months:+values[field]});
     }
     if (selected.has('duration') && selected.has('advance') && selected.get('advance').months > selected.get('duration').months) {
@@ -252,7 +252,7 @@
     const special = [];
     for (let index=0;index<4;index++) {
       const value = values['rental_special_'+index].trim();
-      if (value.length > 300) throw fault('rental_special_'+index,'الشرط الخاص لا يتجاوز ٣٠٠ حرف.');
+      if (value.length > 300) throw fault('rental_special_'+index,'الشرط الخاص لا يتجاوز 300 حرف.');
       if (value) special.push({kind:'special',text:value});
     }
     const result = [];
@@ -347,7 +347,7 @@
     if (visible('units_per_floor',values) && (!editing || full || changed('units_per_floor') || changed('floors_count') || changedScope)) {
       const units = digits(values.units_per_floor).split(/[،,\s]+/).filter(Boolean);
       if (units.some(value=>!/^\d+$/.test(value) || +value<1 || +value>100) || units.length>50
-        || units.length && values.floors_count && units.length !== +values.floors_count) throw fault('units_per_floor','حدد عدد الوحدات في كل دور؛ العدد من ١ إلى ١٠٠ ويطابق عدد الأدوار.');
+        || units.length && values.floors_count && units.length !== +values.floors_count) throw fault('units_per_floor','حدد عدد الوحدات في كل دور؛ العدد من 1 إلى 100 ويطابق عدد الأدوار.');
       if (units.length) output.units_per_floor=JSON.stringify(units.map(Number));
       else if (editing && baseline.units_per_floor) output.units_per_floor='';
     }

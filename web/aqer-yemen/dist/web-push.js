@@ -112,7 +112,7 @@
   function setBadge(count) {
     for (const badge of document.querySelectorAll('[data-notification-badge]')) {
       badge.hidden = !count;
-      badge.textContent = count > 99 ? '٩٩+' : count ? new Intl.NumberFormat('ar-YE').format(count) : '';
+      badge.textContent = count > 99 ? '99+' : count ? String(count) : '';
       badge.parentElement.setAttribute('aria-label', count ? 'الإشعارات، غير المقروءة ' + count : 'الإشعارات');
     }
   }

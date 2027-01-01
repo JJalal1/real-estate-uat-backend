@@ -28,7 +28,7 @@
     ['admin-infrastructure-provider-usage','حسب الاستخدام','usage'],
     ['admin-infrastructure-provider-invoices','الفواتير والدفعات','documents'],
   ];
-  const money=(value,currency)=>value===null || value===undefined || !currency?'غير متاح':new Intl.NumberFormat('ar-YE',{maximumFractionDigits:6}).format(Number(value))+' '+currency;
+  const money=(value,currency)=>value===null || value===undefined || !currency?'غير متاح':new Intl.NumberFormat('ar-YE-u-nu-latn',{maximumFractionDigits:6}).format(Number(value))+' '+currency;
   const date=value=>value?a.prettyDate(value):'غير متاح';
   function query(ctx) {
     if(ctx.route!==pageRoute) {

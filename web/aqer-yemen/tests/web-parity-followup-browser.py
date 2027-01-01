@@ -196,7 +196,7 @@ def owner_price(page, api, out):
     confirm = panel.get_by_role("button", name="أكّد تخفيض السعر")
     expect(confirm).to_be_enabled()
     for value in api.preview_fees:
-        shown = page.evaluate("n => new Intl.NumberFormat('ar-YE').format(n)", value)
+        shown = page.evaluate("n => new Intl.NumberFormat('ar-YE-u-nu-latn').format(n)", value)
         expect(panel.get_by_role("table")).to_contain_text(shown)
     assert api.calls == [("quote", {"new_price": "90000.00"})]
     page.screenshot(path=out / "price-owner-preview.png")
@@ -204,7 +204,7 @@ def owner_price(page, api, out):
     confirm.click()
     expect(panel).to_be_hidden()
     expect(page.locator("[data-platform-status]")).to_contain_text("تم تخفيض السعر")
-    current = page.evaluate("new Intl.NumberFormat('ar-YE').format(90000)")
+    current = page.evaluate("new Intl.NumberFormat('ar-YE-u-nu-latn').format(90000)")
     expect(page.locator("[data-managed-price]")).to_contain_text(current)
     expect(page.locator("[data-managed-price] del")).to_be_visible()
     assert api.calls[-1] == ("confirm", {"preview_id": api.quote["preview_id"]})
@@ -389,10 +389,10 @@ def direct_receipt(page, api, _out):
     panel.get_by_label("السعر الجديد").fill("90000")
     panel.get_by_role("button", name="معاينة التخفيض").click()
     for value in api.preview_fees:
-        shown = page.evaluate("n => new Intl.NumberFormat('ar-YE').format(n)", value)
+        shown = page.evaluate("n => new Intl.NumberFormat('ar-YE-u-nu-latn').format(n)", value)
         expect(panel.get_by_role("table")).to_contain_text(shown)
     panel.get_by_role("button", name="أكّد تخفيض السعر").click()
-    previous = page.evaluate("new Intl.NumberFormat('ar-YE').format(100000)")
+    previous = page.evaluate("new Intl.NumberFormat('ar-YE-u-nu-latn').format(100000)")
     expect(page.locator("[data-managed-price] del")).to_contain_text(previous)
     assert sum(item["path"] == "/properties/42" for item in api.requests) == reads
 
@@ -493,8 +493,8 @@ def layout(page, api, out):
         assert page.evaluate("getComputedStyle(document.body).direction") == "rtl", route
 
     check("home", ".home-shortcuts button")
-    check("categories", ".catalog-more summary")
-    page.locator(".catalog-more summary").click()
+    check("categories", ".category-filter-button")
+    page.locator(".category-filter-button").click()
     expect(page.get_by_role("button", name="شارك البحث")).to_be_visible()
     expect(page.get_by_role("button", name="احفظ البحث")).to_be_visible()
     check("server-catalog?mode=map", ".map-result-bar")

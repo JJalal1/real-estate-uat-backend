@@ -61,7 +61,7 @@
   const ui = () => window.aqUI;
   const esc = value => ui().esc(value);
   const icon = (name, size = 18) => window.aqIcon?.(name, size) ?? '';
-  const number = new Intl.NumberFormat('ar-YE', { maximumFractionDigits: 2 });
+  const number = new Intl.NumberFormat('ar-YE-u-nu-latn', { maximumFractionDigits: 2 });
   const cache = new Map();
   const inFlight = new Map();
   let pageLoad, homeLoad, mapListFallback;
@@ -374,26 +374,12 @@
     }).join('');
     const context=Object.keys(contextFilters).filter(key=>current[key]!=='');
     const map = embeddedMap || mode === 'map';
+    const categoryList = Boolean(categoryTitle) && !map;
     const appLayout = map || Boolean(categoryTitle);
     const criteria = summary.length ? `<div class="criteria-tags" aria-label="شروط البحث الحالية">${summary.map(value=>`<span>${esc(value)}</span>`).join('')}</div>` : '';
     const activeEdit = editing ? `<div class="web-actions"><p class="web-status">تعديل شروط البحث «${esc(editing)}». احفظ التغييرات بعد المراجعة.</p><button type="button" class="secondary" data-web-action="live-cancel-saved-edit">إلغاء تعديل البحث المحفوظ</button></div>` : '';
     const aiReport = !embeddedMap && searchReceipt?.scope === accountScope() ? window.AqerAiPrivacy?.reportButton(searchReceipt.value) ?? '' : '';
-    return web.page(`<div class="catalog-layout${appLayout ? ' catalog-app-layout' : ''}${map ? ' catalog-map-layout' : ''}">
-      <form class="catalog-search" role="search" aria-label="البحث عن عقار" data-web-form="live-search">
-        ${map ? mapFilters(current,embeddedMap) : ''}
-        ${categoryTitle && !map ? `<h2 class="catalog-category-title">${esc(categoryTitle)}</h2>` : ''}
-        ${appLayout ? '' : searchTools(current)}
-        ${map ? `<dialog class="catalog-map-options" id="catalog-map-options" aria-labelledby="catalog-map-options-title">
-          <div class="catalog-map-options-head">
-            <h2 id="catalog-map-options-title">البحث على الخريطة</h2>
-            <button type="button" class="square" data-map-options-close aria-label="إغلاق">${icon('close', 20)}</button>
-          </div>
-          <div class="catalog-map-options-search">${searchTools(current,!embeddedMap)}</div>
-          ${window.AqerGoogleMaps?.placesMarkup() ?? ''}
-          ${criteria}${activeEdit}${aiReport}` : ''}
-        <details class="catalog-filter">
-          <summary>${icon('sliders')}${appLayout ? 'تصفية' : 'تصفية الإعلانات'}</summary>
-          <div class="explore-filters">
+    const fields = `<div class="explore-filters">
           ${ui().select('المحافظة', 'governorate', governorates ?? (ui().cityOptions.some(([code])=>code===current.governorate) ? ui().cityOptions : [...ui().cityOptions,[current.governorate,current.governorate]]), current.governorate)}
           ${ui().select('نوع العقار', 'type', types, current.type)}
           ${ui().select('الغرض', 'purpose', purposes, current.purpose)}
@@ -410,11 +396,30 @@
           ${context.map(key=>`<input type="hidden" name="${key}" value="${esc(current[key])}">`).join('')}
           ${context.length && !embeddedMap ? '<p class="web-meta">يحافظ هذا البحث على النطاق المحفوظ الموضح أعلاه.</p><button type="button" class="secondary" data-web-action="live-clear-context">أزل نطاق البحث المحفوظ</button>':''}
           <div class="filter-actions"><button class="primary" type="submit">عرض النتائج</button><button type="button" class="secondary" data-web-action="live-reset">مسح الفلاتر</button></div>
+          </div>`;
+    return web.page(`<div class="catalog-layout${appLayout ? ' catalog-app-layout' : ''}${map ? ' catalog-map-layout' : ''}">
+      <form class="catalog-search" role="search" aria-label="البحث عن عقار" data-web-form="live-search">
+        ${map ? mapFilters(current,embeddedMap) : ''}
+        ${categoryList ? `<h2 class="catalog-category-title">${esc(categoryTitle)}</h2>` : ''}
+        ${appLayout ? '' : searchTools(current)}
+        ${map ? `<dialog class="catalog-map-options" id="catalog-map-options" aria-labelledby="catalog-map-options-title">
+          <div class="catalog-map-options-head">
+            <h2 id="catalog-map-options-title">البحث على الخريطة</h2>
+            <button type="button" class="square" data-map-options-close aria-label="إغلاق">${icon('close', 20)}</button>
           </div>
-        </details>
-        ${appLayout ? `<details class="catalog-more">
-          <summary aria-label="المزيد">${categoryTitle && !map ? icon('more', 18) : icon('menu', 16) + 'المزيد'}</summary>
-          <div class="catalog-more-tools">${map ? '<button type="button" class="secondary" data-map-fullscreen>ملء الشاشة</button>' : searchTools(current)}${embeddedMap ? '' : catalogActions()}<div data-live-share-fallback></div>${map && !embeddedMap ? `<div data-compare-slot>${compareTray()}</div>` : ''}</div>
+          <div class="catalog-map-options-search">${searchTools(current,!embeddedMap)}</div>
+          ${embeddedMap ? window.AqerGoogleMaps?.placesMarkup() ?? '' : ''}
+          ${criteria}${activeEdit}${aiReport}` : ''}
+        ${categoryList ? `<div class="catalog-filter catalog-category-filter" id="catalog-category-filter" hidden>
+          <div class="catalog-more-tools">${searchTools(current)}${catalogActions()}<div data-live-share-fallback></div></div>
+          ${fields}
+        </div>` : `<details class="catalog-filter">
+          <summary>${icon('sliders')}${map ? 'تصفية' : 'تصفية الإعلانات'}</summary>
+          ${fields}
+        </details>`}
+        ${map ? `<details class="catalog-more">
+          <summary aria-label="المزيد">${icon('menu', 16)}المزيد</summary>
+          <div class="catalog-more-tools"><button type="button" class="secondary" data-map-fullscreen>ملء الشاشة</button>${embeddedMap ? '' : catalogActions()}<div data-live-share-fallback></div>${embeddedMap ? '' : `<div data-compare-slot>${compareTray()}</div>`}</div>
         </details>` : ''}
         <p class="web-status catalog-validation" data-live-validation role="status"></p>
         ${map ? '</dialog>' : ''}
@@ -474,7 +479,8 @@
     const thumbnailPhotos = galleryImages.length ? galleryImages.map(image => image.thumb || image.full) : photos;
     return {
       id: String(item.id), title: item.title, purpose: item.purpose,
-      type: typeNames.get(item.type) || 'عقار', address: typeof item.address === 'string' ? item.address : '',
+      type: typeNames.get(item.type) || 'عقار', propertyType: item.type,
+      address: typeof item.address === 'string' ? item.address : '',
       price: item.display_price ?? item.price, currency: currencies.get(item.currency) || item.currency || 'ريال',
       previousPrice: item.previous_display_price,
       bedrooms: item.bedrooms, bathrooms: item.bathrooms, area: item.area_m2, photos, cardThumbnail, galleryPhotos, thumbnailPhotos,
@@ -559,20 +565,32 @@
   function card(item, options = {}) {
     const badge = item.purpose === 'rent' ? 'إيجار' : 'بيع';
     const photo = Array.isArray(item.photos) ? item.photos[0] : '';
+    const scope = {type:item.propertyType,purpose:item.purpose};
     const facts = [
-      Number(item.area) > 0 ? measure(item.area,' م²') : '',
-      Number(item.bedrooms) > 0 ? measure(item.bedrooms,' غرف') : '',
-    ].filter(Boolean);
+      ['bedrooms',item.bedrooms,' غرف','bed'],
+      ['bathrooms',item.bathrooms,' حمام','bath'],
+      ['area_value',item.area,' م²','area'],
+    ].filter(([key,value]) => Number.isFinite(Number(value)) && Number(value) > 0
+      && window.AqerListingSchema?.applies(key,scope) !== false);
+    const actions = options.actions !== false;
     return `<article class="web-card live-card">
-      <a class="live-card-main" href="#live-property/${esc(item.id)}" data-web-detail="live-property/${esc(item.id)}">
+      <div class="live-card-cover">
         <span class="live-card-media">${media(photo, '', true, options.compact ? item.cardThumbnail : '')}</span>
-        <span class="live-card-tags"><span class="web-pill">${badge}</span> <small>${esc(item.type)}</small></span>
-        <div><h3>${esc(item.title)}</h3>${item.address ? `<small class="live-address">${esc(item.address)}</small>` : ''}</div>
-        <div><span class="web-listing-price">${amount(item)}</span>${facts.length ? `<div class="live-facts">${facts.map(esc).join(' · ')}</div>` : ''}</div>
-      </a>
-      ${options.actions === false ? '' : `<div class="live-card-actions">
-        ${toggleButton(item,'saved','احفظ في المفضلة','إزالة من المفضلة')}${toggleButton(item,'compare','قارن','مضاف للمقارنة')}
-      </div>`}
+        <span class="web-pill live-card-purpose" data-purpose="${item.purpose === 'rent' ? 'rent' : 'sale'}">${badge}</span>
+        ${actions ? toggleButton(item,'saved','احفظ في المفضلة','إزالة من المفضلة') : ''}
+      </div>
+      <div class="live-card-body">
+        <a class="live-card-main" href="#live-property/${esc(item.id)}" data-web-detail="live-property/${esc(item.id)}">
+          <h3 dir="auto">${esc(item.title)}</h3>
+          ${item.address ? `<small class="live-address" dir="auto">${esc(item.address)}</small>` : ''}
+        </a>
+        <div class="live-card-price-row">
+          <span class="web-listing-price">${amount(item)}</span>
+          ${actions ? toggleButton(item,'compare','أضف للمقارنة','مضاف للمقارنة') : ''}
+        </div>
+        ${facts.length ? `<div class="live-facts">${facts.map(([,value,unit,glyph]) =>
+          `<span>${icon(glyph, 14)}${esc(measure(value,unit))}</span>`).join('')}</div>` : ''}
+      </div>
     </article>`;
   }
 
@@ -651,7 +669,7 @@
   function compareTray(placement = '') {
     const selected = stored('compare');
     if (!selected.length) return '';
-    const count = `<bdi dir="rtl">(${number.format(selected.length)} من ٢)</bdi>`;
+    const count = `<bdi dir="rtl">(${number.format(selected.length)} من 2)</bdi>`;
     const replacing = selected.some(item => item.id === replaceComparisonId);
     const label = selected.length === 1 ? 'اختر العقار الثاني' : 'قارن العقارين';
     return `<div class="live-compare-tray aq-compare-strip ${placement}" data-comparison-strip>
@@ -680,8 +698,7 @@
       const id = button.dataset.webAction.split('/')[1];
       const active = selected.has(id);
       button.setAttribute('aria-pressed', String(active));
-      updateActionLabel(button, active ? 'مضاف للمقارنة' : replaceComparisonId ? 'اختر بدلًا منه'
-        : button.closest('[data-live-gallery],.live-detail') ? 'أضف للمقارنة' : 'قارن');
+      updateActionLabel(button, active ? 'مضاف للمقارنة' : replaceComparisonId ? 'اختر بدلًا منه' : 'أضف للمقارنة');
     });
   }
 
@@ -867,7 +884,7 @@
         };
         map.onClick(([lat, lng]) => {
           if (!drawing) return;
-          if (corners.length >= 80) { areaStatus.textContent = 'الحد الأقصى ٨٠ نقطة.'; return; }
+          if (corners.length >= 80) { areaStatus.textContent = 'الحد الأقصى 80 نقطة.'; return; }
           const normalize = value => Number(value.toFixed(6));
           const point = [normalize(lat), normalize(((lng + 180) % 360 + 360) % 360 - 180)];
           if (corners.some(([a, b]) => a === point[0] && b === point[1])) return;
@@ -875,7 +892,7 @@
           update();
         });
         update();
-        const unbindPlaces = window.AqerGoogleMaps?.bindPlaces(optionsDialog, map, () => optionsDialog.close());
+        const unbindPlaces = embedded && window.AqerGoogleMaps?.bindPlaces(optionsDialog, map, () => optionsDialog.close());
         const observer = new ResizeObserver(() => map.invalidateSize());
         observer.observe(target.querySelector('#property-map'));
         const onBreakpoint = event => showResults(event.matches);
@@ -886,7 +903,7 @@
           draw.disabled = true;
           desktop.removeEventListener('change', onBreakpoint);
           observer.disconnect();
-          unbindPlaces?.();
+          if (unbindPlaces) unbindPlaces();
         };
       },
       loadViewport: async (bounds, mapPage, signal) => {
@@ -1388,7 +1405,7 @@
     }).filter(Boolean).join(' · ') : '';
     const price = comparisonNumber(item.price);
     const currency = text(raw.currency);
-    const saiLabel = text(sai?.display_text);
+    const saiLabel = schema.digits(text(sai?.display_text));
     const facts = {
       type: typeNames.get(raw.type), purpose: purposes.find(([key]) => key && key === raw.purpose)?.[1], area,
       sai: saiLabel, tenure: option('tenure_type'), bedrooms: shown('bedrooms'), bathrooms: shown('bathrooms'),
@@ -1595,6 +1612,14 @@
   function action(value, trigger) {
     const [key,id,index] = value.split('/');
     if (key === 'live-reset') { parameters = { ...defaults,types:[] }; page = 1; filterError=''; }
+    else if (key === 'live-category-filter') {
+      const filter = document.getElementById('catalog-category-filter');
+      if (filter) {
+        filter.hidden = !filter.hidden;
+        trigger.setAttribute('aria-expanded', String(!filter.hidden));
+      }
+      return 'handled';
+    }
     else if (key === 'live-cancel-saved-edit') { window.AqerDiscovery?.cancelEdit(); }
     else if (key === 'live-clear-context') { for (const key of Object.keys(contextFilters)) parameters[key]=''; page=1; }
     else if (key === 'live-map-purpose' && ['sale','rent'].includes(id)) applySelection({purpose:parameters.purpose === id ? '' : id});

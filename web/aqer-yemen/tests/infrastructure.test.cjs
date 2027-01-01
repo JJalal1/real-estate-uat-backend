@@ -105,7 +105,7 @@ test('record detail uses provider and record scope and exposes no invented payme
     record:{id:10,title:'Synthetic confirmed payment',kind:'payment',status:'paid',paid:'17',currency:'USD'},
     linked:[],receipt_available:false,
   })});
-  const formatted=new Intl.NumberFormat('ar-YE').format(17);
+  const formatted=new Intl.NumberFormat('ar-YE-u-nu-latn').format(17);
   assert.ok(payment.includes('المدفوع المثبت: '+formatted+' USD'));
 });
 test('graphs keep unlike currencies separate and include only supplied values',async()=>{
@@ -142,10 +142,10 @@ test('overview renders four independent measures, cumulative cost and ranked ser
   };
   const html=await env.registrations.get('admin-infrastructure').show({api:async()=>data});
   for(const [label,amount] of [['تكلفة الاستخدام',27],['غطّاه الرصيد',-8],['المستحق حسب الفواتير',12],['المدفوع فعليًا',7]]) {
-    const formatted=new Intl.NumberFormat('ar-YE',{maximumFractionDigits:6}).format(amount);
+    const formatted=new Intl.NumberFormat('ar-YE-u-nu-latn',{maximumFractionDigits:6}).format(amount);
     assert.ok(html.includes(`<h2>${label}</h2><strong><bdi>${formatted} USD</bdi></strong>`));
   }
-  const formatted=new Intl.NumberFormat('ar-YE').format(27);
+  const formatted=new Intl.NumberFormat('ar-YE-u-nu-latn').format(27);
   assert.ok(html.includes(`<title>2026-12-05: ${formatted} USD</title>`));
   assert.match(html,/<h2>أعلى الخدمات تكلفة<\/h2>/);
   assert.match(html,/<meter [^>]+value="17"/);

@@ -179,7 +179,7 @@ test('validation preserves individual nested field messages and retry headers', 
   assert.equal(window.AqerApi.validationText(failure), 'اختر صورة صالحة. السعر مطلوب.');
   const limited = window.AqerApi.failure(json({},429, { 'Retry-After': '50' }));
   assert.equal(limited.retryAfterSeconds,50);
-  assert.match(window.AqerApi.retryMessage(limited), /٥٠/);
+  assert.match(window.AqerApi.retryMessage(limited), /50/);
   const dated = window.AqerApi.failure(json({},429, { 'Retry-After': new Date(Date.now()+60000).toUTCString() }));
   assert.ok(dated.retryAfterSeconds >= 59 && dated.retryAfterSeconds <= 60);
   const trace = window.AqerApi.failure(json({},403,{'X-Request-ID':'ab-cors-403'}),{code:'ACCOUNT_MODERATED',reason:'سبب اصطناعي'});
@@ -203,7 +203,7 @@ test('quota responses give each feature an Arabic message and preserve provider 
   }
   const unrelated = AqerApi.failure(json({}, 429, {'Retry-After':'19'}), {code:'ai_unavailable'});
   assert.equal(AqerApi.moderationMessage(unrelated), '');
-  assert.match(AqerApi.retryMessage(unrelated), /١٩/);
+  assert.match(AqerApi.retryMessage(unrelated), /19/);
   assert.equal(AqerApi.moderationMessage(AqerApi.failure(json({}, 429),
     {code:'ai_feature_quota_exceeded', feature:'constructor'})), '');
 });
@@ -350,16 +350,17 @@ test('comparison revalidates local property IDs and reads current display prices
   env.ui.view = () => 'compare';
   env.document.querySelector = selector => selector === '[data-live-stored]' ? target : null;
   env.context.localStorage.setItem(key,JSON.stringify(stored));
+  env.run('web-listing-sai.js');
   env.run('web-listing-schema.js');
   env.run('web-live.js');
   assert.doesNotMatch(env.window.AqerLive.comparison(), /archived fixture|local fixture/);
   await env.window.AqerLive.mount();
   await flush();
   assert.match(target.innerHTML,/current fixture/);
-  assert.match(target.innerHTML,/<del[^>]*aria-label="السعر السابق ١٠٠٬٠٠٠"/);
-  assert.match(target.innerHTML,/<bdi>٩٠٬٠٠٠<\/bdi>/);
-  assert.match(target.innerHTML,/السعي ٢٪/);
-  assert.doesNotMatch(target.innerHTML,/archived fixture|local fixture|excluded\.test|٩٩٬٠٠٠/);
+  assert.match(target.innerHTML,/<del[^>]*aria-label="السعر السابق 100,000"/);
+  assert.match(target.innerHTML,/<bdi>90,000<\/bdi>/);
+  assert.match(target.innerHTML,/السعي 2٪/);
+  assert.doesNotMatch(target.innerHTML,/archived fixture|local fixture|excluded\.test|99,000/);
   assert.deepEqual(paths,['/api/properties/visible','/api/properties/18','/api/properties/18/sai']);
   assert.deepEqual(JSON.parse(env.context.localStorage.getItem(key)).map(row => row.id),['18']);
   unavailable = true;
@@ -370,8 +371,17 @@ test('comparison revalidates local property IDs and reads current display prices
   assert.deepEqual(paths,['/api/properties/visible','/api/properties/18','/api/properties/18/sai','/api/properties/visible']);
 });
 
+test('public amounts use Western digits, with the existing currency and monthly labels', () => {
+  const env = environment();
+  env.run('web-live.js');
+  const { formatPrice } = env.window.AqerLive;
+  assert.match(formatPrice(0, 'YER'), /<bdi>0<\/bdi> ريال يمني/);
+  assert.match(formatPrice(1234.5, 'SAR', true), /<bdi>1,234\.5<\/bdi> ريال سعودي شهريًا/);
+  assert.match(formatPrice(-12.5, 'USD'), /-12\.5<\/bdi> دولار أمريكي/);
+});
+
 test('public forbidden/not-found/rate-limit states remain distinct and escape server validation text', async () => {
-  for (const [status, expected] of [[401,/سجّل الدخول/],[403,/صلاحية حسابك/],[404,/غير متاح حاليًا/],[429,/٥٠/],
+  for (const [status, expected] of [[401,/سجّل الدخول/],[403,/صلاحية حسابك/],[404,/غير متاح حاليًا/],[429,/50/],
     [422,/&lt;img/]]) {
     const env = environment({ fetch: async () => json({errors:{search:['<img src=x onerror=alert(1)>'] }},status,
       {'Retry-After':'50'}) });
@@ -574,5 +584,5 @@ test('new rental serializes selected months and no unselected terms', async () =
   assert.deepEqual(JSON.parse(sent.get('rental_conditions')),[{kind:'duration',months:12},{kind:'advance',months:3}]);
   input.set('rental_term_months','25');
   await assert.rejects(definitions.get('listing-create').submit(ctx,'listing-save',input),
-    error=>error.inputMessage.includes('٢٤'));
+    error=>error.inputMessage.includes('24'));
 });

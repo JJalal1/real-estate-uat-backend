@@ -112,17 +112,19 @@ def run(page, api, width, output):
     buttons = page.locator(".purpose-row button").all()
     assert len(buttons) == 2
     assert all(0 <= button.bounding_box()["x"] < button.bounding_box()["x"] + button.bounding_box()["width"] <= width for button in buttons)
-    expect(page.locator("[data-category-types] button")).to_have_count(9)
+    rail = page.locator("[data-category-types]")
+    expect(rail.locator("[data-type]")).to_have_count(9)
+    filter_button = rail.locator("button:last-child")
+    expect(filter_button).to_have_text("تصفية")
     expect(page.locator(".catalog-category-title")).to_contain_text("عقارات للإيجار")
     expect(page.locator("[data-comparison-strip]:visible")).to_have_count(0)
     no_overflow(page)
-    page.locator(".catalog-filter > summary").click()
+    filter_button.click()
     expect(page.get_by_role("button",name="عرض النتائج", exact=True)).to_be_visible()
-    page.locator(".catalog-filter > summary").click()
-    page.locator(".catalog-more summary").click()
     expect(page.get_by_role("button",name="احفظ البحث")).to_be_visible()
     expect(page.get_by_role("button",name="شارك البحث")).to_be_visible()
-    page.locator(".catalog-more summary").click()
+    filter_button.click()
+    expect(page.get_by_role("button",name="عرض النتائج", exact=True)).to_be_hidden()
     api.fail_catalog = True
     page.locator('.purpose-row [data-purpose="بيع"]').click()
     expect(page.locator("[data-live-content=list]")).to_contain_text("تعذّر جلب الإعلانات")
@@ -132,7 +134,7 @@ def run(page, api, width, output):
     expect(page.locator("[data-live-content=list] .live-card")).to_have_count(3)
     expect(page.locator(".category-empty")).to_have_count(0)
     click_compare(page, 42)
-    expect(page.locator("[data-comparison-strip]:visible")).to_contain_text("اختر العقار الثاني (١ من ٢)")
+    expect(page.locator("[data-comparison-strip]:visible")).to_contain_text("اختر العقار الثاني (1 من 2)")
     if width < 900:
         dock = page.locator("#bottom-nav [data-comparison-strip]")
         assert dock.is_visible()
@@ -148,7 +150,7 @@ def run(page, api, width, output):
     expect(page.locator("#screen-title")).to_contain_text("مقارنة العقارات")
     expect(page.locator(".aq-comparison-card")).to_have_count(1)
     expect(page.locator(".aq-comparison-card")).to_contain_text("شقة الدوحة الأولى")
-    expect(page.locator(".aq-comparison-price del")).to_contain_text("١٥٬٠٠٠٬٠٠٠")
+    expect(page.locator(".aq-comparison-price del")).to_contain_text("15,000,000")
     expect(page.get_by_role("link", name="اختر العقار الثاني")).to_be_visible()
     expect(page.get_by_role("button", name="الاختلافات فقط")).to_be_disabled()
     expect(page.locator(".aq-comparison-facts")).to_contain_text(["المساحة", "السعي", "نوع الملكية", "صنعاء"])
@@ -161,7 +163,7 @@ def run(page, api, width, output):
     page.get_by_role("link", name="اختر العقار الثاني").click()
     page.locator('[data-category-types] [data-type=""]').click()
     click_compare(page, 43)
-    expect(page.locator("[data-comparison-strip]:visible")).to_contain_text("قارن العقارين (٢ من ٢)")
+    expect(page.locator("[data-comparison-strip]:visible")).to_contain_text("قارن العقارين (2 من 2)")
     click_compare(page, 44)
     assert stored_ids(page) == ["43", "42"]
     page.locator("[data-comparison-strip]:visible [data-view=compare]").click()
@@ -187,7 +189,7 @@ def run(page, api, width, output):
     assert stored_ids(page) == ["44","42"]
     api.prices[42] = 8500000
     page.get_by_role("button", name="تحديث البيانات").click()
-    expect(page.locator(".aq-comparison-price").last).to_contain_text("٨٬٥٠٠٬٠٠٠")
+    expect(page.locator(".aq-comparison-price").last).to_contain_text("8,500,000")
     api.detail_errors[42] = 503
     page.get_by_role("button", name="تحديث البيانات").click()
     expect(page.locator("[data-live-stored=compare]")).to_contain_text("تعذّر التحقق")

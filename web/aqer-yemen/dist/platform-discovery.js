@@ -4,7 +4,7 @@
   const p=window.AqerPlatform, live=window.AqerLive, auth=window.AqerAuth, web=window.AqerWeb;
   const ui=()=>window.aqUI;
   const states=new WeakMap(), pages=new WeakMap();
-  const number=new Intl.NumberFormat('ar-YE');
+  const number=new Intl.NumberFormat('ar-YE-u-nu-latn');
   let pendingSave=null, editingSearch=null;
   const notice=message=>web.notice(message);
   const fault=message=>p.valueError(message);
@@ -110,7 +110,7 @@
       const state=states.get(ctx.root);
       if (operation==='rename-search') {
         const name=p.plain(input,'name');
-        if (!name || name.length>120) throw fault('أدخل اسمًا للبحث لا يزيد عن ١٢٠ حرفًا.');
+        if (!name || name.length>120) throw fault('أدخل اسمًا للبحث لا يزيد عن 120 حرفًا.');
         if (!state) throw fault('أعد فتح البحث للتحقق من شروطه.');
         live.savedFilters(state.row.filters);
         const response=await ctx.api('/saved-searches/'+ctx.id,{method:'PATCH',body:{name}});

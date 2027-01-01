@@ -765,7 +765,7 @@ def main():
             check("search sends normalized query and filters", search)
             check("empty results", lambda: error_state("empty", "لا توجد عقارات"))
             check("403 access denial", lambda: error_state("forbidden", "صلاحية حسابك"))
-            check("429 Retry-After", lambda: error_state("limited", "٥٠"))
+            check("429 Retry-After", lambda: error_state("limited", "50"))
             check("offline error with retry", lambda: error_state("offline", "أعد المحاولة"))
             check("404 unavailable property", missing)
             check("account guest browse, theme and entry routes", account_guest)
