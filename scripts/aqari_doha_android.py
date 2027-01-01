@@ -22,7 +22,7 @@ from uat_signing_identity import IdentityError, load_public_identity
 
 RECIPE = Path(__file__).resolve().parents[1]
 ROOT = RECIPE
-APPROVED_PUBLIC_SOURCE = '7a9b6d40c448118267c5e89274c0187a324b01a2'
+APPROVED_PUBLIC_SOURCE = 'dcf3330b9be113608208bddd54d8a33f364a8975'
 REPOSITORY = 'JJalal1/real-estate-uat-backend'
 ORIGIN = 'https://aqariye.com'
 HOST = 'aqariye.com'
@@ -32,14 +32,14 @@ TREES = {
     'mobile_app': '85b173a0a0386bca4a232d569adaf9a9b8f1bc4f',
     'backend-api-runtime': 'eb979d3bc63d7cdedd15c8216e5ab109a2227f10',
 }
-PUBLIC_TREES = {'mobile_app': 'b9139695b01f17a1cb2f2387b3b60eecc0ae754a', 'backend-api-runtime': 'eb979d3bc63d7cdedd15c8216e5ab109a2227f10'}
+PUBLIC_TREES = {'mobile_app': '1defbe44668c5a17438a4fe2f097c605d64c0e85', 'backend-api-runtime': 'eb979d3bc63d7cdedd15c8216e5ab109a2227f10'}
 
 ABIS = ('armeabi-v7a', 'arm64-v8a', 'x86_64')
 TARGETS = 'android-arm,android-arm64,android-x64'
 SDK_PACKAGES = ('platforms;android-36', 'build-tools;36.0.0', 'ndk;28.1.13356709')
 BUILD_TOOLS = '36.0.0'
 SDK_VERSION = ('3.38.10', '3.10.9')
-LAST_APPROVED_BETA_BUILD = 2342
+LAST_APPROVED_BETA_BUILD = 2343
 LEGACY_HOSTS = (b'real-estate-uat-api-frankfurt.onrender.com', b'app.aqariye.com')
 EXPECTED_OVERLAY = 'mobile_app/android/settings.gradle'
 FLUTTER_METADATA = {

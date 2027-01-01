@@ -1,4 +1,4 @@
-name: AQARI exact-source private iPhoneOS candidate 2343
+name: AQARI exact-source private iPhoneOS candidate 2344
 
 on:
   push:
@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 5a16ab58f4cc42607f8ec3a09ac573ddd10fd895
+          ref: 5d0ae5538146a7769f29e3dbc540eaa6b7d9f2e7
           path: source
           persist-credentials: false
       - name: Test physical-package safety guards
@@ -67,14 +67,14 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 5a16ab58f4cc42607f8ec3a09ac573ddd10fd895
+          ref: 5d0ae5538146a7769f29e3dbc540eaa6b7d9f2e7
           path: source
           persist-credentials: false
       - name: Verify source and iPhoneOS SDK
         run: |
           set -euo pipefail
           python3 -B recipe/scripts/aqari_doha_ios_personal_ipa.py preflight --source-dir source
-          echo "BUILD_NUMBER=2343" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=2344" >> "$GITHUB_ENV"
           sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
           test "${sdk%%.*}" -ge 26
           openssl_binary="$(brew --prefix openssl@3)/bin/openssl"
@@ -140,7 +140,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: AQARI-IOS-2343-encrypted
+          name: AQARI-IOS-2344-encrypted
           path: ${{ runner.temp }}/aqari-ios-proof/
           if-no-files-found: ignore
           retention-days: 14
