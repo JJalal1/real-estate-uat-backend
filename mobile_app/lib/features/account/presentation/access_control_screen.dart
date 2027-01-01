@@ -400,7 +400,7 @@ class _AccessControlScreenState extends ConsumerState<_AccessControlScreenBody> 
         builder: (context, setLocal) => AlertDialog(
           title: Text('حالة ${user.name}'),
           content: DropdownButtonFormField<String>(
-            value: status,
+            initialValue: status,
             decoration: (const InputDecoration(labelText: 'حالة الحساب')).localized(context),
             items: const [
               DropdownMenuItem(value: 'active', child: AppText('نشط')),

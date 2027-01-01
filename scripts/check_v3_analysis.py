@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -19,11 +20,11 @@ def assess(output, returncode, file_unchanged, allowed_infos=BASELINE_INFOS):
     clean = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output)
     records = []
     for line in clean.splitlines():
-        match = re.match(r"\s*(info|warning|error)\s*•\s*.*?\s*•\s*(.*):(\d+):(\d+)\s*•\s*([a-z_0-9]+)\s*$", line)
+        match = re.match(r"\s*(info|warning|error)\s+(?:•|-)\s+.*?\s+(?:•|-)\s+(.*):(\d+):(\d+)\s+(?:•|-)\s+([a-z_0-9]+)\s*$", line)
         if match:
             severity, path, number, column, code = match.groups()
-            records.append((severity, path, int(number), int(column), code))
-        elif re.match(r"\s*(info|warning|error)\s*•", line):
+            records.append((severity, path.replace('\\', '/'), int(number), int(column), code))
+        elif re.match(r"\s*(info|warning|error)\s+(?:•|-)\s+", line):
             raise ValueError("Unrecognized analyzer diagnostic format")
     reported = re.search(r"(\d+) issues? found\.", clean)
     if reported and int(reported.group(1)) != len(records):
@@ -55,7 +56,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--info-baseline", type=Path)
     args = parser.parse_args()
-    command = ["flutter", "analyze", "--no-fatal-infos"]
+    command = [shutil.which("flutter") or "flutter", "analyze", "--no-fatal-infos"]
     if args.info_baseline:
         allowed = baseline_infos(json.loads(args.info_baseline.read_text()))
         unchanged = True
