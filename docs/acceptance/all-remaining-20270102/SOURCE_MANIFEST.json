@@ -1,0 +1,49 @@
+{
+  "web": {
+    "sha": "4be8be791f49b3cf5fe6576684af2dc3c2be7d4b",
+    "base": "d1cc47a65335d0d0852e068d92a36a5f929ca6b6",
+    "pr": 340,
+    "tree": "b3a6cb785d6ef06aa3164d83e3846fa6e8938427",
+    "mobile_tree": "71bc5d5e07f7a9e2c289b6f475a2bb65fa42079d",
+    "component_tree": "699cf76a44fe5d294a7e1fa671062ac592d1eea0",
+    "lock_sha256": "c7fdefb16075bc43b9dff01b69e87a45282463f48189efa5f0513f5ad274c03a",
+    "preserves_approved_base": true
+  },
+  "android": {
+    "sha": "dcf3330b9be113608208bddd54d8a33f364a8975",
+    "base": "bab2acdc3398d15c284c0ef830976015028580ad",
+    "pr": 343,
+    "tree": "0f7a7b22e9d7ab6d7fd184e47a59f2e91b2ae575",
+    "mobile_tree": "1defbe44668c5a17438a4fe2f097c605d64c0e85",
+    "component_tree": "1defbe44668c5a17438a4fe2f097c605d64c0e85",
+    "lock_sha256": "c7fdefb16075bc43b9dff01b69e87a45282463f48189efa5f0513f5ad274c03a",
+    "preserves_approved_base": true,
+    "native_platform_configuration_unchanged": true
+  },
+  "ios": {
+    "sha": "5d0ae5538146a7769f29e3dbc540eaa6b7d9f2e7",
+    "base": "0651edd04432cb8b156a1370f80a4d4432b22e98",
+    "pr": 344,
+    "tree": "4dca9b12aaef56de1aaead7732ae02eab1d1364d",
+    "mobile_tree": "bea1a690072a085e49722e27554ff27b7a74e48e",
+    "component_tree": "bea1a690072a085e49722e27554ff27b7a74e48e",
+    "lock_sha256": "c7fdefb16075bc43b9dff01b69e87a45282463f48189efa5f0513f5ad274c03a",
+    "preserves_approved_base": true,
+    "native_platform_configuration_unchanged": true
+  },
+  "laravel": {
+    "sha": "8dff4998ad04ab125ca527cb759d3f730b190855",
+    "pr": 323,
+    "tree": "d3f69c9dfa68c81dd0b57b3c5bda9cf009cb094d",
+    "changed_in_this_task": false,
+    "migration_required": false
+  },
+  "recipe": {
+    "remote_commit": "27992ca7506647ef6c4e5b9a3fd1743f5173aff2",
+    "local_tested_tree": "f5b8113bef9f7f3e9aa3c8a6d8583ea30a0807c9",
+    "pr": 339,
+    "android_build": 2344,
+    "ios_build": 2344,
+    "store_channel_latest_checked": false
+  }
+}
