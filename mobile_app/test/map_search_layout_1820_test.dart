@@ -777,7 +777,7 @@ void main() {
     expect(properties.calls.length, requests);
     expect(scope.read(marketplaceMapResultsProvider).revision, revision);
     expect(scope.read(marketplaceMapResultsProvider).filters.values.containsKey('south'), isFalse);
-    expect(scope.read(marketplaceSearchControllerProvider).criteria.values, {'type': 'house'});
+    expect(scope.read(marketplaceSearchControllerProvider).criteria.values, {'type': 'house', 'max_price': 100});
     controller.applyFilters(SmartSearchFilters.fromMap({'type': 'land'}));
     visible.value = true;
     await tester.pumpAndSettle();

@@ -1,5 +1,10 @@
 import 'package:real_estate_mobile/core/localization/app_localizations.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../data/marketplace_search_session.dart';
+import '../data/smart_search_session.dart';
+import '../domain/smart_search_filters.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/ebroker_design.dart';
@@ -8,7 +13,7 @@ import '../../../core/widgets/ebroker_widgets.dart';
 import 'marketplace_category_filter_sheet.dart';
 import 'marketplace_section_screen.dart';
 
-const _purposeLabels = {'rent': 'للإيجار', 'sale': 'للبيع'};
+const _purposeLabels = {'': 'كل أغراض العرض', 'rent': 'للإيجار', 'sale': 'للبيع'};
 const _categoryLabels = {
   'apartment': 'شقق',
   'house': 'منازل',
@@ -20,9 +25,9 @@ const _categoryLabels = {
   'office': 'مكاتب',
 };
 
-class MarketplaceCategoriesScreen extends StatefulWidget {
+class MarketplaceCategoriesScreen extends ConsumerStatefulWidget {
   const MarketplaceCategoriesScreen({
-    this.initialPurpose = 'rent',
+    this.initialPurpose = '',
     this.initialType,
     super.key,
   });
@@ -31,41 +36,109 @@ class MarketplaceCategoriesScreen extends StatefulWidget {
   final String? initialType;
 
   @override
-  State<MarketplaceCategoriesScreen> createState() =>
+  ConsumerState<MarketplaceCategoriesScreen> createState() =>
       _MarketplaceCategoriesScreenState();
 }
 
 class _MarketplaceCategoriesScreenState
-    extends State<MarketplaceCategoriesScreen> {
+    extends ConsumerState<MarketplaceCategoriesScreen> {
   final _savedFilters = <(String, String?), Map<String, Object>>{};
   late String _purpose;
   String? _type;
+  final _rentalTypes = <String>{};
+  bool _restored = false;
+  static const _storageKey = 'aqari.categories.selection.v2';
+  String? get _filterType => _purpose == 'rent' && _rentalTypes.length > 1 ? 'rental_residential' : _type;
+  List<String> get _types => _purpose == 'rent' && _rentalTypes.isNotEmpty
+      ? ['apartment', 'house'].where(_rentalTypes.contains).toList() : _type == null ? [] : [_type!];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_restored) return;
+    _restored = true;
+    final saved = PageStorage.maybeOf(context)?.readState(context, identifier: _storageKey);
+    if (saved is Map && widget.initialPurpose.isEmpty && widget.initialType == null) {
+      if (_purposeLabels.containsKey(saved['purpose'])) _purpose = saved['purpose'] as String;
+      _type = _categoryLabels.containsKey(saved['type']) ? saved['type'] as String : null;
+      _rentalTypes.addAll((saved['rentalTypes'] as List? ?? []).whereType<String>().where((t) => t == 'apartment' || t == 'house'));
+    }
+  }
+  void _remember() => PageStorage.maybeOf(context)?.writeState(context,
+    {'purpose': _purpose, 'type': _type, 'rentalTypes': _rentalTypes.toList()}, identifier: _storageKey);
+  void _chooseType(String? type) {
+    setState(() {
+      if (_purpose == 'rent' && (type == 'apartment' || type == 'house')) {
+        if (!_rentalTypes.remove(type)) _rentalTypes.add(type!);
+        _type = _rentalTypes.length == 1 ? _rentalTypes.single : null;
+      } else { _rentalTypes.clear(); _type = type; }
+    });
+    _remember();
+  }
+  Map<String, Object> get _query => {
+    ...SmartSearchFilters.fromApiFilters({..._filters,
+      if (_purpose.isNotEmpty) 'purpose': _purpose,
+      if (_types.length == 1) 'type': _types.single,
+      if (_types.length > 1) 'types': _types,
+    }).apiFilters.map((k, v) => MapEntry(k, v as Object)),
+    'ranked_search': 0,
+  };
+  Future<void> _openMap() async {
+    final owner = ref.read(marketplaceSearchControllerProvider.notifier);
+    final token = owner.enterMap(filters: SmartSearchFilters.fromApiFilters(_query));
+    await context.push('/marketplace-search-map');
+    owner.leaveMap(token);
+    await Future<void>.delayed(Duration.zero);
+    if (!mounted) return;
+    final applied = ref.read(homeSearchResultsProvider).filters;
+    final selected = applied.selectedTypes;
+    setState(() {
+      _purpose = applied.values['purpose']?.toString() ?? '';
+      _rentalTypes.clear();
+      if (_purpose == 'rent') _rentalTypes.addAll(selected.where((t) => t == 'apartment' || t == 'house'));
+      _type = selected.length == 1 ? selected.single : null;
+      final filters = Map<String, Object>.from(applied.apiFilters)..remove('type')..remove('types')..remove('purpose');
+      _savedFilters[(_purpose, _filterType)] = filters;
+    });
+    _remember();
+  }
+  Widget _typeChip(String? type, String label) => Padding(
+    padding: const EdgeInsetsDirectional.only(end: 6),
+    child: EbrokerCategoryCard(key: ValueKey('marketplace-category-type-${type ?? 'all'}'),
+      label: label, icon: type == null ? '' : ebrokerCategoryIcon(type),
+      iconOverride: type == null ? Icons.grid_view_outlined : null,
+      selected: type == null ? _types.isEmpty : _types.contains(type), onTap: () => _chooseType(type)));
+
 
   @override
   void initState() {
     super.initState();
     _purpose = _purposeLabels.containsKey(widget.initialPurpose)
         ? widget.initialPurpose
-        : 'rent';
+        : '';
     _type = _categoryLabels.containsKey(widget.initialType)
         ? widget.initialType
         : null;
+    if (_purpose == 'rent' && (_type == 'apartment' || _type == 'house')) _rentalTypes.add(_type!);
   }
 
   Map<String, Object> get _filters =>
-      _savedFilters[(_purpose, _type)] ?? const {};
+      _savedFilters[(_purpose, _filterType)] ?? const {};
 
   Future<void> _editFilters() async {
-    final selection = (_purpose, _type);
+    final selection = (_purpose, _filterType);
+    var openMap = false;
     final filters = await showMarketplaceCategoryFilters(
       context,
       purpose: _purpose,
-      type: _type,
-      typeLabel: _categoryLabels[_type],
+      type: _filterType,
+      typeLabel: _filterType == 'rental_residential' ? 'شقق ومنازل' : _categoryLabels[_type],
       initial: _filters,
+      onMap: () => openMap = true,
     );
     if (!mounted || filters == null) return;
     setState(() => _savedFilters[selection] = filters);
+    if (openMap && mounted) await _openMap();
   }
 
   @override
@@ -73,14 +146,9 @@ class _MarketplaceCategoriesScreenState
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final filters = _filters;
-    final query = <String, Object>{
-      ...filters,
-      'ranked_search': 0,
-      'purpose': _purpose,
-      if (_type case final type?) 'type': type,
-    };
+    final query = _query;
     final resultsTitle =
-        '${_categoryLabels[_type] ?? 'عقارات'} ${_purposeLabels[_purpose]}';
+        '${_filterType == 'rental_residential' ? 'شقق ومنازل' : _categoryLabels[_type] ?? 'عقارات'}${_purpose.isEmpty ? '' : ' ${_purposeLabels[_purpose]}'}';
     final scaledLabelSize = MediaQuery.textScalerOf(context).scale(13);
     return AppDirectionality(
 
@@ -101,7 +169,7 @@ class _MarketplaceCategoriesScreenState
                 child: Row(
                   children: [
                     for (final entry in _purposeLabels.entries) ...[
-                      if (entry.key == 'sale') const SizedBox(width: 6),
+                      if (entry.key.isNotEmpty) const SizedBox(width: 6),
                       Expanded(
                         child: _PurposeButton(
                           key: ValueKey(
@@ -111,7 +179,7 @@ class _MarketplaceCategoriesScreenState
                           icon: entry.key == 'rent'
                               ? Icons.key_outlined
                               : Icons.sell_outlined,
-                          onPressed: () => setState(() => _purpose = entry.key),
+                          onPressed: () { setState(() => _purpose = entry.key); _remember(); },
                         ),
                       ),
                     ],
@@ -128,24 +196,14 @@ class _MarketplaceCategoriesScreenState
                   padding: const EdgeInsets.symmetric(
                       horizontal: AppLayout.compactPageGutter),
                   children: [
-                    for (final (type, label) in <(String?, String)>[
-                      (null, 'الكل'),
-                      for (final entry in _categoryLabels.entries)
-                        (entry.key, entry.value),
-                    ])
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(end: 6),
-                        child: EbrokerCategoryCard(
-                          key: ValueKey(
-                              'marketplace-category-type-${type ?? 'all'}'),
-                          label: label,
-                          icon: type == null ? '' : ebrokerCategoryIcon(type),
-                          iconOverride:
-                              type == null ? Icons.grid_view_outlined : null,
-                          selected: _type == type,
-                          onTap: () => setState(() => _type = type),
-                        ),
-                      ),
+                    _typeChip(null, 'الكل'),
+                    if (_purpose == 'rent') Semantics(container: true, explicitChildNodes: true,
+                      label: 'مجموعة إيجار الشقق والمنازل', child: Row(children: [
+                        _typeChip('apartment', 'شقق'), _typeChip('house', 'منازل'),
+                      ])),
+                    for (final entry in _categoryLabels.entries)
+                      if (_purpose != 'rent' || (entry.key != 'apartment' && entry.key != 'house'))
+                        _typeChip(entry.key, entry.value),
                   ],
                 ),
               ),

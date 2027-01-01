@@ -68,7 +68,7 @@ void main() {
     final scope = uxContainer(
       extra: [propertyRepositoryProvider.overrideWithValue(listings)],
     );
-    await pumpUx(tester, scope, const MarketplaceCategoriesScreen());
+    await pumpUx(tester, scope, const MarketplaceCategoriesScreen(initialPurpose: 'rent'));
 
     expect(_homeGradient(_purpose('rent')), findsOneWidget);
     expect(_homeGradient(_purpose('sale')), findsNothing);
@@ -132,7 +132,7 @@ void main() {
       (tester) async {
     final listings = Listings();
     listings.respond = (filters, page) async {
-      final purpose = filters['purpose'] as String;
+      final purpose = filters['purpose'] as String? ?? 'sale';
       final type = filters['type'] as String? ?? 'apartment';
       return (
         [
@@ -152,7 +152,7 @@ void main() {
     final router = GoRouter(routes: [
       GoRoute(
         path: '/',
-        builder: (_, __) => const MarketplaceCategoriesScreen(),
+        builder: (_, __) => const MarketplaceCategoriesScreen(initialPurpose: 'rent'),
       ),
       GoRoute(
         path: '/properties/:id',
@@ -262,12 +262,14 @@ void main() {
     final scope = uxContainer(
       extra: [propertyRepositoryProvider.overrideWithValue(listings)],
     );
-    await pumpUx(tester, scope, const MarketplaceCategoriesScreen());
+    await pumpUx(tester, scope, const MarketplaceCategoriesScreen(initialPurpose: 'rent'));
 
     await tester.tap(_type('apartment'));
     await tester.pump();
     expect(listings.calls.last['type'], 'apartment');
     final oldTransfer = listings.transfers.last;
+    await tester.tap(_type('apartment'));
+    await tester.pumpAndSettle();
     await tester.tap(_type('house'));
     await tester.pumpAndSettle();
     expect(listings.calls.last['type'], 'house');
@@ -291,7 +293,7 @@ void main() {
     final scope = uxContainer(
       extra: [propertyRepositoryProvider.overrideWithValue(listings)],
     );
-    await pumpUx(tester, scope, const MarketplaceCategoriesScreen());
+    await pumpUx(tester, scope, const MarketplaceCategoriesScreen(initialPurpose: 'rent'));
 
     await tester.tap(_type('house'));
     await tester.pumpAndSettle();
@@ -325,6 +327,8 @@ void main() {
       'page': 1,
     });
 
+    await tester.tap(_type('house'));
+    await tester.pumpAndSettle();
     await tester.tap(_type('apartment'));
     await tester.pumpAndSettle();
     expect(listings.calls.last, {
@@ -341,6 +345,8 @@ void main() {
     await tester.tap(find.byTooltip('إغلاق التصفية'));
     await tester.pumpAndSettle();
 
+    await tester.tap(_type('apartment'));
+    await tester.pumpAndSettle();
     await tester.tap(_type('house'));
     await tester.pumpAndSettle();
     expect(listings.calls.last['min_bedrooms'], 3);
