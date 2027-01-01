@@ -40,13 +40,13 @@ class CandidateGuards(unittest.TestCase):
             with self.assertRaises(android.BuildError):
                 android.reviewed_source(Path('.'), android.APPROVED_PUBLIC_SOURCE, 'public')
 
-    def test_2341_cannot_be_reused_on_either_platform(self):
+    def test_2342_cannot_be_reused_on_either_platform(self):
         with self.assertRaises(android.BuildError):
-            android.dart_defines(2341, '', 'public')
+            android.dart_defines(2342, '', 'public')
         with self.assertRaises(SystemExit):
-            ios.validate_build('2341')
-        self.assertEqual(ios.validate_build('2342'), '2342')
-        self.assertEqual(android.dart_defines(2342, '', 'public')['APP_BUILD_NUMBER'], '2342')
+            ios.validate_build('2342')
+        self.assertEqual(ios.validate_build('2343'), '2343')
+        self.assertEqual(android.dart_defines(2343, '', 'public')['APP_BUILD_NUMBER'], '2343')
 
 
 if __name__ == '__main__':

@@ -22,7 +22,7 @@ from uat_signing_identity import IdentityError, load_public_identity
 
 RECIPE = Path(__file__).resolve().parents[1]
 ROOT = RECIPE
-APPROVED_PUBLIC_SOURCE = 'c6fff1ebcfc396f3dad8284fd680bfa089beeaa1'
+APPROVED_PUBLIC_SOURCE = '7a9b6d40c448118267c5e89274c0187a324b01a2'
 REPOSITORY = 'JJalal1/real-estate-uat-backend'
 ORIGIN = 'https://aqariye.com'
 HOST = 'aqariye.com'
@@ -32,14 +32,14 @@ TREES = {
     'mobile_app': '85b173a0a0386bca4a232d569adaf9a9b8f1bc4f',
     'backend-api-runtime': 'eb979d3bc63d7cdedd15c8216e5ab109a2227f10',
 }
-PUBLIC_TREES = {'mobile_app': '3520e5d0374155074f41f5b0b14ad42a29001551', 'backend-api-runtime': 'eb979d3bc63d7cdedd15c8216e5ab109a2227f10'}
+PUBLIC_TREES = {'mobile_app': 'b9139695b01f17a1cb2f2387b3b60eecc0ae754a', 'backend-api-runtime': 'eb979d3bc63d7cdedd15c8216e5ab109a2227f10'}
 
 ABIS = ('armeabi-v7a', 'arm64-v8a', 'x86_64')
 TARGETS = 'android-arm,android-arm64,android-x64'
 SDK_PACKAGES = ('platforms;android-36', 'build-tools;36.0.0', 'ndk;28.1.13356709')
 BUILD_TOOLS = '36.0.0'
 SDK_VERSION = ('3.38.10', '3.10.9')
-LAST_APPROVED_BETA_BUILD = 2341
+LAST_APPROVED_BETA_BUILD = 2342
 LEGACY_HOSTS = (b'real-estate-uat-api-frankfurt.onrender.com', b'app.aqariye.com')
 EXPECTED_OVERLAY = 'mobile_app/android/settings.gradle'
 FLUTTER_METADATA = {
@@ -135,7 +135,7 @@ def android_identity(badging, version):
                 'version': (r"^package:.* versionCode='([0-9]+)'", str(version)),
                 'min SDK': (r"^sdkVersion:'(\d+)'$", '24'),
                 'target SDK': (r"^targetSdkVersion:'(\d+)'$", '36'),
-                'label': (r"^application-label:'([^']+)'$", 'عقاري')}
+                'label': (r"^application-label:'([^']+)'$", 'ط¹ظ‚ط§ط±ظٹ')}
     for field, (pattern, value) in expected.items():
         actual = re.search(pattern, badging, re.M)
         if not actual or actual[1] != value:
@@ -295,7 +295,7 @@ def build(source, version, output, profile='private'):
     env.update({'AQER_ALLOW_DEBUG_RELEASE_SIGNING': 'false', 'AQER_PHASE1_RELEASE_UI_TEST': 'false',
                 'AQER_UAT_GOOGLE_MAPS_ANDROID_KEY': maps_key,
                 'ORG_GRADLE_PROJECT_AQER_UAT_APPLICATION_ID': PACKAGE,
-                'ORG_GRADLE_PROJECT_AQER_UAT_APP_NAME': 'عقاري',
+                'ORG_GRADLE_PROJECT_AQER_UAT_APP_NAME': 'ط¹ظ‚ط§ط±ظٹ',
                 'ORG_GRADLE_PROJECT_AQER_UAT_COMPRESS_NATIVE_LIBS': 'true',
                 'ORG_GRADLE_PROJECT_AQER_APP_LINK_HOST': HOST,
                 'ORG_GRADLE_PROJECT_AQER_APP_LINK_AUTO_VERIFY': 'true'})
@@ -310,6 +310,11 @@ def build(source, version, output, profile='private'):
             raise BuildError('Flutter dependency lock changed')
         if git(checkout, 'diff', '--name-only', 'HEAD'):
             raise BuildError('Unexpected source changes after dependency resolution')
+        if profile == 'public':
+            run(['flutter', 'test', '--no-pub',
+                 'test/c2_doha_media_headers_test.dart', 'test/wave1_public_photo_cache_test.dart', 'test/c2_public_photo_retry_test.dart', 'test/private_listing_card_photo_test.dart', 'test/offline_photo_and_draft_test.dart'],
+                cwd=mobile, env=public_env, stage='candidate media privacy regressions', timeout=600)
+            print('Candidate media privacy regressions PASS', flush=True)
         settings = checkout / EXPECTED_OVERLAY
         overlay = android_build_settings(settings.read_text())
         settings.write_text(overlay)

@@ -9,22 +9,22 @@ spec.loader.exec_module(recipe)
 
 class PhysicalIdentityTests(unittest.TestCase):
     def identity(self,**overrides):
-        return {'CFBundleIdentifier':recipe.BUNDLE,'CFBundleVersion':'2342',
+        return {'CFBundleIdentifier':recipe.BUNDLE,'CFBundleVersion':'2343',
                 'CFBundleSupportedPlatforms':['iPhoneOS'],'CFBundlePackageType':'APPL',**overrides}
-    def test_real_device_identity(self):recipe.validate_identity(self.identity(),'2342')
+    def test_real_device_identity(self):recipe.validate_identity(self.identity(),'2343')
     def test_simulator_bundle_rejected(self):
-        with self.assertRaises(SystemExit):recipe.validate_identity(self.identity(CFBundleSupportedPlatforms=['iPhoneSimulator']),'2342')
+        with self.assertRaises(SystemExit):recipe.validate_identity(self.identity(CFBundleSupportedPlatforms=['iPhoneSimulator']),'2343')
     def test_other_bundle_rejected(self):
-        with self.assertRaises(SystemExit):recipe.validate_identity(self.identity(CFBundleIdentifier='com.example.other'),'2342')
+        with self.assertRaises(SystemExit):recipe.validate_identity(self.identity(CFBundleIdentifier='com.example.other'),'2343')
     def test_other_build_rejected(self):
-        with self.assertRaises(SystemExit):recipe.validate_identity(self.identity(CFBundleVersion='2338'),'2342')
+        with self.assertRaises(SystemExit):recipe.validate_identity(self.identity(CFBundleVersion='2338'),'2343')
     def test_framework_instead_of_app_rejected(self):
-        with self.assertRaises(SystemExit):recipe.validate_identity(self.identity(CFBundlePackageType='FMWK'),'2342')
-    def test_new_build_number(self):self.assertEqual(recipe.validate_build('2342'),'2342')
+        with self.assertRaises(SystemExit):recipe.validate_identity(self.identity(CFBundlePackageType='FMWK'),'2343')
+    def test_new_build_number(self):self.assertEqual(recipe.validate_build('2343'),'2343')
     def test_old_build_number_rejected(self):
         with self.assertRaises(SystemExit):recipe.validate_build('2341')
     def test_untrusted_build_argument_rejected(self):
-        with self.assertRaises(SystemExit):recipe.validate_build('2342 --other')
+        with self.assertRaises(SystemExit):recipe.validate_build('2343 --other')
 
 class NativePlatformTests(unittest.TestCase):
     def test_device_arm64(self):recipe.validate_native(['arm64'],' platform IOS\n minos 15.5\n')

@@ -1,4 +1,4 @@
-name: AQARI exact-source private iPhoneOS candidate 2342
+name: AQARI exact-source private iPhoneOS candidate 2343
 
 on:
   push:
@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: fdb65277644863bb6774d049b8dd4dcc125839ba
+          ref: 5a16ab58f4cc42607f8ec3a09ac573ddd10fd895
           path: source
           persist-credentials: false
       - name: Test physical-package safety guards
@@ -67,14 +67,14 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: fdb65277644863bb6774d049b8dd4dcc125839ba
+          ref: 5a16ab58f4cc42607f8ec3a09ac573ddd10fd895
           path: source
           persist-credentials: false
       - name: Verify source and iPhoneOS SDK
         run: |
           set -euo pipefail
           python3 -B recipe/scripts/aqari_doha_ios_personal_ipa.py preflight --source-dir source
-          echo "BUILD_NUMBER=2342" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=2343" >> "$GITHUB_ENV"
           sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
           test "${sdk%%.*}" -ge 26
           openssl_binary="$(brew --prefix openssl@3)/bin/openssl"
@@ -85,6 +85,13 @@ jobs:
           flutter-version: '3.38.10'
           channel: stable
           cache: false
+      - name: Test exact candidate media and cache privacy without provider secrets
+        working-directory: source/mobile_app
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
+          flutter test --no-pub test/c2_doha_media_headers_test.dart test/wave1_public_photo_cache_test.dart test/c2_public_photo_retry_test.dart test/private_listing_card_photo_test.dart test/offline_photo_and_draft_test.dart
       - name: Restore the accepted Firebase, Maps and native lock
         working-directory: source/mobile_app
         env:
@@ -133,7 +140,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: AQARI-IOS-2342-encrypted
+          name: AQARI-IOS-2343-encrypted
           path: ${{ runner.temp }}/aqari-ios-proof/
           if-no-files-found: ignore
           retention-days: 14
