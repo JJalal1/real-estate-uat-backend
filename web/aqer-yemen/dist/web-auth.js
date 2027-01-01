@@ -127,7 +127,10 @@
       automaticSuspensionId,
       contact,
       marketplaceRole: broker || office ? (officeBadge ? 'مكتب عقاري' : 'دلال') : '',
-      phoneVerificationRequired: user.account_status === 'pending_verification' || user.phone_verified_at === null,
+      // Ordinary account readiness follows Laravel's verified-contact rule.
+      // A verified email must not produce an extra phone-verification prompt.
+      phoneVerificationRequired: user.account_status === 'pending_verification'
+        || (!user.email_verified_at && user.phone_verified_at === null),
       owner: user.is_platform_owner === true,
       roles: claims(user.roles),
       permissions: claims(user.permissions),
