@@ -294,6 +294,8 @@ class _ListingDraftPhotoState extends ConsumerState<_VisibleListingDraftPhoto> {
   late Future<Uint8List> _bytes;
   ListingPhotoLease? _lease;
   Uint8List? _displayBytes;
+  bool _retrying = false;
+  int _decodeGeneration = 0;
   Future<Uint8List> _beginLoad() {
     final future=_load();
     // A failure may arrive before the next frame attaches FutureBuilder.
@@ -369,19 +371,30 @@ class _ListingDraftPhotoState extends ConsumerState<_VisibleListingDraftPhoto> {
   }
   @override
   void dispose() { _lease?.close(); super.dispose(); }
-  Widget _retry() => Center(child: TextButton(onPressed: () {
-    if (widget.onRetry != null) { widget.onRetry!(); return; }
-    setState(() {
+  Future<void> _reload() async {
+    if (_retrying) return;
+    _retrying = true;
+    final url = widget.url, authenticated = widget.authenticated;
+    // Decode failures are successful HTTP/cache entries. Evict them before an
+    // adaptive parent remounts; otherwise its retry acquires the same bytes.
+    _lease?.close(); _lease = null;
     ref.read(listingPhotoCacheProvider).forget(_cacheKey);
-    if (!widget.authenticated) unawaited(ref.read(publicPhotoDiskCacheProvider).forget(widget.url));
-    _bytes=_beginLoad();
-    });
-  }, child: const AppText('إعادة تحميل الصورة',textAlign:TextAlign.center)));
+    if (!authenticated) await ref.read(publicPhotoDiskCacheProvider).forget(url);
+    _retrying = false;
+    if (!mounted || widget.url != url || widget.authenticated != authenticated) return;
+    _displayBytes = null;
+    _decodeGeneration++;
+    final retry = widget.onRetry;
+    if (retry != null) { retry(); return; }
+    setState(() { _bytes = _beginLoad(); });
+  }
+  Widget _retry() => Center(child: TextButton(onPressed: _retrying ? null : _reload,
+    child: const AppText('إعادة تحميل الصورة',textAlign:TextAlign.center)));
   @override
   Widget build(BuildContext context) => FutureBuilder<Uint8List>(future: _bytes, builder: (_, snapshot) {
     if (snapshot.connectionState==ConnectionState.done && snapshot.hasData) { _displayBytes = snapshot.data; }
     if (_displayBytes != null) { return Stack(fit: StackFit.expand, children: [
-      Image(image: ref.read(listingPhotoCacheProvider).decodedImage(
+      Image(key: ValueKey((_cacheKey, _decodeGeneration)), image: ref.read(listingPhotoCacheProvider).decodedImage(
           _cacheKey, _displayBytes!, widget.cacheWidth),
         fit: widget.fit, gaplessPlayback: true,
         errorBuilder: (_, __, ___) => _retry()),
