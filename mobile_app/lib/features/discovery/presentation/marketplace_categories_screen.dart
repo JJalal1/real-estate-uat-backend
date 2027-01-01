@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../data/marketplace_search_session.dart';
-import '../data/smart_search_session.dart';
 import '../domain/smart_search_filters.dart';
 
 import '../../../core/theme/app_theme.dart';
