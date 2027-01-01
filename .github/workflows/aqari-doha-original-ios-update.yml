@@ -1,12 +1,13 @@
-name: AQARI approved iPhoneOS Personal Team package
+name: AQARI exact-source private iPhoneOS candidate 2342
 
 on:
   push:
-    branches: [work/aqari-original-updates-build-20261228]
+    branches: [work/aqari-c8-candidate-builds-20270101]
     paths:
       - .github/workflows/aqari-doha-original-ios-update.yml
       - scripts/aqari_doha_ios_personal_ipa.py
       - scripts/tests/test_aqari_doha_ios_personal_ipa.py
+      - scripts/tests/test_c8_source_guards.py
       - infra/doha/ios311/Podfile.2332.lock
   workflow_dispatch:
 
@@ -19,7 +20,7 @@ concurrency:
 
 jobs:
   guards:
-    if: github.repository == 'JJalal1/real-estate-uat-backend' && github.ref == 'refs/heads/work/aqari-original-updates-build-20261228' && github.actor == github.repository_owner
+    if: github.repository == 'JJalal1/real-estate-uat-backend' && github.ref == 'refs/heads/work/aqari-c8-candidate-builds-20270101' && github.actor == github.repository_owner
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
@@ -35,11 +36,13 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 0651edd04432cb8b156a1370f80a4d4432b22e98
+          ref: fdb65277644863bb6774d049b8dd4dcc125839ba
           path: source
           persist-credentials: false
       - name: Test physical-package safety guards
-        run: python3 -B -m unittest discover -s recipe/scripts/tests -p test_aqari_doha_ios_personal_ipa.py -v
+        run: |
+          python3 -B -m unittest discover -s recipe/scripts/tests -p test_aqari_doha_ios_personal_ipa.py -v
+          python3 -B -m unittest discover -s recipe/scripts/tests -p test_c8_source_guards.py -v
       - name: Verify exact approved application source and existing input pins
         run: python3 -B recipe/scripts/aqari_doha_ios_personal_ipa.py preflight --source-dir source
 
@@ -64,14 +67,14 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 0651edd04432cb8b156a1370f80a4d4432b22e98
+          ref: fdb65277644863bb6774d049b8dd4dcc125839ba
           path: source
           persist-credentials: false
       - name: Verify source and iPhoneOS SDK
         run: |
           set -euo pipefail
           python3 -B recipe/scripts/aqari_doha_ios_personal_ipa.py preflight --source-dir source
-          echo "BUILD_NUMBER=2341" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=2342" >> "$GITHUB_ENV"
           sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
           test "${sdk%%.*}" -ge 26
           openssl_binary="$(brew --prefix openssl@3)/bin/openssl"
@@ -130,7 +133,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: AQARI-IOS-2341-encrypted
+          name: AQARI-IOS-2342-encrypted
           path: ${{ runner.temp }}/aqari-ios-proof/
           if-no-files-found: ignore
           retention-days: 14

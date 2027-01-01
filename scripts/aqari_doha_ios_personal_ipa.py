@@ -12,9 +12,9 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 RECIPE = Path(__file__).resolve().parents[1]
-SOURCE = '0651edd04432cb8b156a1370f80a4d4432b22e98'
-APPROVED_TREES = {'mobile_app': 'ddd45d9d89b9521310cebbcd2fe09b0875cf0dd3', 'backend-api-runtime': '610ecb268421730d52379c9e07702655e8e9529b', 'web': '545f0b2d7e58e5079e0712e35776fae5e9d71d1b'}
-BRANCH = 'work/aqari-original-updates-build-20261228'
+SOURCE = 'fdb65277644863bb6774d049b8dd4dcc125839ba'
+APPROVED_TREES = {'mobile_app': 'eceaa9da7de67dcd00617d8ba358a9cb7fc5d0df', 'backend-api-runtime': '610ecb268421730d52379c9e07702655e8e9529b', 'web': '545f0b2d7e58e5079e0712e35776fae5e9d71d1b'}
+BRANCH = 'work/aqari-c8-candidate-builds-20270101'
 BUNDLE = 'com.aqer.yemen.ios.uat'
 ORIGIN = 'https://aqariye.com'
 POD_LOCK = 'infra/doha/ios311/Podfile.2332.lock'
@@ -56,7 +56,7 @@ def core_module(source):
     return module
 
 def validate_build(value):
-    require(bool(re.fullmatch(r'[1-9][0-9]{3,8}', value)) and int(value)>2338, 'Invalid physical build number')
+    require(bool(re.fullmatch(r'[1-9][0-9]{3,8}', value)) and int(value)>2341, 'Invalid physical build number')
     return value
 
 def validate_identity(identity, build):
@@ -131,7 +131,7 @@ def restore_non_target_generated(source):
 
 def preflight(source, require_clean=True):
     require(source.resolve()!=RECIPE.resolve(), 'Recipe and application checkouts must be separate')
-    require(git(source,'rev-parse','HEAD')==SOURCE, 'Application source must remain the approved #318 SHA')
+    require(git(source,'rev-parse','HEAD')==SOURCE, 'Application source must remain the reviewed C8 candidate SHA')
     require(os.environ.get('GITHUB_REPOSITORY')=='JJalal1/real-estate-uat-backend', 'Unapproved repository')
     require(os.environ.get('GITHUB_REF')=='refs/heads/'+BRANCH, 'Unapproved recipe ref')
     require(os.environ.get('DOHA_ORIGIN')==ORIGIN and os.environ.get('IOS_BUNDLE_ID')==BUNDLE, 'Unapproved Doha origin or bundle')

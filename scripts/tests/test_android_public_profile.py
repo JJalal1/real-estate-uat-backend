@@ -6,7 +6,7 @@ from test_aqari_doha_android import write_archive,FIREBASE
 
 class PublicAndroidProfileTest(unittest.TestCase):
     def test_public_recipe_has_no_Google_gate_or_developer_controls(self):
-        flags=android.dart_defines(2340,'',profile='public')
+        flags=android.dart_defines(2342,'',profile='public')
         self.assertEqual(flags['API_BASE_URL'],android.PUBLIC_API_URL)
         self.assertEqual(flags['APP_ENVIRONMENT'],'production')
         self.assertEqual(flags['APP_SHARE_BASE_URL'],'https://aqariye.com')
@@ -17,8 +17,8 @@ class PublicAndroidProfileTest(unittest.TestCase):
         self.assertEqual(flags['AQARI_PRIVATE_IAP_AUDIENCE'],'')
 
     def test_private_recipe_continues_to_require_approved_Google_entry(self):
-        with self.assertRaises(android.BuildError):android.dart_defines(2340,'')
-        flags=android.dart_defines(2340,'synthetic.apps.googleusercontent.com')
+        with self.assertRaises(android.BuildError):android.dart_defines(2342,'')
+        flags=android.dart_defines(2342,'synthetic.apps.googleusercontent.com')
         self.assertEqual(flags['AQARI_PRIVATE_IAP'],'true')
         self.assertEqual(flags['API_BASE_URL'],'https://aqariye.com/api')
 
