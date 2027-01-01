@@ -15,6 +15,7 @@ Future<Map<String, Object>?> showMarketplaceCategoryFilters(
   required String? type,
   required String? typeLabel,
   required Map<String, Object> initial,
+  VoidCallback? onMap,
 }) =>
     showModalBottomSheet<Map<String, Object>>(
       context: context,
@@ -28,6 +29,7 @@ Future<Map<String, Object>?> showMarketplaceCategoryFilters(
         type: type,
         typeLabel: typeLabel,
         initial: initial,
+        onMap: onMap,
       ),
     );
 
@@ -48,9 +50,11 @@ class _MarketplaceCategoryFilterSheet extends StatefulWidget {
     required this.type,
     required this.typeLabel,
     required this.initial,
+    this.onMap,
   });
 
   final String purpose;
+  final VoidCallback? onMap;
   final String? type, typeLabel;
   final Map<String, Object> initial;
 
@@ -71,7 +75,8 @@ class _MarketplaceCategoryFilterSheetState
   // Preserve TextField focus when the keyboard changes the sheet layout.
   final _optionsKey = GlobalKey();
   late final Map<String, Object> _draft = Map.of(widget.initial)
-    ..removeWhere((key, _) => _retiredFilters.contains(key));
+    ..removeWhere((key, _) => _retiredFilters.contains(key) ||
+      (widget.purpose == 'rent' && const ['apartment','rental_residential'].contains(widget.type) && const [_areaMin,_areaMax].contains(key)));
   late final _minimum = TextEditingController(text: _initialNumber(_areaMin));
   late final _maximum = TextEditingController(text: _initialNumber(_areaMax));
   String? _error;
@@ -110,7 +115,7 @@ class _MarketplaceCategoryFilterSheetState
         : null;
   }
 
-  void _apply() {
+  void _apply({bool openMap = false}) {
     final minimum = _parseArea(_minimum.text);
     final maximum = _parseArea(_maximum.text);
     if ((_minimum.text.trim().isNotEmpty && minimum == null) ||
@@ -127,6 +132,7 @@ class _MarketplaceCategoryFilterSheetState
       ..remove(_areaMax);
     if (minimum != null) query[_areaMin] = minimum;
     if (maximum != null) query[_areaMax] = maximum;
+    if (openMap) widget.onMap?.call();
     Navigator.of(context).pop(Map<String, Object>.unmodifiable(query));
   }
 
@@ -308,7 +314,12 @@ class _MarketplaceCategoryFilterSheetState
           _dropdown(
               'building_facade', 'واجهة الأرض', SmartSearchFilters.facades),
         ],
+      'rental_residential' => [
+          _count('min_bedrooms', 'عدد الغرف', [1, 2, 3, 4, 5]),
+          _switch('has_parking', 'موقف سيارة'),
+        ],
       'apartment' => [
+          if (widget.purpose == 'sale') _area(),
           _count('min_bedrooms', 'عدد الغرف', [1, 2, 3, 4, 5]),
           _dropdown('floor_number', 'الدور',
               DynamicPropertySchema.floorOptionsFor('apartment'),
@@ -374,7 +385,7 @@ class _MarketplaceCategoryFilterSheetState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final viewInsets = MediaQuery.viewInsetsOf(context);
-    final purposeLabel = widget.purpose == 'rent' ? 'للإيجار' : 'للبيع';
+    final purposeLabel = widget.purpose == 'rent' ? 'للإيجار' : widget.purpose == 'sale' ? 'للبيع' : 'كل أغراض العرض';
     final header = Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(18, 0, 12, 10),
       child: Row(
@@ -404,7 +415,12 @@ class _MarketplaceCategoryFilterSheetState
       padding: const EdgeInsets.symmetric(horizontal: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: _controls(),
+        children: [
+          if (widget.onMap != null) Padding(padding: const EdgeInsets.only(bottom: 12),
+            child: OutlinedButton.icon(key: const ValueKey('section-filter-location'),
+              onPressed: () => _apply(openMap: true), icon: const Icon(Icons.map_outlined), label: const AppText('الموقع'))),
+          ..._controls(),
+        ],
       ),
     );
     final actions = [

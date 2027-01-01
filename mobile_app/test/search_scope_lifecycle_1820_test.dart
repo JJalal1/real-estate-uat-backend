@@ -46,7 +46,7 @@ void main() {
     expect(home.snapshot, same(before));
   });
 
-  test('temporary map edits preserve the exact Home UI, pages and rows on return', () async {
+  test('map edits stay isolated while open and are applied to Home on return', () async {
     final repo = Wave3PropertiesFake()..onSearch = (filters, page) async =>
         ([wave3Property(filters['search'] == 'بحث الخريطة' ? 90 : page)], page == 1);
     final home = SmartSearchSession(Wave3AiFake(), repo), map = SmartSearchSession(Wave3AiFake(), repo);
@@ -79,18 +79,18 @@ void main() {
     await _settle();
     expect(owner.uiFor().mapOpen, isFalse);
     expect(owner.uiFor().mapEditor, isNull);
-    expect(home.snapshot.rows.map((row) => row.id), [1, 2]);
-    expect(home.snapshot.page, 2);
-    expect(home.snapshot.filters.values['search'], 'بحث الصفحة');
+    expect(home.snapshot.rows.map((row) => row.id), [90]);
+    expect(home.snapshot.page, 1);
+    expect(home.snapshot.filters.values['search'], 'بحث الخريطة');
     expect(map.snapshot.rows, isEmpty);
     final next = owner.enterMap();
     await _settle();
     expect(next, greaterThan(token));
-    expect(map.snapshot.filters.values['search'], 'مسودة لم أرسلها');
-    expect(map.snapshot.filters.values['purpose'], 'rent');
-    expect(map.snapshot.filters.values['max_price'], 200000);
-    expect(map.snapshot.filters.hasMapArea, isFalse);
-    expect(identical(home.snapshot, parentResults), isTrue);
+    expect(map.snapshot.filters.values['search'], 'بحث الخريطة');
+    expect(map.snapshot.filters.values['purpose'], 'sale');
+    expect(map.snapshot.filters.values['max_price'], 50000000);
+    expect(map.snapshot.filters.hasMapArea, isTrue);
+    expect(identical(home.snapshot, parentResults), isFalse);
   });
 
   test('stale map pop and deferred reset cannot close or overwrite a newer map entry', () async {
@@ -163,8 +163,9 @@ void main() {
     expect(home.snapshot.rows.single.id, 1);
     owner.leaveMap(token);
     await _settle();
-    expect(owner.uiFor().criteria.values['purpose'], 'rent');
-    expect(home.snapshot.rows.single.id, 1);
+    expect(owner.uiFor().criteria.values['purpose'], 'sale');
+    expect(home.snapshot.filters.values['purpose'], 'sale');
+    expect(home.snapshot.rows.single.id, 9);
     expect(map.snapshot.started, isFalse);
   });
 

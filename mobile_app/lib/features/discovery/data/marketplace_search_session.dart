@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/local/stage6_secure_session_store.dart';
 import '../../account/data/auth_controller.dart';
 import '../../properties/data/property_repository.dart';
+import '../../properties/domain/property_details.dart';
 import '../domain/governorate_search.dart';
 import '../domain/smart_search_filters.dart';
 import 'ai_repository.dart';
@@ -25,8 +26,8 @@ final scopedMarketplaceMapResultsProvider =
     StateNotifierProvider.family<SmartSearchSession, SmartSearchState, String>(
   (ref, code) => _results(ref, forMap: true, lockedGovernorateCode: code));
 
-/// Home owns these fields. The optional map editor is a temporary child copy,
-/// never an alternative value for Home's query, criteria, or offline snapshot.
+/// The map edits a child copy while open. On an authorized return its latest
+/// criteria become the parent listing criteria (owner decision 2027-01-01).
 class MarketplaceSearchUi {
   const MarketplaceSearchUi({this.draftQuery = '', this.submittedQuery = '',
     this.criteria = const SmartSearchFilters(), this.active = false,
@@ -78,7 +79,9 @@ class MarketplaceSearchController extends StateNotifier<MarketplaceSearchUi> {
     final editor = uiFor(onMap: onMap);
     final homeLocation = location();
     final currentLocation = homeLocation.manual ? homeLocation : _searchLocation ?? homeLocation;
-    final spatial = onMap && map.snapshot.filters.hasMapArea
+    final spatial = editor.criteria.hasMapArea
+      ? {for (final e in editor.criteria.values.entries) if (SmartSearchFilters.mapFields.contains(e.key)) e.key: e.value}
+      : onMap && map.snapshot.filters.hasMapArea
       ? {for (final e in map.snapshot.filters.values.entries) if (SmartSearchFilters.mapFields.contains(e.key) ||
           const ['governorate', 'governorate_code'].contains(e.key)) e.key: e.value}
       : onMap && map.snapshot.filters.values.keys.any((key) => const ['governorate', 'governorate_code'].contains(key))
@@ -155,7 +158,8 @@ class MarketplaceSearchController extends StateNotifier<MarketplaceSearchUi> {
   void locationChanged() {
     _searchLocation = null;
     ++_homeSubmitGeneration;
-    final next = Map<String, dynamic>.from(state.criteria.values)..remove('governorate')..remove('governorate_code');
+    final next = Map<String, dynamic>.from(state.criteria.values)
+      ..removeWhere((key, _) => SmartSearchFilters.mapFields.contains(key) || const ['governorate','governorate_code'].contains(key));
     state = state.copyWith(criteria: SmartSearchFilters.fromMap(next));
     _lastSubmit = '';
     if (state.active || home.snapshot.started) unawaited(submit(force: true));
@@ -230,7 +234,9 @@ class MarketplaceSearchController extends StateNotifier<MarketplaceSearchUi> {
         uiFor(onMap: onMap).draftQuery == editor.draftQuery;
     final mapScoped = onMap && (map.snapshot.filters.hasMapArea ||
         map.snapshot.filters.values.containsKey('governorate') || map.snapshot.filters.values.containsKey('governorate_code'));
-    if (!mapScoped && GovernorateSearch.inRequest(editor.draftQuery) == null && !location().manual) {
+    // The map owns its camera/area. Attribute edits must not wait on a new
+    // Home GPS attempt before they can reach the existing property query.
+    if (!onMap && !mapScoped && GovernorateSearch.inRequest(editor.draftQuery) == null && !location().manual) {
       final pending = refreshLocation?.call();
       if (pending != null) {
         final fresh = await pending;
@@ -268,7 +274,7 @@ class MarketplaceSearchController extends StateNotifier<MarketplaceSearchUi> {
     if (!_canEdit(onMap)) return;
     final editor = uiFor(onMap: onMap);
     final next = Map<String, dynamic>.from(filters.values)
-      ..removeWhere((key, _) => SmartSearchFilters.mapFields.contains(key) || key == 'search' ||
+      ..removeWhere((key, _) => (onMap && SmartSearchFilters.mapFields.contains(key)) || key == 'search' ||
           (!onMap && const ['governorate', 'governorate_code'].contains(key)));
     _setUi(editor.copyWith(criteria: SmartSearchFilters.fromMap(next),
       landUse: next['type'] == 'land' ? editor.landUse : ''), onMap: onMap);
@@ -328,13 +334,25 @@ class MarketplaceSearchController extends StateNotifier<MarketplaceSearchUi> {
   void leaveMap([int? token]) {
     if (!mounted || !_mapActive || (token != null && token != _mapJourney)) return;
     final ended = _mapJourney;
+    final epoch = Stage6SecureSessionStore.instance.sessionEpoch;
+    final editor = uiFor(onMap: true);
+    final applied = _filters(text: editor.submittedQuery, onMap: true, preferMapScope: true);
+    final rows = map.snapshot.filters.sameAs(applied) ? map.snapshot.rows : const <PropertySummary>[];
     _mapActive = false;
     _lastMapSubmit = '';
     map.endJourney(_mapResultsJourney);
     // Widget disposal cannot mutate provider state during the framework's
     // unmount. Invalidate transfers immediately, publish the UI reset safely.
     scheduleMicrotask(() {
-      if (mounted && !_mapActive && ended == _mapJourney) state = state.copyWith(mapOpen: false, clearMapEditor: true);
+      if (!mounted || _mapActive || ended != _mapJourney || epoch != Stage6SecureSessionStore.instance.sessionEpoch) return;
+      final criteria = Map<String, dynamic>.from(applied.values)
+        ..remove('search');
+      state = editor.copyWith(criteria: SmartSearchFilters.fromMap(criteria),
+        active: true, editing: false, mapOpen: false, clearMapEditor: true);
+      _lastSubmit = applied.signature;
+      if (!home.snapshot.filters.sameAs(applied) || home.snapshot.resultsError != null) {
+        unawaited(home.replaceManually(applied, retainedRows: rows));
+      }
     });
   }
   Future<void> refresh({bool onMap = false}) {
