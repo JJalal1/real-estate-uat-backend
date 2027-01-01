@@ -216,6 +216,7 @@ def role_checks(browser, origin, out):
                 assert page.locator(".admin-shell").count() == 0
             ctx.close()
     normal = Api(origin)
+    normal.identity = {"name":"حساب القبول الاصطناعي", "roles":[], "permissions":[], "email_verified_at":"2026-12-31T12:00:00Z", "phone_verified_at":None}
     ctx = ux.make_context(browser, origin, 390, 780, normal)
     page = ctx.new_page()
     ux.go(page,origin,"admin-live")
@@ -223,6 +224,9 @@ def role_checks(browser, origin, out):
     assert normal.visits == []
     sign_in(page, origin)
     expect(page.locator(".auth-card")).to_contain_text("حساب القبول الاصطناعي")
+    ux.go(page,origin,"account")
+    expect(page.locator(".account-notice")).to_have_count(0)
+    assert page.evaluate("window.AqerAuth.account().phoneVerificationRequired") is False
     ux.go(page,origin,"admin-tools")
     expect(page.locator("#other-view")).to_contain_text("حسابك لا يملك صلاحية")
     assert normal.visits == []
