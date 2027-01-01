@@ -202,6 +202,8 @@ def exercise(page, api, results):
     if page.locator("[data-map-list-toggle]").get_attribute("aria-expanded") == "false":
         page.locator("[data-map-list-toggle]").click()
     expect(page.locator(".live-map-list a[data-web-detail='live-property/42']")).to_be_visible()
+    if page.viewport_size['width'] < 900:
+        page.locator('[data-map-list-toggle]').click()
     page.locator(".map-layers summary").click()
     page.locator("[data-map-layer]").select_option("terrain")
     assert page.evaluate("launchFixture.map.mapType") == "terrain"
