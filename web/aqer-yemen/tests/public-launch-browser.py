@@ -272,10 +272,16 @@ def exercise(page, api, results):
     expect(consent.get_by_role("status")).to_contain_text("حُفظ اختيارك")
     consent.get_by_role("button", name="إغلاق").click()
     voice.locator("[data-voice-check]").click()
-    voice.locator("[data-voice-start]").click()
     expect(voice.locator("[data-voice-status]")).to_contain_text("الميكروفون يسجّل الآن")
+    expect(voice.locator('.voice-level-ring i')).to_have_count(18)
+    expect(voice.locator('[data-voice-check]')).to_have_attribute('aria-pressed','true')
+    assert voice.locator('[data-voice-check]').bounding_box()['width'] == 56
+    expect(voice.locator('[data-voice-start]')).to_be_hidden()
+    expect(voice.locator('[data-voice-stop]')).to_be_hidden()
     page.wait_for_timeout(350)
-    voice.locator("[data-voice-stop]").click()
+    if getattr(api, 'output', None):
+        page.screenshot(path=api.output / ('c6-ring-' + str(page.viewport_size['width']) + '.png'))
+    voice.locator("[data-voice-check]").click()
     expect(voice.locator("[data-voice-send]")).to_be_visible()
     assert not api.recordings
     voice.locator("[data-voice-send]").click()
@@ -352,10 +358,34 @@ def exercise(page, api, results):
     assert api.maps_loads == 1
     results.append("google-auth-failure-keeps-leaflet-and-drawing")
 
+    go('home')
+    page.locator('#quick-search').click()
+    compact = page.locator('[data-web-voice]:visible')
+    compact.locator('[data-voice-check]').click()
+    expect(compact.locator('[data-voice-status]')).to_contain_text('الميكروفون يسجّل الآن')
+    size = compact.locator('[data-voice-check]').bounding_box()['width']
+    assert size == 48, {"width":size,"styles":compact.locator('[data-voice-check]').evaluate("el=>({width:getComputedStyle(el).width, min:getComputedStyle(el).minWidth, flex:getComputedStyle(el).flex, size:getComputedStyle(el).getPropertyValue('--mic-size'), compact:el.closest('[data-web-voice]').dataset.voiceCompact})")}
+    if getattr(api, 'output', None):
+        page.screenshot(path=api.output / ('c6-compact-' + str(page.viewport_size['width']) + '.png'))
+    go('account')
+    page.wait_for_function("launchFixture.tracks.every(track => track.readyState === 'ended')")
+    assert len(api.recordings) == 1
+    go('home')
+    page.locator('#quick-search').click()
+    compact = page.locator('[data-web-voice]:visible')
+    compact.locator('[data-voice-check]').click()
+    expect(compact.locator('[data-voice-status]')).to_contain_text('الميكروفون يسجّل الآن')
+    page.evaluate("window.AqerAuth.action('auth-logout')")
+    page.wait_for_function("launchFixture.tracks.every(track => track.readyState === 'ended')")
+    assert len(api.recordings) == 1
+    results.append('microphone-track-disposal-on-route-and-account-change-with-no-upload')
+
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--chromium", required=True)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--width", type=int, default=1200)
     args = parser.parse_args()
     folder = Path(__file__).resolve().parents[1] / "dist"
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=folder))
@@ -368,15 +398,21 @@ def main():
                 args=["--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
                       "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"])
             context = browser.new_context(service_workers="block", permissions=["microphone", "geolocation"],
-                geolocation={"latitude": 15.3694, "longitude": 44.191}, viewport={"width": 1200, "height": 900})
+                geolocation={"latitude": 15.3694, "longitude": 44.191}, viewport={"width": args.width, "height": 900})
             context.add_init_script("""
                 window.AQER_GOOGLE_MAPS_WEB={origin:location.origin,browserKey:'fixture-maps-browser-configuration'};
-                window.launchFixture={microphone:0,measure:[],overlays:[],placesRequests:0};
+                window.launchFixture={microphone:0,measure:[],overlays:[],placesRequests:0,tracks:[]};
                 const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-                navigator.mediaDevices.getUserMedia = options => { launchFixture.microphone++; return capture(options); };
+                navigator.mediaDevices.getUserMedia = async options => {
+                  launchFixture.microphone++; const stream=await capture(options);
+                  launchFixture.tracks.push(...stream.getTracks()); return stream;
+                };
             """)
             context.route("**/*", api.handle)
             page = context.new_page()
+            if args.out:
+                args.out.mkdir(parents=True, exist_ok=True)
+                api.output = args.out
             page.set_default_timeout(8000)
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))

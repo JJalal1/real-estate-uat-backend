@@ -105,8 +105,8 @@
 .smart-controls [data-web-voice],.smart-controls [data-web-voice]>.web-actions{display:contents}
 .smart-controls [data-web-voice] :is(button,p,[data-voice-review]),.smart-controls>[data-smart-cancel],.smart-controls>[data-smart-status]{grid-column:1/-1;min-width:0}
 .smart-controls [data-web-voice] [data-voice-check]{
-  grid-column:2;grid-row:1;display:grid;place-items:center;width:44px;height:44px;
-  min-height:44px;padding:0;border-radius:50%;background:var(--mint);color:var(--dark);border-color:transparent;
+  grid-column:2;grid-row:1;display:grid;place-items:center;width:var(--mic-size,48px);height:var(--mic-size,48px);
+  min-width:var(--mic-size,48px);min-height:var(--mic-size,48px);padding:0;border-radius:50%;background:var(--mint);color:var(--dark);border-color:transparent;
 }
 .smart-controls .web-status:empty{display:none}
 .smart-examples{background:var(--mint);border-radius:12px}
