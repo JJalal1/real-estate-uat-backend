@@ -135,7 +135,7 @@ def android_identity(badging, version):
                 'version': (r"^package:.* versionCode='([0-9]+)'", str(version)),
                 'min SDK': (r"^sdkVersion:'(\d+)'$", '24'),
                 'target SDK': (r"^targetSdkVersion:'(\d+)'$", '36'),
-                'label': (r"^application-label:'([^']+)'$", 'ط¹ظ‚ط§ط±ظٹ')}
+                'label': (r"^application-label:'([^']+)'$", 'عقاري')}
     for field, (pattern, value) in expected.items():
         actual = re.search(pattern, badging, re.M)
         if not actual or actual[1] != value:
@@ -295,7 +295,7 @@ def build(source, version, output, profile='private'):
     env.update({'AQER_ALLOW_DEBUG_RELEASE_SIGNING': 'false', 'AQER_PHASE1_RELEASE_UI_TEST': 'false',
                 'AQER_UAT_GOOGLE_MAPS_ANDROID_KEY': maps_key,
                 'ORG_GRADLE_PROJECT_AQER_UAT_APPLICATION_ID': PACKAGE,
-                'ORG_GRADLE_PROJECT_AQER_UAT_APP_NAME': 'ط¹ظ‚ط§ط±ظٹ',
+                'ORG_GRADLE_PROJECT_AQER_UAT_APP_NAME': 'عقاري',
                 'ORG_GRADLE_PROJECT_AQER_UAT_COMPRESS_NATIVE_LIBS': 'true',
                 'ORG_GRADLE_PROJECT_AQER_APP_LINK_HOST': HOST,
                 'ORG_GRADLE_PROJECT_AQER_APP_LINK_AUTO_VERIFY': 'true'})
