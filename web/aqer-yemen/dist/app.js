@@ -50,7 +50,8 @@
     recentIds = previewEnabled() ? readIds(recentKey) : [];
   let homeCity = read('aqer.location', 'صنعاء');
   if (!cities.includes(homeCity)) homeCity = 'صنعاء';
-  let categoryPurpose = 'إيجار', categoryType = '';
+  let categoryPurpose = '', categoryType = '';
+  let categoryLiveFilters, catalogMapParent;
   let currentView = 'home';
   let page = 1;
   let searchStarted = false;
@@ -241,8 +242,17 @@
     const button = ([label, asset], value = label) =>
       '<button class="type-button" data-type="' + esc(value) + '" aria-pressed="' + (value === selected)
       + '">' + (asset ? art(asset) : '') + esc(label) + '</button>';
-    return '<button class="type-button" data-type="" aria-pressed="' + (selected === '') + '">'
-      + icon('grid', 18) + 'الكل</button>' + types.map(type => button(type)).join('');
+    const all = '<button class="type-button" data-type="" aria-pressed="' + (selected === '') + '">'
+      + icon('grid', 18) + 'الكل</button>';
+    if (currentView === 'categories' && categoryPurpose === 'إيجار' && !previewEnabled()) {
+      const selectedTypes = live.filters().types?.length ? live.filters().types : [live.filters().type];
+      const rental = types.filter(([,key]) => ['apartment','house'].includes(key)).map(([label,key]) =>
+        '<button class="type-button" data-rental-type="' + key + '" aria-pressed="' + selectedTypes.includes(key)
+        + '">' + art(key) + esc(label) + '</button>').join('');
+      return all + '<span class="rental-type-group" role="group" aria-label="مجموعة إيجار الشقق والمنازل">' + rental + '</span>'
+        + types.filter(([,key]) => !['apartment','house'].includes(key)).map(type => button(type)).join('');
+    }
+    return all + types.map(type => button(type)).join('');
   }
 
   function modelHome() {
@@ -315,10 +325,11 @@
   function categoriesView() {
     if (!previewEnabled()) {
       const selected = live.filters();
+      categoryLiveFilters = selected;
       categoryPurpose = selected.purpose === 'sale' ? 'بيع' : selected.purpose === 'rent' ? 'إيجار' : '';
       categoryType = selected.types?.length ? '__multiple__' : categories.find(([,type]) => type === selected.type)?.[0] ?? '';
     }
-    const purposes = [['إيجار', 'للإيجار', 'key'], ['بيع', 'للبيع', 'tag']];
+    const purposes = [['', 'كل أغراض العرض', 'grid'], ['إيجار', 'للإيجار', 'key'], ['بيع', 'للبيع', 'tag']];
     const pair = purposes.map(([purpose, label, glyph]) => '<button class="purpose-button" data-purpose="'
       + purpose + '" aria-pressed="' + (purpose === categoryPurpose) + '">' + icon(glyph, 20) + label + '</button>').join('');
     if (!previewEnabled()) {
@@ -524,7 +535,7 @@
     } else other.innerHTML = otherView();
     const categoryRail = other.querySelector('[data-category-types]');
     if (categoryRail) categoryRail.scrollLeft = categoryScroll;
-    other.querySelector('[data-map-back]')?.addEventListener('click', () => goBack('home'));
+    other.querySelector('[data-map-back]')?.addEventListener('click', leaveCatalogMap);
     if (currentView === 'account') void window.AqerAccountView.mount();
     if (previewEnabled() && currentView === 'map') explore.mountMap(matching(mapCriteria));
     live.mount();
@@ -546,7 +557,7 @@
       } else if (view === 'map') {
         live.applyFilters(connectedFilters(mapCriteria)); live.applyMode('map'); view = 'server-catalog';
       } else if (view === 'categories' && currentView !== 'categories') {
-        live.applyFilters(connectedFilters({...categoryFilters,purpose:categoryPurpose,type:categoryType}));
+        live.applyFilters(categoryLiveFilters ?? connectedFilters({...categoryFilters,purpose:categoryPurpose,type:categoryType}));
         if (live.mode === 'map') live.applyMode('grid');
       }
     }
@@ -855,11 +866,19 @@
     });
   }
 
-  function openMap(listingId) {
+  function openMap(listingId, trigger) {
     if (!previewEnabled()) {
+      const form = trigger?.closest('[data-web-form="live-search"]');
+      if (form) {
+        const data = new FormData(form), values = Object.fromEntries(data);
+        values.types = data.getAll('types');
+        try { live.applyFilters(values); }
+        catch (error) { toast(error.inputMessage || 'راجع شروط البحث قبل فتح الخريطة.'); return; }
+      }
       if (!['server-catalog','categories'].includes(currentView)) {
         live.applyFilters({governorate:homeCity,types:currentView === 'home' ? [...homeTypes] : []});
       }
+      catalogMapParent = {view:currentView === 'categories' ? 'categories' : 'server-catalog', scroll:window.scrollY};
       live.applyMode('map'); go('server-catalog'); return;
     }
     const listing = listings.find(item => item.id === listingId);
@@ -870,8 +889,21 @@
     go('map');
   }
 
+  function leaveCatalogMap() {
+    if (previewEnabled() || live.mode !== 'map') { goBack('home'); return; }
+    const parent = catalogMapParent ?? {view:'server-catalog',scroll:0};
+    catalogMapParent = undefined;
+    if (parent.view === 'categories') categoryLiveFilters = live.filters();
+    live.applyMode('grid');
+    go(parent.view, false);
+    address(parent.view === 'categories' ? 'categories' : live.catalogRoute(), {replace:true});
+    window.scrollTo(0,parent.scroll);
+  }
+
   function navigate(hash) {
     navigationRevision += 1;
+    if (catalogMapParent && live.mode === 'map' && !hash.includes('mode=map')
+        && (hash === 'categories' || hash.startsWith('server-catalog'))) { leaveCatalogMap(); return; }
     if (live.restoreRoute(hash)) {
       go('server-catalog', false);
     } else if (panelRoute.test(hash)) {
@@ -1011,6 +1043,11 @@
     }
     render();
   });
+  document.addEventListener('input', event => {
+    if (previewEnabled()) return;
+    if (event.target.matches('[name=home_query]')) live.suggest(event.target, {governorate:homeCity,types:[...homeTypes]});
+    else live.suggest(event.target);
+  });
   document.addEventListener('change', event => {
     if (live.changeFilter(event.target)) return;
     if (!event.target.matches('[data-results-sort]')) return;
@@ -1031,7 +1068,7 @@
   }
 
   document.addEventListener('click', e => {
-    const elements = '[data-view],[data-type],[data-purpose],[data-detail],[data-save],[data-compare],[data-rail-action],[data-open-map],[data-map-listing],'
+    const elements = '[data-view],[data-type],[data-rental-type],[data-purpose],[data-detail],[data-save],[data-compare],[data-rail-action],[data-open-map],[data-map-listing],'
       + '[data-smart],[data-drafts],[data-new-draft],[data-edit-draft],[data-filter],[data-more],[data-regions],[data-open-broker],'
       + '[data-project],[data-clear-map],[data-search-city],[data-web-detail],[data-open-compare],[data-web-action],[data-catalog-map],[data-reset-search],[data-home-type]';
     const button = e.target.closest(elements);
@@ -1063,6 +1100,12 @@
     if (data.project) { e.preventDefault(); if (!previewEnabled()) { go('live-projects'); return; } rememberDetail('project', data.project); explore.showProject(data.project); return; }
     if (data.save) { toggleSaved(data.save); return; }
     if (data.compare) { toggleCompare(data.compare); return; }
+    if (data.rentalType && !previewEnabled()) {
+      const active = live.filters(), selected = new Set(active.types?.length ? active.types : [active.type].filter(Boolean));
+      if (!selected.delete(data.rentalType)) selected.add(data.rentalType);
+      live.applySelection({type:'',types:[...selected].filter(type=>['apartment','house'].includes(type))});
+      render(); return;
+    }
     if ('type' in data) {
       categoryType = data.type;
       if (!previewEnabled()) {
@@ -1072,9 +1115,9 @@
       render();
       return;
     }
-    if (data.purpose) {
+    if ('purpose' in data) {
       categoryPurpose = data.purpose;
-      if (!previewEnabled()) live.applySelection({purpose:categoryPurpose === 'بيع' ? 'sale' : 'rent'});
+      if (!previewEnabled()) live.applySelection({purpose:categoryPurpose === 'بيع' ? 'sale' : categoryPurpose === 'إيجار' ? 'rent' : ''});
       page = 1; render(); return;
     }
     if (data.railAction === 'brokers') {
@@ -1091,7 +1134,7 @@
       showBroker(data.openBroker);
       return;
     }
-    if ('openMap' in data) { e.preventDefault(); openMap(); return; }
+    if ('openMap' in data) { e.preventDefault(); openMap(undefined, button); return; }
     if (data.mapListing) { openMap(data.mapListing); return; }
     if ('clearMap' in data) { mapCriteria = { ...defaultCriteria }; render(); return; }
     if ('resetSearch' in data) { criteria = { ...defaultCriteria }; page = 1; render(); byId('query')?.focus(); return; }

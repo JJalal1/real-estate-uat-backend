@@ -392,3 +392,10 @@ body:has(#site-navigation[open]){overflow:hidden}
   .catalog-map-layout .live-map-tools{grid-template-columns:repeat(2,44px)}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+/* C5: two independent choices, no change to database classification. */
+.rental-type-group { display:flex; gap:0; flex:none; border:1px solid var(--line); border-radius:10px; padding:2px; }
+.published-listing-suggestions { grid-column:1/-1; width:100%; border:1px solid var(--line); border-radius:10px; background:var(--surface); overflow:hidden; }
+.published-listing-suggestions a { display:flex; flex-direction:column; gap:3px; min-height:44px; padding:8px 12px; color:var(--ink); text-decoration:none; }
+.published-listing-suggestions a:hover,.published-listing-suggestions a:focus { background:var(--mint); }
+.published-listing-suggestions small,.published-listing-suggestions p { color:var(--muted); }
+.purpose-row > .purpose-button { min-width:0; white-space:normal; }
