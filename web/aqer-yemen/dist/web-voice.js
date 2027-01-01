@@ -27,15 +27,17 @@
     return new Blob([view.buffer], { type: 'audio/wav' });
   }
 
-  function markup({ iconOnly = false, label = 'الإدخال الصوتي' } = {}) {
-    const trigger = iconOnly
-      ? `aria-label="${label}" title="${label}">${window.aqIcon('mic', 21)}`
-      : `>${label}`;
-    return `<div data-web-voice>
-      <div class="web-actions">
-        <button type="button" class="secondary" data-voice-check ${trigger}</button>
-        <button type="button" class="secondary" data-voice-start hidden>سجّل وصفًا صوتيًا</button>
-        <button type="button" class="secondary" data-voice-stop hidden>أوقف التسجيل</button>
+  function markup({ iconOnly = false, label = 'الإدخال الصوتي', compact = iconOnly } = {}) {
+    const safeLabel = window.aqUI.esc(label);
+    return `<div data-web-voice data-voice-label="${safeLabel}" data-voice-compact="${compact}">
+      <div class="web-actions voice-controls">
+        <button type="button" class="secondary web-dictation-button" data-voice-check aria-label="${safeLabel}" title="${safeLabel}" aria-pressed="false">
+          <span class="voice-level-ring" aria-hidden="true">${Array.from({length:18},(_,i)=>`<i style="--spoke:${i}"></i>`).join('')}</span>
+          ${window.aqIcon('mic',22)}
+        </button>${iconOnly ? '' : `<span class="voice-label">${safeLabel}</span>`}
+        <output data-voice-timer dir="ltr" hidden aria-label="مدة التسجيل">00:00</output>
+        <button type="button" data-voice-start hidden>سجّل وصفًا صوتيًا</button>
+        <button type="button" data-voice-stop hidden>أوقف التسجيل</button>
         <button type="button" class="secondary" data-voice-send hidden>أرسل التسجيل لتفريغه</button>
         <button type="button" class="secondary" data-voice-reset hidden>ألغِ التسجيل أو الطلب</button>
       </div>
@@ -61,12 +63,20 @@
     let allowed = false, clip, transcriptionBody, recording, transfer, disposed = false;
     const current = () => !disposed && host.isConnected && !host.closest('[hidden]') && active() && auth.scope() === epoch;
     const controls = () => {
-      field('start').hidden = !allowed || Boolean(recording || clip || transfer);
-      field('stop').hidden = !recording?.node || recording.stopping;
+      field('start').hidden = true;
+      field('stop').hidden = true;
       field('send').hidden = !clip || Boolean(transfer);
       field('reset').hidden = !(recording || clip || transfer || !review.hidden);
-      field('check').hidden = allowed;
-      field('check').disabled = Boolean(transfer);
+      const listening = Boolean(recording?.node && !recording.stopping);
+      const trigger = field('check');
+      trigger.hidden = false;
+      trigger.disabled = Boolean(transfer || clip);
+      trigger.classList.toggle('is-listening',listening);
+      trigger.setAttribute('aria-pressed',String(listening));
+      trigger.setAttribute('aria-label',recording ? 'إيقاف الإملاء' : host.dataset.voiceLabel);
+      trigger.title = trigger.getAttribute('aria-label');
+      field('timer').hidden = !listening && !clip;
+      if (!listening) trigger.style.setProperty('--voice-level','0');
     };
     const request = (path, signal, body) => auth.request(path, {
       authorized: true, scope: epoch, signal, ...(body && { method: 'POST', body }),
@@ -115,6 +125,7 @@
       transcriptionBody = null;
       review.hidden = true;
       output.value = '';
+      field('timer').textContent = '00:00';
       field('report').replaceChildren();
       status.textContent = '';
       controls();
@@ -146,22 +157,30 @@
 
     field('check').onclick = async () => {
       if (!current() || transfer) return;
+      if (recording) {
+        if (recording.node) field('stop').click();
+        else reset();
+        return;
+      }
+      if (clip) return;
       if (!capable || !auth.signedIn()) {
         status.textContent = !capable ? 'التسجيل غير متاح في هذا المتصفح. يمكنك الكتابة يدويًا.' : 'سجّل الدخول لاستخدام الإدخال الصوتي.';
         return;
       }
       const controller = transfer = new AbortController();
+      let begin = false;
       controls();
       try {
         const accepted = await hasConsent(controller.signal);
         if (current() && transfer === controller && accepted) {
           allowed = true;
-          status.textContent = 'التسجيل حتى 30 ثانية. يبقى الصوت في الصفحة حتى تختار إرساله إلى Gemini.';
+          begin = true;
         }
       } catch {
         if (current() && transfer === controller) status.textContent = 'تعذّر التحقق من موافقة الصوت. يمكنك الكتابة يدويًا.';
       } finally {
         if (transfer === controller) { transfer = null; controls(); }
+        if (begin && current()) field('start').click();
       }
     };
 
@@ -171,7 +190,7 @@
       let capture;
       try {
         const context = new AudioContext({ sampleRate: 16000 });
-        capture = recording = { context, chunks: [] };
+        capture = recording = { context, chunks: [], samples:0 };
         capture.timer = setTimeout(() => {
           if (!current() || recording !== capture) return;
           stopCapture();
@@ -189,7 +208,14 @@
         const node = capture.node = new AudioWorkletNode(context, 'aqari-voice');
         node.port.onmessage = ({ data }) => {
           if (!current() || recording !== capture) return;
-          if (data instanceof Float32Array) capture.chunks.push(data);
+          if (data instanceof Float32Array) {
+            capture.chunks.push(data); capture.samples += data.length;
+            const elapsed = Math.min(30,Math.floor(capture.samples / context.sampleRate));
+            field('timer').textContent = '00:' + String(elapsed).padStart(2,'0');
+          }
+          if (data?.type === 'level' && Number.isFinite(data.value)) {
+            field('check').style.setProperty('--voice-level',String(Math.max(0,Math.min(1,data.value))));
+          }
           if (data === 'done') {
             stopCapture(true);
             status.textContent = clip ? 'التسجيل جاهز. اختر إرساله للتفريغ أو احذفه.' : 'لم يُلتقط صوت قابل للتفريغ.';
@@ -199,7 +225,7 @@
         context.createMediaStreamSource(stream).connect(node).connect(context.destination);
         clearTimeout(capture.timer);
         capture.timer = setTimeout(() => field('stop').click(), 30000);
-        status.textContent = 'الميكروفون يسجّل الآن.';
+        status.textContent = 'الميكروفون يسجّل الآن. اضغطه مرة أخرى أو توقّف عن الكلام 3 ثوانٍ. يبقى الصوت محليًا حتى تختار إرساله.';
         controls();
       } catch {
         if (current() && (!capture || recording === capture)) {

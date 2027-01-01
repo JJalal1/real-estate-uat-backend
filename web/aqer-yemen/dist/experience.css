@@ -399,3 +399,14 @@ body:has(#site-navigation[open]){overflow:hidden}
 .published-listing-suggestions a:hover,.published-listing-suggestions a:focus { background:var(--mint); }
 .published-listing-suggestions small,.published-listing-suggestions p { color:var(--muted); }
 .purpose-row > .purpose-button { min-width:0; white-space:normal; }
+
+/* Dictation uses the approved Flutter ring dimensions, never a waveform card. */
+[data-web-voice] { min-width:0; }
+.voice-controls { align-items:center; }
+button.web-dictation-button { --mic-size:56px; --voice-level:0; position:relative; display:inline-flex; align-items:center; justify-content:center; flex:none; width:var(--mic-size); height:var(--mic-size); min-width:var(--mic-size); min-height:var(--mic-size); padding:0; border-radius:50%; }
+[data-voice-compact=true] button.web-dictation-button { --mic-size:48px; }
+.web-dictation-button > svg { width:22px; height:22px; }
+.voice-level-ring { position:absolute; inset:0; pointer-events:none; opacity:0; }
+.is-listening .voice-level-ring { opacity:1; }
+.voice-level-ring > i { position:absolute; left:calc(50% - 1px); top:calc(50% - 2px); width:2px; height:calc(3px + var(--voice-level) * 2px); border-radius:2px; background:currentColor; opacity:calc(.5 + var(--voice-level) * .5); transform:rotate(calc(var(--spoke) * 20deg)) translateY(calc(var(--mic-size) * -.5 + 5px)); }
+[data-voice-timer] { font-variant-numeric:tabular-nums; font-size:.85rem; }

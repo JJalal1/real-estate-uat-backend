@@ -225,10 +225,13 @@ def exercise(browser, origin, ids, otp, root, checked):
     voice.locator("[data-voice-check]").click()
     approve(page, voice)
     voice.locator("[data-voice-check]").click()
-    voice.locator("[data-voice-start]").click()
+    # The approved microphone starts on this same trigger after consent.
+    expect(voice.locator("[data-voice-check]")).to_have_attribute("aria-pressed", "true")
+    expect(voice.locator("[data-voice-start]")).to_be_hidden()
     expect(voice.locator("[data-voice-status]")).to_contain_text("الميكروفون يسجّل")
     page.wait_for_timeout(500)
-    voice.locator("[data-voice-stop]").click()
+    voice.locator("[data-voice-check]").click()
+    expect(voice.locator("[data-voice-send]")).to_be_visible()
     spoken = post(page, "/api/ai/transcribe", voice.locator("[data-voice-send]").click)
     assert spoken.ok and spoken.json()["data"]["complete"]
     expect(voice.locator("[data-voice-text]")).to_have_value("شقة قريبة من الحديقة")
